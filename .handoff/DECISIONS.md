@@ -16,6 +16,7 @@
 | D-010 | 抽屉遮罩改独立全屏层；知识库改名；记忆改用户记忆页；顶栏 AI 胶囊（模型→余额）；费用红字；设置中心拆独立子页 | accepted（用户指令 + 截图） | 2026-12-15 |
 | D-011 | 恢复被移除功能；AI 设置改多供应商管理（列表/添加编辑/拉取模型弹层/生成参数） | accepted（用户指令 + 4 张截图） | 2026-12-15 |
 | D-012 | 抽屉去云端API与记忆库改名；常规页恢复笔记；供应商页去自定义面板；顶栏响应式间距 | accepted（用户指令 + 3 张截图） | 2026-12-15 |
+| D-013 | 顶栏云端/本地切换（点击配置/长按切换）；余额鲸娘 Canvas 自绘；渠道详情+模型编辑；dsh-Go 风格外观（明暗/配色/自定义） | accepted（用户指令 + 5 张截图） | 2026-12-15 |
 
 ---
 
@@ -132,3 +133,16 @@
   - 顶栏 `AppTopBar` 使用 `BoxWithConstraints`：≥380dp 单行（18dp 留白、42dp 按钮、12dp/10dp 间距）；<380dp 两行（导航行 + 状态胶囊行）。`ModeSwitch`/`AiStatusPill` 高度与文字宽度收紧。
 - **代价**：窄屏顶栏高度增加；常规页「全部笔记」与抽屉「知识库」进入同一页面，文案入口不同但数据未拆分。
 - **证据**：`MainActivity.kt` `AppTopBar`/`DrawerPanel`、`HomeScreen.kt`、`SettingsProviderEditScreen.kt`、`docs/UI设计规范.md` 第十一节、Release v0.1.6
+
+## D-013 云端/本地切换 + 余额鲸娘 + 渠道/模型编辑 + dsh-Go 风格外观
+
+- **状态**：accepted（用户 2026-12-15 21:52 指令 + 5 张截图）
+- **背景**：用户要求顶栏改回云端/本地切换、余额移到聊天输入框右上方并展示每轮消耗、加小鲸娘互动；模型要可点击编辑（参考图 2/3 与 dsh-Go）；外观主题使用 dsh-Go 风格；并去除默认供应商白条。
+- **决定**：
+  - 顶栏右上 `AiStatusPill` 改为 `CloudLocalSwitch`：点击进 AI 设置，长按切换引擎模式；`engine_mode` 持久化，本地模式发消息走预留契约并明确提示。
+  - 新增 `WhaleBalance.kt`：余额胶囊缩小至 108×28dp 置于输入框右上，下方红色本轮消耗；Canvas 自绘小鲸娘，点击互动（台词/弯眼/水泡爱心），每 9–16 秒爬上余额来回走动 5.2 秒；输入框 `navigationBars.union(ime)` + 14dp 上移。
+  - 抽屉胶囊顺序 知识库/记忆库/待办；供应商卡片统一 `palette.glass` 去白条。
+  - 新增渠道详情页（参考 dsh-Go provider_detail_page）与模型编辑页（参考图 2/3 与 provider_model_page）：`AiModelConfig` 持久化（名称/上下文/输出上限/输入类型/思考档位）；模型行点击编辑、右侧切换当前。
+  - 外观主题重写：6 预设（新增暮霞/石墨）+ 自定义色环槽、浅/深/跟随系统预览卡、色相条+推荐色；`MiaoTheme` 支持 `themeMode/customColor`，`darkOf` 派生深色并在状态栏/导航栏同步图标明暗。dsh-Go 为 AGPL-3.0，仅参考视觉与交互口径，Compose 代码独立重写未复制 Dart。
+- **代价**：鲸娘为简化三态 Canvas 绘制，无骨骼/导入宠物包；深色模式部分自绘色仍沿用主题色；本地引擎仍无法真正推理；图 4 的官方/订阅账号登录页未实现（当前 API Key 体系）。
+- **证据**：`ShaleBalance.kt`（实际 `WhaleBalance.kt`）、`MainActivity.kt` `CloudLocalSwitch`/`ApplySystemBars`、`SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Theme.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十二节、Release v0.1.7

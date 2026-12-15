@@ -42,6 +42,16 @@
 | 常规页恢复笔记功能（文案与入口恢复笔记） | ui | done | `HomeScreen.kt`、`EditorScreen.kt` | v0.1.6（未实机） |
 | API 配置去除自定义面板 | ui | done | `SettingsProviderEditScreen.kt` | v0.1.6（未实机） |
 | 顶栏响应式间距布局（宽屏单行/窄屏两行/按钮 42dp） | app, ui | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch`/`AiStatusPill`、`HomeScreen.kt` 间距 | v0.1.6（未实机） |
+| 顶栏云端/本地切换（点击配置/长按切换，持久化引擎模式） | app, vm, data | done | `MainActivity.kt` `CloudLocalSwitch`、`MiaoViewModel.setEngineMode`、`MiaoStore.saveEngineMode` | v0.1.7（未实机；本地为预留） |
+| 余额缩小到输入框右上 + 每轮消耗红字 | ui, ai | done | `WhaleBalance.kt`、`ChatScreen.kt` | v0.1.7（未实机） |
+| 小鲸娘自绘 + 点击互动 + 定时爬上余额来回走动 | ui | done | `WhaleBalance.kt` `drawWhaleGirl`/帧时钟/互动气泡 | v0.1.7（未实机） |
+| 输入框上移（导航栏∪输入法留白 + 14dp） | ui | done | `ChatScreen.kt` `WindowInsets.navigationBars.union(ime)` | v0.1.7（未实机） |
+| 抽屉快捷胶囊 知识库/记忆库/待办 顺序 | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.7（未实机） |
+| 去除默认供应商白条（统一玻璃底） | ui | done | `SettingsAiScreen.kt` `ProviderCard` | v0.1.7（未实机） |
+| 渠道详情页（测试连接/API Key/模型列表/删除确认） | ui, ai | done | `SettingsProviderDetailScreen.kt`、`CloudChatService.fetchModels` | v0.1.7（未实机） |
+| 模型编辑页（名称/上下文/最大输出/输入类型/思考档位） | ui, vm, data | done | `SettingsModelEditScreen.kt`、`AiModelConfig`、`MiaoViewModel.saveModelConfig`、`MiaoStore` modelConfigs | v0.1.7（未实机） |
+| 供应商编辑页模型行点击编辑 + 使用/当前切换 | ui | done | `SettingsProviderEditScreen.kt` | v0.1.7（未实机） |
+| dsh-Go 风格外观主题（浅/深/跟随系统、6 配色+自定义色环、色相条/推荐色、深色全页） | core/ui, ui, data | done | `Theme.kt`、`SettingsAppearanceScreen.kt`、`MiaoStore` theme_mode/custom_theme_color、`ApplySystemBars` | v0.1.7（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -62,7 +72,7 @@
 
 ## 完成度
 
-- 总计 53 项：done 47 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 63 项：done 57 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

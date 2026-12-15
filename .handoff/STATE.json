@@ -1,27 +1,35 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T20:10:00+08:00",
+  "updated_at": "2026-12-15T22:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "21aa7ca",
+    "commit": "7936469",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.6：抽屉去云端API/记忆库 + 常规页恢复笔记 + 去自定义面板 + 顶栏响应式间距（待实机）",
+  "phase": "v0.1.7：顶栏云端/本地切换 + 余额鲸娘互动 + 抽屉三入口 + 渠道详情/模型编辑 + dsh-Go 风格外观（待实机）",
   "now": {
-    "task": "按用户 20:01 指令与截图：抽屉去掉云端 API 与记忆开改记忆库；常规页恢复笔记功能；知识库/记忆库从侧边栏打开；API 配置去掉自定义面板；优化顶部导航与按钮间距布局",
-    "started_at": "2026-12-15T20:01:00+08:00",
+    "task": "按用户 21:52 指令与 5 张截图：顶栏改云端/本地（点击配置/长按切换）；余额缩小移到输入框右上并显示每轮消耗、自绘小鲸娘互动与定时走动；输入框上移；抽屉改知识库/记忆库/待办；去供应商白条；点击模型编辑（Token/能力，参考图2/3与dsh-Go）；外观主题按dsh-Go重做",
+    "started_at": "2026-12-15T21:52:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAiScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderDetailScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -29,16 +37,16 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.6 / versionCode 7；compileDebugKotlin 8s、assembleDebug 7s 通过；APK 13,349,115 字节 sha256 717b6213…0515；归档 a沐云杪AI-v0.1.6-20261215测试版.apk；Release v0.1.6 prerelease（旧 v0.1.5 release/tag 与本地旧包清理）；未实机"
+    "note": "0.1.7 / versionCode 8；compileDebugKotlin 9s、assembleDebug 9s 通过；APK 13,480,187 字节 sha256 ec1065a1…d018；归档 a沐云杪AI-v0.1.7-20261215测试版.apk；Release v0.1.7 prerelease（旧 v0.1.6 release/tag 与本地旧包清理）；未实机"
   },
   "next": [
-    "实机验收 v0.1.6：抽屉无云端API、记忆库/知识库入口、常规页笔记与间距、AI 编辑页无自定义面板、顶栏宽屏单行/窄屏两行表现",
-    "用真实 Key 验证新能力：Responses API 流式、多 Key 失败切换重发、自定义请求头、代理、旧 config_json 迁移",
-    "按实机反馈修细节；后续批次：附件多模态、语音、本地 MNN、RAG"
+    "实机验收 v0.1.7：顶栏云端/本地点击配置与长按切换、余额鲸娘点击互动/定时走动（观察 10–16 秒周期）、输入框上移、抽屉三入口顺序、渠道详情/测试连接、模型编辑（Token/能力/思考档位）、外观明暗/6 套配色/自定义色相条/深色全页面效果",
+    "真实 Key 验证模型拉取/测试连接/Responses API/多 Key/代理；本地引擎仍为预留占位，后续接 MNN",
+    "按实机反馈修细节；后续批次：附件多模态、语音、RAG/文件索引"
   ],
   "blockers": [
     {
-      "issue": "未实机验证（用户未授权功能测试）；云端供应商与模型拉取/余额接口无真实测试 Key",
+      "issue": "未实机验证（用户未授权功能测试）；云端供应商/模型拉取/余额无真实测试 Key；本地引擎未接入",
       "since": "2026-12-15",
       "owner": "user"
     }
@@ -48,7 +56,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T20:10:00+08:00"
+    "last_checked": "2026-12-15T22:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -57,8 +65,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "常规页「全部笔记」进入的是知识库页（侧边抽屉同页），是否需要彻底拆分笔记与知识库两份数据？",
-    "多个已启用供应商时是否需要在列表页直接切换/排序？",
-    "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
+    "鲸娘动画为 Canvas 自绘三态（趴/走/互动），是否还需要更多动作或图片/可导入宠物包？",
+    "外观主题的壁纸/功能图标/启动页（dsh-Go 外观页其余区块）是否需要后续补齐？",
+    "图片 4 的官方/订阅账号登录页（DeepSeek/OpenAI/ChatGPT/Claude 登录）是否要做？"
   ]
 }

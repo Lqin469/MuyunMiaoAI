@@ -42,7 +42,10 @@
 | 改 AI 状态胶囊（模型/余额） | `MainActivity.kt` `AiStatusPill`、`MiaoViewModel.refreshBalance/saveConfig` | 模型显示 3s 后切余额 |
 | 改费用估算/计价表 | `core/ai/CostEstimator.kt` | 每百万 tokens 标价；`ChatScreen.kt` 红字横幅 |
 | 改 AI 生成参数/存储 | `core/model/Models.kt` `AiConfig`、`core/data/MiaoStore.kt`、`core/ai/CloudProtocols.kt` | temperature/maxTokens/customPrompt |
-| 改顶部导航（响应式两行/常规/AI/＋/AI 状态胶囊）/侧边抽屉（Layers/更多功能/记忆库，无云端API）/转场/Toast | `MainActivity.kt` | `AppTopBar`（BoxWithConstraints <380dp 两行）、`ModeSwitch`、`AiStatusPill`、`DrawerPanel`、`MenuDivider`、`SoftChip` |
+| 改顶部导航（响应式 / 云端本地切换 / ＋）/侧边抽屉/转场/Toast | `MainActivity.kt` | `AppTopBar`、`ModeSwitch`、`CloudLocalSwitch`（点击配置/长按切换）、`DrawerPanel`（胶囊 知识库/记忆库/待办）、`ApplySystemBars` |
+| 改余额鲸娘/本轮消耗 | `ui/WhaleBalance.kt`、`ui/ChatScreen.kt` | Canvas 自绘 `drawWhaleGirl`、互动气泡、9–16s 定时走动；`WhaleBalanceBar` |
+| 改渠道详情/模型编辑 | `ui/settings/SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Models.kt` `AiModelConfig`、`MiaoViewModel.saveModelConfig` | 渠道详情点击模型进入编辑；Token 解析 `formatTokensShort/parseTokensShort` |
+| 改外观主题（明暗/配色/自定义） | `core/ui/Theme.kt`、`ui/settings/SettingsAppearanceScreen.kt`、`MiaoStore` theme_mode/custom_theme_color | 6 预设 + custom；`MiaoPalettes.resolve`；深色由 `darkOf` 派生 |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
 | 改 AI 欢迎页/输入条/费用红字 | `ChatScreen.kt` `WelcomePane`/`Composer`/费用横幅 | 输入条含 ＋ 菜单与展开胶囊；费用横幅点击 `vm.dismissTurnCost` |
