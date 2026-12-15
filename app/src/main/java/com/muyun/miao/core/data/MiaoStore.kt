@@ -29,6 +29,7 @@ data class StoredState(
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
     val lastScreen: String = "chat",
+    val firstUseAt: Long = 0L,
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -46,6 +47,7 @@ class MiaoStore(private val context: Context) {
         val SHOW_REASONING = stringPreferencesKey("show_reasoning")
         val LAST_MODE = stringPreferencesKey("last_mode")
         val LAST_SCREEN = stringPreferencesKey("last_screen")
+        val FIRST_USE = longPreferencesKey("first_use_at")
     }
 
     suspend fun load(): StoredState {
@@ -88,6 +90,7 @@ class MiaoStore(private val context: Context) {
             showReasoning = prefs[Keys.SHOW_REASONING] != "0",
             lastMode = prefs[Keys.LAST_MODE]?.takeIf { it == "home" || it == "chat" } ?: "chat",
             lastScreen = prefs[Keys.LAST_SCREEN]?.takeIf { it.isNotBlank() } ?: "chat",
+            firstUseAt = prefs[Keys.FIRST_USE] ?: 0L,
         )
     }
 
@@ -164,6 +167,10 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveLastScreen(screen: String) {
         context.miaoDataStore.edit { it[Keys.LAST_SCREEN] = screen }
+    }
+
+    suspend fun saveFirstUse(timestamp: Long) {
+        context.miaoDataStore.edit { it[Keys.FIRST_USE] = timestamp }
     }
 
     // ---------------- JSON 编解码 ----------------

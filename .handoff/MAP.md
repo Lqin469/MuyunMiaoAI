@@ -28,7 +28,7 @@
 | 改待办 | `ui/TodosScreen.kt` | 进度环 `TodoProgressRing` |
 | 改聊天页/输入条 | `ui/ChatScreen.kt` | 几何/动效口径见 `docs/UI设计规范.md` |
 | 改设置/主题/API 表单 | `ui/SettingsScreen.kt` | 保存调 `vm.saveConfig`；`onBack` 返回 |
-| 改顶部导航（常规/AI/＋/云端）/侧边抽屉/转场/Toast | `MainActivity.kt` | `AppTopBar`、`ModeSwitch`、`DrawerPanel`、`ConversationRow`；`MiaoSwitch` 在 `core/ui/Components.kt` |
+| 改顶部导航（常规/AI/＋/云端）/侧边抽屉/转场/Toast | `MainActivity.kt` | `AppTopBar`、`ModeSwitch`、`DrawerPanel`、`ConversationItem`、`SoftChip`、`MenuRow`、`sessionGroupKey`；`MiaoSwitch` 在 `core/ui/Components.kt` |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
 | 改 AI 欢迎页与建议卡 | `ChatScreen.kt` `WelcomePane` | 文案在 `suggestions` |
@@ -37,7 +37,7 @@
 | 改动效时长/曲线 | `core/ui/Motion.kt` | 四档 90/160/240/280ms |
 | 改云端协议 | `core/ai/CloudProtocols.kt`、`CloudChatService.kt` | 三家请求/SSE/模型清单 |
 | 改通用组件 | `core/ui/Components.kt` | 玻璃顺序：shadow→clip→background→border |
-| 增删图标 | `core/ui/MiaoIcons.kt` | 仅使用 core 已有图标或自绘 |
+| 增删图标 | `core/ui/MiaoIcons.kt` | 仅使用 core 已有图标或自绘（已有 Spark/Mic/Stop/ArrowUp/CircleOutline/Layers/Grid） |
 | 改版本号 | `app/build.gradle.kts` | versionCode 每次构建 +1 |
 
 ## 数据流

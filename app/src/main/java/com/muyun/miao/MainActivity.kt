@@ -12,11 +12,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -24,6 +27,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,9 +61,11 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
@@ -79,22 +85,29 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
+import com.muyun.miao.core.ui.EmptyHint
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoBackground
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.MiaoPalettes
-import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.MiaoTheme
+import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.SectionLabel
 import com.muyun.miao.core.ui.pressable
@@ -108,6 +121,11 @@ import com.muyun.miao.ui.SettingsScreen
 import com.muyun.miao.ui.relativeTime
 import com.muyun.miao.ui.TodosScreen
 import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 /** 应用入口：持有全局 ViewModel 的默认工厂（不引入 DI 框架）。 */
@@ -374,9 +392,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         selectTop(Screen.Chat)
                     },
                     onDeleteConversation = { id -> vm.deleteConversation(id) },
-                    onClearChat = {
+                    onClearAll = {
                         drawerOpen = false
-                        vm.clearChat()
+                        vm.clearAllConversations()
                     },
                 )
             }
@@ -583,14 +601,29 @@ private fun DrawerPanel(
     onOpenSettings: () -> Unit,
     onSwitchConversation: (Long) -> Unit,
     onDeleteConversation: (Long) -> Unit,
-    onClearChat: () -> Unit,
+    onClearAll: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
-    val pendingTodos = state.todos.count { !it.done }
-    val orderedConversations = state.conversations.sortedByDescending { it.updatedAt }
-    val totalChars = state.conversations.sumOf { c -> c.messages.sumOf { it.content.length } }
-    val estTokens = (totalChars / 1.6).roundToInt()
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("全部") }
+    var moreOpen by remember { mutableStateOf(false) }
+    val filters = listOf("全部", "今天", "近7天", "更早")
+    val now = remember { System.currentTimeMillis() }
+
+    val sorted = remember(state.conversations) {
+        state.conversations.sortedByDescending { it.updatedAt }
+    }
+    val filtered = sorted.filter { conv ->
+        val queryOk = query.isBlank() || conversationMatches(conv, query.trim())
+        val filterOk = conversationMatchesFilter(conv, filter, now)
+        queryOk && filterOk
+    }
+    val groups = if (query.isNotBlank()) {
+        listOf("搜索结果 · ${filtered.size}" to filtered)
+    } else {
+        buildSessionGroups(filtered, now)
+    }
 
     Column(
         modifier = modifier
@@ -607,427 +640,663 @@ private fun DrawerPanel(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // 品牌头部
-        Row(
+        // —— 固定头部：品牌来过天数 + 层叠键 + 新对话 + 搜索 + 快捷胶囊（参考图 1 / 图 5）——
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = MiaoIcons.Spark,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "沐云杪AI",
-                    color = palette.text,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "v0.1.2 · 个人 AI 笔记",
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
-                )
-            }
-            GlassIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = "关闭菜单",
-                onClick = onClose,
-                size = 34.dp,
-            )
-        }
-
-        // 云端口径卡
-        GlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .pressable(onClick = onOpenSettings, shape = RoundedCornerShape(18.dp)),
-            shape = RoundedCornerShape(18.dp),
-            elevation = 2.dp,
-            color = palette.primary.copy(alpha = 0.06f),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 16.dp, end = 14.dp, top = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(8.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (state.config.isConfigured) palette.success else palette.warning),
-                )
-                Spacer(Modifier.width(8.dp))
+                        .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Spark,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (state.config.isConfigured) {
-                            "云端 · ${state.config.provider.label}"
-                        } else {
-                            "云端 API 未配置"
-                        },
+                        text = "沐云杪AI",
                         color = palette.text,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = if (state.config.isConfigured) {
-                            state.config.model.ifBlank { "未选择模型" }
-                        } else {
-                            "点此填写 API Key 与模型"
-                        },
-                        color = palette.textSub,
-                        fontSize = 11.sp,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "来过 ${state.daysUsed} 天",
+                            color = palette.textSub,
+                            fontSize = 11.sp,
+                        )
+                    }
                 }
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = palette.textFaint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // 新对话主按钮
-        PrimaryButton(
-            text = "开始新对话",
-            icon = Icons.Rounded.Add,
-            onClick = onNewChat,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        )
-
-        // 可滚动内容：会话历史 + 功能 + 设置
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = 8.dp),
-        ) {
-            // —— 会话历史（参考 dsh-Go 会话列表 + Aiqyll 多会话） ——
-            SectionLabel(
-                text = "会话历史",
-                modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp),
-            )
-            if (orderedConversations.isEmpty()) {
-                Text(
-                    text = "还没有会话，点上方「开始新对话」",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
-                )
-            } else {
-                orderedConversations.forEach { conv ->
-                    ConversationRow(
-                        conversation = conv,
-                        active = conv.id == state.currentConversationId && current is Screen.Chat,
-                        onClick = { onSwitchConversation(conv.id) },
-                        onDelete = { onDeleteConversation(conv.id) },
+                // 层叠键：展开/收起底部「更多功能」
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .pressable(onClick = { moreOpen = !moreOpen }, shape = CircleShape, scaleDown = 0.9f)
+                        .background(Color.White.copy(alpha = 0.82f), CircleShape)
+                        .border(1.dp, palette.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Layers,
+                        contentDescription = "更多功能",
+                        tint = if (moreOpen) palette.primary else palette.text,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                // 新对话主色胶囊
+                val pillShape = RoundedCornerShape(999.dp)
+                Row(
+                    modifier = Modifier
+                        .height(38.dp)
+                        .pressable(onClick = onNewChat, shape = pillShape, scaleDown = 0.94f)
+                        .shadow(
+                            elevation = 6.dp,
+                            shape = pillShape,
+                            clip = false,
+                            ambientColor = palette.primary.copy(alpha = 0.35f),
+                            spotColor = palette.primary.copy(alpha = 0.25f),
+                        )
+                        .clip(pillShape)
+                        .background(palette.primaryBrush(), pillShape)
+                        .padding(horizontal = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "新对话",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
                     )
                 }
             }
-
-            // —— 功能入口 ——
-            SectionLabel(
-                text = "功能",
-                modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp),
-            )
-            DrawerRow(
-                icon = Icons.Rounded.Home,
-                title = "常规首页",
-                subtitle = "今日概览 · 待办 · 最近笔记",
-                selected = current is Screen.Home,
-                onClick = { onNavigate(Screen.Home) },
-            )
-            DrawerRow(
-                icon = Icons.Rounded.List,
-                title = "笔记",
-                subtitle = "共 ${state.notes.size} 篇 · 搜索 / 标签 / 置顶",
-                selected = current is Screen.Notes,
-                onClick = { onNavigate(Screen.Notes) },
-            )
-            DrawerRow(
-                icon = Icons.Rounded.CheckCircle,
-                title = "待办清单",
-                subtitle = if (state.todos.isEmpty()) "还没有待办" else "$pendingTodos 项未完成 · ${state.todos.count { it.done }}/${state.todos.size} 已完成",
-                selected = current is Screen.Todos,
-                onClick = { onNavigate(Screen.Todos) },
-            )
-
-            // —— 设置（参考 Aiqyll 分组设置：外观 / 对话记忆 / 用量与数据） ——
-            SectionLabel(
-                text = "设置",
-                modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp),
-            )
-            DrawerRow(
-                icon = Icons.Rounded.Star,
-                title = "外观主题",
-                subtitle = "当前：${MiaoPalettes.byId(state.themeId).name}",
-                onClick = null,
-                trailing = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MiaoPalettes.all.forEach { item ->
-                            val selected = item.id == state.themeId
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .pressable(
-                                        onClick = { vm.setTheme(item.id) },
-                                        shape = CircleShape,
-                                        scaleDown = 0.85f,
-                                    )
-                                    .then(
-                                        if (selected) Modifier.border(2.dp, item.primary, CircleShape)
-                                        else Modifier,
-                                    )
-                                    .padding(4.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(item.primary, item.accent))),
+            Spacer(Modifier.height(12.dp))
+            // 搜索对话
+            MiaoInput(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "搜索对话…",
+                singleLine = true,
+                minHeight = 44.dp,
+                shape = RoundedCornerShape(999.dp),
+                containerColor = Color.White.copy(alpha = 0.76f),
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                leading = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = palette.textFaint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                trailing = if (query.isNotEmpty()) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .pressable(onClick = { query = "" }, shape = CircleShape, scaleDown = 0.86f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清空搜索",
+                                tint = palette.textFaint,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
-                },
+                } else null,
             )
-            DrawerRow(
-                icon = Icons.Rounded.Favorite,
-                title = "笔记记忆",
-                subtitle = if (state.memoryEnabled) "已开启：对话参考最近 5 条笔记" else "已关闭：对话不参考笔记",
-                onClick = { vm.setMemoryEnabled(!state.memoryEnabled) },
-                trailing = {
-                    MiaoSwitch(
-                        checked = state.memoryEnabled,
-                        onCheckedChange = { vm.setMemoryEnabled(it) },
-                    )
-                },
-            )
-            DrawerRow(
-                icon = MiaoIcons.Spark,
-                title = "显示思考过程",
-                subtitle = if (state.showReasoning) "已开启：回复上方折叠展示推理" else "已关闭：隐藏模型推理内容",
-                onClick = { vm.setShowReasoning(!state.showReasoning) },
-                trailing = {
-                    MiaoSwitch(
-                        checked = state.showReasoning,
-                        onCheckedChange = { vm.setShowReasoning(it) },
-                    )
-                },
-            )
-            DrawerRow(
-                icon = Icons.Rounded.Settings,
-                title = "更多设置",
-                subtitle = "云端 API 与模型 · 用量统计（约 $estTokens tokens）· 数据管理 · 关于",
-                selected = current is Screen.Settings,
-                onClick = onOpenSettings,
-            )
-            DrawerRow(
-                icon = Icons.Rounded.Delete,
-                title = "清空当前对话",
-                subtitle = if (state.messages.isEmpty()) "当前没有对话记录" else "删除当前会话的 ${state.messages.size} 条消息",
-                tint = palette.danger,
-                onClick = if (state.messages.isEmpty()) null else onClearChat,
-            )
+            Spacer(Modifier.height(10.dp))
+            // 快捷胶囊（参考图 5：知识库 / 记忆 / 任务）
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SoftChip(
+                    text = "笔记",
+                    icon = Icons.Rounded.List,
+                    bg = palette.success.copy(alpha = 0.13f),
+                    fg = palette.success,
+                    onClick = { onNavigate(Screen.Notes) },
+                )
+                SoftChip(
+                    text = "待办",
+                    icon = Icons.Rounded.CheckCircle,
+                    bg = palette.primary.copy(alpha = 0.11f),
+                    fg = palette.primary,
+                    onClick = { onNavigate(Screen.Todos) },
+                )
+                SoftChip(
+                    text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
+                    icon = Icons.Rounded.Favorite,
+                    bg = if (state.memoryEnabled) Color(0xFF7C5CE6).copy(alpha = 0.13f)
+                    else palette.text.copy(alpha = 0.06f),
+                    fg = if (state.memoryEnabled) Color(0xFF6D4FD8) else palette.textSub,
+                    onClick = { vm.setMemoryEnabled(!state.memoryEnabled) },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
         }
 
-        // 底部信息
+        // —— 会话历史：标题 + 筛选 + 时间分组列表 ——
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.List,
+                    contentDescription = null,
+                    tint = palette.textSub,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "全部对话",
+                    color = palette.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = palette.textSub,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "${filtered.size} 个会话",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                filters.forEach { item ->
+                    PillChip(
+                        text = item,
+                        selected = filter == item,
+                        onClick = { filter = item },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+
+            if (filtered.isEmpty()) {
+                if (query.isNotBlank()) {
+                    EmptyHint(
+                        icon = Icons.Rounded.Search,
+                        title = "没有找到匹配的对话",
+                        description = "换个关键词，或清空搜索查看全部会话",
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else if (state.conversations.isEmpty()) {
+                    EmptyHint(
+                        icon = MiaoIcons.Spark,
+                        title = "还没有对话",
+                        description = "点右上角「新对话」开始第一次聊天",
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                } else {
+                    EmptyHint(
+                        icon = Icons.Rounded.List,
+                        title = "该分组暂无会话",
+                        description = "切换上方筛选查看其它时间段的对话",
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                }
+            } else {
+                groups.forEach { (label, list) ->
+                    Text(
+                        text = label,
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(start = 22.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    list.forEach { conv ->
+                        ConversationItem(
+                            conversation = conv,
+                            active = conv.id == state.currentConversationId && current is Screen.Chat,
+                            query = query.trim(),
+                            onClick = { onSwitchConversation(conv.id) },
+                            onDelete = { onDeleteConversation(conv.id) },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // —— 底部固定卡片：更多功能 / 云端 API / 设置（参考图 2 / 图 5）——
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 14.dp),
+                .padding(horizontal = 14.dp)
+                .padding(top = 4.dp, bottom = 6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(palette.hairline),
-            )
-            Spacer(Modifier.height(10.dp))
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                elevation = 6.dp,
+                color = Color.White.copy(alpha = 0.95f),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                // 更多功能（折叠）
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(
+                            onClick = { moreOpen = !moreOpen },
+                            shape = RoundedCornerShape(16.dp),
+                            scaleDown = 0.98f,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Grid,
+                        contentDescription = null,
+                        tint = palette.text,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "更多功能",
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val rot by animateFloatAsState(
+                        targetValue = if (moreOpen) 180f else 0f,
+                        animationSpec = tween(MiaoMotion.QUICK_MS),
+                        label = "moreChevron",
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (moreOpen) "收起更多功能" else "展开更多功能",
+                        tint = palette.textSub,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(rot),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = moreOpen,
+                    enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                    ),
+                    exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(
+                        animationSpec = tween(MiaoMotion.QUICK_MS),
+                    ),
+                ) {
+                    Column {
+                        MenuDivider()
+                        MenuRow(icon = Icons.Rounded.Home, title = "常规首页，今日概览") {
+                            onNavigate(Screen.Home)
+                        }
+                        MenuRow(icon = Icons.Rounded.List, title = "笔记，" + state.notes.size + " 篇") {
+                            onNavigate(Screen.Notes)
+                        }
+                        MenuRow(icon = Icons.Rounded.CheckCircle, title = "待办清单，" + state.todos.count { !it.done } + " 项未完成") {
+                            onNavigate(Screen.Todos)
+                        }
+                        MenuRow(icon = Icons.Rounded.Delete, title = "清空全部会话历史", tint = palette.danger, showChevron = false) {
+                            onClearAll()
+                        }
+                    }
+                }
+                MenuDivider()
+                // 云端 API 状态（对应图 5 的余额查询行）
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = onOpenSettings, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (state.config.isConfigured) palette.success else palette.warning),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "云端 API",
+                            color = palette.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = if (state.config.isConfigured) {
+                                "${state.config.provider.label} · ${state.config.model}"
+                            } else {
+                                "未配置 · 点此填写 Key 与模型"
+                            },
+                            color = palette.textFaint,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = palette.textFaint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                MenuDivider()
+                MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI · 全新重写版 v0.1.2",
-                color = palette.textSub,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "GPL-3.0 · 动效参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.3 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
-            )
-            Text(
-                text = "github.com/Lqin469/MuyunMiaoAI",
-                color = palette.textFaint,
-                fontSize = 10.sp,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
     }
 }
 
-/** 会话历史行（标题 + 消息数/相对时间 + 删除）。 */
 @Composable
-private fun ConversationRow(
+private fun MenuDivider() {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .height(1.dp)
+            .background(palette.hairline),
+    )
+}
+
+@Composable
+private fun MenuRow(
+    icon: ImageVector,
+    title: String,
+    tint: Color? = null,
+    showChevron: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val fg = tint ?: palette.text
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(19.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = title,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textFaint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SoftChip(
+    text: String,
+    icon: ImageVector,
+    bg: Color,
+    fg: Color,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.93f)
+            .background(bg, shape)
+            .border(1.dp, fg.copy(alpha = 0.14f), shape)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 会话条目：标题 + 右侧「云端」+ 删除；搜索时附命中片段（关键词高亮）。 */
+@Composable
+private fun ConversationItem(
     conversation: Conversation,
     active: Boolean,
+    query: String,
     onClick: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val shape = RoundedCornerShape(18.dp)
-    Row(
+    val shape = RoundedCornerShape(14.dp)
+    val snippet = remember(conversation.id, conversation.messages.size, conversation.updatedAt, query) {
+        if (query.isBlank()) "" else findSnippet(conversation, query)
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
-            .background(if (active) palette.primary.copy(alpha = 0.10f) else Color.Transparent, shape)
-            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(
-                    if (active) palette.primary.copy(alpha = 0.14f)
-                    else palette.text.copy(alpha = 0.06f),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = MiaoIcons.Spark,
-                contentDescription = null,
-                tint = if (active) palette.primary else palette.textSub,
-                modifier = Modifier.size(15.dp),
+            .padding(horizontal = 10.dp, vertical = 1.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.98f)
+            .background(
+                if (active) palette.primary.copy(alpha = 0.08f) else Color.Transparent,
+                shape,
             )
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+            .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = conversation.title.ifBlank { "新对话" },
                 color = if (active) palette.primary else palette.text,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
-                text = if (conversation.messages.isEmpty()) {
-                    "空会话 · ${relativeTime(conversation.updatedAt)}"
-                } else {
-                    "${conversation.messages.size} 条消息 · ${relativeTime(conversation.updatedAt)}"
-                },
+                text = if (conversation.messages.isEmpty()) "空会话" else "云端",
                 color = palette.textFaint,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                fontSize = 10.sp,
             )
+            Spacer(Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Delete,
+                    contentDescription = "删除会话",
+                    tint = palette.textFaint,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
         }
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Delete,
-                contentDescription = "删除会话",
-                tint = palette.textFaint,
-                modifier = Modifier.size(15.dp),
+        if (snippet.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = highlightKeyword(snippet, query, palette.primary),
+                color = palette.textSub,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 24.dp),
             )
         }
     }
 }
 
-@Composable
-private fun DrawerRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    selected: Boolean = false,
-    tint: Color? = null,
-    onClick: (() -> Unit)?,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(18.dp)
-    val fg = tint ?: if (selected) palette.primary else palette.textSub
-    val enabled = onClick != null
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp)
-            .then(
-                if (onClick != null) {
-                    Modifier
-                        .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
-                        .background(
-                            if (selected) palette.primary.copy(alpha = 0.10f) else Color.Transparent,
-                            shape,
-                        )
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(fg.copy(alpha = if (selected) 0.14f else 0.07f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (enabled) fg else palette.textFaint.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp),
-            )
+// ============================================================
+// 会话时间分组 / 搜索辅助（参考 Aiqyll ChatDrawer 的分组口径：今天/昨天/7天内/30天内/更早按月）
+// ============================================================
+
+private fun sessionGroupKey(updatedAt: Long, now: Long): String {
+    val zone = ZoneId.systemDefault()
+    val day = Instant.ofEpochMilli(updatedAt).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(day, today)
+    return when {
+        days <= 0L -> "today"
+        days == 1L -> "yesterday"
+        days <= 7L -> "7d"
+        days <= 30L -> "30d"
+        else -> YearMonth.from(day).toString()
+    }
+}
+
+private fun sessionGroupLabel(key: String): String = when (key) {
+    "today" -> "今天"
+    "yesterday" -> "昨天"
+    "7d" -> "7 天内"
+    "30d" -> "30 天内"
+    else -> {
+        val parts = key.split("-")
+        if (parts.size == 2) "${parts[0]}年${parts[1].trimStart('0')}月" else key
+    }
+}
+
+private fun buildSessionGroups(
+    list: List<Conversation>,
+    now: Long,
+): List<Pair<String, List<Conversation>>> {
+    val groups = LinkedHashMap<String, MutableList<Conversation>>()
+    list.forEach { conv ->
+        groups.getOrPut(sessionGroupKey(conv.updatedAt, now)) { mutableListOf() }.add(conv)
+    }
+    return groups.map { (key, value) -> sessionGroupLabel(key) to value }
+}
+
+private fun conversationMatchesFilter(conv: Conversation, filter: String, now: Long): Boolean {
+    val key = sessionGroupKey(conv.updatedAt, now)
+    return when (filter) {
+        "今天" -> key == "today"
+        "近7天" -> key == "today" || key == "yesterday" || key == "7d"
+        "更早" -> key == "30d" || (key != "today" && key != "yesterday" && key != "7d")
+        else -> true
+    }
+}
+
+private fun conversationMatches(conv: Conversation, query: String): Boolean {
+    if (conv.title.contains(query, ignoreCase = true)) return true
+    return conv.messages.any {
+        it.content.contains(query, ignoreCase = true) || it.reasoning.contains(query, ignoreCase = true)
+    }
+}
+
+private fun findSnippet(conv: Conversation, query: String): String {
+    val hit = conv.messages.firstOrNull {
+        it.content.contains(query, ignoreCase = true) || it.reasoning.contains(query, ignoreCase = true)
+    } ?: return ""
+    val source = (if (hit.content.contains(query, ignoreCase = true)) hit.content else hit.reasoning)
+        .replace("\n", " ")
+    val idx = source.indexOf(query, ignoreCase = true)
+    if (idx < 0) return source.take(80)
+    val start = (idx - 14).coerceAtLeast(0)
+    val end = (idx + query.length + 34).coerceAtMost(source.length)
+    return (if (start > 0) "…" else "") + source.substring(start, end) +
+        (if (end < source.length) "…" else "")
+}
+
+private fun highlightKeyword(text: String, query: String, accent: Color): AnnotatedString {
+    if (query.isEmpty()) return AnnotatedString(text)
+    val idx = text.indexOf(query, ignoreCase = true)
+    if (idx < 0) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text.substring(0, idx))
+        withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) {
+            append(text.substring(idx, idx + query.length))
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = when {
-                    !enabled -> palette.textFaint
-                    selected -> palette.primary
-                    else -> palette.text
-                },
-                fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            )
-            Spacer(Modifier.height(1.dp))
-            Text(
-                text = subtitle,
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
-            trailing()
-        }
+        append(text.substring(idx + query.length))
     }
 }
 

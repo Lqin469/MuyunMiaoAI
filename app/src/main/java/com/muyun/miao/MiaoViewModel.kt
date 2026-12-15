@@ -39,6 +39,7 @@ data class MiaoUiState(
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
     val lastScreen: String = "chat",
+    val daysUsed: Int = 1,
     val engineMode: EngineMode = EngineMode.CLOUD,
     val streaming: Boolean = false,
     val models: List<String> = emptyList(),
@@ -64,6 +65,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val stored = store.load()
+            val now = System.currentTimeMillis()
+            val firstUse = if (stored.firstUseAt <= 0L) {
+                store.saveFirstUse(now)
+                now
+            } else {
+                stored.firstUseAt
+            }
+            val daysUsed = (((now - firstUse) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
             val allIds = buildList {
                 addAll(stored.notes.map { it.id })
                 addAll(stored.todos.map { it.id })
@@ -83,6 +92,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     showReasoning = stored.showReasoning,
                     lastMode = stored.lastMode,
                     lastScreen = stored.lastScreen,
+                    daysUsed = daysUsed,
                 )
             }
         }

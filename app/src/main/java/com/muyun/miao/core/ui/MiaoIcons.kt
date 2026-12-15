@@ -150,4 +150,75 @@ object MiaoIcons {
             }
         }.build()
     }
+
+    /** 层叠图标（抽屉头部「更多功能」入口，参考图 1 的分层键）。 */
+    val Layers: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoLayers",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2.5f)
+                lineTo(22f, 7.8f)
+                lineTo(12f, 13.1f)
+                lineTo(2f, 7.8f)
+                close()
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(2f, 11.2f)
+                lineTo(12f, 16.5f)
+                lineTo(22f, 11.2f)
+                lineTo(22f, 13.9f)
+                lineTo(12f, 19.2f)
+                lineTo(2f, 13.9f)
+                close()
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(2f, 16.4f)
+                lineTo(12f, 21.4f)
+                lineTo(22f, 16.4f)
+                lineTo(22f, 18.2f)
+                lineTo(12f, 23.3f)
+                lineTo(2f, 18.2f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 四宫格图标（「更多功能」行，参考图 2/5 底部卡片）。 */
+    val Grid: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoGrid",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(4f, 4f)
+                horizontalLineTo(10.5f)
+                verticalLineTo(10.5f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(13.5f, 4f)
+                horizontalLineTo(20f)
+                verticalLineTo(10.5f)
+                horizontalLineTo(13.5f)
+                close()
+                moveTo(4f, 13.5f)
+                horizontalLineTo(10.5f)
+                verticalLineTo(20f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(13.5f, 13.5f)
+                horizontalLineTo(20f)
+                verticalLineTo(20f)
+                horizontalLineTo(13.5f)
+                close()
+            }
+        }.build()
+    }
 }
