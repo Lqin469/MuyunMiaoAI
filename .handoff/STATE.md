@@ -66,4 +66,4 @@
 - `expandVertically` 无 `easing` 参数，要用 `animationSpec = tween(...)`。
 - 环境变量过大时 bash `xargs` 会报错，统计行数用 python。
 
-（v0.1.2 业务提交 ，交接文档随后提交并推送。）
+（v0.1.2 业务提交 `c1b58d1`，交接文档随后提交并推送。）
