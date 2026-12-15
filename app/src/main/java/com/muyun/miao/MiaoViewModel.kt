@@ -10,6 +10,7 @@ import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.Balance
 import com.muyun.miao.core.model.ChatMessage
@@ -47,6 +48,9 @@ data class MiaoUiState(
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2048,
     val customPrompt: String = "",
+    /** 主题模式：light / dark / system；customThemeColor 为自定义主色 ARGB。 */
+    val themeMode: String = "light",
+    val customThemeColor: Long = 0xFF4F6BEDL,
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
@@ -147,6 +151,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 temperature = stored.temperature,
                 maxTokens = stored.maxTokens,
                 customPrompt = stored.customPrompt,
+                themeMode = stored.themeMode,
+                customThemeColor = stored.customThemeColor,
                 themeId = stored.themeId,
                 memoryEnabled = stored.memoryEnabled,
                 showReasoning = stored.showReasoning,
@@ -154,6 +160,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastScreen = stored.lastScreen,
                 daysUsed = daysUsed,
                 userMemory = stored.userMemory,
+                engineMode = if (stored.engineMode == "local") EngineMode.LOCAL else EngineMode.CLOUD,
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -189,6 +196,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveTheme(id) }
     }
 
+    /** 外观模式：浅色 / 深色 / 跟随系统。 */
+    fun setThemeMode(mode: String) {
+        if (mode !in listOf("light", "dark", "system")) return
+        _ui.update { it.copy(themeMode = mode) }
+        viewModelScope.launch { store.saveThemeMode(mode) }
+    }
+
+    /** 自定义主色（ARGB）：选中后自动切到自定义配色。 */
+    fun setCustomColor(argb: Long) {
+        _ui.update { it.copy(themeId = "custom", customThemeColor = argb) }
+        viewModelScope.launch {
+            store.saveTheme("custom")
+            store.saveCustomThemeColor(argb)
+        }
+    }
+
     fun setMemoryEnabled(enabled: Boolean) {
         _ui.update { it.copy(memoryEnabled = enabled) }
         viewModelScope.launch { store.saveMemory(enabled) }
@@ -201,12 +224,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast(if (enabled) "已显示思考过程" else "已隐藏思考过程")
     }
 
+    /** 云端 / 本地引擎切换（本地当前为预留契约，会返回明确提示）。 */
     fun setEngineMode(mode: EngineMode) {
-        if (mode == EngineMode.LOCAL) {
-            toast("本地引擎（MNN）为后续版本预留，当前请使用云端 API")
-            return
-        }
-        _ui.update { it.copy(engineMode = mode) }
+        if (_ui.value.engineMode == mode) return
+        _ui.update { it.copy(engineMode = mode, lastTurnCost = null) }
+        viewModelScope.launch { store.saveEngineMode(if (mode == EngineMode.LOCAL) "local" else "cloud") }
+        toast(if (mode == EngineMode.LOCAL) "已切换到本地引擎（预留）" else "已切换到云端 API")
     }
 
     /** 记住上次停留的顶部模式（常规 / AI），下次启动沿用。 */
@@ -515,6 +538,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch { store.saveAiParams(temp, tokens, prompt) }
         toast("生成参数已保存")
+    }
+
+    /** 保存某个模型的详细配置（名称 / Token 上限 / 输入类型 / 思考与档位）。 */
+    fun saveModelConfig(providerId: Long, config: AiModelConfig) {
+        val st = _ui.value
+        val provider = st.providers.firstOrNull { it.id == providerId } ?: return
+        val clean = config.copy(
+            id = config.id.trim(),
+            name = config.name.trim(),
+            contextTokens = config.contextTokens.coerceAtLeast(0),
+            maxOutputTokens = config.maxOutputTokens.coerceAtLeast(0),
+            inputTypes = if (config.supportsImage) "text_image" else "text",
+            thinkingLevels = config.thinkingLevels.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        if (clean.id.isEmpty()) return
+        val configs = if (provider.modelConfigs.any { it.id == clean.id }) {
+            provider.modelConfigs.map { if (it.id == clean.id) clean else it }
+        } else {
+            provider.modelConfigs + clean
+        }
+        val updated = provider.copy(modelConfigs = configs, updatedAt = System.currentTimeMillis())
+        val list = st.providers.map { if (it.id == providerId) updated else it }
+        _ui.update { it.copy(providers = list, configVersion = it.configVersion + 1) }
+        viewModelScope.launch { store.saveProviders(list, st.activeProviderId) }
+        toast("模型设置已保存")
     }
 
     /** 兼容旧入口：把单个配置写回当前供应商与全局参数（v0.1.4 及之前使用）。 */

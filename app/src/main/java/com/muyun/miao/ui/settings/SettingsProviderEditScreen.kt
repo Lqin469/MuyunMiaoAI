@@ -72,6 +72,7 @@ import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
+import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
@@ -100,6 +101,7 @@ fun SettingsProviderEditScreen(
     vm: MiaoViewModel,
     providerId: Long?,
     onBack: () -> Unit,
+    onEditModel: ((String) -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     val existing = remember(providerId) {
@@ -334,7 +336,7 @@ fun SettingsProviderEditScreen(
                             placeholder = "名称",
                             minHeight = 50.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                         )
                         MiaoInput(
                             value = form.apiKey,
@@ -343,7 +345,7 @@ fun SettingsProviderEditScreen(
                             placeholder = "API Key",
                             minHeight = 50.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                             password = !apiKeyVisible,
                             trailing = {
                                 Text(
@@ -367,7 +369,7 @@ fun SettingsProviderEditScreen(
                             placeholder = "Base URL",
                             minHeight = 50.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                         )
                         if (form.multiKey) {
                             MiaoInput(
@@ -378,7 +380,7 @@ fun SettingsProviderEditScreen(
                                 singleLine = false,
                                 minHeight = 76.dp,
                                 shape = RoundedCornerShape(14.dp),
-                                containerColor = Color.White.copy(alpha = 0.72f),
+                                containerColor = palette.surface.copy(alpha = 0.72f),
                                 textStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
                             )
                         }
@@ -404,7 +406,7 @@ fun SettingsProviderEditScreen(
                             singleLine = false,
                             minHeight = 78.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                             textStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
                         )
                     }
@@ -499,7 +501,7 @@ fun SettingsProviderEditScreen(
                             placeholder = "host:port 或 http://host:port（留空关闭）",
                             minHeight = 46.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                         )
                     }
                 }
@@ -540,6 +542,14 @@ fun SettingsProviderEditScreen(
                         )
                     }
                 }
+                if (providerId != null && form.models.isNotEmpty()) {
+                    Text(
+                        text = "点击模型可编辑名称、Token 上限与能力；右侧「使用」切换当前模型",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                    )
+                }
                 Spacer(Modifier.height(6.dp))
 
                 if (form.models.isEmpty()) {
@@ -576,13 +586,19 @@ fun SettingsProviderEditScreen(
                     ) {
                         form.models.forEachIndexed { index, m ->
                             val selected = form.model == m
+                            val cfg = form.modelConfigs.firstOrNull { it.id == m } ?: AiModelConfig(id = m, name = m)
+                            val canEditModel = providerId != null && onEditModel != null
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .pressable(
                                         onClick = {
-                                            form = form.copy(model = m)
-                                            makeActive = true
+                                            if (canEditModel) {
+                                                onEditModel?.invoke(m)
+                                            } else {
+                                                form = form.copy(model = m)
+                                                makeActive = true
+                                            }
                                         },
                                         shape = RoundedCornerShape(14.dp),
                                         scaleDown = 0.99f,
@@ -597,23 +613,63 @@ fun SettingsProviderEditScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = m,
-                                    color = if (selected) palette.primary else palette.text,
-                                    fontSize = 14.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (selected) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cfg.displayName,
+                                        color = if (selected) palette.primary else palette.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (cfg.name.isNotBlank() && cfg.name != m) {
+                                        Spacer(Modifier.height(1.dp))
+                                        Text(
+                                            text = m,
+                                            color = palette.textFaint,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (canEditModel) {
+                                    // 点整行进入模型编辑；右侧小胶囊负责设为当前模型
+                                    Box(
+                                        modifier = Modifier
+                                            .pressable(
+                                                onClick = {
+                                                    form = form.copy(model = m)
+                                                    makeActive = true
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                scaleDown = 0.92f,
+                                            )
+                                            .background(
+                                                if (selected) palette.primary.copy(alpha = 0.12f)
+                                                else palette.text.copy(alpha = 0.05f),
+                                                RoundedCornerShape(999.dp),
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (selected) "当前" else "使用",
+                                            color = if (selected) palette.primary else palette.textSub,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                if (selected && !canEditModel) {
                                     Text(
                                         text = "当前",
                                         color = palette.primary,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(4.dp))
                                 }
                                 Box(
                                     modifier = Modifier
@@ -623,6 +679,7 @@ fun SettingsProviderEditScreen(
                                                 val remain = form.models - m
                                                 form = form.copy(
                                                     models = remain,
+                                                    modelConfigs = form.modelConfigs.filterNot { it.id == m },
                                                     model = if (form.model == m) remain.firstOrNull().orEmpty() else form.model,
                                                 )
                                             },
@@ -677,7 +734,7 @@ fun SettingsProviderEditScreen(
                             placeholder = "输入模型名，如 deepseek-chat",
                             minHeight = 46.dp,
                             shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
                         )
                         Spacer(Modifier.width(8.dp))
                         Box(
@@ -766,7 +823,7 @@ fun SettingsProviderEditScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                        .background(Color.White)
+                        .background(palette.surface)
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(bottom = 18.dp),
@@ -858,7 +915,7 @@ fun SettingsProviderEditScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White.copy(alpha = 0.72f))
+                            .background(palette.surface.copy(alpha = 0.72f))
                             .border(1.dp, palette.hairline, RoundedCornerShape(20.dp))
                             .heightIn(min = 330.dp)
                             .padding(horizontal = 8.dp, vertical = 8.dp),

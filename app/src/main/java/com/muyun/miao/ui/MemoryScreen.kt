@@ -234,7 +234,7 @@ private fun MemoryField(
             singleLine = minHeight <= 48.dp,
             minHeight = minHeight,
             shape = RoundedCornerShape(18.dp),
-            containerColor = Color.White.copy(alpha = 0.72f),
+            containerColor = palette.surface.copy(alpha = 0.72f),
             textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
         )
     }

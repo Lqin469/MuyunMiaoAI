@@ -29,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -82,7 +84,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -91,8 +95,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.EmptyHint
@@ -121,9 +125,12 @@ import com.muyun.miao.ui.settings.SettingsAppearanceScreen
 import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
 import com.muyun.miao.ui.settings.SettingsGenerationScreen
+import com.muyun.miao.ui.settings.SettingsModelEditScreen
+import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
+import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.YearMonth
@@ -149,7 +156,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MiaoViewModel = viewModel()
             val state by vm.ui.collectAsState()
-            MiaoTheme(themeId = state.themeId) {
+            MiaoTheme(themeId = state.themeId, themeMode = state.themeMode, customColor = state.customThemeColor) {
+                ApplySystemBars()
                 if (state.loaded) {
                     MiaoRoot(vm, state)
                 } else {
@@ -169,6 +177,21 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** 深色模式同步状态栏/导航栏图标明暗（Compose 里的系统栏样式跟随主题实时切换）。 */
+@Composable
+private fun ApplySystemBars() {
+    val view = LocalView.current
+    val dark = MiaoColors.current.isDark
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
+    }
+}
+
 private fun Screen.isTop(): Boolean = this is Screen.Home || this is Screen.Chat
 
 private fun Screen.depth(): Int = when (this) {
@@ -176,7 +199,8 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Notes, Screen.Todos, Screen.Settings -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
-    Screen.SettingsGeneration, is Screen.SettingsProvider -> 3
+    Screen.SettingsGeneration, is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
+    is Screen.SettingsModelEdit -> 4
     is Screen.Editor -> 2
 }
 
@@ -193,6 +217,8 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAi -> "settings_ai"
     Screen.SettingsGeneration -> "settings_ai"
     is Screen.SettingsProvider -> "settings_ai"
+    is Screen.SettingsProviderDetail -> "settings_ai"
+    is Screen.SettingsModelEdit -> "settings_ai"
     Screen.SettingsUsage -> "settings_usage"
     Screen.SettingsData -> "settings_data"
     Screen.SettingsAbout -> "settings_about"
@@ -293,6 +319,11 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         }
                     },
                     onAiConfig = { push(Screen.SettingsAi) },
+                    onToggleEngine = {
+                        vm.setEngineMode(
+                            if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
+                        )
+                    },
                 )
             }
             Box(
@@ -371,7 +402,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             vm = vm,
                             onBack = { back() },
                             onAddProvider = { push(Screen.SettingsProvider(null)) },
-                            onEditProvider = { id -> push(Screen.SettingsProvider(id)) },
+                            onOpenProvider = { id -> push(Screen.SettingsProviderDetail(id)) },
                             onOpenGeneration = { push(Screen.SettingsGeneration) },
                         )
                         Screen.SettingsGeneration -> SettingsGenerationScreen(state, vm, onBack = { back() })
@@ -379,6 +410,24 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             state = state,
                             vm = vm,
                             providerId = screen.providerId,
+                            onBack = { back() },
+                            onEditModel = { modelId ->
+                                screen.providerId?.let { pid -> push(Screen.SettingsModelEdit(pid, modelId)) }
+                            },
+                        )
+                        is Screen.SettingsProviderDetail -> SettingsProviderDetailScreen(
+                            state = state,
+                            vm = vm,
+                            providerId = screen.providerId,
+                            onBack = { back() },
+                            onEdit = { push(Screen.SettingsProvider(screen.providerId)) },
+                            onEditModel = { modelId -> push(Screen.SettingsModelEdit(screen.providerId, modelId)) },
+                        )
+                        is Screen.SettingsModelEdit -> SettingsModelEditScreen(
+                            state = state,
+                            vm = vm,
+                            providerId = screen.providerId,
+                            modelId = screen.modelId,
                             onBack = { back() },
                         )
                         Screen.SettingsUsage -> SettingsUsageScreen(state, vm, onBack = { back() })
@@ -476,6 +525,7 @@ private fun AppTopBar(
     onSelectMode: (Screen) -> Unit,
     onPlus: () -> Unit,
     onAiConfig: () -> Unit,
+    onToggleEngine: () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         // 窄屏（< 380dp）改为两行：导航键一行、AI 状态胶囊单独一行，避免按钮挤在一起
@@ -516,7 +566,11 @@ private fun AppTopBar(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    AiStatusPill(state = state, onClick = onAiConfig)
+                    CloudLocalSwitch(
+                        engineMode = state.engineMode,
+                        onOpenConfig = onAiConfig,
+                        onLongPress = onToggleEngine,
+                    )
                 }
             }
         } else {
@@ -548,7 +602,11 @@ private fun AppTopBar(
                     size = 42.dp,
                 )
                 Spacer(Modifier.width(12.dp))
-                AiStatusPill(state = state, onClick = onAiConfig)
+                CloudLocalSwitch(
+                    engineMode = state.engineMode,
+                    onOpenConfig = onAiConfig,
+                    onLongPress = onToggleEngine,
+                )
             }
         }
     }
@@ -638,30 +696,27 @@ private fun ModeSegment(
 }
 
 /**
- * 右上角状态胶囊：点击进入 AI 参数配置页。
- * 未配置 → 「配置 AI」；配置完成先显示当前模型 3 秒，再切到余额（会话完成后自动刷新）。
+ * 右上角引擎切换胶囊：[云端 | 本地]。
+ * 点击进入 AI 设置配置界面；长按在云端 / 本地之间切换。
  */
 @Composable
-private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
+private fun CloudLocalSwitch(
+    engineMode: EngineMode,
+    onOpenConfig: () -> Unit,
+    onLongPress: () -> Unit,
+) {
     val palette = MiaoColors.current
-    val configured = state.config.isConfigured
-    var showModel by remember(state.config.model, state.configVersion, configured) {
-        mutableStateOf(configured)
-    }
-    LaunchedEffect(state.config.model, state.configVersion, configured) {
-        if (configured) {
-            showModel = true
-            delay(3000)
-            showModel = false
-        } else {
-            showModel = false
-        }
-    }
     val shape = RoundedCornerShape(999.dp)
+    val cloud = engineMode == EngineMode.CLOUD
     Row(
         modifier = Modifier
             .height(40.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .pointerInput(engineMode) {
+                detectTapGestures(
+                    onTap = { onOpenConfig() },
+                    onLongPress = { onLongPress() },
+                )
+            }
             .shadow(
                 elevation = 4.dp,
                 shape = shape,
@@ -672,36 +727,49 @@ private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
             .clip(shape)
             .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 11.dp),
+            .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val dot by animateColorAsState(
-            targetValue = if (configured) palette.success else palette.warning,
-            animationSpec = tween(MiaoMotion.SETTLE_MS),
-            label = "aiDot",
-        )
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(dot),
-        )
-        Spacer(Modifier.width(6.dp))
-        val label = when {
-            !configured -> "配置 AI"
-            showModel -> state.config.model.ifBlank { "已配置" }
-            state.balanceLoading && state.balance == null -> "余额 …"
-            state.balance != null -> "余额 ${CostEstimator.formatBalance(state.balance.amount, state.balance.currency)}"
-            else -> "余额 —"
-        }
+        CloudLocalSegment(text = "云端", selected = cloud)
+        Spacer(Modifier.width(2.dp))
+        CloudLocalSegment(text = "本地", selected = !cloud)
+    }
+}
+
+@Composable
+private fun CloudLocalSegment(text: String, selected: Boolean) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    val fg by animateColorAsState(
+        targetValue = if (selected) Color.White else palette.textSub,
+        animationSpec = tween(MiaoMotion.QUICK_MS),
+        label = "engineSegFg",
+    )
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .then(
+                if (selected) {
+                    Modifier
+                        .clip(shape)
+                        .background(
+                            if (text == "云端") palette.primaryBrush()
+                            else androidx.compose.ui.graphics.Brush.linearGradient(listOf(palette.success, palette.primary)),
+                            shape,
+                        )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = label,
-            color = palette.text,
+            text = text,
+            color = fg,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 108.dp),
         )
     }
 }
@@ -756,7 +824,7 @@ private fun DrawerPanel(
                 spotColor = palette.primary.copy(alpha = 0.20f),
             )
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.97f))
+            .background(palette.surface.copy(alpha = 0.97f))
             .border(1.dp, palette.hairline, shape)
             .statusBarsPadding()
             .navigationBarsPadding(),
@@ -812,7 +880,7 @@ private fun DrawerPanel(
                     modifier = Modifier
                         .size(38.dp)
                         .pressable(onClick = { moreOpen = !moreOpen }, shape = CircleShape, scaleDown = 0.9f)
-                        .background(Color.White.copy(alpha = 0.82f), CircleShape)
+                        .background(palette.surface.copy(alpha = 0.82f), CircleShape)
                         .border(1.dp, palette.hairline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -868,7 +936,7 @@ private fun DrawerPanel(
                 singleLine = true,
                 minHeight = 44.dp,
                 shape = RoundedCornerShape(999.dp),
-                containerColor = Color.White.copy(alpha = 0.76f),
+                containerColor = palette.surface.copy(alpha = 0.76f),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
                 leading = {
                     Icon(
@@ -912,19 +980,19 @@ private fun DrawerPanel(
                     onClick = { onNavigate(Screen.Notes) },
                 )
                 SoftChip(
-                    text = "待办",
-                    icon = Icons.Rounded.CheckCircle,
-                    bg = palette.primary.copy(alpha = 0.11f),
-                    fg = palette.primary,
-                    onClick = { onNavigate(Screen.Todos) },
-                )
-                SoftChip(
                     text = "记忆库",
                     icon = Icons.Rounded.Favorite,
                     bg = if (state.memoryEnabled) Color(0xFF7C5CE6).copy(alpha = 0.13f)
                     else palette.text.copy(alpha = 0.06f),
                     fg = if (state.memoryEnabled) Color(0xFF6D4FD8) else palette.textSub,
                     onClick = onOpenMemory,
+                )
+                SoftChip(
+                    text = "待办",
+                    icon = Icons.Rounded.CheckCircle,
+                    bg = palette.primary.copy(alpha = 0.11f),
+                    fg = palette.primary,
+                    onClick = { onNavigate(Screen.Todos) },
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -1043,7 +1111,7 @@ private fun DrawerPanel(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
                 elevation = 6.dp,
-                color = Color.White.copy(alpha = 0.95f),
+                color = palette.surface.copy(alpha = 0.95f),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 // 更多功能（折叠）

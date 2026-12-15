@@ -39,7 +39,12 @@ fun SettingsScreen(
     onOpen: (Screen) -> Unit,
 ) {
     val palette = MiaoColors.current
-    val themeName = MiaoPalettes.byId(state.themeId).name
+    val themeName = if (state.themeId == "custom") "自定义" else MiaoPalettes.byId(state.themeId).name
+    val themeModeLabel = when (state.themeMode) {
+        "dark" -> "深色"
+        "system" -> "跟随系统"
+        else -> "浅色"
+    }
     val memoryStatus = if (state.memoryEnabled) "已开启" else "已关闭"
     val reasoningStatus = if (state.showReasoning) "显示思考过程" else "隐藏思考过程"
     val activeProvider = state.activeProvider
@@ -64,7 +69,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Star,
                 title = "外观主题",
-                subtitle = "当前：$themeName · 晨雾 / 松绿 / 琥珀 / 莓红",
+                subtitle = "当前：$themeName · $themeModeLabel · 明暗/配色/自定义主色",
                 onClick = { onOpen(Screen.SettingsAppearance) },
             )
             SettingsEntryCard(

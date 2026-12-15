@@ -56,7 +56,7 @@ fun SettingsAiScreen(
     vm: MiaoViewModel,
     onBack: () -> Unit,
     onAddProvider: () -> Unit,
-    onEditProvider: (Long) -> Unit,
+    onOpenProvider: (Long) -> Unit,
     onOpenGeneration: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -163,7 +163,7 @@ fun SettingsAiScreen(
                         ProviderCard(
                             provider = provider,
                             isActive = active?.id == provider.id,
-                            onClick = { onEditProvider(provider.id) },
+                            onClick = { onOpenProvider(provider.id) },
                         )
                     }
                 }
@@ -197,7 +197,7 @@ private fun ProviderCard(
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.98f),
         shape = shape,
         elevation = 4.dp,
-        color = if (isActive) palette.primary.copy(alpha = 0.04f) else palette.glass,
+        color = palette.glass,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

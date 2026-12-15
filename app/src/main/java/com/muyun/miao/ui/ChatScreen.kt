@@ -28,16 +28,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -124,7 +129,8 @@ fun ChatScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .imePadding(),
+            // 同时为底部导航栏与输入法留白；再额外上移输入区，避免贴底
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
     ) {
         if (state.messages.isEmpty()) {
             WelcomePane(
@@ -147,39 +153,12 @@ fun ChatScreen(
             }
         }
 
-        // 本轮对话费用提示（红色小字；点击或新会话后消失）
-        val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId }
-        AnimatedVisibility(
-            visible = turnCost != null,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 2 },
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
-        ) {
-            if (turnCost != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .pressable(onClick = { vm.dismissTurnCost() }, shape = RoundedCornerShape(8.dp), scaleDown = 0.99f)
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "本轮对话消耗 ${CostEstimator.formatCost(turnCost.cost, turnCost.currency)}",
-                        color = palette.danger,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "· 输入 ${turnCost.inputTokens} / 输出 ${turnCost.outputTokens} tokens · 点击关闭",
-                        color = palette.danger.copy(alpha = 0.72f),
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        // 余额 + 小鲸娘（缩小到输入框右上方）+ 本轮余额消耗红字
+        WhaleBalanceBar(
+            state = state,
+            onDismissCost = { vm.dismissTurnCost() },
+            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 6.dp),
+        )
 
         // 底部输入区（dsh-Go 风格玻璃胶囊）
         val expanded = focused || input.contains('\n') || input.length > 22 || menuOpen
@@ -211,7 +190,7 @@ fun ChatScreen(
             onMemoryToggle = { vm.setMemoryEnabled(!state.memoryEnabled) },
             onMicClick = { vm.notify("语音输入将在后续版本支持") },
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -276,7 +255,7 @@ private fun WelcomePane(
                             spotColor = palette.primary.copy(alpha = 0.08f),
                         )
                         .clip(shape)
-                        .background(Color.White.copy(alpha = 0.94f))
+                        .background(palette.surface.copy(alpha = 0.94f))
                         .border(1.dp, palette.hairline, shape)
                         .padding(horizontal = 16.dp, vertical = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -532,7 +511,7 @@ private fun Composer(
                     spotColor = palette.primary.copy(alpha = 0.14f),
                 )
                 .clip(shape)
-                .background(Color.White.copy(alpha = 0.92f))
+                .background(palette.surface.copy(alpha = 0.92f))
                 .border(1.dp, palette.hairline, shape)
                 .padding(6.dp),
         ) {

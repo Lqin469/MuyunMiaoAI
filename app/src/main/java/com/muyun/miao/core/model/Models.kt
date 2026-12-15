@@ -76,6 +76,30 @@ data class AiConfig(
 }
 
 /**
+ * 单个模型的配置（参考 dsh-Go 模型编辑页：名称、上下文/输出上限、输入类型、思考档位）。
+ * id 为模型调用的真实 id；name 为展示名（留空回退 id）。
+ */
+data class AiModelConfig(
+    val id: String,
+    val name: String = "",
+    /** 上下文长度（tokens，0 = 未设置）。 */
+    val contextTokens: Int = 0,
+    /** 最大输出 tokens（0 = 未设置）。 */
+    val maxOutputTokens: Int = 0,
+    /** 输入类型：text / text_image（文本和图片）。 */
+    val inputTypes: String = "text",
+    /** 是否支持思考/推理。 */
+    val thinking: Boolean = false,
+    /** 可选档位（low / medium / high / xhigh / max）。 */
+    val thinkingLevels: List<String> = listOf("low", "medium", "high", "xhigh", "max"),
+    val updatedAt: Long = 0L,
+) {
+    val displayName: String get() = name.ifBlank { id }
+    val supportsImage: Boolean get() = inputTypes == "text_image"
+    val hasLimits: Boolean get() = contextTokens > 0 || maxOutputTokens > 0
+}
+
+/**
  * 一个 AI 供应商配置（参考 Aiqyll provider 实体精简）：
  * 支持多供应商并存、启用开关、已添加模型与当前选中模型、高级选项。
  */
@@ -89,6 +113,8 @@ data class AiProvider(
     val model: String = "",
     /** 该供应商已添加的模型列表（拉取或手动添加）。 */
     val models: List<String> = emptyList(),
+    /** 各模型的详细配置（名称/Token 上限/能力/思考档位）。 */
+    val modelConfigs: List<AiModelConfig> = emptyList(),
     val enabled: Boolean = true,
     val fullUrl: Boolean = false,
     val responseApi: Boolean = false,
@@ -106,6 +132,10 @@ data class AiProvider(
 ) {
     val isConfigured: Boolean
         get() = enabled && baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+
+    /** 取某个模型的配置；没有配置时返回以 id 为名的默认项。 */
+    fun modelConfig(modelId: String): AiModelConfig =
+        modelConfigs.firstOrNull { it.id == modelId } ?: AiModelConfig(id = modelId, name = modelId)
 }
 
 /** 根据使用习惯自动生成、可手动微调的用户记忆。 */

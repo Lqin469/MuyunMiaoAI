@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
@@ -30,6 +31,9 @@ data class StoredState(
     val config: AiConfig = AiConfig(),
     val providers: List<AiProvider> = emptyList(),
     val activeProviderId: Long = 0L,
+    val engineMode: String = "cloud",
+    val themeMode: String = "light",
+    val customThemeColor: Long = 0xFF4F6BEDL.toLong(),
     val temperature: Float = 0.7f,
     val maxTokens: Int = 2048,
     val customPrompt: String = "",
@@ -64,6 +68,9 @@ class MiaoStore(private val context: Context) {
         val AI_TEMPERATURE = doublePreferencesKey("ai_temperature")
         val AI_MAX_TOKENS = intPreferencesKey("ai_max_tokens")
         val AI_CUSTOM_PROMPT = stringPreferencesKey("ai_custom_prompt")
+        val ENGINE_MODE = stringPreferencesKey("engine_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val CUSTOM_THEME_COLOR = longPreferencesKey("custom_theme_color")
     }
 
     suspend fun load(): StoredState {
@@ -135,6 +142,9 @@ class MiaoStore(private val context: Context) {
             config = legacyConfig,
             providers = providers,
             activeProviderId = activeId,
+            engineMode = prefs[Keys.ENGINE_MODE]?.takeIf { it == "local" } ?: "cloud",
+            themeMode = prefs[Keys.THEME_MODE]?.takeIf { it in listOf("light", "dark", "system") } ?: "light",
+            customThemeColor = prefs[Keys.CUSTOM_THEME_COLOR] ?: 0xFF4F6BEDL.toLong(),
             temperature = temperature,
             maxTokens = maxTokens,
             customPrompt = customPrompt,
@@ -211,6 +221,22 @@ class MiaoStore(private val context: Context) {
         providers.forEach { p ->
             val models = JSONArray()
             p.models.forEach { models.put(it) }
+            val configs = JSONArray()
+            p.modelConfigs.forEach { c ->
+                val levels = JSONArray()
+                c.thinkingLevels.forEach { levels.put(it) }
+                configs.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("name", c.name)
+                        .put("contextTokens", c.contextTokens)
+                        .put("maxOutputTokens", c.maxOutputTokens)
+                        .put("inputTypes", c.inputTypes)
+                        .put("thinking", c.thinking)
+                        .put("thinkingLevels", levels)
+                        .put("updatedAt", c.updatedAt),
+                )
+            }
             arr.put(
                 JSONObject()
                     .put("id", p.id)
@@ -220,6 +246,7 @@ class MiaoStore(private val context: Context) {
                     .put("apiKey", p.apiKey)
                     .put("model", p.model)
                     .put("models", models)
+                    .put("modelConfigs", configs)
                     .put("enabled", p.enabled)
                     .put("fullUrl", p.fullUrl)
                     .put("responseApi", p.responseApi)
@@ -249,6 +276,18 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveTheme(themeId: String) {
         context.miaoDataStore.edit { it[Keys.THEME] = themeId }
+    }
+
+    suspend fun saveThemeMode(mode: String) {
+        context.miaoDataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    suspend fun saveCustomThemeColor(argb: Long) {
+        context.miaoDataStore.edit { it[Keys.CUSTOM_THEME_COLOR] = argb }
+    }
+
+    suspend fun saveEngineMode(mode: String) {
+        context.miaoDataStore.edit { it[Keys.ENGINE_MODE] = mode }
     }
 
     suspend fun saveMemory(enabled: Boolean) {
@@ -370,6 +409,34 @@ class MiaoStore(private val context: Context) {
                     if (v.isNotBlank()) models.add(v)
                 }
             }
+            val configs = mutableListOf<AiModelConfig>()
+            o.optJSONArray("modelConfigs")?.let { arrCfg ->
+                for (j in 0 until arrCfg.length()) {
+                    val c = arrCfg.optJSONObject(j) ?: continue
+                    val levels = mutableListOf<String>()
+                    c.optJSONArray("thinkingLevels")?.let { la ->
+                        for (k in 0 until la.length()) {
+                            val v = la.optString(k)
+                            if (v.isNotBlank()) levels.add(v)
+                        }
+                    }
+                    val cid = c.optString("id")
+                    if (cid.isNotBlank()) {
+                        configs.add(
+                            AiModelConfig(
+                                id = cid,
+                                name = c.optString("name"),
+                                contextTokens = c.optInt("contextTokens", 0),
+                                maxOutputTokens = c.optInt("maxOutputTokens", 0),
+                                inputTypes = c.optString("inputTypes", "text"),
+                                thinking = c.optBoolean("thinking", false),
+                                thinkingLevels = levels,
+                                updatedAt = c.optLong("updatedAt", 0L),
+                            ),
+                        )
+                    }
+                }
+            }
             AiProvider(
                 id = o.optLong("id"),
                 name = o.optString("name"),
@@ -378,6 +445,7 @@ class MiaoStore(private val context: Context) {
                 apiKey = o.optString("apiKey"),
                 model = o.optString("model"),
                 models = models.distinct(),
+                modelConfigs = configs,
                 enabled = o.optBoolean("enabled", true),
                 fullUrl = o.optBoolean("fullUrl", false),
                 responseApi = o.optBoolean("responseApi", false),
