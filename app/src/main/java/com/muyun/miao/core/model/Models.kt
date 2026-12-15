@@ -37,6 +37,8 @@ data class Conversation(
     val title: String = "新对话",
     val messages: List<ChatMessage> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 置顶（参考 Aiqyll 会话长按菜单：置顶后排在列表最前）。 */
+    val pinned: Boolean = false,
 )
 
 /**
@@ -178,6 +180,32 @@ data class Balance(
 enum class EngineMode(val label: String) {
     CLOUD("云端 API"),
     LOCAL("本地引擎"),
+}
+
+/**
+ * 自定义背景图配置（参考 dsh-Go 壁纸：取景缩放/位置、模糊、浅色提亮 / 深色压暗、自动保证文字清晰）。
+ * 图片导入后复制到应用私有目录，不依赖外置存储权限；on = 启用背景图。
+ */
+data class WallpaperConfig(
+    val path: String = "",
+    val enabled: Boolean = false,
+    /** 1 = 恰好铺满屏幕，最大 5（画面放大裁切）。 */
+    val zoom: Float = 1f,
+    /** -1（左/上）到 1（右/下），与 Alignment 口径一致。 */
+    val alignX: Float = 0f,
+    val alignY: Float = 0f,
+    /** 0–1 模糊程度。 */
+    val blur: Float = 0.3f,
+    /** 浅色模式下页面色覆盖（提亮）强度 0–1。 */
+    val lighten: Float = 0.2f,
+    /** 深色模式下页面色覆盖（压暗）强度 0–1。 */
+    val dim: Float = 0.2f,
+    /** 自动保证文字清晰：开启时至少保留一层页面色薄纱，保证文字对比度。 */
+    val guard: Boolean = true,
+) {
+    val hasImage: Boolean get() = path.isNotBlank()
+    val active: Boolean get() = enabled && path.isNotBlank()
+    fun toneFor(dark: Boolean): Float = if (dark) dim else lighten
 }
 
 /** 一次性 Toast 消息（id 便于同文案重复触发）。 */

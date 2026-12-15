@@ -1,6 +1,10 @@
 package com.muyun.miao
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.muyun.miao.core.ai.ChatChunk
@@ -21,14 +25,18 @@ import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.TurnCost
 import com.muyun.miao.core.model.UserMemory
+import com.muyun.miao.core.model.WallpaperConfig
 import com.muyun.miao.core.ai.CloudProvider
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Calendar
 
 /**
@@ -52,6 +60,8 @@ data class MiaoUiState(
     val themeMode: String = "light",
     val customThemeColor: Long = 0xFF4F6BEDL,
     val themeId: String = "mist",
+    /** 自定义背景图配置（参考 dsh-Go 壁纸：取景 / 模糊 / 提亮压暗 / 文字清晰保护）。 */
+    val wallpaper: WallpaperConfig = WallpaperConfig(),
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
@@ -161,6 +171,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 daysUsed = daysUsed,
                 userMemory = stored.userMemory,
                 engineMode = if (stored.engineMode == "local") EngineMode.LOCAL else EngineMode.CLOUD,
+                wallpaper = if (stored.wallpaper.path.isNotBlank() && File(stored.wallpaper.path).exists()) {
+                    stored.wallpaper
+                } else {
+                    stored.wallpaper.copy(path = "", enabled = false)
+                },
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -210,6 +225,111 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             store.saveTheme("custom")
             store.saveCustomThemeColor(argb)
         }
+    }
+
+    // ---------------- 自定义背景图（参考 dsh-Go 壁纸） ----------------
+
+    private val wallpaperDir: File
+        get() = File(getApplication<Application>().filesDir, "wallpaper")
+
+    /** 从系统图片选择器导入背景图：复制到应用私有目录（≤15MB，校验可解码），并自动启用。 */
+    fun importWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = wallpaperDir
+                    if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("无法创建背景图目录")
+                    val target = File(dir, "wallpaper_${System.currentTimeMillis()}.img")
+                    val resolver = getApplication<Application>().contentResolver
+                    resolver.openInputStream(uri)?.use { input ->
+                        target.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > 15L * 1024 * 1024) {
+                                    throw IllegalStateException("图片超过 15MB，未导入")
+                                }
+                                out.write(buf, 0, n)
+                            }
+                            if (total <= 0L) throw IllegalStateException("无法读取所选图片")
+                        }
+                    } ?: throw IllegalStateException("无法读取所选图片")
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(target.absolutePath, opts)
+                    if (opts.outWidth <= 0 || opts.outHeight <= 0) {
+                        target.delete()
+                        throw IllegalStateException("不支持的图片格式")
+                    }
+                    target
+                }
+            }
+            result.onSuccess { file ->
+                val oldPath = _ui.value.wallpaper.path
+                val next = _ui.value.wallpaper.copy(path = file.absolutePath, enabled = true)
+                _ui.update { it.copy(wallpaper = next) }
+                store.saveWallpaper(next)
+                if (oldPath.isNotBlank() && oldPath != file.absolutePath) {
+                    runCatching { File(oldPath).delete() }
+                }
+                toast("背景图已启用，可在下方调整取景与模糊")
+            }.onFailure { e ->
+                toast(e.message ?: "导入背景图失败")
+            }
+        }
+    }
+
+    private fun updateWallpaper(next: WallpaperConfig) {
+        val clamped = next.copy(
+            zoom = next.zoom.coerceIn(1f, 5f),
+            alignX = next.alignX.coerceIn(-1f, 1f),
+            alignY = next.alignY.coerceIn(-1f, 1f),
+            blur = next.blur.coerceIn(0f, 1f),
+            lighten = next.lighten.coerceIn(0f, 1f),
+            dim = next.dim.coerceIn(0f, 1f),
+        )
+        if (clamped == _ui.value.wallpaper) return
+        _ui.update { it.copy(wallpaper = clamped) }
+        viewModelScope.launch { store.saveWallpaper(clamped) }
+    }
+
+    fun setWallpaperEnabled(enabled: Boolean) {
+        if (enabled && _ui.value.wallpaper.path.isBlank()) {
+            toast("请先选择一张背景图")
+            return
+        }
+        updateWallpaper(_ui.value.wallpaper.copy(enabled = enabled))
+        toast(if (enabled) "已启用自定义背景图" else "已关闭背景图，恢复默认背景")
+    }
+
+    fun setWallpaperFrame(zoom: Float, alignX: Float, alignY: Float) {
+        val cur = _ui.value.wallpaper
+        updateWallpaper(cur.copy(zoom = zoom, alignX = alignX, alignY = alignY))
+    }
+
+    fun setWallpaperBlur(value: Float) {
+        updateWallpaper(_ui.value.wallpaper.copy(blur = value))
+    }
+
+    /** 浅色模式调「提亮」，深色模式调「压暗」。 */
+    fun setWallpaperTone(dark: Boolean, value: Float) {
+        val cur = _ui.value.wallpaper
+        updateWallpaper(if (dark) cur.copy(dim = value) else cur.copy(lighten = value))
+    }
+
+    fun setWallpaperGuard(enabled: Boolean) {
+        updateWallpaper(_ui.value.wallpaper.copy(guard = enabled))
+    }
+
+    fun removeWallpaper() {
+        val oldPath = _ui.value.wallpaper.path
+        updateWallpaper(_ui.value.wallpaper.copy(path = "", enabled = false))
+        if (oldPath.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+        }
+        toast("已移除自定义背景图")
     }
 
     fun setMemoryEnabled(enabled: Boolean) {
@@ -705,6 +825,55 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 开始新对话（若当前已是空对话则直接复用）。 */
+    /** 重命名会话（Aiqyll 会话长按菜单）。 */
+    fun renameConversation(id: Long, rawTitle: String) {
+        val title = rawTitle.trim().take(40)
+        if (title.isBlank()) {
+            toast("会话名称不能为空")
+            return
+        }
+        val st = _ui.value
+        if (st.conversations.none { it.id == id }) return
+        val updated = st.conversations.map { if (it.id == id) it.copy(title = title) else it }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast("已重命名会话")
+    }
+
+    /** 置顶 / 取消置顶会话（置顶会话排在侧边栏最前）。 */
+    fun togglePinConversation(id: Long) {
+        val st = _ui.value
+        val target = st.conversations.firstOrNull { it.id == id } ?: return
+        val updated = st.conversations.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast(if (target.pinned) "已取消置顶" else "已置顶会话")
+    }
+
+    /** 导出会话：复制 Markdown 全文到剪贴板（Aiqyll 会话导出精简实现）。 */
+    fun copyConversationText(id: Long) {
+        val conv = _ui.value.conversations.firstOrNull { it.id == id } ?: return
+        val sb = StringBuilder()
+        sb.append("# ").append(conv.title).append("\n\n")
+        conv.messages.forEach { m ->
+            val role = when (m.role) {
+                "user" -> "用户"
+                "assistant" -> "AI"
+                else -> m.role
+            }
+            sb.append("**").append(role).append("**\n").append(m.content).append("\n\n")
+        }
+        val text = sb.toString().trim()
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (cm == null) {
+            toast("复制失败：剪贴板不可用")
+            return
+        }
+        runCatching { cm.setPrimaryClip(ClipData.newPlainText("沐云杪AI 会话", text)) }
+            .onSuccess { toast("已复制会话全文") }
+            .onFailure { toast("复制失败") }
+    }
+
     fun newConversation() {
         if (_ui.value.streaming) stopGeneration()
         val st = _ui.value

@@ -1,35 +1,36 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T22:10:00+08:00",
+  "updated_at": "2026-12-15T22:55:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "7936469",
-    "dirty": false,
+    "commit": "pending",
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.7：顶栏云端/本地切换 + 余额鲸娘互动 + 抽屉三入口 + 渠道详情/模型编辑 + dsh-Go 风格外观（待实机）",
+  "phase": "v0.1.8：云端胶囊 + 大肥鱼桌宠余额气泡 + 输入框开合动效 + 自定义背景图 + 抽屉长按菜单（待实机）",
   "now": {
-    "task": "按用户 21:52 指令与 5 张截图：顶栏改云端/本地（点击配置/长按切换）；余额缩小移到输入框右上并显示每轮消耗、自绘小鲸娘互动与定时走动；输入框上移；抽屉改知识库/记忆库/待办；去供应商白条；点击模型编辑（Token/能力，参考图2/3与dsh-Go）；外观主题按dsh-Go重做",
-    "started_at": "2026-12-15T21:52:00+08:00",
+    "task": "按用户 22:30 指令与 4 张图：顶栏云端/本地改单胶囊；余额与消耗合并气泡并优化大小；桌宠换成素材大肥鱼三态；输入框点击展开动画参考 dsh-Go；添加自定义背景图参考 dsh-Go；抽屉会话长按选择菜单参考 Aiqyll；去除全部/今天/近7天/更早与分组；更多功能移入新对话左侧层叠键",
+    "started_at": "2026-12-15T22:30:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Motion.kt",
       "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Wallpaper.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAiScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderDetailScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/res/drawable-nodpi/pet_whale_happy.png",
+      "app/src/main/res/drawable-nodpi/pet_whale_idle.png",
+      "app/src/main/res/drawable-nodpi/pet_whale_lie.png",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -37,12 +38,12 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.7 / versionCode 8；compileDebugKotlin 9s、assembleDebug 9s 通过；APK 13,480,187 字节 sha256 ec1065a1…d018；归档 a沐云杪AI-v0.1.7-20261215测试版.apk；Release v0.1.7 prerelease（旧 v0.1.6 release/tag 与本地旧包清理）；未实机"
+    "note": "0.1.8 / versionCode 9；compileDebugKotlin、assembleDebug 通过；APK 14,090,097 字节 sha256 e6d17728…1c67；未实机"
   },
   "next": [
-    "实机验收 v0.1.7：顶栏云端/本地点击配置与长按切换、余额鲸娘点击互动/定时走动（观察 10–16 秒周期）、输入框上移、抽屉三入口顺序、渠道详情/测试连接、模型编辑（Token/能力/思考档位）、外观明暗/6 套配色/自定义色相条/深色全页面效果",
-    "真实 Key 验证模型拉取/测试连接/Responses API/多 Key/代理；本地引擎仍为预留占位，后续接 MNN",
-    "按实机反馈修细节；后续批次：附件多模态、语音、RAG/文件索引"
+    "实机验收 v0.1.8：顶栏单胶囊云端/本地点击配置与长按切换、余额气泡（含消耗红字两行/点击收起/桌宠三态互动与定时走动）、输入框点击展开/草稿换行保持/失焦收起、外观页自定义背景图（选图/启停/滑杆/全应用铺底与实时预览）、抽屉扁平会话列表/长按菜单/层叠键更多功能",
+    "真实 Key 验证模型拉取/测试连接/余额/Responses API/多 Key/代理；本地引擎仍为预留占位",
+    "后续批次：背景图动图/视频、取景手势缩放、附件多模态、语音、RAG/文件索引"
   ],
   "blockers": [
     {
@@ -56,7 +57,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T22:10:00+08:00"
+    "last_checked": "2026-12-15T22:55:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -65,8 +66,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "鲸娘动画为 Canvas 自绘三态（趴/走/互动），是否还需要更多动作或图片/可导入宠物包？",
-    "外观主题的壁纸/功能图标/启动页（dsh-Go 外观页其余区块）是否需要后续补齐？",
-    "图片 4 的官方/订阅账号登录页（DeepSeek/OpenAI/ChatGPT/Claude 登录）是否要做？"
+    "背景图是否需要支持 GIF/视频（dsh-Go 支持，目前仅静态图片）？",
+    "桌宠素材为静态三态切图，是否需要更多动作（眨眼/睡眠）或可导入宠物包？",
+    "会话长按菜单是否需要批量选择/导出为文件/绑定工作区等 Aiqyll 完整能力？"
   ]
 }

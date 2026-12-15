@@ -11,6 +11,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import com.muyun.miao.core.model.WallpaperConfig
 
 /**
  * 主题调色板（重新配平）。
@@ -169,6 +170,7 @@ fun MiaoTheme(
     themeId: String,
     themeMode: String = "light",
     customColor: Long = 0xFF4F6BEDL,
+    wallpaper: WallpaperConfig = WallpaperConfig(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -202,7 +204,10 @@ fun MiaoTheme(
             error = palette.danger,
         )
     }
-    CompositionLocalProvider(LocalMiaoPalette provides palette) {
+    CompositionLocalProvider(
+        LocalMiaoPalette provides palette,
+        LocalWallpaper provides wallpaper,
+    ) {
         MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
     }
 }

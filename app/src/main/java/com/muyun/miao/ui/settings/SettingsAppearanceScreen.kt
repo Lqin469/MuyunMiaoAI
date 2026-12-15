@@ -2,6 +2,8 @@
 // 仅参考交互与视觉口径，Compose 代码独立实现。
 package com.muyun.miao.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,8 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,8 +56,14 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoPalette
+import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoPalettes
+import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.WallpaperBackdrop
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.core.ui.primaryBrush
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private val modeLabels = listOf("light" to "浅色", "dark" to "深色", "system" to "跟随系统")
 
@@ -172,6 +184,329 @@ fun SettingsAppearanceScreen(
                 lineHeight = 18.sp,
             )
         }
+        Spacer(Modifier.height(20.dp))
+
+        // ---------------- 自定义背景图（参考 dsh-Go 壁纸） ----------------
+        SettingsGroupLabel("自定义背景图")
+        WallpaperSettingsCard(state = state, vm = vm, palette = palette)
+    }
+}
+
+/** 自定义背景图设置卡：实时预览 + 启停 / 选图 / 更换 / 移除 + 模糊、缩放、取景、提亮压暗、文字清晰保护。 */
+@Composable
+private fun WallpaperSettingsCard(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    palette: MiaoPalette,
+) {
+    val wp = state.wallpaper
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.importWallpaper(uri)
+    }
+    val previewShape = RoundedCornerShape(18.dp)
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        elevation = 4.dp,
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        // —— 实时预览（与全应用背景同一渲染） ——
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(168.dp)
+                .clip(previewShape)
+                .border(1.dp, palette.hairline, previewShape),
+        ) {
+            if (wp.hasImage) {
+                WallpaperBackdrop(
+                    config = wp,
+                    palette = palette,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 预览上的示例前景，帮助判断文字可读性
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.glass)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "示例 · 顶栏胶囊",
+                            color = palette.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.glass)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "示例文字：保持背景图上清晰可读",
+                            color = palette.textSub,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                if (!wp.enabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.surface.copy(alpha = 0.92f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "未启用 · 仅预览",
+                            color = palette.textSub,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = MiaoIcons.Image,
+                            contentDescription = null,
+                            tint = palette.textFaint,
+                            modifier = Modifier.size(30.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "还没有自定义背景图",
+                            color = palette.textSub,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "选一张图片铺在首页、对话和抽屉后面",
+                            color = palette.textFaint,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // —— 启停 + 选择 / 更换 / 移除 ——
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (wp.hasImage) "启用背景图" else "选择背景图",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (wp.hasImage) "已选图片 · 自动复制到应用私有目录" else "从相册选择图片（≤15MB），无需存储权限",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (wp.hasImage) {
+                Spacer(Modifier.width(8.dp))
+                MiaoSwitch(
+                    checked = wp.enabled,
+                    onCheckedChange = { vm.setWallpaperEnabled(it) },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WallpaperButton(
+                text = if (wp.hasImage) "更换图片" else "选择图片",
+                primary = true,
+                onClick = {
+                    runCatching { picker.launch("image/*") }
+                        .onFailure { vm.notify("无法打开图片选择器") }
+                },
+            )
+            if (wp.hasImage) {
+                WallpaperButton(
+                    text = "移除",
+                    primary = false,
+                    onClick = { vm.removeWallpaper() },
+                )
+            }
+        }
+
+        if (wp.hasImage) {
+            Spacer(Modifier.height(14.dp))
+            WallpaperSliderRow(
+                label = "模糊",
+                valueText = "${(wp.blur * 100).roundToInt()}%",
+                value = wp.blur,
+                range = 0f..1f,
+                onChange = { vm.setWallpaperBlur(it) },
+            )
+            WallpaperSliderRow(
+                label = "缩放",
+                valueText = String.format(Locale.US, "%.1fx", wp.zoom),
+                value = wp.zoom,
+                range = 1f..4f,
+                onChange = { vm.setWallpaperFrame(it, wp.alignX, wp.alignY) },
+            )
+            WallpaperSliderRow(
+                label = "水平取景",
+                valueText = formatAlign(wp.alignX),
+                value = wp.alignX,
+                range = -1f..1f,
+                onChange = { vm.setWallpaperFrame(wp.zoom, it, wp.alignY) },
+            )
+            WallpaperSliderRow(
+                label = "垂直取景",
+                valueText = formatAlign(wp.alignY),
+                value = wp.alignY,
+                range = -1f..1f,
+                onChange = { vm.setWallpaperFrame(wp.zoom, wp.alignX, it) },
+            )
+            WallpaperSliderRow(
+                label = if (palette.isDark) "压暗" else "提亮",
+                valueText = "${((if (palette.isDark) wp.dim else wp.lighten) * 100).roundToInt()}%",
+                value = if (palette.isDark) wp.dim else wp.lighten,
+                range = 0f..1f,
+                onChange = { vm.setWallpaperTone(palette.isDark, it) },
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "自动保证文字清晰",
+                        color = palette.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "开启后至少保留一层页面色薄纱，并加强顶底栏渐变",
+                        color = palette.textFaint,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                MiaoSwitch(
+                    checked = wp.guard,
+                    onCheckedChange = { vm.setWallpaperGuard(it) },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "参考 dsh-Go 壁纸：取景缩放与位置、模糊、浅色提亮 / 深色压暗、文字清晰保护；调整即时生效并自动保存。",
+            color = palette.textFaint,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+        )
+    }
+}
+
+private fun formatAlign(v: Float): String = when {
+    v > 0.02f -> "+${(v * 100).roundToInt()}%"
+    v < -0.02f -> "${(v * 100).roundToInt()}%"
+    else -> "居中"
+}
+
+@Composable
+private fun WallpaperButton(
+    text: String,
+    primary: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = Modifier
+            .height(38.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.95f)
+            .then(
+                if (primary) {
+                    Modifier
+                        .shadow(
+                            elevation = 4.dp,
+                            shape = shape,
+                            clip = false,
+                            ambientColor = palette.primary.copy(alpha = 0.30f),
+                            spotColor = palette.primary.copy(alpha = 0.22f),
+                        )
+                        .clip(shape)
+                        .background(palette.primaryBrush(), shape)
+                } else {
+                    Modifier
+                        .clip(shape)
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.hairline, shape)
+                },
+            )
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (primary) Color.White else palette.text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun WallpaperSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit,
+) {
+    val palette = MiaoColors.current
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                color = palette.textSub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = valueText,
+                color = palette.textFaint,
+                fontSize = 11.sp,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = palette.primary,
+                activeTrackColor = palette.primary,
+                inactiveTrackColor = palette.text.copy(alpha = 0.12f),
+            ),
+        )
     }
 }
 

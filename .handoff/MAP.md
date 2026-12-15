@@ -46,6 +46,11 @@
 | 改余额鲸娘/本轮消耗 | `ui/WhaleBalance.kt`、`ui/ChatScreen.kt` | Canvas 自绘 `drawWhaleGirl`、互动气泡、9–16s 定时走动；`WhaleBalanceBar` |
 | 改渠道详情/模型编辑 | `ui/settings/SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Models.kt` `AiModelConfig`、`MiaoViewModel.saveModelConfig` | 渠道详情点击模型进入编辑；Token 解析 `formatTokensShort/parseTokensShort` |
 | 改外观主题（明暗/配色/自定义） | `core/ui/Theme.kt`、`ui/settings/SettingsAppearanceScreen.kt`、`MiaoStore` theme_mode/custom_theme_color | 6 预设 + custom；`MiaoPalettes.resolve`；深色由 `darkOf` 派生 |
+| 改自定义背景图（配置/导入/渲染/设置卡） | `core/ui/Wallpaper.kt`、`Theme.kt` `LocalWallpaper`、`Components.kt` `MiaoBackground`、`SettingsAppearanceScreen.kt` `WallpaperSettingsCard`、`Models.kt` `WallpaperConfig`、`MiaoViewModel.importWallpaper/setWallpaper*`、`MiaoStore.saveWallpaper` | 图片存 `filesDir/wallpaper/`；窗口算法同 dsh-Go windowIn |
+| 改余额气泡/大肥鱼桌宠 | `ui/WhaleBalance.kt`、`res/drawable-nodpi/pet_whale_*.png` | 三态素材；消耗并入同一胶囊 |
+| 改聊天输入框展开动画 | `ui/ChatScreen.kt` `Composer`、`core/ui/Motion.kt` `Collapse/COLLAPSE_MS` | 单进度 `open` + 自定义 `Layout` |
+| 改会话长按菜单/重命名/置顶/复制 | `MainActivity.kt` `ConversationItem`/`ConversationActionSheet`/`RenameConversationDialog`/`DeleteConversationDialog`、`MiaoViewModel.renameConversation/togglePinConversation/copyConversationText`、`Conversation.pinned` | 长按用 `pressableLong`（`Components.kt`） |
+| 改抽屉会话排序/更多功能入口 | `MainActivity.kt` `DrawerPanel` | 扁平列表置顶优先；层叠键展开更多功能 |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
 | 改 AI 欢迎页/输入条/费用红字 | `ChatScreen.kt` `WelcomePane`/`Composer`/费用横幅 | 输入条含 ＋ 菜单与展开胶囊；费用横幅点击 `vm.dismissTurnCost` |

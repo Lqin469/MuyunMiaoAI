@@ -4,18 +4,26 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.7 顶栏云端/本地切换 + 余额鲸娘 + 抽屉三入口 + 渠道详情/模型编辑 + dsh-Go 风格外观完成
-- **正在做**：待实机验收 v0.1.7
-- **做到哪了**：顶栏右上 [云端|本地] 胶囊（点击进 AI 设置/长按切换并持久化）；余额缩小到聊天输入框右上方+本轮消耗红字，自绘小鲸娘趴余额/点击互动/每 9–16 秒爬上余额来回走动；输入框 `navigationBars∪ime`+14dp 上移；抽屉胶囊 知识库/记忆库/待办；供应商卡片统一玻璃底去白条；渠道详情页（测试连接/模型列表/删除）+ 模型编辑页（名称/Token 上限/输入类型/思考档位）+ modelConfigs 持久化；外观主题 dsh-Go 风格（浅/深/跟随系统预览、6 套配色+自定义色环、色相条/推荐色、深色全页与系统栏适配）
-- **卡在哪**：未实机；供应商/模型拉取/余额无真实测试 Key；本地引擎为预留；鲸娘为 Canvas 自绘简化三态
+- **阶段**：v0.1.8 云端胶囊 + 大肥鱼桌宠余额气泡 + 输入框开合动效 + 自定义背景图 + 抽屉长按菜单完成
+- **正在做**：待实机验收 v0.1.8
+- **做到哪了**：顶栏右上改单胶囊 `● 云端 / ● 本地`（点击配置 / 长按切换）；余额气泡 134×34dp，本轮消耗红字并入同一胶囊（46dp 两行，点击气泡收起并触发互动）；桌宠改为用户素材透明底三态（趴/站立走动/开心）——9–16s 定时沿余额上沿来回走动 5.2s、点击互动 2.3s；聊天输入框点击展开动画按 dsh-Go composer 单进度重写（280ms easeInOutCubic 驱动圆角/文本宽高/底行淡入，TextMeasurer 换行探测，整块玻璃可点聚焦）；外观主题页新增自定义背景图（系统选图复制到私有目录、启用/更换/移除、模糊/缩放/水平垂直取景/提亮压暗/文字清晰保护、实时预览、全应用铺底）；抽屉去除全部/今天/近7天/更早筛选与时间分组，扁平列表置顶优先，长按弹底部菜单（置顶/取消置顶、重命名、复制全文、删除确认），更多功能移入新对话左侧层叠键，底部仅设置
+- **卡在哪**：未实机；云端/模型拉取/余额无真实 Key 验证；本地引擎仍为预留；背景图模糊在 Android 12 以下为无效果（仅薄纱保护）
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.7：顶栏云端/本地点击配置与长按切换、余额鲸娘互动与定时走动、输入框上移、抽屉三入口顺序、渠道详情/测试连接、模型编辑、外观明暗/配色/自定义/深色全页
-2. 真实 Key 验证模型拉取/测试连接/Responses API/多 Key/代理；按反馈修细节
-3. 后续批次：附件多模态、语音、本地 MNN、RAG
+1. 实机验收 v0.1.8：顶栏单胶囊云端/本地（点击进设置、长按切换）、余额气泡与消耗合并/点击收起/桌宠三态互动与走动、输入框点击展开/草稿换行保持展开/失焦收起、外观页自定义背景图（选图/滑杆/启停/全应用铺底与预览）、抽屉扁平列表/长按菜单（置顶排序/重命名/复制/删除）/层叠键更多功能
+2. 真实 Key 验证模型拉取/测试连接/余额/Responses API/多 Key/代理；按反馈修细节
+3. 后续批次：附件多模态、语音、本地 MNN、RAG；背景图动图/视频、取景手势缩放
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-15 22:55 — 云端胶囊 + 大肥鱼桌宠 + 输入框开合 + 自定义背景图 + 抽屉长按菜单（v0.1.8 / versionCode 9）
+- `MainActivity.kt`：`CloudLocalSwitch` 改单胶囊 `● 云端/● 本地`；`ModeSwitch` 计数 `AI·N`；`DrawerPanel` 去筛选/分组、扁平列表、层叠键展开更多功能、底部只留设置；`ConversationActionSheet` + `RenameConversationDialog` + `DeleteConversationDialog`；根层接入长按菜单状态。
+- `WhaleBalance.kt` 重写：余额 134×34dp + 本轮消耗红字同胶囊（46dp，动画高度）；三态素材桌宠（lie/idle/happy PNG）定时走动与点击互动。
+- `ChatScreen.kt` `Composer`：dsh-Go 风格单进度开合 `Layout`；`Motion.kt` 加 `COLLAPSE_MS/Collapse`。
+- `Models.kt`/`MiaoStore.kt`/`MiaoViewModel.kt`：`WallpaperConfig` + `wallpaper_*` 持久化 + 导入/移除/参数方法；`Conversation.pinned` + 重命名/置顶/复制全文。
+- `core/ui/Wallpaper.kt`（新）+ `Theme.kt`/`Components.kt`：`LocalWallpaper`、`WallpaperBackdrop`（cover/zoom/align 窗口 + 模糊 + 薄纱 guard）；`SettingsAppearanceScreen.kt` 新增背景图设置卡；`MiaoIcons.kt` 新增 Pin/Copy/Image。
+- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,090,097 字节 sha256 `e6d17728…1c67`；待归档/发布时补记。**未实机**。
 
 ### 2026-12-15 22:10 — 云端/本地切换 + 余额鲸娘 + 模型编辑/渠道详情 + dsh-Go 风格外观（v0.1.7 / versionCode 8）
 - `MainActivity.kt`：`AiStatusPill` 替换为 `CloudLocalSwitch`（点击进 AI 设置、长按切换云端/本地，`pointerInput detectTapGestures`）；抽屉胶囊顺序 知识库/记忆库/待办；新增渠道详情/模型编辑路由与分支；`MiaoTheme` 传 `themeMode/customThemeColor`；`ApplySystemBars` 深色同步系统栏图标。

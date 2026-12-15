@@ -22,6 +22,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,6 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,7 +82,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,6 +145,7 @@ fun ChatScreen(
         if (state.messages.isEmpty()) {
             WelcomePane(
                 memoryEnabled = state.memoryEnabled,
+                local = state.engineMode == com.muyun.miao.core.model.EngineMode.LOCAL,
                 onSuggestion = { text -> vm.sendMessage(text) },
                 modifier = Modifier.weight(1f),
             )
@@ -157,15 +168,14 @@ fun ChatScreen(
         WhaleBalanceBar(
             state = state,
             onDismissCost = { vm.dismissTurnCost() },
-            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 6.dp),
+            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 12.dp),
         )
 
-        // 底部输入区（dsh-Go 风格玻璃胶囊）
-        val expanded = focused || input.contains('\n') || input.length > 22 || menuOpen
+        // 底部输入区（dsh-Go 风格玻璃胶囊；单一 open 进度驱动点击展开动画）
         Composer(
             state = state,
             input = input,
-            expanded = expanded,
+            focused = focused,
             menuOpen = menuOpen,
             onInputChange = { input = it },
             onFocusChange = { focused = it },
@@ -204,6 +214,7 @@ private fun usageSummary(state: MiaoUiState): String {
 @Composable
 private fun WelcomePane(
     memoryEnabled: Boolean,
+    local: Boolean,
     onSuggestion: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -280,7 +291,11 @@ private fun WelcomePane(
         }
         Spacer(Modifier.height(22.dp))
         Text(
-            text = if (memoryEnabled) "对话会参考记忆库与最近 5 条知识 · 回答由云端模型生成" else "记忆已关闭 · 回答由云端模型生成",
+            text = when {
+                local -> "本地引擎预留中 · 可在右上角长按切换回云端"
+                memoryEnabled -> "对话会参考记忆库与最近 5 条知识 · 回答由云端模型生成"
+                else -> "记忆已关闭 · 回答由云端模型生成"
+            },
             color = palette.textFaint,
             fontSize = 11.sp,
         )
@@ -453,7 +468,7 @@ private fun TypingDots() {
 private fun Composer(
     state: MiaoUiState,
     input: String,
-    expanded: Boolean,
+    focused: Boolean,
     menuOpen: Boolean,
     onInputChange: (String) -> Unit,
     onFocusChange: (Boolean) -> Unit,
@@ -469,12 +484,10 @@ private fun Composer(
     val palette = MiaoColors.current
     val streaming = state.streaming
     val hasText = input.isNotBlank()
-    val corner by animateDpAsState(
-        targetValue = if (expanded) 20.dp else 28.dp,
-        animationSpec = tween(MiaoMotion.PAGE_MS, easing = MiaoMotion.Standard),
-        label = "composerCorner",
-    )
-    val shape = RoundedCornerShape(corner)
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val focusRequester = remember { FocusRequester() }
+    val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = palette.text)
     val plusRotation by animateFloatAsState(
         targetValue = if (menuOpen) 45f else 0f,
         animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
@@ -487,10 +500,11 @@ private fun Composer(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 加号菜单（恢复：新对话 / 模型与 API 设置）
+        // 加号菜单（新对话 / 模型与 API 设置）
         AnimatedVisibility(
             visible = menuOpen,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 3 },
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
+                slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 3 },
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -499,117 +513,193 @@ private fun Composer(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(animationSpec = tween(MiaoMotion.PAGE_MS, easing = MiaoMotion.Standard))
-                .shadow(
-                    elevation = 10.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.20f),
-                    spotColor = palette.primary.copy(alpha = 0.14f),
-                )
-                .clip(shape)
-                .background(palette.surface.copy(alpha = 0.92f))
-                .border(1.dp, palette.hairline, shape)
-                .padding(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = if (expanded) Alignment.Bottom else Alignment.CenterVertically,
-            ) {
-                // ＋ 键 36dp（展开/收起快捷菜单）
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .pressable(onClick = onToggleMenu, shape = CircleShape, scaleDown = 0.9f)
-                        .background(palette.text.copy(alpha = 0.06f), CircleShape)
-                        .rotate(plusRotation),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = if (menuOpen) "关闭菜单" else "更多操作",
-                        tint = palette.textSub,
-                        modifier = Modifier.size(20.dp),
-                    )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // 收起（单行）时输入区可用宽度：总宽 − 玻璃内边距 − 前导键 − 两处间距 − 尾部键组（30+6+36）
+            val restWidthPx = with(density) {
+                (maxWidth - 12.dp - 36.dp - 8.dp - 8.dp - 72.dp).coerceAtLeast(0.dp).roundToPx()
+            }
+            // 草稿在单行宽度下是否换行：与 dsh-Go _draftWrapsOnOneRow 同思路
+            val wraps = remember(input, restWidthPx, textStyle) {
+                if (input.isEmpty() || restWidthPx <= 0) {
+                    false
+                } else {
+                    textMeasurer.measure(
+                        text = AnnotatedString(input),
+                        style = textStyle,
+                        constraints = Constraints(maxWidth = restWidthPx),
+                    ).lineCount > 1
                 }
-                Spacer(Modifier.width(6.dp))
-                // 文字输入区
-                BasicTextField(
-                    value = input,
-                    onValueChange = onInputChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 36.dp, max = 128.dp)
-                        .onFocusChanged { onFocusChange(it.isFocused) },
-                    textStyle = TextStyle(
-                        fontSize = 15.sp,
-                        lineHeight = 22.sp,
-                        color = palette.text,
-                    ),
-                    cursorBrush = SolidColor(palette.primary),
-                    maxLines = 5,
-                    decorationBox = { inner ->
+            }
+            val targetOpen = focused || input.contains('\n') || wraps
+            // 单一开合进度 open(0→1)：圆角、文本宽度/位置、高度、尾行淡入全由它驱动
+            // （参考 dsh-Go composer：一次运动，而不是几个动画各走各的）
+            val open by animateFloatAsState(
+                targetValue = if (targetOpen) 1f else 0f,
+                animationSpec = tween(durationMillis = MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Collapse),
+                label = "composerOpen",
+            )
+            val corner = 28.dp + (22.dp - 28.dp) * open
+            val shape = RoundedCornerShape(corner)
+            val footerT = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
+            val footerAlpha = 1f - (1f - footerT) * (1f - footerT) * (1f - footerT)
+            val footerLive = open > 0.5f
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 8.dp + 4.dp * open,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = palette.primary.copy(alpha = 0.20f),
+                        spotColor = palette.primary.copy(alpha = 0.14f),
+                    )
+                    .clip(shape)
+                    .background(palette.surface.copy(alpha = 0.92f))
+                    .border(1.dp, palette.hairline, shape)
+                    // 点击胶囊任意空白处都会聚焦输入框并触发展开动画（子按钮自行消费点击）
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        runCatching { focusRequester.requestFocus() }
+                    }
+                    .padding(6.dp),
+            ) {
+                Layout(
+                    content = {
+                        // 0 前导键：＋（展开/收起快捷菜单）
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 36.dp)
-                                .padding(horizontal = 4.dp, vertical = if (expanded) 8.dp else 7.dp),
+                                .size(36.dp)
+                                .pressable(onClick = onToggleMenu, shape = CircleShape, scaleDown = 0.9f)
+                                .background(palette.text.copy(alpha = 0.06f), CircleShape)
+                                .rotate(plusRotation),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            if (input.isEmpty()) {
-                                Text(
-                                    text = "给沐云杪发消息…",
-                                    color = palette.textFaint,
-                                    fontSize = 15.sp,
-                                    lineHeight = 22.sp,
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = if (menuOpen) "关闭菜单" else "更多操作",
+                                tint = palette.textSub,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        // 1 文字输入区
+                        BasicTextField(
+                            value = input,
+                            onValueChange = onInputChange,
+                            modifier = Modifier
+                                .focusRequester(focusRequester)
+                                .onFocusChanged { onFocusChange(it.isFocused) },
+                            textStyle = textStyle,
+                            cursorBrush = SolidColor(palette.primary),
+                            maxLines = 6,
+                            decorationBox = { inner ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 36.dp)
+                                        .padding(horizontal = 2.dp, vertical = 7.dp),
+                                ) {
+                                    if (input.isEmpty()) {
+                                        Text(
+                                            text = "给沐云杪发消息…",
+                                            color = palette.textFaint,
+                                            fontSize = 15.sp,
+                                            lineHeight = 22.sp,
+                                        )
+                                    }
+                                    inner()
+                                }
+                            },
+                        )
+                        // 2 展开态 footer 胶囊（记忆 / 模型 / 新对话）：后 65% 淡入，收起时先淡出
+                        Row(
+                            modifier = Modifier
+                                .graphicsLayer { alpha = footerAlpha }
+                                .then(
+                                    if (footerLive) {
+                                        Modifier
+                                    } else {
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent(
+                                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                                    ).changes.forEach { it.consume() }
+                                                }
+                                            }
+                                        }
+                                    },
                                 )
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PillChip(
+                                text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
+                                selected = state.memoryEnabled,
+                                onClick = onMemoryToggle,
+                            )
+                            PillChip(
+                                text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
+                                selected = false,
+                                onClick = onOpenSettings,
+                            )
+                            if (state.messages.isNotEmpty()) {
+                                PillChip(text = "新对话", selected = false, onClick = onClearChat)
                             }
-                            inner()
+                        }
+                        // 3 尾部：上下文用量环 + 发送 / 停止 / 麦克风
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ContextRing(state = state, onClick = onUsageClick)
+                            Spacer(Modifier.width(6.dp))
+                            SendKey(
+                                streaming = streaming,
+                                canSend = hasText,
+                                onSend = onSend,
+                                onStop = onStop,
+                                onMic = onMicClick,
+                            )
                         }
                     },
-                )
-                Spacer(Modifier.width(4.dp))
-                // 上下文用量环
-                ContextRing(state = state, onClick = onUsageClick)
-                Spacer(Modifier.width(6.dp))
-                // 发送 / 停止 / 麦克风 四态同位置
-                SendKey(
-                    streaming = streaming,
-                    canSend = hasText,
-                    onSend = onSend,
-                    onStop = onStop,
-                    onMic = onMicClick,
-                )
-            }
+                ) { measurables, constraints ->
+                    // 参考 dsh-Go _RenderComposerRows 的排布：
+                    // 收起 (+) text… (key)  →  展开 text… / (+) (footer) (key)
+                    val width = constraints.maxWidth
+                    val gap = 8.dp.roundToPx()
+                    val rowGap = 6.dp.roundToPx()
+                    val inset = 10.dp.roundToPx()
+                    val rowsGap = 2.dp.roundToPx()
+                    val maxFieldH = 132.dp.roundToPx()
 
-            // 展开态 footer 胶囊（恢复：记忆 / 模型 / 新对话）
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(MiaoMotion.QUICK_MS, delayMillis = 50)) + expandVertically(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillChip(
-                        text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
-                        selected = state.memoryEnabled,
-                        onClick = onMemoryToggle,
+                    val leading = measurables[0].measure(Constraints(maxWidth = width))
+                    val trailing = measurables[3].measure(Constraints(maxWidth = width))
+                    val footer = measurables[2].measure(
+                        Constraints(maxWidth = (width - leading.width - trailing.width - 2 * rowGap).coerceAtLeast(0)),
                     )
-                    PillChip(
-                        text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
-                        selected = false,
-                        onClick = onOpenSettings,
+                    val rest = (width - (if (leading.width > 0) leading.width + gap else 0) - gap - trailing.width)
+                        .coerceAtLeast(0)
+                    val openWidth = (width - 2 * inset).coerceAtLeast(0)
+                    val textWidth = (rest + (openWidth - rest) * open).roundToInt().coerceAtLeast(0)
+                    val field = measurables[1].measure(
+                        Constraints(minWidth = textWidth, maxWidth = textWidth, maxHeight = maxFieldH),
                     )
-                    if (state.messages.isNotEmpty()) {
-                        PillChip(text = "新对话", selected = false, onClick = onClearChat)
+                    val keys = maxOf(leading.height, trailing.height, footer.height)
+                    val closedH = maxOf(field.height, keys)
+                    val openedH = field.height + rowsGap + keys
+                    val height = (closedH + (openedH - closedH) * open).roundToInt()
+                    val totalH = height.coerceIn(constraints.minHeight, constraints.maxHeight)
+                    layout(width, totalH) {
+                        val restX = if (leading.width > 0) leading.width + gap else 0
+                        val restTop = (keys - field.height).coerceAtLeast(0)
+                        val fx = (restX + (inset - restX) * open).roundToInt()
+                        val fy = (restTop * (1f - open)).roundToInt()
+                        field.place(fx, fy)
+                        fun centred(childH: Int) = totalH - keys + (keys - childH) / 2
+                        leading.place(0, centred(leading.height))
+                        footer.place(leading.width + rowGap, centred(footer.height))
+                        trailing.place(width - trailing.width, centred(trailing.height))
                     }
                 }
             }

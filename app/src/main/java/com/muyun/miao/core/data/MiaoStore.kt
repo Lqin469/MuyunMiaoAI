@@ -16,6 +16,7 @@ import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.UserMemory
+import com.muyun.miao.core.model.WallpaperConfig
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,6 +45,7 @@ data class StoredState(
     val lastScreen: String = "chat",
     val firstUseAt: Long = 0L,
     val userMemory: UserMemory = UserMemory(),
+    val wallpaper: WallpaperConfig = WallpaperConfig(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -71,6 +73,15 @@ class MiaoStore(private val context: Context) {
         val ENGINE_MODE = stringPreferencesKey("engine_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CUSTOM_THEME_COLOR = longPreferencesKey("custom_theme_color")
+        val WALLPAPER_PATH = stringPreferencesKey("wallpaper_path")
+        val WALLPAPER_ENABLED = stringPreferencesKey("wallpaper_enabled")
+        val WALLPAPER_ZOOM = doublePreferencesKey("wallpaper_zoom")
+        val WALLPAPER_ALIGN_X = doublePreferencesKey("wallpaper_align_x")
+        val WALLPAPER_ALIGN_Y = doublePreferencesKey("wallpaper_align_y")
+        val WALLPAPER_BLUR = doublePreferencesKey("wallpaper_blur")
+        val WALLPAPER_LIGHTEN = doublePreferencesKey("wallpaper_lighten")
+        val WALLPAPER_DIM = doublePreferencesKey("wallpaper_dim")
+        val WALLPAPER_GUARD = stringPreferencesKey("wallpaper_guard")
     }
 
     suspend fun load(): StoredState {
@@ -155,6 +166,17 @@ class MiaoStore(private val context: Context) {
             lastScreen = prefs[Keys.LAST_SCREEN]?.takeIf { it.isNotBlank() } ?: "chat",
             firstUseAt = prefs[Keys.FIRST_USE] ?: 0L,
             userMemory = runCatching { decodeUserMemory(prefs[Keys.USER_MEMORY].orEmpty()) }.getOrDefault(UserMemory()),
+            wallpaper = WallpaperConfig(
+                path = prefs[Keys.WALLPAPER_PATH].orEmpty(),
+                enabled = prefs[Keys.WALLPAPER_ENABLED] == "1",
+                zoom = (prefs[Keys.WALLPAPER_ZOOM]?.toFloat() ?: 1f).coerceIn(1f, 5f),
+                alignX = (prefs[Keys.WALLPAPER_ALIGN_X]?.toFloat() ?: 0f).coerceIn(-1f, 1f),
+                alignY = (prefs[Keys.WALLPAPER_ALIGN_Y]?.toFloat() ?: 0f).coerceIn(-1f, 1f),
+                blur = (prefs[Keys.WALLPAPER_BLUR]?.toFloat() ?: 0.3f).coerceIn(0f, 1f),
+                lighten = (prefs[Keys.WALLPAPER_LIGHTEN]?.toFloat() ?: 0.2f).coerceIn(0f, 1f),
+                dim = (prefs[Keys.WALLPAPER_DIM]?.toFloat() ?: 0.2f).coerceIn(0f, 1f),
+                guard = prefs[Keys.WALLPAPER_GUARD] != "0",
+            ),
         )
     }
 
@@ -195,6 +217,7 @@ class MiaoStore(private val context: Context) {
                 .put("id", c.id)
                 .put("title", c.title)
                 .put("updatedAt", c.updatedAt)
+                .put("pinned", c.pinned)
                 .put("messages", encodeMessages(c.messages))
             arr.put(obj)
         }
@@ -310,6 +333,20 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.FIRST_USE] = timestamp }
     }
 
+    suspend fun saveWallpaper(config: WallpaperConfig) {
+        context.miaoDataStore.edit {
+            it[Keys.WALLPAPER_PATH] = config.path
+            it[Keys.WALLPAPER_ENABLED] = if (config.enabled) "1" else "0"
+            it[Keys.WALLPAPER_ZOOM] = config.zoom.toDouble()
+            it[Keys.WALLPAPER_ALIGN_X] = config.alignX.toDouble()
+            it[Keys.WALLPAPER_ALIGN_Y] = config.alignY.toDouble()
+            it[Keys.WALLPAPER_BLUR] = config.blur.toDouble()
+            it[Keys.WALLPAPER_LIGHTEN] = config.lighten.toDouble()
+            it[Keys.WALLPAPER_DIM] = config.dim.toDouble()
+            it[Keys.WALLPAPER_GUARD] = if (config.guard) "1" else "0"
+        }
+    }
+
     suspend fun saveUserMemory(memory: UserMemory) {
         val obj = JSONObject()
             .put("nickname", memory.nickname)
@@ -363,8 +400,9 @@ class MiaoStore(private val context: Context) {
                 title = o.optString("title", "新对话").ifBlank { "新对话" },
                 messages = msgs,
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                pinned = o.optBoolean("pinned", false),
             )
-        }.sortedByDescending { it.updatedAt }
+        }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
     }
 
     private fun decodeNotes(json: String): List<Note> {

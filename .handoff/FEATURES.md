@@ -52,6 +52,14 @@
 | 模型编辑页（名称/上下文/最大输出/输入类型/思考档位） | ui, vm, data | done | `SettingsModelEditScreen.kt`、`AiModelConfig`、`MiaoViewModel.saveModelConfig`、`MiaoStore` modelConfigs | v0.1.7（未实机） |
 | 供应商编辑页模型行点击编辑 + 使用/当前切换 | ui | done | `SettingsProviderEditScreen.kt` | v0.1.7（未实机） |
 | dsh-Go 风格外观主题（浅/深/跟随系统、6 配色+自定义色环、色相条/推荐色、深色全页） | core/ui, ui, data | done | `Theme.kt`、`SettingsAppearanceScreen.kt`、`MiaoStore` theme_mode/custom_theme_color、`ApplySystemBars` | v0.1.7（未实机） |
+| 顶栏单胶囊 `● 云端/● 本地`（点击配置/长按切换；AI·N 计数） | app | done | `MainActivity.kt` `CloudLocalSwitch`/`ModeSwitch` | v0.1.8（未实机） |
+| 余额气泡放大 + 本轮消耗合并同胶囊（红字两行/点击收起） | ui | done | `WhaleBalance.kt` | v0.1.8（未实机） |
+| 大肥鱼桌宠三态素材（趴/定时来回走动/点击开心互动） | ui | done | `WhaleBalance.kt`、`res/drawable-nodpi/pet_whale_{happy,idle,lie}.png` | v0.1.8（未实机） |
+| 聊天输入框点击展开动画（单进度 280ms / 圆角宽高底行淡入 / 换行探测） | ui | done | `ChatScreen.kt` `Composer`、`Motion.kt` | v0.1.8（未实机） |
+| 自定义背景图（选图/启停/更换/移除；模糊/缩放/取景/提亮压暗/文字清晰；全应用铺底+预览） | core/ui, ui, vm, data | done | `Wallpaper.kt`、`Theme.kt`、`Components.kt`、`SettingsAppearanceScreen.kt`、`WallpaperConfig`、`MiaoStore`/`MiaoViewModel` | v0.1.8（未实机） |
+| 抽屉去筛选/时间分组，扁平会话列表（置顶优先） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.8（未实机） |
+| 会话长按选择菜单（置顶/重命名/复制全文/删除确认） | app, vm, data | done | `MainActivity.kt`、`Conversation.pinned`、`MiaoViewModel`、`MiaoStore` | v0.1.8（未实机） |
+| 更多功能移入新对话左侧层叠键（底部仅设置） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.8（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -72,7 +80,7 @@
 
 ## 完成度
 
-- 总计 63 项：done 57 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 71 项：done 65 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

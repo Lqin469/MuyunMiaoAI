@@ -69,7 +69,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Star,
                 title = "外观主题",
-                subtitle = "当前：$themeName · $themeModeLabel · 明暗/配色/自定义主色",
+                subtitle = "当前：$themeName · $themeModeLabel · 明暗/配色/自定义主色/自定义背景图",
                 onClick = { onOpen(Screen.SettingsAppearance) },
             )
             SettingsEntryCard(
@@ -113,7 +113,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Info,
                 title = "关于沐云杪AI",
-                subtitle = "版本 0.1.4 · 开源许可与来源说明",
+                subtitle = "版本 0.1.8 · 开源许可与来源说明",
                 onClick = { onOpen(Screen.SettingsAbout) },
             )
         }

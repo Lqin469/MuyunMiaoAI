@@ -188,6 +188,113 @@ object MiaoIcons {
         }.build()
     }
 
+    /** 图钉（会话置顶）。 */
+    val Pin: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoPin",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16f, 9f)
+                verticalLineTo(4f)
+                horizontalLineTo(17f)
+                curveTo(17.55f, 4f, 18f, 3.55f, 18f, 3f)
+                verticalLineTo(2f)
+                curveTo(18f, 1.45f, 17.55f, 1f, 17f, 1f)
+                horizontalLineTo(7f)
+                curveTo(6.45f, 1f, 6f, 1.45f, 6f, 2f)
+                verticalLineTo(3f)
+                curveTo(6f, 3.55f, 6.45f, 4f, 7f, 4f)
+                horizontalLineTo(8f)
+                verticalLineTo(9f)
+                curveTo(8f, 10.66f, 6.66f, 12f, 5f, 12f)
+                verticalLineTo(14f)
+                horizontalLineTo(10.97f)
+                verticalLineTo(21f)
+                lineTo(11.97f, 22f)
+                lineTo(12.97f, 21f)
+                verticalLineTo(14f)
+                horizontalLineTo(19f)
+                verticalLineTo(12f)
+                curveTo(17.34f, 12f, 16f, 10.66f, 16f, 9f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 复制全文（两张叠放纸页）。 */
+    val Copy: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoCopy",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16f, 1f)
+                horizontalLineTo(4f)
+                curveTo(2.9f, 1f, 2f, 1.9f, 2f, 3f)
+                verticalLineTo(17f)
+                horizontalLineTo(4f)
+                verticalLineTo(3f)
+                horizontalLineTo(16f)
+                verticalLineTo(1f)
+                close()
+                moveTo(19f, 5f)
+                horizontalLineTo(8f)
+                curveTo(6.9f, 5f, 6f, 5.9f, 6f, 7f)
+                verticalLineTo(21f)
+                curveTo(6f, 22.1f, 6.9f, 23f, 8f, 23f)
+                horizontalLineTo(19f)
+                curveTo(20.1f, 23f, 21f, 22.1f, 21f, 21f)
+                verticalLineTo(7f)
+                curveTo(21f, 5.9f, 20.1f, 5f, 19f, 5f)
+                close()
+                moveTo(19f, 21f)
+                horizontalLineTo(8f)
+                verticalLineTo(7f)
+                horizontalLineTo(19f)
+                verticalLineTo(21f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 图片（自定义背景图入口 / 添加图片）。 */
+    val Image: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoImage",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(21f, 19f)
+                verticalLineTo(5f)
+                curveTo(21f, 3.9f, 20.1f, 3f, 19f, 3f)
+                horizontalLineTo(5f)
+                curveTo(3.9f, 3f, 3f, 3.9f, 3f, 5f)
+                verticalLineTo(19f)
+                curveTo(3f, 20.1f, 3.9f, 21f, 5f, 21f)
+                horizontalLineTo(19f)
+                curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f)
+                close()
+                moveTo(8.5f, 13.5f)
+                lineTo(11f, 16.51f)
+                lineTo(14.5f, 12f)
+                lineTo(19f, 18f)
+                horizontalLineTo(5f)
+                lineTo(8.5f, 13.5f)
+                close()
+            }
+        }.build()
+    }
+
     /** 四宫格图标（「更多功能」行，参考图 2/5 底部卡片）。 */
     val Grid: ImageVector by lazy {
         ImageVector.Builder(

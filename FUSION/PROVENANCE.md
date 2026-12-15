@@ -41,3 +41,12 @@
 
 - 本工程整体按 **GPL-3.0** 发布（见 `LICENSE`）；与 Aiqyll（GPL-3.0）兼容。
 - 未引入 dsh-Go 代码，不触发 AGPL 网络分发义务；若未来复制其代码，须整体按 AGPL-3.0 调整。
+
+## v0.1.8 补充（2026-12-15）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 自定义背景图 | dsh-Go `state/wallpaper_state.dart`、`wallpaper/custom_wallpaper.dart`、`wallpaper/wallpaper_look.dart` | 仅参考字段与取景窗口（cover/zoom/alignX/alignY）、模糊/提亮压暗/文字清晰保护的设计口径；Compose 实现 `core/ui/Wallpaper.kt` 独立编写，未复制 Dart 代码 |
+| 输入框点击展开动效 | dsh-Go `ui/chat/composer.dart`、`ui/theme/motion.dart` | 仅参考单进度驱动与 280ms easeInOutCubic 数值/排布逻辑；`ui/ChatScreen.kt` 用 Compose `Layout` + `TextMeasurer` 独立重写 |
+| 会话长按选择菜单 | Aiqyll `ChatDrawer.kt` `SessionActionSheet`（GPL-3.0） | 参考菜单项与弹层交互（置顶/重命名/复制全文/删除确认），Compose 自写；复制全文等价其导出会话的精简实现 |
+| 大肥鱼桌宠素材 | 用户提供 3 张鲸娘角色参考图 | 本地去白底/去边线/裁剪为透明底 PNG，存放 `app/src/main/res/drawable-nodpi/pet_whale_{happy,idle,lie}.png` |

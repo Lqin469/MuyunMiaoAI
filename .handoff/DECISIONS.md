@@ -146,3 +146,17 @@
   - 外观主题重写：6 预设（新增暮霞/石墨）+ 自定义色环槽、浅/深/跟随系统预览卡、色相条+推荐色；`MiaoTheme` 支持 `themeMode/customColor`，`darkOf` 派生深色并在状态栏/导航栏同步图标明暗。dsh-Go 为 AGPL-3.0，仅参考视觉与交互口径，Compose 代码独立重写未复制 Dart。
 - **代价**：鲸娘为简化三态 Canvas 绘制，无骨骼/导入宠物包；深色模式部分自绘色仍沿用主题色；本地引擎仍无法真正推理；图 4 的官方/订阅账号登录页未实现（当前 API Key 体系）。
 - **证据**：`WhaleBalance.kt`、`MainActivity.kt` `CloudLocalSwitch`/`ApplySystemBars`、`SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Theme.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十二节、Release v0.1.7
+
+## D-014 云端单胶囊 + 大肥鱼桌宠 + 输入框开合 + 自定义背景图 + 抽屉长按菜单
+
+- **状态**：accepted（用户 2026-12-15 22:30 指令 + 4 张图）
+- **背景**：顶栏 [云端|本地] 分段与参考图 1 的单胶囊不一致；余额与消耗分离且字小；桌宠需换成用户提供的鲸娘素材；输入框展开动画要参考 dsh-Go composer；需自定义背景图（参考 dsh-Go 壁纸）；抽屉会话需长按菜单（参考 Aiqyll）、去除筛选与时间分组、更多功能换入口。
+- **决定**：
+  - `CloudLocalSwitch` 改为单个白玻璃胶囊（7dp 圆点 + 云端/本地，42dp 高，点击配置/长按切换）。
+  - 余额气泡 134dp 宽，消耗红字并入同一胶囊（有消耗时 46dp 两行，高度动画）；桌宠用三张透明底 PNG 素材实现趴/走/开心三态，保持 9–16s 定时走动与点击互动。
+  - 输入框按 dsh-Go composer 的「单一 open 进度驱动一切」重写为 Compose 自定义 `Layout` + `TextMeasurer` 换行探测，280ms easeInOutCubic。
+  - 新增 `WallpaperConfig` + `Wallpaper.kt`（cover/zoom/align 源窗口裁切、可选模糊、页面色薄纱与 guard 顶底加强），图片复制到应用私有目录，设置入口放外观主题页底部；未实现动图/视频。
+  - 会话 `pinned` 持久化；长按底部菜单提供置顶/重命名/复制全文/删除确认（Aiqyll 的工作区绑定/子会话/批量选择未移植）；抽屉移除筛选与时间分组；更多功能改由头部层叠键展开，底部只留设置。
+- **代价**：背景图仅静态图，缩放/取景用滑杆而非手势；模糊在 Android 12 以下无效（仅薄纱保护）；桌宠为静态三态切图；`pin/copy` 为简化功能，不涉及工作区。
+- **替代方案**：用 Canvas 重画新桌宠 —— 与用户「参考素材图片」差距大且耗时，改切图；引入 dsh-Go 壁纸视频/GIF 渲染 —— 超出本轮，后续按需补。
+- **证据**：`MainActivity.kt`、`WhaleBalance.kt`、`ChatScreen.kt` `Composer`、`core/ui/Wallpaper.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十三节

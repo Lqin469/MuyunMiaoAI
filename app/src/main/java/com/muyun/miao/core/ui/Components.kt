@@ -5,7 +5,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,10 +90,53 @@ fun Modifier.pressable(
         )
 }
 
+/** 同时支持点击与长按的按压缩放（会话条目长按弹出选择菜单，参考 Aiqyll）。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.pressableLong(
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    shape: Shape = RoundedCornerShape(28.dp),
+    scaleDown: Float = MiaoMotion.PRESS_SCALE,
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) scaleDown else 1f,
+        animationSpec = tween(MiaoMotion.PRESS_MS, easing = MiaoMotion.Standard),
+        label = "miaoPressLong",
+    )
+    return this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clip(shape)
+        .combinedClickable(
+            interactionSource = source,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+}
+
 /** 全应用背景：主题柔和渐变 + 两团低透明度光晕，模拟晨雾空间感。 */
 @Composable
 fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
     val palette = MiaoColors.current
+    val wallpaper = LocalWallpaper.current
+    if (wallpaper.active) {
+        // 自定义背景图：图片 + 页面色薄纱铺满整个应用（首页 / 对话 / 抽屉 / 设置）
+        Box(modifier = Modifier.fillMaxSize()) {
+            WallpaperBackdrop(
+                config = wallpaper,
+                palette = palette,
+                modifier = Modifier.fillMaxSize(),
+            )
+            content()
+        }
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
