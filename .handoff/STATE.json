@@ -1,36 +1,36 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T22:55:00+08:00",
+  "updated_at": "2026-12-16T00:25:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "e76c7f4",
-    "dirty": false,
+    "commit": "pending",
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.8：云端胶囊 + 大肥鱼桌宠余额气泡 + 输入框开合动效 + 自定义背景图 + 抽屉长按菜单（待实机）",
+  "phase": "v0.1.9：顶栏调整 + 输入框修复 + 矢量桌宠 + 本地模型参数 + 技能/MCP + 设置精简（待实机）",
   "now": {
-    "task": "按用户 22:30 指令与 4 张图：顶栏云端/本地改单胶囊；余额与消耗合并气泡并优化大小；桌宠换成素材大肥鱼三态；输入框点击展开动画参考 dsh-Go；添加自定义背景图参考 dsh-Go；抽屉会话长按选择菜单参考 Aiqyll；去除全部/今天/近7天/更早与分组；更多功能移入新对话左侧层叠键",
-    "started_at": "2026-12-15T22:30:00+08:00",
+    "task": "按用户 00:05 指令：云端/本地移至右上角并去除新增会话按钮；修复输入框点击无反应；余额框宽度随文字自适应且用符号替代「余额」；Canvas 重绘大肥鱼桌宠与嘴部说话气泡；生成参数改本地模型参数；参考 Aiqyll/dsh-Go 开发 Skills 与 MCP；精简设置内容",
+    "started_at": "2026-12-16T00:05:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Motion.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Wallpaper.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/McpService.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAiScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsLocalModelScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsSkillsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsMcpScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/res/drawable-nodpi/pet_whale_happy.png",
-      "app/src/main/res/drawable-nodpi/pet_whale_idle.png",
-      "app/src/main/res/drawable-nodpi/pet_whale_lie.png",
+      "app/src/main/res/drawable-nodpi (deleted)",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -38,12 +38,12 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.8 / versionCode 9；compileDebugKotlin、assembleDebug 通过；APK 14,090,097 字节 sha256 e6d17728…1c67；未实机"
+    "note": "0.1.9 / versionCode 10；compileDebugKotlin、assembleDebug 通过；APK 13,660,411 字节 sha256 df421643…f64a；未实机"
   },
   "next": [
-    "实机验收 v0.1.8：顶栏单胶囊云端/本地点击配置与长按切换、余额气泡（含消耗红字两行/点击收起/桌宠三态互动与定时走动）、输入框点击展开/草稿换行保持/失焦收起、外观页自定义背景图（选图/启停/滑杆/全应用铺底与实时预览）、抽屉扁平会话列表/长按菜单/层叠键更多功能",
-    "真实 Key 验证模型拉取/测试连接/余额/Responses API/多 Key/代理；本地引擎仍为预留占位",
-    "后续批次：背景图动图/视频、取景手势缩放、附件多模态、语音、RAG/文件索引"
+    "实机验收 v0.1.9：顶栏布局、点击输入框聚焦/展开、自适应余额气泡（¥ 符号/消耗红字）、矢量桌宠三态与嘴部气泡、本地模型参数（选文件/滑杆/持久化）、技能列表/编辑/启停、MCP 添加/测试连接/工具列表、设置中心分组与新页面",
+    "真实 Key 与真实 MCP Streamable HTTP 服务验证：连接测试、tools/list、对话内标记工具调用与续写",
+    "后续批次：本地 MNN 接入、附件多模态、语音、RAG；MCP OAuth/stdio、技能 SKILL.md 导入"
   ],
   "blockers": [
     {
@@ -57,7 +57,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T22:55:00+08:00"
+    "last_checked": "2026-12-16T00:25:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -66,8 +66,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "背景图是否需要支持 GIF/视频（dsh-Go 支持，目前仅静态图片）？",
-    "桌宠素材为静态三态切图，是否需要更多动作（眨眼/睡眠）或可导入宠物包？",
-    "会话长按菜单是否需要批量选择/导出为文件/绑定工作区等 Aiqyll 完整能力？"
+    "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议的 function calling，是否需要升级为原生工具调用（OpenAI tools / Anthropic tool_use / Gemini functionDeclarations）？",
+    "本地模型是否需要直接接入 MNN/llama.cpp 推理（当前仅参数页面与持久化）？",
+    "技能是否需要支持从 SKILL.md / 压缩包导入与关键词命中筛选？"
   ]
 }

@@ -160,3 +160,17 @@
 - **代价**：背景图仅静态图，缩放/取景用滑杆而非手势；模糊在 Android 12 以下无效（仅薄纱保护）；桌宠为静态三态切图；`pin/copy` 为简化功能，不涉及工作区。
 - **替代方案**：用 Canvas 重画新桌宠 —— 与用户「参考素材图片」差距大且耗时，改切图；引入 dsh-Go 壁纸视频/GIF 渲染 —— 超出本轮，后续按需补。
 - **证据**：`MainActivity.kt`、`WhaleBalance.kt`、`ChatScreen.kt` `Composer`、`core/ui/Wallpaper.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十三节
+
+## D-015 顶栏修正 + 输入框修复 + 矢量桌宠 + 本地模型参数 + 技能/MCP + 设置精简
+
+- **状态**：accepted（用户 2026-12-16 00:05 指令）
+- **决定**：
+  - 顶栏改为单行：菜单 + [常规|AI·N] + 弹性空白 + 引擎胶囊（最右）；移除顶栏 ＋ 按钮。
+  - 输入框点击修复：根因是收起态 footer 胶囊以单行高度覆盖输入区并拦截/抢占触摸；改为 `open ≤ 0.005` 时 footer 只渲染 0 尺寸占位，并移除父级 clickable/focusRequester，由 `BasicTextField` 自己处理聚焦。
+  - 余额气泡改为 wrap-content（`animateContentSize`）并按实测尺寸定位桌宠；文案只显示货币符号 `¥`（`¥12.34`/`¥ …`/`¥ —`）与「本地 · 免消耗」，不显示「余额」。
+  - 桌宠改用 Compose Canvas 矢量重绘 `drawBigFishMaid`（不随包携带位图），三态 Lie/Walk/Talk；说话时嘴巴开合、主气泡带尾巴指向嘴巴、嘴周扇形冒出小气泡/爱心。
+  - 原「生成参数」入口替换为「本地模型参数」页（SAF 选模型文件、CPU/GPU、线程、上下文、最大输出、温度、Top-P），持久化 `local_model_json`；本地推理引擎仍为预留。
+  - 新增技能 Skills（参考 Aiqyll 模型与设置页；4 内置 + 自定义 CRUD/启停/恢复；启用后注入系统提示）与 MCP 服务（Streamable HTTP JSON-RPC 2.0，参考 Aiqyll McpClient/StreamableHttpTransport 重写；列表/编辑/测试/工具缓存；对话内用 `<<<MCP_CALL>>>` 标记块执行 tools/call 并自动续写最多 2 轮）。
+  - 设置中心重排为三组，精简外观/对话页说明卡。
+- **代价**：MCP 工具调用依赖模型遵循提示词标记而非原生 function calling；不支持 OAuth/stdio；技能暂不支持 SKILL.md 导入；本地模型参数仅保存不推理；矢量桌宠为程序化绘制，细节受 Canvas 简化所限。
+- **证据**：`MainActivity.kt` `AppTopBar`、`ChatScreen.kt` `Composer`/`ToolResultBubble`、`WhaleBalance.kt`、`core/ai/McpService.kt`、`SettingsLocalModelScreen.kt`、`SettingsSkillsScreen.kt`、`SettingsMcpScreen.kt`、`SettingsCenterScreen.kt`、`docs/UI设计规范.md` 第十四节

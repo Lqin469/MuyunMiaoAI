@@ -15,6 +15,10 @@ import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
+import com.muyun.miao.core.model.LocalModelConfig
+import com.muyun.miao.core.model.McpServer
+import com.muyun.miao.core.model.McpToolInfo
+import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.model.UserMemory
 import com.muyun.miao.core.model.WallpaperConfig
 import kotlinx.coroutines.flow.first
@@ -46,6 +50,9 @@ data class StoredState(
     val firstUseAt: Long = 0L,
     val userMemory: UserMemory = UserMemory(),
     val wallpaper: WallpaperConfig = WallpaperConfig(),
+    val skills: List<SkillItem> = emptyList(),
+    val mcpServers: List<McpServer> = emptyList(),
+    val localModel: LocalModelConfig = LocalModelConfig(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -82,6 +89,9 @@ class MiaoStore(private val context: Context) {
         val WALLPAPER_LIGHTEN = doublePreferencesKey("wallpaper_lighten")
         val WALLPAPER_DIM = doublePreferencesKey("wallpaper_dim")
         val WALLPAPER_GUARD = stringPreferencesKey("wallpaper_guard")
+        val SKILLS = stringPreferencesKey("skills_json")
+        val MCP_SERVERS = stringPreferencesKey("mcp_servers_json")
+        val LOCAL_MODEL = stringPreferencesKey("local_model_json")
     }
 
     suspend fun load(): StoredState {
@@ -177,6 +187,9 @@ class MiaoStore(private val context: Context) {
                 dim = (prefs[Keys.WALLPAPER_DIM]?.toFloat() ?: 0.2f).coerceIn(0f, 1f),
                 guard = prefs[Keys.WALLPAPER_GUARD] != "0",
             ),
+            skills = runCatching { decodeSkills(prefs[Keys.SKILLS].orEmpty()) }.getOrDefault(emptyList()),
+            mcpServers = runCatching { decodeMcpServers(prefs[Keys.MCP_SERVERS].orEmpty()) }.getOrDefault(emptyList()),
+            localModel = runCatching { decodeLocalModel(prefs[Keys.LOCAL_MODEL].orEmpty()) }.getOrDefault(LocalModelConfig()),
         )
     }
 
@@ -347,6 +360,62 @@ class MiaoStore(private val context: Context) {
         }
     }
 
+    suspend fun saveSkills(skills: List<SkillItem>) {
+        val arr = JSONArray()
+        skills.forEach { k ->
+            arr.put(
+                JSONObject()
+                    .put("id", k.id)
+                    .put("name", k.name)
+                    .put("description", k.description)
+                    .put("instructions", k.instructions)
+                    .put("enabled", k.enabled)
+                    .put("builtin", k.builtin)
+                    .put("updatedAt", k.updatedAt),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.SKILLS] = arr.toString() }
+    }
+
+    suspend fun saveMcpServers(servers: List<McpServer>) {
+        val arr = JSONArray()
+        servers.forEach { s ->
+            val tools = JSONArray()
+            s.tools.forEach { t ->
+                tools.put(
+                    JSONObject()
+                        .put("name", t.name)
+                        .put("description", t.description)
+                        .put("inputSchema", t.inputSchema),
+                )
+            }
+            arr.put(
+                JSONObject()
+                    .put("id", s.id)
+                    .put("name", s.name)
+                    .put("url", s.url)
+                    .put("headers", s.headers)
+                    .put("enabled", s.enabled)
+                    .put("tools", tools)
+                    .put("lastStatus", s.lastStatus)
+                    .put("updatedAt", s.updatedAt),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.MCP_SERVERS] = arr.toString() }
+    }
+
+    suspend fun saveLocalModel(config: LocalModelConfig) {
+        val obj = JSONObject()
+            .put("path", config.path)
+            .put("backend", config.backend)
+            .put("threads", config.threads)
+            .put("contextTokens", config.contextTokens)
+            .put("maxTokens", config.maxTokens)
+            .put("temperature", config.temperature.toDouble())
+            .put("topP", config.topP.toDouble())
+        context.miaoDataStore.edit { it[Keys.LOCAL_MODEL] = obj.toString() }
+    }
+
     suspend fun saveUserMemory(memory: UserMemory) {
         val obj = JSONObject()
             .put("nickname", memory.nickname)
@@ -510,6 +579,73 @@ class MiaoStore(private val context: Context) {
             temperature = o.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
             maxTokens = o.optInt("maxTokens", 2048).coerceIn(1, 200_000),
             customPrompt = o.optString("customPrompt", ""),
+        )
+    }
+
+    private fun decodeSkills(json: String): List<SkillItem> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("name")
+            if (name.isBlank()) return@mapNotNull null
+            SkillItem(
+                id = o.optLong("id"),
+                name = name,
+                description = o.optString("description"),
+                instructions = o.optString("instructions"),
+                enabled = o.optBoolean("enabled", true),
+                builtin = o.optBoolean("builtin", false),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            )
+        }
+    }
+
+    private fun decodeMcpServers(json: String): List<McpServer> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val tools = mutableListOf<McpToolInfo>()
+            o.optJSONArray("tools")?.let { ta ->
+                for (j in 0 until ta.length()) {
+                    val t = ta.optJSONObject(j) ?: continue
+                    val name = t.optString("name")
+                    if (name.isNotBlank()) {
+                        tools.add(
+                            McpToolInfo(
+                                name = name,
+                                description = t.optString("description"),
+                                inputSchema = t.optString("inputSchema"),
+                            ),
+                        )
+                    }
+                }
+            }
+            McpServer(
+                id = o.optLong("id"),
+                name = o.optString("name"),
+                url = o.optString("url"),
+                headers = o.optString("headers"),
+                enabled = o.optBoolean("enabled", true),
+                tools = tools,
+                lastStatus = o.optString("lastStatus"),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            )
+        }.sortedBy { it.updatedAt }
+    }
+
+    private fun decodeLocalModel(json: String): LocalModelConfig {
+        if (json.isBlank()) return LocalModelConfig()
+        val o = JSONObject(json)
+        return LocalModelConfig(
+            path = o.optString("path"),
+            backend = o.optString("backend", "cpu").let { if (it == "gpu") "gpu" else "cpu" },
+            threads = o.optInt("threads", 4).coerceIn(1, 16),
+            contextTokens = o.optInt("contextTokens", 2048).coerceIn(256, 131072),
+            maxTokens = o.optInt("maxTokens", 512).coerceIn(64, 32768),
+            temperature = o.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
+            topP = o.optDouble("topP", 0.9).toFloat().coerceIn(0.05f, 1f),
         )
     }
 

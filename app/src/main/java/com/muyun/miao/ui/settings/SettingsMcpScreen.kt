@@ -1,0 +1,400 @@
+// MCP 服务器管理与编辑（参考 Aiqyll 设置页的 MCP 区块与服务器编辑弹窗精简）：
+// - 列表：服务器名称、URL、连接状态、工具数、启用开关、测试连接/编辑
+// - 编辑：名称、Streamable HTTP 地址、自定义请求头（每行 Key: Value）、启用开关、保存/测试/删除
+// - 仅支持远程 Streamable HTTP（JSON-RPC 2.0）；stdio / OAuth 未移植
+package com.muyun.miao.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muyun.miao.MiaoUiState
+import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.model.McpServer
+import com.muyun.miao.core.ui.EmptyHint
+import com.muyun.miao.core.ui.GlassCard
+import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.core.ui.PrimaryButton
+import com.muyun.miao.core.ui.pressable
+
+/** MCP 服务器列表页。 */
+@Composable
+fun SettingsMcpScreen(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onEdit: (Long) -> Unit,
+) {
+    val palette = MiaoColors.current
+    val connected = state.mcpServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowLeft,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "MCP 服务", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "已连接 $connected / ${state.mcpServers.size} · Streamable HTTP",
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                )
+            }
+            GlassIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "添加 MCP 服务器",
+                onClick = onAdd,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        if (state.mcpServers.isEmpty()) {
+            EmptyHint(
+                icon = MiaoIcons.Layers,
+                title = "还没有 MCP 服务器",
+                description = "点右上角 ＋ 添加远程 MCP 服务，连接后其工具可在对话中被调用",
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                state.mcpServers.forEach { server ->
+                    McpServerCard(
+                        server = server,
+                        onOpen = { onEdit(server.id) },
+                        onToggle = { vm.toggleMcpServer(server.id, it) },
+                        onTest = { vm.testMcpServer(server.id) },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "连接后将执行 initialize → tools/list；对话中模型输出调用标记时由应用执行 tools/call。",
+            color = palette.textFaint,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun McpServerCard(
+    server: McpServer,
+    onOpen: () -> Unit,
+    onToggle: (Boolean) -> Unit,
+    onTest: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(20.dp)
+    val connected = server.lastStatus.startsWith("已连接")
+    val testing = server.lastStatus == "连接中…"
+    val failed = server.lastStatus.startsWith("连接失败")
+    val dotColor = when {
+        !server.enabled -> palette.textFaint
+        testing -> palette.warning
+        connected -> palette.success
+        failed -> palette.danger
+        else -> palette.textFaint
+    }
+    val statusText = when {
+        !server.enabled -> "已停用"
+        server.lastStatus.isBlank() -> "未连接 · 点测试连接"
+        else -> server.lastStatus
+    }
+
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onOpen, shape = shape, scaleDown = 0.98f),
+        shape = shape,
+        elevation = 4.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(palette.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Layers,
+                    contentDescription = null,
+                    tint = if (server.enabled) palette.primary else palette.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = server.name.ifBlank { "未命名服务器" },
+                    color = palette.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = server.url,
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            MiaoSwitch(checked = server.enabled, onCheckedChange = onToggle)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = statusText,
+                color = when {
+                    failed -> palette.danger
+                    connected -> palette.success
+                    else -> palette.textSub
+                },
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            PillChip(
+                text = if (testing) "连接中…" else "测试连接",
+                selected = false,
+                onClick = { if (!testing) onTest() },
+            )
+        }
+        if (server.tools.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "工具 · ${server.tools.joinToString("、") { it.name }}",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** MCP 服务器编辑页（新建 / 编辑 / 删除）。 */
+@Composable
+fun SettingsMcpEditScreen(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    serverId: Long?,
+    onBack: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val existing = serverId?.let { id -> state.mcpServers.firstOrNull { it.id == id } }
+    var name by remember(serverId) { mutableStateOf(existing?.name.orEmpty()) }
+    var url by remember(serverId) { mutableStateOf(existing?.url.orEmpty()) }
+    var headers by remember(serverId) { mutableStateOf(existing?.headers.orEmpty()) }
+    var enabled by remember(serverId) { mutableStateOf(existing?.enabled ?: true) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    SettingsPage(
+        title = if (existing == null) "添加 MCP 服务器" else "编辑 MCP 服务器",
+        subtitle = "远程 Streamable HTTP 端点（JSON-RPC 2.0）",
+        onBack = onBack,
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            Text("名称", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            MiaoInput(
+                value = name,
+                onValueChange = { if (it.length <= 32) name = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "例如：filesystem",
+                singleLine = true,
+                minHeight = 46.dp,
+                shape = RoundedCornerShape(14.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("服务地址", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            MiaoInput(
+                value = url,
+                onValueChange = { if (it.length <= 500) url = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "https://example.com/mcp",
+                singleLine = true,
+                minHeight = 46.dp,
+                shape = RoundedCornerShape(14.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("请求头（可选）", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            MiaoInput(
+                value = headers,
+                onValueChange = { headers = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "每行一条，例如 Authorization: Bearer xxx",
+                singleLine = false,
+                minHeight = 82.dp,
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            elevation = 2.dp,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("启用服务器", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("保存后自动测试连接并拉取工具清单", color = palette.textFaint, fontSize = 11.sp)
+                }
+                MiaoSwitch(checked = enabled, onCheckedChange = { enabled = it })
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        PrimaryButton(
+            text = "保存",
+            onClick = {
+                val ok = vm.saveMcpServer(
+                    McpServer(
+                        id = existing?.id ?: 0L,
+                        name = name,
+                        url = url,
+                        headers = headers,
+                        enabled = enabled,
+                        tools = existing?.tools.orEmpty(),
+                        lastStatus = existing?.lastStatus.orEmpty(),
+                    ),
+                    autoTest = enabled,
+                )
+                if (ok) onBack()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = name.isNotBlank() && url.isNotBlank(),
+        )
+        if (existing != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PillChip(
+                    text = if (existing.lastStatus == "连接中…") "连接中…" else "测试连接",
+                    selected = false,
+                    onClick = { vm.testMcpServer(existing.id) },
+                    modifier = Modifier.weight(1f),
+                )
+                PillChip(
+                    text = "删除服务器",
+                    selected = false,
+                    onClick = { confirmDelete = true },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (existing.lastStatus.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "最近状态：${existing.lastStatus}",
+                    color = if (existing.lastStatus.startsWith("连接失败")) palette.danger else palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+    }
+
+    if (confirmDelete && existing != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("删除 MCP 服务器", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "确定删除「${existing.name}」吗？其工具将不再出现在对话中。",
+                    color = palette.textSub,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteMcpServer(existing.id)
+                    confirmDelete = false
+                    onBack()
+                }) {
+                    Text("删除", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
+        )
+    }
+}

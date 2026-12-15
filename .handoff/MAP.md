@@ -51,6 +51,11 @@
 | 改聊天输入框展开动画 | `ui/ChatScreen.kt` `Composer`、`core/ui/Motion.kt` `Collapse/COLLAPSE_MS` | 单进度 `open` + 自定义 `Layout` |
 | 改会话长按菜单/重命名/置顶/复制 | `MainActivity.kt` `ConversationItem`/`ConversationActionSheet`/`RenameConversationDialog`/`DeleteConversationDialog`、`MiaoViewModel.renameConversation/togglePinConversation/copyConversationText`、`Conversation.pinned` | 长按用 `pressableLong`（`Components.kt`） |
 | 改抽屉会话排序/更多功能入口 | `MainActivity.kt` `DrawerPanel` | 扁平列表置顶优先；层叠键展开更多功能 |
+| 改技能 Skills（列表/编辑/提示注入） | `ui/settings/SettingsSkillsScreen.kt`、`Models.kt` `SkillItem`、`MiaoViewModel.saveSkill/toggleSkill/deleteSkill/restoreBuiltinSkills/buildSystemPrompt`、`MiaoStore.saveSkills` | DataStore `skills_json`；默认 4 内置 |
+| 改 MCP 服务（配置/测试/工具/对话调用） | `ui/settings/SettingsMcpScreen.kt`、`core/ai/McpService.kt`、`Models.kt` `McpServer/McpToolInfo`、`MiaoViewModel.saveMcpServer/testMcpServer/sendMessage`、`ChatScreen.kt` `ToolResultBubble` | Streamable HTTP；标记块 `<<<MCP_CALL>>>`；无 OAuth/stdio |
+| 改本地模型参数页 | `ui/settings/SettingsLocalModelScreen.kt`、`Models.kt` `LocalModelConfig`、`MiaoViewModel.setLocalModel/setLocalModelPath`、`MiaoStore.saveLocalModel` | SAF `OpenDocument`；`local_model_json`；引擎预留 |
+| 改矢量桌宠/余额气泡 | `ui/WhaleBalance.kt` `drawBigFishMaid`/puffs/bubble | 无位图资源；气泡宽度自适应；`¥` 符号 |
+| 改顶栏/聊天输入框 | `MainActivity.kt` `AppTopBar`、`ui/ChatScreen.kt` `Composer` | 单行；收起 footer 为 0 尺寸占位 |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
 | 改 AI 欢迎页/输入条/费用红字 | `ChatScreen.kt` `WelcomePane`/`Composer`/费用横幅 | 输入条含 ＋ 菜单与展开胶囊；费用横幅点击 `vm.dismissTurnCost` |

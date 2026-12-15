@@ -60,6 +60,15 @@
 | 抽屉去筛选/时间分组，扁平会话列表（置顶优先） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.8（未实机） |
 | 会话长按选择菜单（置顶/重命名/复制全文/删除确认） | app, vm, data | done | `MainActivity.kt`、`Conversation.pinned`、`MiaoViewModel`、`MiaoStore` | v0.1.8（未实机） |
 | 更多功能移入新对话左侧层叠键（底部仅设置） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.8（未实机） |
+| 顶栏引擎胶囊移到右上角并移除新增会话按钮 | app | done | `MainActivity.kt` `AppTopBar` | v0.1.9（未实机） |
+| 修复点击聊天输入框无反应（收起态 footer 0 尺寸不遮挡） | ui | done | `ChatScreen.kt` `Composer` | v0.1.9（未实机） |
+| 余额气泡宽度随文字自适应、`¥` 符号替代「余额」 | ui | done | `WhaleBalance.kt` | v0.1.9（未实机） |
+| Canvas 矢量重绘大肥鱼桌宠（趴/走/说话 + 嘴部气泡小泡泡） | ui | done | `WhaleBalance.kt` `drawBigFishMaid` | v0.1.9（未实机；位图切图已删） |
+| 本地模型参数页（模型文件/后端/线程/上下文/输出/温度/Top-P） | ui, vm, data | done | `SettingsLocalModelScreen.kt`、`LocalModelConfig`、`local_model_json` | v0.1.9（未实机；引擎预留） |
+| 技能 Skills（4 内置 + 自定义 CRUD/启停/恢复 + 系统提示注入） | ui, vm, data | done | `SettingsSkillsScreen.kt`、`SkillItem`、`skills_json`、`MiaoViewModel.buildSystemPrompt` | v0.1.9（未实机） |
+| MCP 服务管理（Streamable HTTP 测试连接/工具缓存/启停） | ui, vm, data, ai | done | `SettingsMcpScreen.kt`、`McpServer`、`McpService.kt`、`mcp_servers_json` | v0.1.9（未实机） |
+| 对话内 MCP 工具调用（标记块 → tools/call → 结果卡片 → 自动续写） | ai, vm, ui | done | `MiaoViewModel.sendMessage`、`McpService.callTool`、`ChatScreen.kt` `ToolResultBubble` | v0.1.9（未实机；未用真实服务验证） |
+| 设置中心分组重排与冗余说明精简 | ui | done | `SettingsCenterScreen.kt`、`SettingsAppearanceScreen.kt`、`SettingsConversationScreen.kt` | v0.1.9（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -80,7 +89,7 @@
 
 ## 完成度
 
-- 总计 71 项：done 65 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 79 项：done 73 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

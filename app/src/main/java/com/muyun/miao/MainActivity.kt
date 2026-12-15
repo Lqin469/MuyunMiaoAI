@@ -125,8 +125,12 @@ import com.muyun.miao.ui.settings.SettingsAiScreen
 import com.muyun.miao.ui.settings.SettingsAppearanceScreen
 import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
-import com.muyun.miao.ui.settings.SettingsGenerationScreen
+import com.muyun.miao.ui.settings.SettingsLocalModelScreen
+import com.muyun.miao.ui.settings.SettingsMcpEditScreen
+import com.muyun.miao.ui.settings.SettingsMcpScreen
 import com.muyun.miao.ui.settings.SettingsModelEditScreen
+import com.muyun.miao.ui.settings.SettingsSkillEditScreen
+import com.muyun.miao.ui.settings.SettingsSkillsScreen
 import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
@@ -200,8 +204,10 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Home, Screen.Chat -> 0
     Screen.Notes, Screen.Todos, Screen.Settings -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+    Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
-    Screen.SettingsGeneration, is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
+    is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
+    is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
     is Screen.SettingsModelEdit -> 4
     is Screen.Editor -> 2
 }
@@ -217,7 +223,11 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
-    Screen.SettingsGeneration -> "settings_ai"
+    Screen.SettingsLocalModel -> "settings_local_model"
+    Screen.SettingsSkills -> "settings_skills"
+    is Screen.SettingsSkillEdit -> "settings_skills"
+    Screen.SettingsMcp -> "settings_mcp"
+    is Screen.SettingsMcpEdit -> "settings_mcp"
     is Screen.SettingsProvider -> "settings_ai"
     is Screen.SettingsProviderDetail -> "settings_ai"
     is Screen.SettingsModelEdit -> "settings_ai"
@@ -232,6 +242,9 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_appearance" -> Screen.SettingsAppearance
     "settings_conversation" -> Screen.SettingsConversation
     "settings_ai" -> Screen.SettingsAi
+    "settings_generation", "settings_local_model" -> Screen.SettingsLocalModel
+    "settings_skills" -> Screen.SettingsSkills
+    "settings_mcp" -> Screen.SettingsMcp
     "settings_usage" -> Screen.SettingsUsage
     "settings_data" -> Screen.SettingsData
     "settings_about" -> Screen.SettingsAbout
@@ -319,13 +332,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     isAi = current is Screen.Chat,
                     onMenu = { drawerOpen = true },
                     onSelectMode = { selectTop(it) },
-                    onPlus = {
-                        if (current is Screen.Home) {
-                            push(Screen.Editor(null))
-                        } else {
-                            vm.newConversation()
-                        }
-                    },
                     onAiConfig = { push(Screen.SettingsAi) },
                     onToggleEngine = {
                         vm.setEngineMode(
@@ -411,9 +417,35 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onBack = { back() },
                             onAddProvider = { push(Screen.SettingsProvider(null)) },
                             onOpenProvider = { id -> push(Screen.SettingsProviderDetail(id)) },
-                            onOpenGeneration = { push(Screen.SettingsGeneration) },
+                            onOpenLocalModel = { push(Screen.SettingsLocalModel) },
                         )
-                        Screen.SettingsGeneration -> SettingsGenerationScreen(state, vm, onBack = { back() })
+                        Screen.SettingsLocalModel -> SettingsLocalModelScreen(state, vm, onBack = { back() })
+                        Screen.SettingsSkills -> SettingsSkillsScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onAdd = { push(Screen.SettingsSkillEdit(null)) },
+                            onEdit = { id -> push(Screen.SettingsSkillEdit(id)) },
+                        )
+                        is Screen.SettingsSkillEdit -> SettingsSkillEditScreen(
+                            state = state,
+                            vm = vm,
+                            skillId = screen.skillId,
+                            onBack = { back() },
+                        )
+                        Screen.SettingsMcp -> SettingsMcpScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onAdd = { push(Screen.SettingsMcpEdit(null)) },
+                            onEdit = { id -> push(Screen.SettingsMcpEdit(id)) },
+                        )
+                        is Screen.SettingsMcpEdit -> SettingsMcpEditScreen(
+                            state = state,
+                            vm = vm,
+                            serverId = screen.serverId,
+                            onBack = { back() },
+                        )
                         is Screen.SettingsProvider -> SettingsProviderEditScreen(
                             state = state,
                             vm = vm,
@@ -603,92 +635,35 @@ private fun AppTopBar(
     isAi: Boolean,
     onMenu: () -> Unit,
     onSelectMode: (Screen) -> Unit,
-    onPlus: () -> Unit,
     onAiConfig: () -> Unit,
     onToggleEngine: () -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // 窄屏（< 380dp）改为两行：导航键一行、AI 状态胶囊单独一行，避免按钮挤在一起
-        val narrow = maxWidth < 380.dp
-        if (narrow) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Menu,
-                        contentDescription = "打开菜单",
-                        onClick = onMenu,
-                        size = 42.dp,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    ModeSwitch(
-                        isAi = isAi,
-                        aiCount = state.messages.size,
-                        onSelect = onSelectMode,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    GlassIconButton(
-                        icon = Icons.Rounded.Add,
-                        contentDescription = if (isAi) "新对话" else "新建笔记",
-                        onClick = onPlus,
-                        size = 42.dp,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    CloudLocalSwitch(
-                        engineMode = state.engineMode,
-                        onOpenConfig = onAiConfig,
-                        onLongPress = onToggleEngine,
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassIconButton(
-                    icon = Icons.Rounded.Menu,
-                    contentDescription = "打开菜单",
-                    onClick = onMenu,
-                    size = 42.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                ModeSwitch(
-                    isAi = isAi,
-                    aiCount = state.messages.size,
-                    onSelect = onSelectMode,
-                )
-                Spacer(Modifier.width(10.dp))
-                Spacer(Modifier.weight(1f))
-                Spacer(Modifier.width(10.dp))
-                GlassIconButton(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = if (isAi) "新对话" else "新建笔记",
-                    onClick = onPlus,
-                    size = 42.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                CloudLocalSwitch(
-                    engineMode = state.engineMode,
-                    onOpenConfig = onAiConfig,
-                    onLongPress = onToggleEngine,
-                )
-            }
-        }
+    // 顶部：菜单 + [常规 | AI·N] + 弹性空白 + 云端/本地胶囊（右上角，已移除旁边的新增会话按钮）
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassIconButton(
+            icon = Icons.Rounded.Menu,
+            contentDescription = "打开菜单",
+            onClick = onMenu,
+            size = 42.dp,
+        )
+        Spacer(Modifier.width(12.dp))
+        ModeSwitch(
+            isAi = isAi,
+            aiCount = state.messages.size,
+            onSelect = onSelectMode,
+        )
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(10.dp))
+        CloudLocalSwitch(
+            engineMode = state.engineMode,
+            onOpenConfig = onAiConfig,
+            onLongPress = onToggleEngine,
+        )
     }
 }
 
@@ -1182,7 +1157,7 @@ private fun DrawerPanel(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.8 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.9 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),

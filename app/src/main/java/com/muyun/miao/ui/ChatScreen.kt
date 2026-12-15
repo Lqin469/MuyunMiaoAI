@@ -22,8 +22,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,8 +69,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -305,6 +301,10 @@ private fun WelcomePane(
 @Composable
 private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier: Modifier = Modifier) {
     val palette = MiaoColors.current
+    if (message.role == "tool") {
+        ToolResultBubble(message = message, modifier = modifier)
+        return
+    }
     val isUser = message.role == "user"
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val maxBubble = maxWidth * 0.82f
@@ -378,6 +378,56 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
                     color = palette.textFaint,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** MCP 工具执行结果（role = tool）：紧凑的系统卡片，标题行 + 结果正文。 */
+@Composable
+private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier) {
+    val palette = MiaoColors.current
+    val lines = message.content.split("\n", limit = 2)
+    val header = lines.firstOrNull().orEmpty().ifBlank { "MCP 工具结果" }
+    val body = lines.getOrNull(1).orEmpty()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(0.92f),
+            shape = RoundedCornerShape(14.dp),
+            elevation = 2.dp,
+            color = palette.surface.copy(alpha = 0.72f),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(palette.primary.copy(alpha = 0.75f)),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = header,
+                    color = palette.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (body.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = body.trim(),
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 12,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -486,7 +536,6 @@ private fun Composer(
     val hasText = input.isNotBlank()
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val focusRequester = remember { FocusRequester() }
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = palette.text)
     val plusRotation by animateFloatAsState(
         targetValue = if (menuOpen) 45f else 0f,
@@ -542,7 +591,6 @@ private fun Composer(
             val shape = RoundedCornerShape(corner)
             val footerT = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
             val footerAlpha = 1f - (1f - footerT) * (1f - footerT) * (1f - footerT)
-            val footerLive = open > 0.5f
 
             Box(
                 modifier = Modifier
@@ -557,13 +605,6 @@ private fun Composer(
                     .clip(shape)
                     .background(palette.surface.copy(alpha = 0.92f))
                     .border(1.dp, palette.hairline, shape)
-                    // 点击胶囊任意空白处都会聚焦输入框并触发展开动画（子按钮自行消费点击）
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {
-                        runCatching { focusRequester.requestFocus() }
-                    }
                     .padding(6.dp),
             ) {
                 Layout(
@@ -588,9 +629,7 @@ private fun Composer(
                         BasicTextField(
                             value = input,
                             onValueChange = onInputChange,
-                            modifier = Modifier
-                                .focusRequester(focusRequester)
-                                .onFocusChanged { onFocusChange(it.isFocused) },
+                            modifier = Modifier.onFocusChanged { onFocusChange(it.isFocused) },
                             textStyle = textStyle,
                             cursorBrush = SolidColor(palette.primary),
                             maxLines = 6,
@@ -613,42 +652,32 @@ private fun Composer(
                                 }
                             },
                         )
-                        // 2 展开态 footer 胶囊（记忆 / 模型 / 新对话）：后 65% 淡入，收起时先淡出
-                        Row(
-                            modifier = Modifier
-                                .graphicsLayer { alpha = footerAlpha }
-                                .then(
-                                    if (footerLive) {
-                                        Modifier
-                                    } else {
-                                        Modifier.pointerInput(Unit) {
-                                            awaitPointerEventScope {
-                                                while (true) {
-                                                    awaitPointerEvent(
-                                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
-                                                    ).changes.forEach { it.consume() }
-                                                }
-                                            }
-                                        }
-                                    },
+                        // 2 展开态 footer 胶囊（记忆 / 模型 / 新对话）：后 65% 淡入
+                        // 收起时必须是 0 尺寸占位：否则透明的胶囊会覆盖在输入框上方挡住点击/焦点（曾导致点击无反应）
+                        if (open > 0.005f) {
+                            Row(
+                                modifier = Modifier
+                                    .graphicsLayer { alpha = footerAlpha }
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PillChip(
+                                    text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
+                                    selected = state.memoryEnabled,
+                                    onClick = onMemoryToggle,
                                 )
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            PillChip(
-                                text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
-                                selected = state.memoryEnabled,
-                                onClick = onMemoryToggle,
-                            )
-                            PillChip(
-                                text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
-                                selected = false,
-                                onClick = onOpenSettings,
-                            )
-                            if (state.messages.isNotEmpty()) {
-                                PillChip(text = "新对话", selected = false, onClick = onClearChat)
+                                PillChip(
+                                    text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
+                                    selected = false,
+                                    onClick = onOpenSettings,
+                                )
+                                if (state.messages.isNotEmpty()) {
+                                    PillChip(text = "新对话", selected = false, onClick = onClearChat)
+                                }
                             }
+                        } else {
+                            Spacer(Modifier.size(0.dp))
                         }
                         // 3 尾部：上下文用量环 + 发送 / 停止 / 麦克风
                         Row(verticalAlignment = Alignment.CenterVertically) {

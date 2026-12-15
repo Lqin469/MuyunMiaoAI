@@ -4,18 +4,27 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.8 云端胶囊 + 大肥鱼桌宠余额气泡 + 输入框开合动效 + 自定义背景图 + 抽屉长按菜单完成
-- **正在做**：待实机验收 v0.1.8
-- **做到哪了**：顶栏右上改单胶囊 `● 云端 / ● 本地`（点击配置 / 长按切换）；余额气泡 134×34dp，本轮消耗红字并入同一胶囊（46dp 两行，点击气泡收起并触发互动）；桌宠改为用户素材透明底三态（趴/站立走动/开心）——9–16s 定时沿余额上沿来回走动 5.2s、点击互动 2.3s；聊天输入框点击展开动画按 dsh-Go composer 单进度重写（280ms easeInOutCubic 驱动圆角/文本宽高/底行淡入，TextMeasurer 换行探测，整块玻璃可点聚焦）；外观主题页新增自定义背景图（系统选图复制到私有目录、启用/更换/移除、模糊/缩放/水平垂直取景/提亮压暗/文字清晰保护、实时预览、全应用铺底）；抽屉去除全部/今天/近7天/更早筛选与时间分组，扁平列表置顶优先，长按弹底部菜单（置顶/取消置顶、重命名、复制全文、删除确认），更多功能移入新对话左侧层叠键，底部仅设置
-- **卡在哪**：未实机；云端/模型拉取/余额无真实 Key 验证；本地引擎仍为预留；背景图模糊在 Android 12 以下为无效果（仅薄纱保护）
+- **阶段**：v0.1.9 顶栏调整 + 输入框点击修复 + 矢量大肥鱼桌宠 + 本地模型参数 + 技能/MCP + 设置精简完成
+- **正在做**：待实机验收 v0.1.9
+- **做到哪了**：顶栏右上单胶囊引擎切换为最右控件，移除新增会话按钮；修复输入框点击无反应（收起态 footer 胶囊 0 尺寸占位不再遮挡输入区，移除父级 clickable）；余额气泡宽度随文字自适应并只用 `¥` 符号（不显示「余额」），消耗红字仍并入；桌宠改为 Canvas 矢量重绘的鲸娘女仆三态（趴/走/说话），点击说话时嘴巴开合、主气泡带尾巴指向嘴巴、嘴周冒出小气泡与爱心，位图切图已删除；AI 设置入口「生成参数」改「本地模型参数」（模型文件/后端/线程/上下文/最大输出/温度/Top-P 持久化）；新增技能 Skills（4 内置 + 自定义 CRUD/启停/恢复 + 提示词注入）与 MCP 服务（Streamable HTTP 管理/测试连接/工具清单/对话内标记调用与自动续写）；设置中心/外观/对话页精简
+- **卡在哪**：未实机；技能/MCP/工具调用无真实服务与 Key 验证；本地引擎仍为预留占位
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.8：顶栏单胶囊云端/本地（点击进设置、长按切换）、余额气泡与消耗合并/点击收起/桌宠三态互动与走动、输入框点击展开/草稿换行保持展开/失焦收起、外观页自定义背景图（选图/滑杆/启停/全应用铺底与预览）、抽屉扁平列表/长按菜单（置顶排序/重命名/复制/删除）/层叠键更多功能
-2. 真实 Key 验证模型拉取/测试连接/余额/Responses API/多 Key/代理；按反馈修细节
-3. 后续批次：附件多模态、语音、本地 MNN、RAG；背景图动图/视频、取景手势缩放
+1. 实机验收 v0.1.9：顶栏布局与引擎胶囊位置、点击输入框聚焦与展开动画、余额气泡随数值长度变化/无「余额」字样/消耗红字、矢量桌宠三态与嘴部说话气泡、本地模型参数选择文件与滑杆、技能新建/编辑/启停与提示注入、MCP 添加/测试连接/工具调用、设置中心新版分组与精简
+2. 真实 Key + 真实 MCP 服务验证模型拉取/测试连接/余额/工具调用（当前工具调用用 ReAct 标记块，非 provider function calling）
+3. 后续批次：本地 MNN 接入、附件多模态、语音、RAG；MCP OAuth/stdio、技能目录导入、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 00:25 — 顶栏/输入框/矢量桌宠 + 本地模型参数 + 技能与 MCP + 设置精简（v0.1.9 / versionCode 10）
+- `MainActivity.kt`：`AppTopBar` 单行化去掉 ＋；新增本地模型/技能/MCP 路由与分支（兼容旧 `settings_generation` 恢复）。
+- `ChatScreen.kt`：Composer 收起态 footer 改 0 尺寸占位修复点击无反应，移除父级 clickable/FocusRequester；新增 `ToolResultBubble`。
+- `WhaleBalance.kt`：重写为 Canvas 矢量桌宠 `drawBigFishMaid`（Lie/Walk/Talk）+ 自适应宽度余额气泡（`¥` 符号）+ 嘴部气泡/小泡泡；删除 3 张 PNG。
+- `Models.kt`/`MiaoStore.kt`/`MiaoViewModel.kt`：`SkillItem`/`McpServer`/`McpToolInfo`/`LocalModelConfig` + DataStore + 内置技能/CRUD/MCP 测试/本地模型保存/提示注入/MCP 工具调用循环。
+- `core/ai/McpService.kt`（新）：Streamable HTTP MCP 客户端。
+- 新设置页：`SettingsLocalModelScreen`、`SettingsSkillsScreen`（含 `SettingsSkillEditScreen`）、`SettingsMcpScreen`（含 `SettingsMcpEditScreen`）；删除 `SettingsGenerationScreen`；精简 `SettingsCenterScreen`/`SettingsAppearanceScreen`/`SettingsConversationScreen`。
+- 验证：compileDebugKotlin、assembleDebug 通过；APK {size} 字节 sha256 `{sha[:8]}…{sha[-4:]}`。**未实机**。
 
 ### 2026-12-15 22:55 — 云端胶囊 + 大肥鱼桌宠 + 输入框开合 + 自定义背景图 + 抽屉长按菜单（v0.1.8 / versionCode 9）
 - `MainActivity.kt`：`CloudLocalSwitch` 改单胶囊 `● 云端/● 本地`；`ModeSwitch` 计数 `AI·N`；`DrawerPanel` 去筛选/分组、扁平列表、层叠键展开更多功能、底部只留设置；`ConversationActionSheet` + `RenameConversationDialog` + `DeleteConversationDialog`；根层接入长按菜单状态。

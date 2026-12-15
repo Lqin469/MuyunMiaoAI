@@ -50,3 +50,12 @@
 | 输入框点击展开动效 | dsh-Go `ui/chat/composer.dart`、`ui/theme/motion.dart` | 仅参考单进度驱动与 280ms easeInOutCubic 数值/排布逻辑；`ui/ChatScreen.kt` 用 Compose `Layout` + `TextMeasurer` 独立重写 |
 | 会话长按选择菜单 | Aiqyll `ChatDrawer.kt` `SessionActionSheet`（GPL-3.0） | 参考菜单项与弹层交互（置顶/重命名/复制全文/删除确认），Compose 自写；复制全文等价其导出会话的精简实现 |
 | 大肥鱼桌宠素材 | 用户提供 3 张鲸娘角色参考图 | 本地去白底/去边线/裁剪为透明底 PNG，存放 `app/src/main/res/drawable-nodpi/pet_whale_{happy,idle,lie}.png` |
+
+## v0.1.9 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 大肥鱼桌宠 | 用户上传的 3 张鲸娘女仆参考图 | 不再随包携带位图；按参考形象在 `ui/WhaleBalance.kt` 用 Compose Canvas 重新绘制矢量角色（`drawBigFishMaid`），含趴/走/说话三态；v0.1.8 的 `pet_whale_*.png` 已删除 |
+| 技能 Skills | Aiqyll `feature/agent/domain/skill/*`（GPL-3.0） | 参考技能模型（name/description/instructions）、内置技能与设置页管理模式；精简为单模块 DataStore 持久化 + 系统提示注入，未移植目录扫描/SKILL.md 导入 |
+| MCP 客户端/配置 | Aiqyll `feature/agent/domain/mcp/{McpServerConfig,McpJsonRpc,StreamableHttpTransport,McpClient}.kt`（GPL-3.0） | `core/ai/McpService.kt` 以 OkHttp + org.json 重写 Streamable HTTP JSON-RPC 2.0（initialize/initialized/tools/list/tools/call，SSE/JSON 解析、Session Id、自定义头）；未移植 OAuth/stdio/权限引擎；对话侧使用应用自有 ReAct 标记调用循环 |
+| 划分与精简 | dsh-Go / Aiqyll 设计参考 | 顶栏布局与设置分组为自有实现 |

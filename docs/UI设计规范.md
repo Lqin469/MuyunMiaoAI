@@ -336,3 +336,41 @@
 - 移除「全部对话」标题行、全部/今天/近7天/更早筛选胶囊、按时间的分组标题；会话改为**扁平列表**（置顶优先，其余按更新时间倒序），小标题「会话历史 · N 个会话 · 长按可管理」。
 - 会话条目支持**长按**（`pressableLong` = combinedClickable + 按压缩放）弹出底部选择菜单（参考 Aiqyll SessionActionSheet）：置顶/取消置顶、重命名（40 字上限、空名校验、AlertDialog）、复制全文（Markdown 到剪贴板）、删除会话（二次确认）。会话模型增加 `pinned` 字段并持久化。
 - 「更多功能」内容（常规首页/知识库/待办清单/清空全部会话历史）移入头部**新对话左侧的层叠键**，点击在头部下方展开玻璃面板；底部固定卡仅保留「设置」。
+
+## 十四、v0.1.9：顶栏调整 + 输入框修复 + 矢量桌宠 + 本地模型参数 + 技能/MCP + 设置精简
+
+### 顶栏
+- 右上角为 `● 云端 / ● 本地` 单胶囊（最右侧）；移除其左侧的「＋ 新增会话」按钮（常规页 Hero 内仍可新建笔记）。
+- 顶栏统一为单行：菜单键 42dp + 12dp + [常规 | AI·N] + 弹性空白 + 引擎胶囊；左右留白 16dp。
+
+### 聊天输入框点击修复
+- 原因：收起态 footer 胶囊（记忆/模型/新对话）虽然 alpha=0，但仍以单行高度居中排在输入框上方并拦截/覆盖点击，导致点击输入框无反应。
+- 修复：`open ≤ 0.005` 时 footer 只渲染 0 尺寸占位，不再覆盖输入区；移除整块玻璃的父级 clickable/focusRequester，由 `BasicTextField` 自己处理点击聚焦；展开后 footer 正常出现在第二行。
+
+### 余额气泡（宽度自适应 + 符号代替「余额」）
+- 胶囊宽度 wrap-content 随文字长度变化（`animateContentSize` 160ms），左右内边距 12dp；金额 13sp SemiBold。
+- 文案：`¥12.34` / `¥ …` / `¥ —` / `本地 · 免消耗`，不再出现「余额」二字；有本轮消耗时第二行红色 10sp「本轮消耗 -¥0.xxxx」，气泡高度 34→46dp。
+- 桌宠位置按实测胶囊宽高（`onSizeChanged`）计算。
+
+### 大肥鱼桌宠（Canvas 矢量重绘）
+- 不再随包携带位图切图（v0.1.8 的 `pet_whale_*.png` 已移除），改为 Compose Canvas 重新绘制的整套矢量角色：蓝发波浪刘海 + 白色蕾丝荷叶女仆头饰 + 鲸鳍耳 + 鲸尾（摇摆）+ 深蓝女仆裙 + 白色围裙与小鲸鱼徽章 + 蓝蝴蝶结 + 蓝眼高光/眨眼 + 腮红 + 短腿白袜。
+- 三态：`Lie` 趴姿（身体压入气泡上沿，眨眼慢、轻微起伏）/ `Walk` 每 9–16 秒沿气泡上沿来回走动 4.8s（迈步、摆臂、尾巴摇摆、左右翻转）/ `Talk` 点击触发 2.4s（弹跳、挥手、嘴巴按 sin 开合说话、眼神高光）。
+- 说话气泡：主台词气泡按嘴巴坐标定位（带指向嘴巴的三角尾巴），同时嘴巴周围扇形冒出 5 个错峰上升的小气泡/爱心（Canvas 绘制，约 1.2s 淡出）。
+
+### 本地模型参数（替换原「生成参数」）
+- AI 设置页入口改为「本地模型参数」；新页面 `SettingsLocalModelScreen`：模型文件（SAF `OpenDocument` 选择 + 持久读授权 + 清除）、推理后端 CPU/GPU、线程数 1–8、上下文长度 512–8192、最大输出 256–4096、温度 0–1.5、Top-P 0.1–1.0；自动保存到 `local_model_json`。本地引擎接入前仅保存配置。
+
+### 技能 Skills（参考 Aiqyll）
+- `SkillItem(id,name,description,instructions,enabled,builtin,updatedAt)`，DataStore `skills_json`；首次启动落地 4 个内置技能（总结提炼/写作润色/代码助手/学习规划），支持新建/编辑/删除/启停/恢复内置（保留自定义）。
+- 设置 › 技能列表 + 技能编辑页（名称 24 字、适用场景 120 字、指令正文 8000 字、启用开关、删除确认）。
+- 启用的技能拼入系统提示词（### 技能：name（适用：desc）+ instructions）。
+
+### MCP 服务（参考 Aiqyll）
+- `McpServer(id,name,url,headers,enabled,tools,lastStatus,updatedAt)` + `McpToolInfo`，DataStore `mcp_servers_json`。
+- `McpService`（OkHttp + org.json，Streamable HTTP JSON-RPC 2.0）：initialize（protocolVersion 2025-06-18）→ notifications/initialized → tools/list / tools/call；支持 JSON 与 SSE 响应、Mcp-Session-Id、自定义请求头；无 OAuth/stdio。
+- 设置 › MCP 服务列表（名称/URL/状态点/启用开关/测试连接/工具名概览）+ 编辑页（名称、地址、请求头、启用、保存自动测试、测试连接、删除确认）。
+- 对话集成：已连接服务器且工具非空时，系统提示注入工具清单与 `<<<MCP_CALL>>>…<<<END_MCP_CALL>>>` JSON 调用约定；模型输出标记后自动执行 `tools/call`，以居中紧凑卡片（role=tool）展示结果并追加续写，最多 2 轮。
+
+### 设置精简
+- 设置中心重排为「AI 与扩展 / 个性化 / 数据」三组：新增 本地模型参数、技能、MCP 服务入口；副标题统一为一行摘要，移除底部提示段。
+- 外观主题页移除冗余「当前外观说明」大卡；对话与记忆页移除末尾说明卡；背景图底部说明缩为一句。

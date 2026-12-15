@@ -208,6 +208,61 @@ data class WallpaperConfig(
     fun toneFor(dark: Boolean): Float = if (dark) dim else lighten
 }
 
+/**
+ * 技能（Skills）：参考 Aiqyll 的 SKILL.md 技能体系（name/description/instructions）。
+ * 启用的技能会在对话时注入系统提示，模型按技能指令执行；支持内置与自定义。
+ */
+data class SkillItem(
+    val id: Long = 0L,
+    val name: String = "",
+    val description: String = "",
+    val instructions: String = "",
+    val enabled: Boolean = true,
+    val builtin: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** MCP 服务器暴露的单个工具描述（tools/list 缓存）。 */
+data class McpToolInfo(
+    val name: String,
+    val description: String = "",
+    /** 原始 inputSchema JSON 字符串（展示/透传给模型参考）。 */
+    val inputSchema: String = "",
+)
+
+/**
+ * 远程 MCP 服务器配置（参考 Aiqyll McpServerConfig 的 HTTP 形态精简）：
+ * Streamable HTTP 端点 + 自定义请求头 + 启用开关 + 最近一次连接状态与工具缓存。
+ */
+data class McpServer(
+    val id: Long = 0L,
+    val name: String = "",
+    val url: String = "",
+    /** 自定义请求头，每行 "Key: Value"。 */
+    val headers: String = "",
+    val enabled: Boolean = true,
+    val tools: List<McpToolInfo> = emptyList(),
+    /** 最近一次连接状态文案（如「已连接 · 3 个工具」/「连接失败：…」）。 */
+    val lastStatus: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/**
+ * 本地模型参数（替换原「生成参数」入口；本地推理引擎接入前仅保存配置）。
+ * 参考本地 GGUF/llama.cpp 常用参数：模型文件、后端、线程数、上下文、最大输出、温度、Top-P。
+ */
+data class LocalModelConfig(
+    val path: String = "",
+    val backend: String = "cpu",
+    val threads: Int = 4,
+    val contextTokens: Int = 2048,
+    val maxTokens: Int = 512,
+    val temperature: Float = 0.7f,
+    val topP: Float = 0.9f,
+) {
+    val isConfigured: Boolean get() = path.isNotBlank()
+}
+
 /** 一次性 Toast 消息（id 便于同文案重复触发）。 */
 data class ToastMsg(val id: Long, val text: String)
 

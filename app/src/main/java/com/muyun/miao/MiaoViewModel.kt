@@ -11,6 +11,8 @@ import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.ai.McpCallOutcome
+import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.model.AiConfig
@@ -20,7 +22,11 @@ import com.muyun.miao.core.model.Balance
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
+import com.muyun.miao.core.model.LocalModelConfig
+import com.muyun.miao.core.model.McpServer
+import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.Note
+import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.TurnCost
@@ -30,7 +36,9 @@ import com.muyun.miao.core.ai.CloudProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,6 +70,12 @@ data class MiaoUiState(
     val themeId: String = "mist",
     /** 自定义背景图配置（参考 dsh-Go 壁纸：取景 / 模糊 / 提亮压暗 / 文字清晰保护）。 */
     val wallpaper: WallpaperConfig = WallpaperConfig(),
+    /** 技能（Skills）：启用后注入系统提示。 */
+    val skills: List<SkillItem> = emptyList(),
+    /** 远程 MCP 服务器（Streamable HTTP）：工具清单同时驱动对话内工具调用。 */
+    val mcpServers: List<McpServer> = emptyList(),
+    /** 本地模型参数（原「生成参数」入口改为本地模型设置）。 */
+    val localModel: LocalModelConfig = LocalModelConfig(),
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
@@ -176,6 +190,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     stored.wallpaper.copy(path = "", enabled = false)
                 },
+                skills = if (stored.skills.isEmpty()) defaultSkills() else stored.skills,
+                mcpServers = stored.mcpServers,
+                localModel = stored.localModel,
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -189,6 +206,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // 迁移后的供应商配置落盘，后续启动直接读取新格式
             if (stored.providers.isNotEmpty()) {
                 store.saveProviders(stored.providers, stored.activeProviderId)
+            }
+            // 首次启动内置技能落盘
+            if (stored.skills.isEmpty()) {
+                store.saveSkills(base.skills)
             }
             if (base.config.isConfigured) refreshBalance()
         }
@@ -330,6 +351,227 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
         }
         toast("已移除自定义背景图")
+    }
+
+    // ---------------- 技能 Skills（参考 Aiqyll 技能体系） ----------------
+
+    private fun defaultSkills(now: Long = System.currentTimeMillis()): List<SkillItem> = listOf(
+        SkillItem(
+            id = 101L,
+            name = "总结提炼",
+            description = "整理长文、会议记录或聊天内容为要点与行动项",
+            instructions = "先一句话给出核心结论；再用 3–6 条要点概括关键信息；如有待办或下一步行动单独列出；不编造原文没有的信息。",
+            builtin = true,
+            enabled = true,
+            updatedAt = now,
+        ),
+        SkillItem(
+            id = 102L,
+            name = "写作润色",
+            description = "润色文字、调整语气、精简表达",
+            instructions = "保留原意与事实，先直接给出润色后的完整版本；如需说明改动，只用 1–3 条简短要点指出主要修改；语言自然克制，避免空话套话。",
+            builtin = true,
+            enabled = true,
+            updatedAt = now,
+        ),
+        SkillItem(
+            id = 103L,
+            name = "代码助手",
+            description = "解释代码、排查错误、给出可直接使用的修改",
+            instructions = "先给结论或原因，再给可直接复制运行的完整代码；指出关键修改行与注意事项；不确定的 API/路径要明确标注，不要编造。",
+            builtin = true,
+            enabled = true,
+            updatedAt = now,
+        ),
+        SkillItem(
+            id = 104L,
+            name = "学习规划",
+            description = "拆解学习目标、制定阶段计划与复习节奏",
+            instructions = "把目标拆成可执行的阶段与每日任务（含时长建议）；指出先修知识与常见误区；给出检验学习效果的小练习或自测问题。",
+            builtin = true,
+            enabled = true,
+            updatedAt = now,
+        ),
+    )
+
+    private fun persistSkills() {
+        val snapshot = _ui.value.skills
+        viewModelScope.launch { store.saveSkills(snapshot) }
+    }
+
+    fun saveSkill(item: SkillItem): Boolean {
+        val name = item.name.trim().take(24)
+        val desc = item.description.trim().take(120)
+        val instructions = item.instructions.trim().take(8000)
+        if (name.isBlank()) {
+            toast("技能名称不能为空")
+            return false
+        }
+        if (instructions.isBlank()) {
+            toast("技能指令不能为空")
+            return false
+        }
+        val st = _ui.value
+        if (st.skills.any { it.id != item.id && it.name.equals(name, ignoreCase = true) }) {
+            toast("已有同名技能")
+            return false
+        }
+        val id = if (item.id == 0L) nextId() else item.id
+        val saved = item.copy(
+            id = id,
+            name = name,
+            description = desc,
+            instructions = instructions,
+            updatedAt = System.currentTimeMillis(),
+        )
+        val list = if (st.skills.any { it.id == id }) {
+            st.skills.map { if (it.id == id) saved else it }
+        } else {
+            st.skills + saved
+        }
+        _ui.update { it.copy(skills = list) }
+        persistSkills()
+        toast(if (item.id == 0L) "已添加技能" else "技能已保存")
+        return true
+    }
+
+    fun toggleSkill(id: Long, enabled: Boolean) {
+        val updated = _ui.value.skills.map { if (it.id == id) it.copy(enabled = enabled) else it }
+        _ui.update { it.copy(skills = updated) }
+        persistSkills()
+        toast(if (enabled) "已启用技能" else "已停用技能")
+    }
+
+    fun deleteSkill(id: Long) {
+        val updated = _ui.value.skills.filterNot { it.id == id }
+        _ui.update { it.copy(skills = updated) }
+        persistSkills()
+        toast("技能已删除")
+    }
+
+    /** 恢复内置技能（保留自定义技能；已改过的同名内置技能会被还原）。 */
+    fun restoreBuiltinSkills() {
+        val custom = _ui.value.skills.filterNot { it.builtin }
+        val list = defaultSkills() + custom
+        _ui.update { it.copy(skills = list) }
+        persistSkills()
+        toast("已恢复内置技能")
+    }
+
+    // ---------------- MCP 服务器（参考 Aiqyll MCP 配置/连接） ----------------
+
+    private fun persistMcpServers() {
+        val snapshot = _ui.value.mcpServers
+        viewModelScope.launch { store.saveMcpServers(snapshot) }
+    }
+
+    private fun updateMcpServer(id: Long, transform: (McpServer) -> McpServer) {
+        val updated = _ui.value.mcpServers.map { if (it.id == id) transform(it) else it }
+        _ui.update { it.copy(mcpServers = updated) }
+        persistMcpServers()
+    }
+
+    fun saveMcpServer(server: McpServer, autoTest: Boolean = true): Boolean {
+        val name = server.name.trim().take(32)
+        val url = server.url.trim()
+        if (name.isBlank()) {
+            toast("服务器名称不能为空")
+            return false
+        }
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            toast("请填写 http:// 或 https:// 开头的 MCP 地址")
+            return false
+        }
+        val st = _ui.value
+        if (st.mcpServers.any { it.id != server.id && it.name.equals(name, ignoreCase = true) }) {
+            toast("已有同名 MCP 服务器")
+            return false
+        }
+        val id = if (server.id == 0L) nextId() else server.id
+        val existed = st.mcpServers.any { it.id == id }
+        val saved = server.copy(
+            id = id,
+            name = name,
+            url = url,
+            headers = server.headers.trim(),
+            lastStatus = if (existed) server.lastStatus else "",
+            updatedAt = System.currentTimeMillis(),
+        )
+        val list = if (existed) st.mcpServers.map { if (it.id == id) saved else it } else st.mcpServers + saved
+        _ui.update { it.copy(mcpServers = list) }
+        persistMcpServers()
+        toast(if (server.id == 0L) "已添加 MCP 服务器" else "MCP 服务器已保存")
+        if (autoTest && saved.enabled) testMcpServer(id)
+        return true
+    }
+
+    fun deleteMcpServer(id: Long) {
+        val updated = _ui.value.mcpServers.filterNot { it.id == id }
+        _ui.update { it.copy(mcpServers = updated) }
+        persistMcpServers()
+        toast("MCP 服务器已删除")
+    }
+
+    fun toggleMcpServer(id: Long, enabled: Boolean) {
+        updateMcpServer(id) { it.copy(enabled = enabled) }
+        toast(if (enabled) "已启用 MCP 服务器" else "已停用 MCP 服务器")
+        if (enabled) testMcpServer(id)
+    }
+
+    /** 连接 MCP 服务器：initialize → initialized → tools/list，成功后缓存工具清单。 */
+    fun testMcpServer(id: Long) {
+        val server = _ui.value.mcpServers.firstOrNull { it.id == id } ?: return
+        if (server.url.isBlank()) {
+            toast("请先填写 MCP 服务器地址")
+            return
+        }
+        if (server.lastStatus == "连接中…") return
+        updateMcpServer(id) { it.copy(lastStatus = "连接中…") }
+        viewModelScope.launch {
+            val result = McpService.listTools(server)
+            result.onSuccess { tools ->
+                updateMcpServer(id) {
+                    it.copy(
+                        tools = tools,
+                        lastStatus = "已连接 · ${tools.size} 个工具",
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                }
+                toast("MCP「${server.name}」已连接，发现 ${tools.size} 个工具")
+            }.onFailure { e ->
+                updateMcpServer(id) {
+                    it.copy(
+                        tools = emptyList(),
+                        lastStatus = "连接失败：${e.message ?: "未知错误"}",
+                    )
+                }
+                toast("MCP「${server.name}」连接失败")
+            }
+        }
+    }
+
+    // ---------------- 本地模型参数（原「生成参数」入口） ----------------
+
+    private fun persistLocalModel(config: LocalModelConfig) {
+        viewModelScope.launch { store.saveLocalModel(config) }
+    }
+
+    fun setLocalModel(config: LocalModelConfig) {
+        val clean = config.copy(
+            backend = if (config.backend == "gpu") "gpu" else "cpu",
+            threads = config.threads.coerceIn(1, 16),
+            contextTokens = config.contextTokens.coerceIn(256, 131072),
+            maxTokens = config.maxTokens.coerceIn(64, 32768),
+            temperature = config.temperature.coerceIn(0f, 2f),
+            topP = config.topP.coerceIn(0.05f, 1f),
+        )
+        if (clean == _ui.value.localModel) return
+        _ui.update { it.copy(localModel = clean) }
+        persistLocalModel(clean)
+    }
+
+    fun setLocalModelPath(path: String) {
+        setLocalModel(_ui.value.localModel.copy(path = path.trim()))
     }
 
     fun setMemoryEnabled(enabled: Boolean) {
@@ -986,6 +1228,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // Skills：启用的技能注入系统提示（参考 Aiqyll 技能体系：name/description/instructions）
+        val skills = state.skills.filter { it.enabled && it.instructions.isNotBlank() }
+        if (skills.isNotEmpty()) {
+            sb.append("\n\n以下是已启用的技能（Skills）。当用户需求与某技能匹配时，严格按该技能指令执行；不匹配时忽略：")
+            skills.forEach { k ->
+                sb.append("\n### 技能：").append(k.name)
+                if (k.description.isNotBlank()) sb.append("（适用：").append(k.description).append("）")
+                sb.append("\n").append(k.instructions.trim())
+            }
+        }
+        // MCP：已启用且已拉到工具清单的服务器，注入工具说明与调用约定
+        val mcpServers = state.mcpServers.filter { it.enabled && it.url.isNotBlank() && it.tools.isNotEmpty() }
+        if (mcpServers.isNotEmpty()) {
+            sb.append("\n\n以下是可调用的 MCP 外部工具。仅当用户问题确实需要外部工具时调用，最多连续调用 2 次。")
+            sb.append("\n调用方式：在回复中单独输出以下标记块（中间是 JSON：server 用服务器名称，tool 用工具原名，arguments 为参数对象），系统会执行并把结果返回给你：")
+            sb.append("\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
+            sb.append("\n不需要工具时不要输出该标记块；拿到工具结果后请基于结果用自然语言回答用户。")
+            mcpServers.forEach { srv ->
+                sb.append("\n- 服务器「").append(srv.name).append("」")
+                srv.tools.take(24).forEach { t ->
+                    sb.append("\n  · ").append(t.name)
+                    if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
+                    if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
+                }
+            }
+        }
         return sb.toString()
     }
 
@@ -1022,10 +1290,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(conversations = updatedConvs, currentConversationId = convId, streaming = true) }
         persistConversations()
 
-        val history = priorMessages
-            .filter { it.content.isNotBlank() && !it.pending && !it.error }
-            .map { ChatTurn(it.role, it.content) } + ChatTurn("user", text)
-
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
             chatJob = viewModelScope.launch {
                 updateMessage(aiId) {
@@ -1039,62 +1303,190 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val localMode = state.engineMode == EngineMode.LOCAL
         chatJob = viewModelScope.launch {
             val system = buildSystemPrompt()
-            var inputTok = 0
-            var outputTok = 0
-            val chunks = when {
-                state.engineMode == EngineMode.LOCAL ->
-                    PendingLocalEngine.stream(text, priorMessages, system)
-                else -> CloudChatService.stream(cfg, system, history)
-            }
+            var totalInputTok = 0
+            var totalOutputTok = 0
+            var currentAiId = aiId
+            var rounds = 0
+            var turnFailed = false
             try {
-                chunks.collect { chunk ->
-                    when (chunk) {
-                        is ChatChunk.Delta -> updateMessage(aiId) { it.copy(content = it.content + chunk.text) }
-                        is ChatChunk.Reasoning -> updateMessage(aiId) { it.copy(reasoning = it.reasoning + chunk.text) }
-                        is ChatChunk.Usage -> {
-                            inputTok = maxOf(inputTok, chunk.inputTokens)
-                            outputTok = maxOf(outputTok, chunk.outputTokens)
-                        }
-                        is ChatChunk.Done -> Unit
-                        is ChatChunk.Failure -> updateMessage(aiId) { msg ->
-                            val shown = if (msg.content.isBlank()) {
-                                "请求失败：${chunk.message}"
-                            } else {
-                                "${msg.content}\n\n（生成中断：${chunk.message}）"
+                while (true) {
+                    val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+                    val turns = buildTurns(msgs.filter { it.id != currentAiId })
+                    var inputTok = 0
+                    var outputTok = 0
+                    val chunks = if (localMode) {
+                        PendingLocalEngine.stream(text, priorMessages, system)
+                    } else {
+                        CloudChatService.stream(cfg, system, turns)
+                    }
+                    try {
+                        chunks.collect { chunk ->
+                            when (chunk) {
+                                is ChatChunk.Delta -> updateMessage(currentAiId) { it.copy(content = it.content + chunk.text) }
+                                is ChatChunk.Reasoning -> updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
+                                is ChatChunk.Usage -> {
+                                    inputTok = maxOf(inputTok, chunk.inputTokens)
+                                    outputTok = maxOf(outputTok, chunk.outputTokens)
+                                }
+                                is ChatChunk.Done -> Unit
+                                is ChatChunk.Failure -> {
+                                    turnFailed = true
+                                    updateMessage(currentAiId) { msg ->
+                                        val shown = if (msg.content.isBlank()) {
+                                            "请求失败：${chunk.message}"
+                                        } else {
+                                            "${msg.content}\n\n（生成中断：${chunk.message}）"
+                                        }
+                                        msg.copy(content = shown, error = true, pending = false)
+                                    }
+                                }
                             }
-                            msg.copy(content = shown, error = true, pending = false)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        turnFailed = true
+                        updateMessage(currentAiId) { msg ->
+                            msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                         }
                     }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                updateMessage(aiId) { msg ->
-                    msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
+                    if (turnFailed) break
+
+                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
+                    var handled = false
+                    if (rounds < 2 && !localMode) {
+                        val current = _ui.value.conversations.firstOrNull { it.id == convId }
+                            ?.messages?.firstOrNull { it.id == currentAiId }
+                        val call = parseMcpCall(current?.content.orEmpty())
+                        val server = call?.let { c ->
+                            _ui.value.mcpServers.firstOrNull { srv ->
+                                srv.enabled && srv.name == c.server && srv.tools.any { it.name == c.tool }
+                            }
+                        }
+                        if (call != null && server != null) {
+                            val stripped = stripMcpCall(current?.content.orEmpty()).trim()
+                            updateMessage(currentAiId) {
+                                it.copy(content = stripped.ifBlank { "正在调用工具「${call.tool}」…" }, pending = false)
+                            }
+                            val toolMsgId = nextId()
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = toolMsgId,
+                                    role = "tool",
+                                    content = "MCP · ${server.name}/${call.tool}\n正在执行…",
+                                    ts = System.currentTimeMillis(),
+                                ),
+                            )
+                            val outcome = try {
+                                McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
+                                    McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
+                            }
+                            updateMessage(toolMsgId) {
+                                it.copy(content = "MCP · ${server.name}/${call.tool}\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
+                            }
+                            currentAiId = nextId()
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = currentAiId,
+                                    role = "assistant",
+                                    content = "",
+                                    ts = System.currentTimeMillis() + 1,
+                                    pending = true,
+                                ),
+                            )
+                            rounds++
+                            handled = true
+                        }
+                    }
+                    if (handled) continue
+
+                    // 本轮正常结束：累计 usage 并做字符数兜底估算
+                    val finalMsg = _ui.value.conversations.firstOrNull { it.id == convId }
+                        ?.messages?.firstOrNull { it.id == currentAiId }
+                    if (!localMode) {
+                        if (inputTok <= 0 && outputTok <= 0) {
+                            val inChars = system.length + turns.sumOf { it.content.length } + 8
+                            val outChars = finalMsg?.content?.length ?: 0
+                            inputTok = CostEstimator.estimateTokens(inChars)
+                            outputTok = CostEstimator.estimateTokens(outChars)
+                        }
+                        totalInputTok += inputTok
+                        totalOutputTok += outputTok
+                    }
+                    break
                 }
             } finally {
-                val finalMsg = _ui.value.conversations
-                    .firstOrNull { c -> c.messages.any { it.id == aiId } }
-                    ?.messages?.firstOrNull { it.id == aiId }
-                val failed = finalMsg?.error == true
-                if (!failed && state.engineMode == EngineMode.CLOUD) {
-                    // 服务商未返回 usage 时按字符数兜底估算
-                    if (inputTok <= 0 && outputTok <= 0) {
-                        val inChars = system.length + history.sumOf { it.content.length } + 8
-                        val outChars = finalMsg?.content?.length ?: 0
-                        inputTok = CostEstimator.estimateTokens(inChars)
-                        outputTok = CostEstimator.estimateTokens(outChars)
+                withContext(NonCancellable) {
+                    if (!localMode && !turnFailed) {
+                        val cost = CostEstimator.buildTurnCost(convId, cfg.model, totalInputTok, totalOutputTok)
+                        _ui.update { it.copy(lastTurnCost = cost) }
                     }
-                    val cost = CostEstimator.buildTurnCost(convId, cfg.model, inputTok, outputTok)
-                    _ui.update { it.copy(lastTurnCost = cost) }
+                    finishAssistant(currentAiId)
                 }
-                finishAssistant(aiId)
-                if (!failed && state.engineMode == EngineMode.CLOUD && cfg.isConfigured) {
-                    refreshBalance()
-                }
+                if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
             }
+        }
+    }
+
+    /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */
+    private fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> =
+        messages.mapNotNull { m ->
+            when {
+                m.role == "user" && m.content.isNotBlank() -> ChatTurn("user", m.content)
+                m.role == "assistant" && m.content.isNotBlank() && !m.pending && !m.error ->
+                    ChatTurn("assistant", m.content)
+                m.role == "tool" && m.content.isNotBlank() -> ChatTurn("user", "MCP 工具执行结果：\n${m.content}")
+                else -> null
+            }
+        }
+
+    private data class McpCallRequest(val server: String, val tool: String, val arguments: JSONObject)
+
+    private fun parseMcpCall(content: String): McpCallRequest? {
+        val startMarker = "<<<MCP_CALL>>>"
+        val endMarker = "<<<END_MCP_CALL>>>"
+        val start = content.indexOf(startMarker)
+        if (start < 0) return null
+        val afterStart = start + startMarker.length
+        val end = content.indexOf(endMarker, afterStart)
+        val raw = (if (end > afterStart) content.substring(afterStart, end) else content.substring(afterStart)).trim()
+        val jsonText = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        return runCatching {
+            val obj = JSONObject(jsonText)
+            val server = obj.optString("server").trim()
+            val tool = obj.optString("tool").trim()
+            if (server.isBlank() || tool.isBlank()) return@runCatching null
+            McpCallRequest(server, tool, obj.optJSONObject("arguments") ?: JSONObject())
+        }.getOrNull()
+    }
+
+    private fun stripMcpCall(content: String): String {
+        val startMarker = "<<<MCP_CALL>>>"
+        val endMarker = "<<<END_MCP_CALL>>>"
+        val start = content.indexOf(startMarker)
+        if (start < 0) return content
+        val end = content.indexOf(endMarker, start)
+        val tail = if (end >= 0) content.substring(end + endMarker.length) else ""
+        return content.substring(0, start) + tail
+    }
+
+    private fun appendMessage(convId: Long, msg: ChatMessage) {
+        _ui.update { st ->
+            st.copy(
+                conversations = st.conversations.map { c ->
+                    if (c.id == convId) c.copy(messages = c.messages + msg, updatedAt = msg.ts) else c
+                },
+            )
         }
     }
 

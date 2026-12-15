@@ -11,7 +11,11 @@ sealed interface Screen {
     data object SettingsAppearance : Screen
     data object SettingsConversation : Screen
     data object SettingsAi : Screen
-    data object SettingsGeneration : Screen
+    data object SettingsLocalModel : Screen
+    data object SettingsSkills : Screen
+    data class SettingsSkillEdit(val skillId: Long?) : Screen
+    data object SettingsMcp : Screen
+    data class SettingsMcpEdit(val serverId: Long?) : Screen
     data class SettingsProvider(val providerId: Long?) : Screen
     data class SettingsProviderDetail(val providerId: Long) : Screen
     data class SettingsModelEdit(val providerId: Long, val modelId: String) : Screen

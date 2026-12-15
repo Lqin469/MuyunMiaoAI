@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-3.0
+// Source: 参考 Aiqyll / AiCode V2.22 的 MCP 客户端实现（GPL-3.0）
+//    feature/agent/domain/mcp/{McpJsonRpc,StreamableHttpTransport,McpClient}.kt
+// Modified by MuyunMiaoAI 2026-12-16: 精简为单模块无 kotlinx.serialization 版本，
+//   使用 OkHttp + org.json 实现 Streamable HTTP 传输：initialize → notifications/initialized
+//   → tools/list / tools/call；不移植 OAuth、stdio 与工具权限引擎。
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.model.McpServer
+import com.muyun.miao.core.model.McpToolInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+data class McpCallOutcome(val text: String, val isError: Boolean)
+
+/** MCP Streamable HTTP 客户端（JSON-RPC 2.0）：连接测试 / 拉取工具 / 调用工具。 */
+object McpService {
+
+    private const val PROTOCOL_VERSION = "2025-06-18"
+    private val JSON_MEDIA = "application/json".toMediaType()
+
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun listTools(server: McpServer): Result<List<McpToolInfo>> = withContext(Dispatchers.IO) {
+        try {
+            val session = McpHttpSession(server)
+            session.initialize()
+            Result.success(session.fetchTools())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IOException(friendly(e)))
+        }
+    }
+
+    suspend fun callTool(
+        server: McpServer,
+        toolName: String,
+        arguments: JSONObject,
+    ): Result<McpCallOutcome> = withContext(Dispatchers.IO) {
+        try {
+            val session = McpHttpSession(server)
+            session.initialize()
+            Result.success(session.callTool(toolName, arguments))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IOException(friendly(e)))
+        }
+    }
+
+    private fun friendly(e: Exception): String = when (e) {
+        is java.net.UnknownHostException -> "无法解析服务器地址"
+        is java.net.SocketTimeoutException -> "连接超时"
+        is java.net.ConnectException -> "无法连接到服务器"
+        else -> e.message ?: "MCP 请求失败"
+    }
+
+    /** 解析 "Key: Value" 多行请求头。 */
+    private fun parseHeaders(text: String): List<Pair<String, String>> =
+        text.lines().mapNotNull { line ->
+            val idx = line.indexOf(':')
+            if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.filter { it.first.isNotBlank() }
+
+    private class McpHttpSession(private val server: McpServer) {
+        private val ids = AtomicLong(0)
+        private var sessionId: String? = null
+        private val extraHeaders = parseHeaders(server.headers)
+
+        suspend fun initialize() {
+            val params = JSONObject().apply {
+                put("protocolVersion", PROTOCOL_VERSION)
+                put("capabilities", JSONObject())
+                put("clientInfo", JSONObject().put("name", "MuyunMiaoAI").put("version", "0.1.9"))
+            }
+            post("initialize", params)
+            // 握手完成通知（无 id，服务端通常返回 202）
+            post("notifications/initialized", null, notification = true)
+        }
+
+        suspend fun fetchTools(): List<McpToolInfo> {
+            val result = post("tools/list", JSONObject()) ?: return emptyList()
+            val arr = result.optJSONArray("tools") ?: return emptyList()
+            val out = mutableListOf<McpToolInfo>()
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                val name = t.optString("name")
+                if (name.isBlank()) continue
+                out.add(
+                    McpToolInfo(
+                        name = name,
+                        description = t.optString("description"),
+                        inputSchema = t.optJSONObject("inputSchema")?.toString().orEmpty(),
+                    ),
+                )
+            }
+            return out
+        }
+
+        suspend fun callTool(toolName: String, arguments: JSONObject): McpCallOutcome {
+            val params = JSONObject().apply {
+                put("name", toolName)
+                put("arguments", arguments)
+            }
+            val result = post("tools/call", params) ?: throw IOException("tools/call 无返回")
+            val isError = result.optBoolean("isError", false)
+            val text = flattenContent(result.optJSONArray("content"))
+            return McpCallOutcome(text, isError)
+        }
+
+        private fun flattenContent(content: JSONArray?): String {
+            if (content == null) return ""
+            val sb = StringBuilder()
+            for (i in 0 until content.length()) {
+                val block = content.optJSONObject(i) ?: continue
+                when (block.optString("type")) {
+                    "text" -> sb.append(block.optString("text"))
+                    "image" -> sb.append("[image content]")
+                    "resource" -> sb.append("[resource content]")
+                    else -> sb.append(block.optString("text"))
+                }
+                sb.append('\n')
+            }
+            return sb.toString().trimEnd()
+        }
+
+        private fun buildRequest(body: String): Request {
+            val builder = Request.Builder()
+                .url(server.url.trim())
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+            sessionId?.takeIf { it.isNotBlank() }?.let { builder.header("Mcp-Session-Id", it) }
+            extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+            return builder.post(body.toRequestBody(JSON_MEDIA)).build()
+        }
+
+        private fun post(method: String, params: JSONObject?, notification: Boolean = false): JSONObject? {
+            val payload = JSONObject().apply {
+                put("jsonrpc", "2.0")
+                if (!notification) put("id", ids.incrementAndGet())
+                put("method", method)
+                if (params != null) put("params", params)
+            }
+            client.newCall(buildRequest(payload.toString())).execute().use { resp ->
+                resp.header("Mcp-Session-Id")?.takeIf { it.isNotBlank() }?.let { sessionId = it }
+                val rawBody = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (resp.code == 401) throw IOException("HTTP 401：服务器需要鉴权，请在请求头配置 Authorization")
+                    val brief = rawBody.replace("\n", " ").take(160)
+                    throw IOException("HTTP ${resp.code}${if (brief.isNotBlank()) "：$brief" else ""}")
+                }
+                if (notification) return null
+                val contentType = resp.header("Content-Type").orEmpty()
+                val responseText = if (contentType.contains("text/event-stream", ignoreCase = true)) {
+                    extractSseJson(rawBody) ?: throw IOException("SSE 响应中未找到 $method 数据")
+                } else {
+                    rawBody.ifBlank { throw IOException("$method 响应为空") }
+                }
+                val obj = runCatching { JSONObject(responseText) }.getOrElse {
+                    throw IOException("$method 响应解析失败")
+                }
+                obj.optJSONObject("error")?.let { err ->
+                    throw IOException("$method 返回错误 [${err.optInt("code")}] ${err.optString("message")}")
+                }
+                return obj.optJSONObject("result") ?: JSONObject()
+            }
+        }
+
+        /** 从 SSE 文本中取第一条含 result/error 的 data 事件 JSON 文本。 */
+        private fun extractSseJson(raw: String): String? {
+            val data = StringBuilder()
+            val blocks = mutableListOf<String>()
+            raw.lineSequence().forEach { line ->
+                when {
+                    line.startsWith("data:") -> {
+                        if (data.isNotEmpty()) data.append('\n')
+                        data.append(line.removePrefix("data:").trim())
+                    }
+                    line.isBlank() && data.isNotEmpty() -> {
+                        blocks.add(data.toString())
+                        data.clear()
+                    }
+                }
+            }
+            if (data.isNotEmpty()) blocks.add(data.toString())
+            return blocks.firstOrNull { block ->
+                val obj = runCatching { JSONObject(block) }.getOrNull()
+                obj != null && (obj.has("result") || obj.has("error"))
+            } ?: blocks.firstOrNull()
+        }
+    }
+}

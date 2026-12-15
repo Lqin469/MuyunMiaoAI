@@ -94,7 +94,7 @@ fun SettingsAppearanceScreen(
 
     SettingsPage(
         title = "外观主题",
-        subtitle = "明暗模式、配色预设与自定义主色，实时生效并自动保存",
+        subtitle = "明暗模式、配色与自定义背景图",
         onBack = onBack,
     ) {
         // ---------------- 外观模式（浅色 / 深色 / 跟随系统） ----------------
@@ -159,29 +159,6 @@ fun SettingsAppearanceScreen(
                 argb = state.customThemeColor,
                 palette = palette,
                 onPick = { vm.setCustomColor(it) },
-            )
-        }
-        Spacer(Modifier.height(20.dp))
-
-        // ---------------- 当前外观说明 ----------------
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            elevation = 4.dp,
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            Text(
-                text = "当前外观：${palette.name} · $modeLabel",
-                color = palette.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "切换即时生效：背景光晕、主色渐变、卡片表面与文字层级随明暗和配色联动；深色模式会同步切换页面与输入框表面。",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
             )
         }
         Spacer(Modifier.height(20.dp))
@@ -414,7 +391,7 @@ private fun WallpaperSettingsCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "参考 dsh-Go 壁纸：取景缩放与位置、模糊、浅色提亮 / 深色压暗、文字清晰保护；调整即时生效并自动保存。",
+            text = "背景图参数即时生效并自动保存。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

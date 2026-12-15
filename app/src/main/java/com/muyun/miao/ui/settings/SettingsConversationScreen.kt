@@ -32,7 +32,7 @@ fun SettingsConversationScreen(
     val palette = MiaoColors.current
     SettingsPage(
         title = "对话与记忆",
-        subtitle = "控制上下文记忆与思考过程的展示方式",
+        subtitle = "记忆与思考过程",
         onBack = onBack,
     ) {
         GlassCard(
@@ -72,20 +72,6 @@ fun SettingsConversationScreen(
                 Spacer(Modifier.width(12.dp))
                 MiaoSwitch(checked = state.showReasoning, onCheckedChange = { vm.setShowReasoning(it) })
             }
-        }
-        Spacer(Modifier.height(16.dp))
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            elevation = 3.dp,
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            Text(
-                text = if (state.memoryEnabled) "记忆当前已开启：对话会自然贴合你的称呼、偏好与使用习惯。" else "记忆当前已关闭：对话不会参考用户记忆与知识库摘要。",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
         }
     }
 }
