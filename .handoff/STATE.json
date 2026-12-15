@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "pending",
-    "dirty": true,
+    "commit": "e76c7f4",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.1.8：云端胶囊 + 大肥鱼桌宠余额气泡 + 输入框开合动效 + 自定义背景图 + 抽屉长按菜单（待实机）",

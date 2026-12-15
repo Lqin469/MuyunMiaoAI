@@ -23,7 +23,7 @@
 - `ChatScreen.kt` `Composer`：dsh-Go 风格单进度开合 `Layout`；`Motion.kt` 加 `COLLAPSE_MS/Collapse`。
 - `Models.kt`/`MiaoStore.kt`/`MiaoViewModel.kt`：`WallpaperConfig` + `wallpaper_*` 持久化 + 导入/移除/参数方法；`Conversation.pinned` + 重命名/置顶/复制全文。
 - `core/ui/Wallpaper.kt`（新）+ `Theme.kt`/`Components.kt`：`LocalWallpaper`、`WallpaperBackdrop`（cover/zoom/align 窗口 + 模糊 + 薄纱 guard）；`SettingsAppearanceScreen.kt` 新增背景图设置卡；`MiaoIcons.kt` 新增 Pin/Copy/Image。
-- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,090,097 字节 sha256 `e6d17728…1c67`；待归档/发布时补记。**未实机**。
+- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,090,097 字节 sha256 `e6d17728…1c67`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.8-20261215测试版.apk`（旧 v0.1.7 测试包删除）；Git 提交 `e76c7f4` 推送 main，tag/Release `v0.1.8`（prerelease，资产 `MuyunMiaoAI-v0.1.8-test.apk`），旧 v0.1.7 release 与 v0.1.7/v0.1.4 tag 清理。**未实机**。
 
 ### 2026-12-15 22:10 — 云端/本地切换 + 余额鲸娘 + 模型编辑/渠道详情 + dsh-Go 风格外观（v0.1.7 / versionCode 8）
 - `MainActivity.kt`：`AiStatusPill` 替换为 `CloudLocalSwitch`（点击进 AI 设置、长按切换云端/本地，`pointerInput detectTapGestures`）；抽屉胶囊顺序 知识库/记忆库/待办；新增渠道详情/模型编辑路由与分支；`MiaoTheme` 传 `themeMode/customThemeColor`；`ApplySystemBars` 深色同步系统栏图标。
