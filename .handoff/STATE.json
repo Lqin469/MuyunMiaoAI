@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T16:40:00+08:00",
+  "updated_at": "2026-12-15T17:15:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
     "commit": "1e68ae4",
     "dirty": false,
-    "remote": ""
+    "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.0 MVP 已完成（全新重写，待实机验收与指定远端）",
+  "phase": "v0.1.0 MVP 已推送全新仓库并发布 Release（旧内容/旧标签/旧 Release 已清理）",
   "now": {
     "task": "F:\\AIzyqu\\沐云杪AI 从零重写：笔记/待办/多供应商云端对话/四套主题/dsh+Aiqyll 风格动效",
     "started_at": "2026-12-15T16:20:00+08:00",
@@ -47,21 +47,16 @@
       "FUSION/DECISIONS.md",
       "README.md"
     ],
-    "note": "0.1.0 / versionCode 1；compileDebugKotlin 25s、assembleDebug 48s 通过；APK 13,054,203 字节 sha256 cf7e873b…0e53d；归档 e开发产物/测试版/a沐云杪AI-v0.1.0-20261215测试版.apk；未实机"
+    "note": "0.1.0 / versionCode 1；compileDebugKotlin 25s、assembleDebug 48s 通过；APK 13,054,203 字节 sha256 cf7e873b…0e53d；已 force push 全新 main（根提交 1e68ae4）覆盖旧仓库内容，旧 tags/Releases 全部删除，新建 Release v0.1.0（prerelease，APK: MuyunMiaoAI-v0.1.0-test.apk）；未实机"
   },
   "next": [
-    "实机验收 v0.1.0：主题切换、页面转场、笔记/待办持久化、设置并保存云端 API 后流式对话",
-    "确定 GitHub 远端仓库并推送本地 main（当前仅本地 git init，未推送到旧仓库）",
-    "后续批次：附件/图片多模态、语音入口、本地 MNN 引擎、RAG/文件索引"
+    "实机验收 v0.1.0：主题切换、页面转场、笔记/待办持久化、保存云端 API 后流式对话",
+    "按验收反馈修复，并补充下一批能力（附件多模态/语音/本地 MNN/RAG 文件索引）",
+    "云端三家协议用真实 Key 联调（当前无测试 Key，仅编译验证）"
   ],
   "blockers": [
     {
       "issue": "未实机验证（用户未授权功能测试）；云端三家协议无测试 Key",
-      "since": "2026-12-15",
-      "owner": "user"
-    },
-    {
-      "issue": "GitHub 远端未指定：旧仓库 Lqin469/MuyunMiaoAI 属旧工程，未擅自推送",
       "since": "2026-12-15",
       "owner": "user"
     }
@@ -80,7 +75,6 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "GitHub 远端用哪个仓库名（新建还是其它）？",
     "对话草稿是否需要在切换页面后保留？",
     "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
   ]
