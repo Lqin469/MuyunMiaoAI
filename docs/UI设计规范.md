@@ -197,3 +197,41 @@
 - 子页路由：`SettingsAppearance`、`SettingsConversation`、`SettingsAi`、`SettingsUsage`、`SettingsData`、`SettingsAbout`（语义化路由键 `settings_appearance` 等）；每页 `ScreenTitle(onBack)` 带返回键。
 - AI 引擎与参数子页保留原服务商/地址/Key/模型拉取/校验/保存逻辑，新增温度（预设胶囊 + 数值输入）、最大输出 tokens、自定义指令。
 - 数据管理保留清空当前对话 / 清空全部会话历史；用量统计新增云端余额卡与刷新按钮。
+
+
+## 十、v0.1.5：恢复移除功能 + AI 设置多供应商管理（参考 4 张截图）
+
+### 恢复的入口（v0.1.4 当作重复移除）
+- 顶栏右侧恢复 44dp ＋ 圆键：常规页=新建知识，AI 页=新对话；位于 AI 状态胶囊左侧。
+- 常规首页恢复 Hero 渐变卡（新建知识 / 问 AI）与快捷三宫格（待办清单 / 问 AI / 全部知识库）；内联待办与知识快速记录保留。
+- 对话输入条恢复左侧 ＋ 键与展开菜单（新对话 / 模型与 API 设置），展开态 footer 恢复「记忆 · 开/关」「模型 · x」「新对话」胶囊。
+- 侧边抽屉恢复头部 Layers 圆键（展开/收起更多功能）与底部卡：更多功能（常规首页 / 知识库 / 待办清单 / 清空全部会话红色）、云端 API 状态行、设置行。
+- 生成参数页恢复「引擎模式」（云端 API / 本地引擎·预留）。
+
+### AI 设置（原「AI 引擎与参数」→ 改名为「AI 设置」）
+- 设置中心入口标题：AI 设置；副标题显示当前供应商 · 模型 · 温度。
+- 供应商列表页（参考截图 1）：
+  - 顶栏：返回圆键 + 「AI 设置」22sp Bold + 44dp ＋ 圆键（添加供应商）。
+  - 当前状态行：`当前使用：名称 · 模型` 或未配置引导。
+  - 分组「AI 供应商」：卡片列表（圆角 22、白玻璃、阴影 4），每行 = 42dp 品牌容器（主色 9% 底 + Spark 图标）+ 名称 16sp SemiBold + 两个 11sp 胶囊（协议 / N 个模型）+ 右侧状态胶囊（已启用 绿 / 已停用 灰）+ 20dp 箭头；当前供应商卡片主色 4% 淡底。
+  - 空态：卡片「还没有供应商」+ 引导文案，点击进入添加。
+  - 底部「生成参数」入口卡：显示温度 / 最大 tokens / 是否自定义指令，进入独立生成参数子页。
+- 添加/编辑供应商页（参考截图 2/3）：
+  - 顶栏：返回圆键（保存并返回）+ 标题「添加供应商 / 编辑供应商」+ 保存 Check 圆键；系统返回同样保存（空表单则直接返回）。
+  - 仅新建：DeepSeek 预设卡（「一键填入官方配置，填 API Key 后拉取模型即可用」，点击填入名称/OpenAI 协议/官方 Base URL 并显示对勾）。
+  - 「基本信息」卡：名称、API Key（密码 + 显示/隐藏切换）、Base URL；多 Key 模式开启时追加多 Key 文本框；分隔后「自定义请求头」行（点击展开多行 Header: Value 输入，支持 {{API_KEY}} / {{SESSION_ID}}）、「上游格式」行（点击展开 OpenAI 兼容 / Anthropic / Gemini 胶囊，切换时同步默认地址）。
+  - 「选项」卡：已启用开关；完整 URL 开关（Base URL 即完整请求地址）；OpenAI 时显示 Response API（新版，/responses）与 OpenAI 兼容缓存键（prompt_cache_key）开关；多 Key 模式开关（同供应商多 Key，鉴权/限流失败自动切换重发）；网络代理行（未启用/已配置，点击展开 host:port 输入）。
+  - 「自定义面板」卡：面板脚本输入、运行测试行（当前提示后续版本支持）、脚本参数行（可展开 KEY=VALUE 输入）。
+  - 「模型（N）」区：右侧「拉取模型」；空态提示；已有模型卡内每行显示选中状态（当前高亮 + 「当前」）与移除键，点选即设为当前模型与当前供应商；下方「手动添加模型」可展开输入并添加。
+  - 底部主按钮「添加供应商 / 保存供应商」（编辑时另有红色「删除供应商」）。
+- 拉取模型底部弹层（参考截图 4）：
+  - 顶部 38×4dp 拖动条 + 标题「拉取模型」+ 右侧「全部添加」（有可添加模型时）。
+  - 胶囊搜索框「输入模型名称筛选」+ 清除键。
+  - 列表容器（圆角 20、白 72%、最小高 330dp）：加载中显示转圈 +「正在拉取模型…」；错误居中红色「! 错误文案 ›」（如「请先填写 API Key」）；成功列表逐项展示模型名 + 添加图标/已添加；无匹配显示「没有匹配的模型」。
+  - 点击遮罩关闭。
+
+### 数据与能力（参考 Aiqyll provider 模型）
+- `AiProvider`：id/name/protocol/baseUrl/apiKey/model/models/enabled/fullUrl/responseApi/cacheKey/multiKey/multiKeys/customHeaders/proxy/panelScript/scriptParams/updatedAt。
+- `MiaoStore` 新增 `ai_providers_json`、`active_provider_id`、`ai_temperature`、`ai_max_tokens`、`ai_custom_prompt`；旧 `config_json` 自动迁移为「默认供应商」。
+- 对话/顶栏/余额/费用统一读取当前生效供应商派生的 `AiConfig`。
+- 协议层：完整 URL、OpenAI Responses API 流式事件、prompt_cache_key、自定义请求头覆盖、单供应商代理、多 Key 失败切换重发。

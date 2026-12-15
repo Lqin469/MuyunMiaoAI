@@ -31,6 +31,13 @@
 | 本轮对话费用红字（点击/新会话消失） | vm, ai, ui | done | `CostEstimator.kt`、`ChatScreen.kt` 费用横幅、`MiaoViewModel.dismissTurnCost` | v0.1.4（未实机） |
 | 设置中心入口页 + 6 个独立子页（语义化路由/返回键） | ui, app | done | `ui/settings/*`、`Navigation.kt`、`MainActivity.kt` `settingsChildFor` | v0.1.4（未实机） |
 | 去重复功能按钮（顶栏＋/Hero/QuickAction/输入条重复胶囊） | ui, app | done | `MainActivity.kt`、`HomeScreen.kt`、`ChatScreen.kt` | v0.1.4（未实机） |
+| 恢复被移除功能（顶栏＋/Hero/快捷入口/输入条菜单与胶囊/抽屉更多功能+云端API/引擎模式） | ui, app | done | `MainActivity.kt`、`HomeScreen.kt`、`ChatScreen.kt`、`SettingsGenerationScreen.kt` | v0.1.5（未实机） |
+| AI 设置多供应商列表（图标/名称/协议+模型数/启用状态/箭头） | ui, vm, data | done | `SettingsAiScreen.kt`、`Models.kt` `AiProvider`、`MiaoStore.saveProviders`、`MiaoViewModel.saveProvider/deleteProvider/selectProviderModel/setActiveProvider` | v0.1.5（未实机） |
+| 添加/编辑供应商页（DeepSeek 预设、基本信息、请求头、上游格式、选项、面板、模型列表） | ui, data, ai | done | `SettingsProviderEditScreen.kt` | v0.1.5（未实机） |
+| 拉取模型底部弹层（搜索/加载/错误/添加/全部添加） | ui, ai | done | `SettingsProviderEditScreen.kt`、`CloudChatService.fetchModels` | v0.1.5（未实机） |
+| 协议高级能力（完整 URL / Responses API / 缓存键 / 多 Key 切换 / 自定义头 / 代理） | core/ai | done | `CloudProtocols.kt`、`CloudChatService.kt`、`Models.kt` `AiConfig` | v0.1.5（未实机；无真实 Key 验证） |
+| 旧单一 config_json 迁移为默认供应商 | data, vm | done | `MiaoStore.load` 迁移、`MiaoViewModel` 回写 | v0.1.5（未实机） |
+| 生成参数独立子页（温度/最大 tokens/自定义指令/引擎模式） | ui, vm | done | `SettingsGenerationScreen.kt`、`MiaoViewModel.setAiParams` | v0.1.5（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -51,7 +58,7 @@
 
 ## 完成度
 
-- 总计 42 项：done 36 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 49 项：done 43 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

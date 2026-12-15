@@ -4,18 +4,25 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.4 抽屉修复 + 知识库/用户记忆 + 顶栏模型→余额 + 本轮费用红字 + 设置中心拆分完成
-- **正在做**：待实机验收 v0.1.4
-- **做到哪了**：抽屉全屏独立遮罩可点任意处关闭，去掉云端 API/更多功能只留设置；笔记全面改名知识库，常规页内联添加/勾选待办与快速记录知识；记忆功能按使用习惯生成用户记忆（MemoryScreen 可微调/重新生成）；顶栏右侧 AI 胶囊点击进 AI 参数页，配置后显示模型 3 秒再切余额（会话完成刷新）；对话下方红字显示本轮消耗（点击/新会话消失）；设置中心只放入口卡片，6 个独立子页带返回
-- **卡在哪**：未实机；云端协议与余额接口无真实测试 Key
+- **阶段**：v0.1.5 恢复被移除功能 + AI 设置重做为多供应商管理（供应商列表/编辑页/拉取模型弹层/生成参数）完成
+- **正在做**：待实机验收 v0.1.5
+- **做到哪了**：恢复顶栏 ＋/常规页 Hero 与快捷入口/输入条 ＋ 菜单与展开胶囊/抽屉 Layers+更多功能+云端 API 行/引擎模式；AI 设置改多供应商列表（图标/名称/协议+模型数/已启用/箭头），添加编辑页含 DeepSeek 预设、名称/API Key/Base URL、自定义请求头、上游格式、已启用/完整 URL/Response API/OpenAI 缓存键/多 Key/网络代理、自定义面板、模型列表与拉取模型底部弹层（搜索/错误/添加）；生成参数子页；旧 config_json 自动迁移
+- **卡在哪**：未实机；供应商/模型拉取/余额无真实测试 Key；面板脚本运行未实现
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.4：抽屉点遮罩收回、常规页内联待办/知识、用户记忆生成/微调、顶栏配置入口与模型 3 秒→余额、红字本轮消耗关闭逻辑、设置中心 6 子页与返回
-2. 按实机反馈修细节（余额不可查占位、费用单价）；云端三家协议 + 余额接口真实 Key 联调
-3. 后续批次：图片/文件附件与多模态、语音入口、本地 MNN 引擎、RAG/文件索引
+1. 实机验收 v0.1.5：恢复入口、AI 设置供应商列表/添加编辑页各字段与开关、拉取模型弹层、多供应商切换、生成参数页
+2. 真实 Key 验证 Responses API、多 Key 切换、自定义头、代理与旧配置迁移；按反馈修细节
+3. 后续批次：自定义面板脚本运行、附件多模态、语音、本地 MNN、RAG
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-15 19:50 — 恢复移除功能 + AI 设置多供应商管理（v0.1.5 / versionCode 6）
+- 恢复：顶栏 ＋（新建知识/新对话）；Home Hero 卡与 QuickAction（待办清单/问 AI/全部知识库）；Chat 输入条 ＋ 菜单（新对话/模型与 API 设置）与展开态胶囊（记忆/模型/新对话）；抽屉 Layers/更多功能（常规首页/知识库/待办/清空全部会话）/云端 API 行；生成参数页引擎模式。
+- `Models.kt`/`MiaoStore.kt`/`MiaoViewModel.kt`：新增 `AiProvider` 多供应商模型与 `ai_providers_json/active_provider_id/ai_temperature/ai_max_tokens/ai_custom_prompt`，旧 `config_json` 迁移为「默认供应商」；`config` 由 activeProvider + 全局参数派生；新增 saveProvider/deleteProvider/selectProviderModel/setActiveProvider/setAiParams。
+- `CloudProtocols.kt`/`CloudChatService.kt`：支持完整 URL、OpenAI Responses API（/responses 流式）、prompt_cache_key、多 Key 失败切换重发（401/402/403/429）、自定义请求头、单供应商 HTTP 代理。
+- `ui/settings/SettingsAiScreen.kt` 重写为「AI 设置」供应商列表；新增 `SettingsProviderEditScreen.kt`（DeepSeek 预设、基本信息、自定义请求头、上游格式、选项开关、自定义面板、模型列表、拉取模型底部弹层）与 `SettingsGenerationScreen.kt`；`Navigation.kt`/`MainActivity.kt` 新增路由与恢复逻辑。
+- 验证：compileDebugKotlin 5s、assembleDebug 8s 通过；APK 13,349,115 字节 sha256 `3cacd33c…906f`；归档 v0.1.5；Release v0.1.5（旧 v0.1.4 清理）。**未实机**。
 
 ### 2026-12-15 19:30 — 抽屉修复 + 知识库/用户记忆 + 顶栏模型/余额 + 费用红字 + 设置中心拆分（v0.1.4 / versionCode 5）
 - `MainActivity.kt`：抽屉遮罩改独立 `fillMaxSize()` 层修复点击无法收回；顶栏移除 ＋，`CloudStatusPill` 改 `AiStatusPill`（配置后模型 3s → 余额，点击进 `SettingsAi`）；抽屉去 Layers/更多功能/云端 API 行，快捷胶囊改知识库/待办/记忆（打开 `MemoryScreen`）；新增 7 条路由与恢复逻辑。
@@ -69,8 +76,8 @@
 
 ## 5. 待用户拍板
 
-- 余额查询不支持的服务商显示「余额 —」是否可接受？费用单价是否需要可配置？
-- 抽屉左缘滑动手势、对话草稿跨页保留是否要做？
+- 多启用供应商如何切换当前使用（现为编辑页点选模型）？是否需要列表页切换/排序？
+- 自定义面板脚本运行测试是否后续实现？抽屉左缘滑动、草稿跨页保留是否要做？
 - 下一批优先做附件多模态、语音、本地 MNN 还是 RAG？
 
 ## 6. 已知坑

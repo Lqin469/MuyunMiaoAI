@@ -14,6 +14,7 @@
 | D-008 | 启动恢复上次页面；会话拆为多会话历史；抽屉与设置对齐 Aiqyll/dsh-Go | accepted（用户指令 + 截图） | 2026-12-15 |
 | D-009 | 侧边抽屉按 5 张参考图重做（搜索/时间分组/快捷胶囊/底部更多功能卡） | accepted（用户指令 + 参考图） | 2026-12-15 |
 | D-010 | 抽屉遮罩改独立全屏层；知识库改名；记忆改用户记忆页；顶栏 AI 胶囊（模型→余额）；费用红字；设置中心拆独立子页 | accepted（用户指令 + 截图） | 2026-12-15 |
+| D-011 | 恢复被移除功能；AI 设置改多供应商管理（列表/添加编辑/拉取模型弹层/生成参数） | accepted（用户指令 + 4 张截图） | 2026-12-15 |
 
 ---
 
@@ -106,3 +107,16 @@
 - **代价**：新增余额/费用估算需随服务商定价表维护；不支持余额接口的服务商只显示占位；设置子页数量增加但保留原校验与状态。
 - **替代方案**：仅保留单页设置 —— 与用户「设置中心入口页 + 分区独立子页」要求冲突；余额手动输入 —— 用户未要求且自动查询更贴近需求，失败时占位。
 - **证据**：`MainActivity.kt` `AiStatusPill`/抽屉遮罩、`MiaoViewModel.kt`、`CostEstimator.kt`、`CloudChatService.kt`、`ui/settings/*`、`docs/UI设计规范.md` 第九节、Release v0.1.4
+
+## D-011 恢复移除功能 + AI 设置多供应商管理
+
+- **状态**：accepted（用户 2026-12-15 19:34 指令 + 4 张 Aiqyll 风格截图）
+- **背景**：v0.1.4 为去重移除的入口用户要求恢复；「AI 引擎与参数」单表单形态不符合参考图的多供应商管理体验。
+- **决定**：
+  - 恢复顶栏 ＋、Home Hero/快捷三宫格、Chat 输入条 ＋ 菜单与展开胶囊、抽屉 Layers/更多功能/云端 API 行、生成参数页引擎模式。
+  - 引入 `AiProvider` 多供应商模型与 `ai_providers_json` 持久化，旧 `config_json` 自动迁移为「默认供应商」；`MiaoUiState.config` 由当前生效供应商 + 全局参数派生，所有既有页面零改动复用。
+  - AI 设置页 = 供应商列表 + 生成参数入口；新增编辑页实现 DeepSeek 预设、基本信息、自定义请求头、上游格式、选项（已启用/完整 URL/Response API/OpenAI 缓存键/多 Key/网络代理）、自定义面板、模型列表与拉取模型底部弹层（搜索/加载/错误/添加/全部添加）。
+  - 协议层支持完整 URL、OpenAI Responses API 流式、prompt_cache_key、多 Key 失败切换重发、自定义请求头、单供应商 HTTP 代理。
+- **代价**：多供应商状态与迁移复杂度增加；自定义面板仅保存字段、运行测试占位；Gemini Response API 未开启（未实现）；余额只覆盖公开接口服务商。
+- **替代方案**：仅把所有设置堆回单页表单 —— 与截图多供应商列表/添加页/弹层不符；引入 Aiqyll 整套 Room/MCP/脚本体系 —— 超出单模块离线约束，否。
+- **证据**：`ui/settings/SettingsAiScreen.kt`、`SettingsProviderEditScreen.kt`、`SettingsGenerationScreen.kt`、`Models.kt` `AiProvider`、`MiaoViewModel.saveProvider/selectProviderModel`、`CloudProtocols.kt`、`docs/UI设计规范.md` 第十节、Release v0.1.5
