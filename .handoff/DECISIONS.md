@@ -15,6 +15,7 @@
 | D-009 | 侧边抽屉按 5 张参考图重做（搜索/时间分组/快捷胶囊/底部更多功能卡） | accepted（用户指令 + 参考图） | 2026-12-15 |
 | D-010 | 抽屉遮罩改独立全屏层；知识库改名；记忆改用户记忆页；顶栏 AI 胶囊（模型→余额）；费用红字；设置中心拆独立子页 | accepted（用户指令 + 截图） | 2026-12-15 |
 | D-011 | 恢复被移除功能；AI 设置改多供应商管理（列表/添加编辑/拉取模型弹层/生成参数） | accepted（用户指令 + 4 张截图） | 2026-12-15 |
+| D-012 | 抽屉去云端API与记忆库改名；常规页恢复笔记；供应商页去自定义面板；顶栏响应式间距 | accepted（用户指令 + 3 张截图） | 2026-12-15 |
 
 ---
 
@@ -120,3 +121,14 @@
 - **代价**：多供应商状态与迁移复杂度增加；自定义面板仅保存字段、运行测试占位；Gemini Response API 未开启（未实现）；余额只覆盖公开接口服务商。
 - **替代方案**：仅把所有设置堆回单页表单 —— 与截图多供应商列表/添加页/弹层不符；引入 Aiqyll 整套 Room/MCP/脚本体系 —— 超出单模块离线约束，否。
 - **证据**：`ui/settings/SettingsAiScreen.kt`、`SettingsProviderEditScreen.kt`、`SettingsGenerationScreen.kt`、`Models.kt` `AiProvider`、`MiaoViewModel.saveProvider/selectProviderModel`、`CloudProtocols.kt`、`docs/UI设计规范.md` 第十节、Release v0.1.5
+
+## D-012 抽屉精简 + 常规页笔记 + 去自定义面板 + 顶栏响应式
+
+- **状态**：accepted（用户 2026-12-15 20:01 指令 + 3 张截图）
+- **决定**：
+  - 抽屉底部固定卡移除「云端 API」行；快捷胶囊「记忆 · 开/关」→「记忆库」，知识库与记忆库入口都保留在抽屉。
+  - 常规页恢复笔记文案（Hero/统计/快捷入口/区块/快速记录/编辑器）；知识库页与记忆库页仍从抽屉进入，共用同一份本地笔记数据（未拆分数据表）。
+  - 添加/编辑供应商页移除「自定义面板」整卡；`AiProvider` 仍保留 panelScript/scriptParams 字段兼容持久化。
+  - 顶栏 `AppTopBar` 使用 `BoxWithConstraints`：≥380dp 单行（18dp 留白、42dp 按钮、12dp/10dp 间距）；<380dp 两行（导航行 + 状态胶囊行）。`ModeSwitch`/`AiStatusPill` 高度与文字宽度收紧。
+- **代价**：窄屏顶栏高度增加；常规页「全部笔记」与抽屉「知识库」进入同一页面，文案入口不同但数据未拆分。
+- **证据**：`MainActivity.kt` `AppTopBar`/`DrawerPanel`、`HomeScreen.kt`、`SettingsProviderEditScreen.kt`、`docs/UI设计规范.md` 第十一节、Release v0.1.6

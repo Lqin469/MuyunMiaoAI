@@ -1,32 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T19:50:00+08:00",
+  "updated_at": "2026-12-15T20:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "f2a6e0e",
+    "commit": "21aa7ca",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.5：恢复被移除功能 + AI 设置改多供应商管理（供应商列表/编辑页/拉取模型弹层/生成参数）（待实机）",
+  "phase": "v0.1.6：抽屉去云端API/记忆库 + 常规页恢复笔记 + 去自定义面板 + 顶栏响应式间距（待实机）",
   "now": {
-    "task": "按用户 19:34 指令与 4 张截图：恢复被当重复移除的功能；AI 引擎与参数改名 AI 设置并按 Aiqyll 供应商管理设计重做（API Key 配置/拉取模型等）",
-    "started_at": "2026-12-15T19:34:00+08:00",
+    "task": "按用户 20:01 指令与截图：抽屉去掉云端 API 与记忆开改记忆库；常规页恢复笔记功能；知识库/记忆库从侧边栏打开；API 配置去掉自定义面板；优化顶部导航与按钮间距布局",
+    "started_at": "2026-12-15T20:01:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
       "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAiScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsGenerationScreen.kt",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -34,12 +29,12 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.5 / versionCode 6；compileDebugKotlin 5s、assembleDebug 8s 通过；APK 13,349,115 字节 sha256 3cacd33c…906f；归档 a沐云杪AI-v0.1.5-20261215测试版.apk；Release v0.1.5 prerelease（旧 v0.1.4 release/tag 与本地旧包清理）；未实机"
+    "note": "0.1.6 / versionCode 7；compileDebugKotlin 8s、assembleDebug 7s 通过；APK 13,349,115 字节 sha256 717b6213…0515；归档 a沐云杪AI-v0.1.6-20261215测试版.apk；Release v0.1.6 prerelease（旧 v0.1.5 release/tag 与本地旧包清理）；未实机"
   },
   "next": [
-    "实机验收 v0.1.5：恢复入口（顶栏＋/Hero/快捷入口/输入条＋菜单/抽屉更多功能+云端API）、AI 设置供应商列表/添加编辑页各项字段与开关、拉取模型弹层（搜索/错误态/添加/全部添加）、模型选中与多供应商切换、生成参数页",
+    "实机验收 v0.1.6：抽屉无云端API、记忆库/知识库入口、常规页笔记与间距、AI 编辑页无自定义面板、顶栏宽屏单行/窄屏两行表现",
     "用真实 Key 验证新能力：Responses API 流式、多 Key 失败切换重发、自定义请求头、代理、旧 config_json 迁移",
-    "按实机反馈修细节；后续批次：自定义面板脚本运行、附件多模态、语音、本地 MNN、RAG"
+    "按实机反馈修细节；后续批次：附件多模态、语音、本地 MNN、RAG"
   ],
   "blockers": [
     {
@@ -53,7 +48,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T19:50:00+08:00"
+    "last_checked": "2026-12-15T20:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,8 +57,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "多个已启用供应商时通过「在编辑页点选模型」切换当前使用，是否需要列表页直接切换/排序？",
-    "自定义面板脚本运行测试当前仅占位提示，是否需要后续实现？",
-    "下一批优先做自定义面板、附件多模态、语音、本地 MNN 还是 RAG？"
+    "常规页「全部笔记」进入的是知识库页（侧边抽屉同页），是否需要彻底拆分笔记与知识库两份数据？",
+    "多个已启用供应商时是否需要在列表页直接切换/排序？",
+    "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
   ]
 }

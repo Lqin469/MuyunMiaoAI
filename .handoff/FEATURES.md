@@ -38,6 +38,10 @@
 | 协议高级能力（完整 URL / Responses API / 缓存键 / 多 Key 切换 / 自定义头 / 代理） | core/ai | done | `CloudProtocols.kt`、`CloudChatService.kt`、`Models.kt` `AiConfig` | v0.1.5（未实机；无真实 Key 验证） |
 | 旧单一 config_json 迁移为默认供应商 | data, vm | done | `MiaoStore.load` 迁移、`MiaoViewModel` 回写 | v0.1.5（未实机） |
 | 生成参数独立子页（温度/最大 tokens/自定义指令/引擎模式） | ui, vm | done | `SettingsGenerationScreen.kt`、`MiaoViewModel.setAiParams` | v0.1.5（未实机） |
+| 抽屉去云端API + 记忆库胶囊（记忆库/知识库从侧边栏打开） | app, ui | done | `MainActivity.kt` `DrawerPanel`、`MemoryScreen.kt` 标题记忆库 | v0.1.6（未实机） |
+| 常规页恢复笔记功能（文案与入口恢复笔记） | ui | done | `HomeScreen.kt`、`EditorScreen.kt` | v0.1.6（未实机） |
+| API 配置去除自定义面板 | ui | done | `SettingsProviderEditScreen.kt` | v0.1.6（未实机） |
+| 顶栏响应式间距布局（宽屏单行/窄屏两行/按钮 42dp） | app, ui | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch`/`AiStatusPill`、`HomeScreen.kt` 间距 | v0.1.6（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -58,7 +62,7 @@
 
 ## 完成度
 
-- 总计 49 项：done 43 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 53 项：done 47 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
