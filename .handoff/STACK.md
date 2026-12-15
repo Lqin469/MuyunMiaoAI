@@ -18,8 +18,8 @@
 |---|---|---|
 | 构建（编译） | `JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14> :app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true` | ✅ BUILD SUCCESSFUL（25s，仅 2 条图标弃用 warning） |
 | 构建（APK） | 同上 `:app:assembleDebug` | ✅ BUILD SUCCESSFUL（48s），APK 13,054,203 字节 |
-| 安装 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` | ❓ 未执行（无设备授权） |
-| 启动 | 桌面图标「沐云杪AI」 | ❓ 未执行 |
+| 安装 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` | 待确认 未执行（无设备授权） |
+| 启动 | 桌面图标「沐云杪AI」 | 待确认 未执行 |
 | 测试 | 无 | N/A |
 
 ## 环境要求
