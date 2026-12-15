@@ -6,15 +6,19 @@ import androidx.lifecycle.viewModelScope
 import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
+import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.Balance
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
+import com.muyun.miao.core.model.TurnCost
+import com.muyun.miao.core.model.UserMemory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Calendar
 
 /**
  * 应用级 UI 状态（单 StateFlow，所有页面订阅）。
@@ -45,6 +50,13 @@ data class MiaoUiState(
     val models: List<String> = emptyList(),
     val modelsLoading: Boolean = false,
     val modelsError: String = "",
+    val userMemory: UserMemory = UserMemory(),
+    val balance: Balance? = null,
+    val balanceLoading: Boolean = false,
+    val balanceError: String = "",
+    val lastTurnCost: TurnCost? = null,
+    /** 每次保存 AI 配置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
+    val configVersion: Int = 0,
     val toast: ToastMsg? = null,
 ) {
     /** 当前会话的消息（派生属性，保持现有页面与路由兼容）。 */
@@ -79,22 +91,31 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
-            _ui.update {
-                it.copy(
-                    loaded = true,
-                    notes = stored.notes,
-                    todos = stored.todos,
-                    conversations = stored.conversations,
-                    currentConversationId = stored.currentConversationId,
-                    config = stored.config,
-                    themeId = stored.themeId,
-                    memoryEnabled = stored.memoryEnabled,
-                    showReasoning = stored.showReasoning,
-                    lastMode = stored.lastMode,
-                    lastScreen = stored.lastScreen,
-                    daysUsed = daysUsed,
-                )
+            val base = MiaoUiState(
+                loaded = true,
+                notes = stored.notes,
+                todos = stored.todos,
+                conversations = stored.conversations,
+                currentConversationId = stored.currentConversationId,
+                config = stored.config,
+                themeId = stored.themeId,
+                memoryEnabled = stored.memoryEnabled,
+                showReasoning = stored.showReasoning,
+                lastMode = stored.lastMode,
+                lastScreen = stored.lastScreen,
+                daysUsed = daysUsed,
+                userMemory = stored.userMemory,
+            )
+            // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
+            val memory = if (stored.userMemory.isBlank) {
+                val generated = generateMemory(base, stored.userMemory)
+                store.saveUserMemory(generated)
+                generated
+            } else {
+                stored.userMemory
             }
+            _ui.value = base.copy(userMemory = memory)
+            if (stored.config.isConfigured) refreshBalance()
         }
     }
 
@@ -118,7 +139,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun setMemoryEnabled(enabled: Boolean) {
         _ui.update { it.copy(memoryEnabled = enabled) }
         viewModelScope.launch { store.saveMemory(enabled) }
-        toast(if (enabled) "已开启笔记记忆：对话会参考最近笔记" else "已关闭笔记记忆")
+        toast(if (enabled) "已开启记忆：对话会参考用户记忆与知识库" else "已关闭记忆")
     }
 
     fun setShowReasoning(enabled: Boolean) {
@@ -142,14 +163,73 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveLastMode(mode) }
     }
 
-    /** 记住上次停留的页面（home/chat/notes/todos/settings），下次启动恢复。 */
+    /** 记住上次停留的页面（home/chat/notes/todos/settings/...），下次启动恢复。 */
     fun rememberScreen(screen: String) {
         if (_ui.value.lastScreen == screen) return
         _ui.update { it.copy(lastScreen = screen) }
         viewModelScope.launch { store.saveLastScreen(screen) }
     }
 
-    // ---------------- 笔记 ----------------
+    // ---------------- 用户记忆（按使用习惯生成，可微调） ----------------
+
+    private fun generateMemory(state: MiaoUiState, existing: UserMemory): UserMemory {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val period = when (hour) {
+            in 5..10 -> "上午"
+            in 11..13 -> "中午"
+            in 14..17 -> "下午"
+            in 18..22 -> "晚上"
+            else -> "深夜"
+        }
+        val topTag = state.notes.groupingBy { it.tag }.eachCount().maxByOrNull { it.value }?.key ?: "灵感"
+        val doneCount = state.todos.count { it.done }
+        val todoTotal = state.todos.size
+        val doneRate = if (todoTotal == 0) 0 else doneCount * 100 / todoTotal
+        val userTurns = state.conversations.sumOf { c -> c.messages.count { it.role == "user" } }
+        val activeConvs = state.conversations.count { it.messages.isNotEmpty() }
+        val identity = when (topTag) {
+            "工作" -> "日常以工作推进与项目整理为主"
+            "学习" -> "在学习与知识整理场景下使用"
+            "生活" -> "记录生活安排与日常事务"
+            else -> "随手收集灵感与想法"
+        }
+        return UserMemory(
+            nickname = existing.nickname.ifBlank { "朋友" },
+            identity = existing.identity.ifBlank { identity },
+            preferences = existing.preferences.ifBlank { "简洁清晰、先给结论再分点说明，需要时举例；使用简体中文" },
+            habits = "常在${period}使用；累计来过 ${state.daysUsed} 天；知识库 ${state.notes.size} 条（偏好标签：${topTag}）；" +
+                "待办 ${todoTotal} 条（完成率 ${doneRate}%）；对话 $activeConvs 段 / $userTurns 轮",
+            notes = existing.notes,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    /** 按当前使用习惯重新生成一套用户记忆（保留称呼与自定义备注）。 */
+    fun regenerateUserMemory() {
+        // 重新生成：按最新使用习惯刷新身份/偏好/习惯，保留称呼与自定义备注
+        val existing = _ui.value.userMemory.copy(identity = "", preferences = "")
+        val generated = generateMemory(_ui.value, existing)
+        _ui.update { it.copy(userMemory = generated) }
+        viewModelScope.launch { store.saveUserMemory(generated) }
+        toast("已按使用习惯更新用户记忆")
+    }
+
+    /** 保存用户微调后的记忆内容。 */
+    fun updateUserMemory(memory: UserMemory) {
+        val clean = memory.copy(
+            nickname = memory.nickname.trim().take(24),
+            identity = memory.identity.trim().take(80),
+            preferences = memory.preferences.trim().take(300),
+            habits = memory.habits.trim().take(400),
+            notes = memory.notes.trim().take(600),
+            updatedAt = System.currentTimeMillis(),
+        )
+        _ui.update { it.copy(userMemory = clean) }
+        viewModelScope.launch { store.saveUserMemory(clean) }
+        toast("用户记忆已保存")
+    }
+
+    // ---------------- 知识库（原笔记） ----------------
 
     fun saveNote(id: Long?, title: String, body: String, tag: String, pinned: Boolean) {
         val t = title.trim()
@@ -183,14 +263,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
         _ui.update { it.copy(notes = updated) }
         viewModelScope.launch { store.saveNotes(updated) }
-        toast(if (id == null) "笔记已保存" else "修改已保存")
+        toast(if (id == null) "知识已保存" else "修改已保存")
+    }
+
+    /** 常规页「快速记录」：一行内容直接存为知识条目。 */
+    fun quickAddNote(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        saveNote(null, text.lineSequence().first().take(18), text, "灵感", false)
     }
 
     fun deleteNote(id: Long) {
         val updated = _ui.value.notes.filterNot { it.id == id }
         _ui.update { it.copy(notes = updated) }
         viewModelScope.launch { store.saveNotes(updated) }
-        toast("笔记已删除")
+        toast("知识条目已删除")
     }
 
     fun togglePinNote(id: Long) {
@@ -229,17 +316,57 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("已清理完成项")
     }
 
-    // ---------------- 云端配置 ----------------
+    // ---------------- 云端配置 / 余额 ----------------
 
     fun saveConfig(config: AiConfig) {
         val clean = config.copy(
             baseUrl = config.baseUrl.trim().trimEnd('/'),
             apiKey = config.apiKey.trim(),
             model = config.model.trim(),
+            temperature = config.temperature.coerceIn(0f, 2f),
+            maxTokens = config.maxTokens.coerceIn(1, 200_000),
+            customPrompt = config.customPrompt.trim(),
         )
-        _ui.update { it.copy(config = clean, engineMode = EngineMode.CLOUD) }
+        _ui.update {
+            it.copy(
+                config = clean,
+                engineMode = EngineMode.CLOUD,
+                configVersion = it.configVersion + 1,
+                lastTurnCost = null,
+            )
+        }
         viewModelScope.launch { store.saveConfig(clean) }
-        toast("API 设置已保存")
+        toast("AI 参数已保存")
+        refreshBalance()
+    }
+
+    /** 查询/刷新云端余额（会话完成后由 finish 流程调用）。 */
+    fun refreshBalance() {
+        val cfg = _ui.value.config
+        if (!cfg.isConfigured) {
+            _ui.update { it.copy(balance = null, balanceLoading = false, balanceError = "") }
+            return
+        }
+        if (_ui.value.balanceLoading) return
+        _ui.update { it.copy(balanceLoading = true, balanceError = "") }
+        viewModelScope.launch {
+            CloudChatService.fetchBalance(cfg).onSuccess { b ->
+                _ui.update { it.copy(balance = b, balanceLoading = false, balanceError = "") }
+            }.onFailure { e ->
+                _ui.update {
+                    it.copy(
+                        balance = null,
+                        balanceLoading = false,
+                        balanceError = e.message ?: "余额查询失败",
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissTurnCost() {
+        if (_ui.value.lastTurnCost == null) return
+        _ui.update { it.copy(lastTurnCost = null) }
     }
 
     fun fetchModels(config: AiConfig) {
@@ -300,6 +427,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 conversations = listOf(conv) + it.conversations,
                 currentConversationId = conv.id,
+                lastTurnCost = null,
             )
         }
         persistConversations()
@@ -312,7 +440,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (st.currentConversationId == id) return
         if (st.conversations.none { it.id == id }) return
         if (st.streaming) stopGeneration()
-        _ui.update { it.copy(currentConversationId = id) }
+        _ui.update { it.copy(currentConversationId = id, lastTurnCost = null) }
         persistConversations()
     }
 
@@ -326,7 +454,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             st.currentConversationId
         }
-        _ui.update { it.copy(conversations = remaining, currentConversationId = newCurrent) }
+        _ui.update {
+            it.copy(
+                conversations = remaining,
+                currentConversationId = newCurrent,
+                lastTurnCost = if (st.currentConversationId == id) null else it.lastTurnCost,
+            )
+        }
         persistConversations()
         toast("会话已删除")
     }
@@ -344,15 +478,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updated = st.conversations.map {
             if (it.id == active) it.copy(title = "新对话", messages = emptyList(), updatedAt = now) else it
         }
-        _ui.update { it.copy(conversations = updated, streaming = false) }
+        _ui.update { it.copy(conversations = updated, streaming = false, lastTurnCost = null) }
         persistConversations()
         toast("当前对话已清空")
     }
 
-    /** 清空全部会话历史（不影响笔记、待办与配置）。 */
+    /** 清空全部会话历史（不影响知识库、待办与配置）。 */
     fun clearAllConversations() {
         if (_ui.value.streaming) stopGeneration()
-        _ui.update { it.copy(conversations = emptyList(), currentConversationId = 0L, streaming = false) }
+        _ui.update {
+            it.copy(
+                conversations = emptyList(),
+                currentConversationId = 0L,
+                streaming = false,
+                lastTurnCost = null,
+            )
+        }
         persistConversations()
         toast("已清空全部会话历史")
     }
@@ -363,12 +504,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val state = _ui.value
         val sb = StringBuilder()
         sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达简洁清晰，需要时分点说明。")
-        if (state.memoryEnabled && state.notes.isNotEmpty()) {
-            sb.append("\n\n以下是用户最近的笔记摘要，仅在相关时参考，不要编造不存在的内容：")
-            state.notes.take(5).forEach { n ->
-                val snippet = n.body.replace("\n", " ").take(100)
-                sb.append("\n- ").append(n.title.ifBlank { "无标题" })
-                if (snippet.isNotBlank()) sb.append("：").append(snippet)
+        if (state.config.customPrompt.isNotBlank()) {
+            sb.append("\n\n用户自定义指令：").append(state.config.customPrompt.trim())
+        }
+        if (state.memoryEnabled) {
+            val m = state.userMemory
+            if (!m.isBlank) {
+                sb.append("\n\n以下是关于用户的长期记忆（根据使用习惯生成，可在应用内微调）。回答时自然贴合，不要生硬复述：")
+                if (m.nickname.isNotBlank()) sb.append("\n- 称呼：").append(m.nickname)
+                if (m.identity.isNotBlank()) sb.append("\n- 身份/场景：").append(m.identity)
+                if (m.preferences.isNotBlank()) sb.append("\n- 回答偏好：").append(m.preferences)
+                if (m.habits.isNotBlank()) sb.append("\n- 使用习惯：").append(m.habits)
+                if (m.notes.isNotBlank()) sb.append("\n- 其他备注：").append(m.notes)
+            }
+            if (state.notes.isNotEmpty()) {
+                sb.append("\n\n以下是用户知识库中最近的条目摘要，仅在相关时参考，不要编造不存在的内容：")
+                state.notes.take(5).forEach { n ->
+                    val snippet = n.body.replace("\n", " ").take(100)
+                    sb.append("\n- ").append(n.title.ifBlank { "无标题" })
+                    if (snippet.isNotBlank()) sb.append("：").append(snippet)
+                }
             }
         }
         return sb.toString()
@@ -415,7 +570,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             chatJob = viewModelScope.launch {
                 updateMessage(aiId) {
                     it.copy(
-                        content = "还没有配置云端 API。点右上角的状态胶囊，或从左侧菜单进入设置，选择服务商并填入 API Key 与模型，就可以开始对话了。",
+                        content = "还没有配置云端 AI。点右上角状态胶囊填写 API 地址、Key 与模型参数，就可以开始对话了。",
                         pending = false,
                     )
                 }
@@ -426,6 +581,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         chatJob = viewModelScope.launch {
             val system = buildSystemPrompt()
+            var inputTok = 0
+            var outputTok = 0
             val chunks = when {
                 state.engineMode == EngineMode.LOCAL ->
                     PendingLocalEngine.stream(text, priorMessages, system)
@@ -436,6 +593,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     when (chunk) {
                         is ChatChunk.Delta -> updateMessage(aiId) { it.copy(content = it.content + chunk.text) }
                         is ChatChunk.Reasoning -> updateMessage(aiId) { it.copy(reasoning = it.reasoning + chunk.text) }
+                        is ChatChunk.Usage -> {
+                            inputTok = maxOf(inputTok, chunk.inputTokens)
+                            outputTok = maxOf(outputTok, chunk.outputTokens)
+                        }
                         is ChatChunk.Done -> Unit
                         is ChatChunk.Failure -> updateMessage(aiId) { msg ->
                             val shown = if (msg.content.isBlank()) {
@@ -454,7 +615,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                 }
             } finally {
+                val finalMsg = _ui.value.conversations
+                    .firstOrNull { c -> c.messages.any { it.id == aiId } }
+                    ?.messages?.firstOrNull { it.id == aiId }
+                val failed = finalMsg?.error == true
+                if (!failed && state.engineMode == EngineMode.CLOUD) {
+                    // 服务商未返回 usage 时按字符数兜底估算
+                    if (inputTok <= 0 && outputTok <= 0) {
+                        val inChars = system.length + history.sumOf { it.content.length } + 8
+                        val outChars = finalMsg?.content?.length ?: 0
+                        inputTok = CostEstimator.estimateTokens(inChars)
+                        outputTok = CostEstimator.estimateTokens(outChars)
+                    }
+                    val cost = CostEstimator.buildTurnCost(convId, cfg.model, inputTok, outputTok)
+                    _ui.update { it.copy(lastTurnCost = cost) }
+                }
                 finishAssistant(aiId)
+                if (!failed && state.engineMode == EngineMode.CLOUD && cfg.isConfigured) {
+                    refreshBalance()
+                }
             }
         }
     }

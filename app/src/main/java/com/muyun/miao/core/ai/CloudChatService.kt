@@ -5,6 +5,7 @@
 package com.muyun.miao.core.ai
 
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.Balance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,10 +16,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
+import org.json.JSONArray
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -76,6 +80,7 @@ object CloudChatService {
                                 emit(chunk)
                             }
                             is ChatChunk.Reasoning -> emit(chunk)
+                            is ChatChunk.Usage -> emit(chunk)
                             is ChatChunk.Done -> {
                                 terminal = true
                                 emit(chunk)
@@ -113,8 +118,109 @@ object CloudChatService {
         }
     }
 
-    private suspend fun withContextIo(block: suspend () -> Result<List<String>>): Result<List<String>> =
+    private suspend fun <T> withContextIo(block: suspend () -> T): T =
         kotlinx.coroutines.withContext(Dispatchers.IO) { block() }
+
+    /**
+     * 查询云端账户余额。不同服务商公开接口不同：
+     *  - DeepSeek: GET /user/balance（balance_infos[0].total_balance）
+     *  - Moonshot: GET /v1/users/me/balance（data.available_balance）
+     *  - SiliconFlow: GET /v1/user/info（data.balance）
+     *  - OpenRouter: GET /api/v1/credits（total_credits - total_usage）
+     * 其余服务商暂无公开余额接口，返回失败由界面显示占位。
+     */
+    suspend fun fetchBalance(config: AiConfig): Result<Balance> = withContextIo {
+        try {
+            Result.success(doFetchBalance(config))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IOException(e.message ?: "余额查询失败"))
+        }
+    }
+
+    private data class BalanceTarget(val url: String, val kind: String)
+
+    private fun doFetchBalance(config: AiConfig): Balance {
+        val rawBase = config.baseUrl.trim().trimEnd('/')
+        val key = config.apiKey.trim()
+        if (rawBase.isEmpty() || key.isEmpty()) throw IOException("请先保存 API 地址与 Key")
+        val host = rawBase.lowercase(Locale.ROOT)
+        val origin = when {
+            rawBase.endsWith("/v1") -> rawBase.dropLast(3)
+            else -> rawBase
+        }
+        val target = when {
+            host.contains("deepseek") -> BalanceTarget("$origin/user/balance", "deepseek")
+            host.contains("moonshot") -> BalanceTarget("$origin/v1/users/me/balance", "generic")
+            host.contains("siliconflow") -> BalanceTarget("$origin/v1/user/info", "generic")
+            host.contains("openrouter") -> BalanceTarget("$origin/api/v1/credits", "openrouter")
+            else -> throw IOException("该服务商暂不支持余额查询")
+        }
+        val req = Request.Builder()
+            .url(target.url)
+            .header("Authorization", "Bearer $key")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                if (resp.code == 404) throw IOException("该服务商不支持余额查询")
+                throw IOException(describeHttpError(resp.code, body))
+            }
+            val root = runCatching { JSONObject(body) }.getOrNull()
+                ?: throw IOException("余额接口返回无法解析")
+            return when (target.kind) {
+                "deepseek" -> {
+                    val infos = root.optJSONArray("balance_infos")
+                    val first = infos?.optJSONObject(0) ?: root
+                    val amount = first.optString("total_balance").toDoubleOrNull()
+                        ?: throw IOException("余额字段缺失")
+                    Balance(amount, first.optString("currency", "CNY").ifBlank { "CNY" })
+                }
+                "openrouter" -> {
+                    val data = root.optJSONObject("data") ?: root
+                    val total = data.optDouble("total_credits", 0.0)
+                    val used = data.optDouble("total_usage", 0.0)
+                    Balance(total - used, "USD")
+                }
+                else -> {
+                    val data = root.optJSONObject("data") ?: root
+                    val amount = data.optString("available_balance").toDoubleOrNull()
+                        ?: data.optString("balance").toDoubleOrNull()
+                        ?: data.optString("chargeBalance").toDoubleOrNull()
+                        ?: findBalance(root)
+                        ?: throw IOException("余额字段缺失")
+                    Balance(amount, data.optString("currency", "CNY").ifBlank { "CNY" })
+                }
+            }
+        }
+    }
+
+    /** 在任意响应结构里按常见字段名递归找余额。 */
+    private fun findBalance(node: JSONObject?): Double? {
+        if (node == null) return null
+        val keys = listOf("total_balance", "available_balance", "balance", "remaining", "totalBalance", "availableBalance")
+        keys.forEach { k ->
+            val v = node.optString(k)
+            v.toDoubleOrNull()?.let { return it }
+        }
+        val it = node.keys()
+        while (it.hasNext()) {
+            val k = it.next()
+            val v = node.opt(k)
+            when (v) {
+                is JSONObject -> findBalance(v)?.let { return it }
+                is JSONArray -> {
+                    for (i in 0 until v.length()) {
+                        findBalance(v.optJSONObject(i))?.let { return it }
+                    }
+                }
+            }
+        }
+        return null
+    }
 
     private fun doFetchModels(config: AiConfig): List<String> {
         val base = config.baseUrl.trim().trimEnd('/')

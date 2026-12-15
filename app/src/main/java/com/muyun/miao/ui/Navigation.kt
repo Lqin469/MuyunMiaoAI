@@ -1,11 +1,18 @@
 package com.muyun.miao.ui
 
-/** 页面路由（轻量自管栈，无需 Navigation 依赖）。 */
+/** 页面路由（轻量自管栈，无需 Navigation 依赖；设置分区使用语义化子路由）。 */
 sealed interface Screen {
     data object Home : Screen
     data object Notes : Screen
     data object Todos : Screen
     data object Chat : Screen
+    data object Memory : Screen
     data object Settings : Screen
+    data object SettingsAppearance : Screen
+    data object SettingsConversation : Screen
+    data object SettingsAi : Screen
+    data object SettingsUsage : Screen
+    data object SettingsData : Screen
+    data object SettingsAbout : Screen
     data class Editor(val noteId: Long?) : Screen
 }

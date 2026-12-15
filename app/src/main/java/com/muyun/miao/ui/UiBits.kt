@@ -94,7 +94,7 @@ fun TagBadge(tag: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 笔记卡片（首页与笔记页共用）。 */
+/** 知识库条目卡片（常规首页与知识库页共用）。 */
 @Composable
 fun NoteCard(
     note: Note,
@@ -204,7 +204,7 @@ fun StatTile(
     }
 }
 
-/** 主题渐变圆形主操作键（新建笔记 / 添加待办 / 保存等）。 */
+/** 主题渐变圆形主操作键（快速添加知识 / 添加待办 / 保存等）。 */
 @Composable
 fun GradientRoundButton(
     icon: ImageVector,

@@ -11,6 +11,7 @@ import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
+import com.muyun.miao.core.model.UserMemory
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,6 +31,7 @@ data class StoredState(
     val lastMode: String = "chat",
     val lastScreen: String = "chat",
     val firstUseAt: Long = 0L,
+    val userMemory: UserMemory = UserMemory(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -48,6 +50,7 @@ class MiaoStore(private val context: Context) {
         val LAST_MODE = stringPreferencesKey("last_mode")
         val LAST_SCREEN = stringPreferencesKey("last_screen")
         val FIRST_USE = longPreferencesKey("first_use_at")
+        val USER_MEMORY = stringPreferencesKey("user_memory_json")
     }
 
     suspend fun load(): StoredState {
@@ -91,6 +94,7 @@ class MiaoStore(private val context: Context) {
             lastMode = prefs[Keys.LAST_MODE]?.takeIf { it == "home" || it == "chat" } ?: "chat",
             lastScreen = prefs[Keys.LAST_SCREEN]?.takeIf { it.isNotBlank() } ?: "chat",
             firstUseAt = prefs[Keys.FIRST_USE] ?: 0L,
+            userMemory = runCatching { decodeUserMemory(prefs[Keys.USER_MEMORY].orEmpty()) }.getOrDefault(UserMemory()),
         )
     }
 
@@ -146,6 +150,9 @@ class MiaoStore(private val context: Context) {
             .put("baseUrl", config.baseUrl)
             .put("apiKey", config.apiKey)
             .put("model", config.model)
+            .put("temperature", config.temperature.toDouble())
+            .put("maxTokens", config.maxTokens)
+            .put("customPrompt", config.customPrompt)
         context.miaoDataStore.edit { it[Keys.CONFIG] = obj.toString() }
     }
 
@@ -171,6 +178,17 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveFirstUse(timestamp: Long) {
         context.miaoDataStore.edit { it[Keys.FIRST_USE] = timestamp }
+    }
+
+    suspend fun saveUserMemory(memory: UserMemory) {
+        val obj = JSONObject()
+            .put("nickname", memory.nickname)
+            .put("identity", memory.identity)
+            .put("preferences", memory.preferences)
+            .put("habits", memory.habits)
+            .put("notes", memory.notes)
+            .put("updatedAt", memory.updatedAt)
+        context.miaoDataStore.edit { it[Keys.USER_MEMORY] = obj.toString() }
     }
 
     // ---------------- JSON 编解码 ----------------
@@ -257,6 +275,22 @@ class MiaoStore(private val context: Context) {
             baseUrl = o.optString("baseUrl", CloudProvider.OPENAI.defaultBaseUrl),
             apiKey = o.optString("apiKey"),
             model = o.optString("model", CloudProvider.OPENAI.defaultModel),
+            temperature = o.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
+            maxTokens = o.optInt("maxTokens", 2048).coerceIn(1, 200_000),
+            customPrompt = o.optString("customPrompt", ""),
+        )
+    }
+
+    private fun decodeUserMemory(json: String): UserMemory {
+        if (json.isBlank()) return UserMemory()
+        val o = JSONObject(json)
+        return UserMemory(
+            nickname = o.optString("nickname", ""),
+            identity = o.optString("identity", ""),
+            preferences = o.optString("preferences", ""),
+            habits = o.optString("habits", ""),
+            notes = o.optString("notes", ""),
+            updatedAt = o.optLong("updatedAt", 0L),
         )
     }
 }

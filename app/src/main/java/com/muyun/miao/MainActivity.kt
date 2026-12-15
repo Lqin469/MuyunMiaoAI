@@ -11,8 +11,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -23,6 +21,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,42 +31,37 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,7 +79,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -95,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.EmptyHint
@@ -105,28 +99,30 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
-import com.muyun.miao.core.ui.MiaoPalettes
 import com.muyun.miao.core.ui.MiaoTheme
 import com.muyun.miao.core.ui.PillChip
-import com.muyun.miao.core.ui.PrimaryButton
-import com.muyun.miao.core.ui.SectionLabel
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.ChatScreen
 import com.muyun.miao.ui.EditorScreen
 import com.muyun.miao.ui.HomeScreen
+import com.muyun.miao.ui.MemoryScreen
 import com.muyun.miao.ui.NotesScreen
 import com.muyun.miao.ui.Screen
-import com.muyun.miao.ui.SettingsScreen
-import com.muyun.miao.ui.relativeTime
 import com.muyun.miao.ui.TodosScreen
+import com.muyun.miao.ui.relativeTime
+import com.muyun.miao.ui.settings.SettingsAboutScreen
+import com.muyun.miao.ui.settings.SettingsAiScreen
+import com.muyun.miao.ui.settings.SettingsAppearanceScreen
+import com.muyun.miao.ui.settings.SettingsConversationScreen
+import com.muyun.miao.ui.settings.SettingsDataScreen
+import com.muyun.miao.ui.settings.SettingsScreen
+import com.muyun.miao.ui.settings.SettingsUsageScreen
 import kotlinx.coroutines.delay
 import java.time.Instant
-import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlin.math.roundToInt
 
 /** 应用入口：持有全局 ViewModel 的默认工厂（不引入 DI 框架）。 */
 class MiaoApp : Application()
@@ -172,6 +168,8 @@ private fun Screen.isTop(): Boolean = this is Screen.Home || this is Screen.Chat
 private fun Screen.depth(): Int = when (this) {
     Screen.Home, Screen.Chat -> 0
     Screen.Notes, Screen.Todos, Screen.Settings -> 1
+    Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
     is Screen.Editor -> 2
 }
 
@@ -182,23 +180,45 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.Notes -> "notes"
     Screen.Todos -> "todos"
     Screen.Settings -> "settings"
+    Screen.Memory -> "memory"
+    Screen.SettingsAppearance -> "settings_appearance"
+    Screen.SettingsConversation -> "settings_conversation"
+    Screen.SettingsAi -> "settings_ai"
+    Screen.SettingsUsage -> "settings_usage"
+    Screen.SettingsData -> "settings_data"
+    Screen.SettingsAbout -> "settings_about"
     is Screen.Editor -> "chat"
 }
 
-/** 根据上次退出前的页面恢复入口（默认 AI 对话）。 */
+/** 设置中心子页路由（用于恢复上次页面）。 */
+private fun settingsChildFor(key: String): Screen? = when (key) {
+    "settings_appearance" -> Screen.SettingsAppearance
+    "settings_conversation" -> Screen.SettingsConversation
+    "settings_ai" -> Screen.SettingsAi
+    "settings_usage" -> Screen.SettingsUsage
+    "settings_data" -> Screen.SettingsData
+    "settings_about" -> Screen.SettingsAbout
+    else -> null
+}
+
+/** 根据上次退出前的页面恢复入口（首次默认 AI 对话）。 */
 private fun buildInitialStack(state: MiaoUiState): List<Screen> {
     val top = if (state.lastMode == "home") Screen.Home else Screen.Chat
+    val settingsChild = settingsChildFor(state.lastScreen)
+    if (settingsChild != null) {
+        return listOf(top, Screen.Settings, settingsChild)
+    }
     return when (state.lastScreen) {
         "home" -> listOf(Screen.Home)
         "chat" -> listOf(Screen.Chat)
         "notes" -> listOf(top, Screen.Notes)
         "todos" -> listOf(top, Screen.Todos)
         "settings" -> listOf(top, Screen.Settings)
+        "memory" -> listOf(top, Screen.Memory)
         else -> listOf(Screen.Chat)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     // 恢复上次退出前的页面；首次使用默认 AI 对话页
@@ -256,14 +276,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     isAi = current is Screen.Chat,
                     onMenu = { drawerOpen = true },
                     onSelectMode = { selectTop(it) },
-                    onPlus = {
-                        if (current is Screen.Home) {
-                            push(Screen.Editor(null))
-                        } else {
-                            vm.newConversation()
-                        }
-                    },
-                    onStatus = { push(Screen.Settings) },
+                    onAiConfig = { push(Screen.SettingsAi) },
                 )
             }
             Box(
@@ -314,25 +327,28 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onOpenEditor = { id -> push(Screen.Editor(id)) },
                             onOpenNotes = { push(Screen.Notes) },
                             onOpenTodos = { push(Screen.Todos) },
-                            onOpenChat = { selectTop(Screen.Chat) },
                         )
-                        Screen.Chat -> ChatScreen(
-                            state = state,
-                            vm = vm,
-                            onOpenSettings = { push(Screen.Settings) },
-                        )
+                        Screen.Chat -> ChatScreen(state = state, vm = vm)
                         Screen.Notes -> NotesScreen(
                             state = state,
                             vm = vm,
                             onBack = { back() },
                             onOpenNote = { id -> push(Screen.Editor(id)) },
                         )
+                        Screen.Todos -> TodosScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.Memory -> MemoryScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Settings -> SettingsScreen(
                             state = state,
                             vm = vm,
                             onBack = { back() },
+                            onOpen = { push(it) },
                         )
-                        Screen.Todos -> TodosScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.SettingsAppearance -> SettingsAppearanceScreen(state, vm, onBack = { back() })
+                        Screen.SettingsConversation -> SettingsConversationScreen(state, vm, onBack = { back() })
+                        Screen.SettingsAi -> SettingsAiScreen(state, vm, onBack = { back() })
+                        Screen.SettingsUsage -> SettingsUsageScreen(state, vm, onBack = { back() })
+                        Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
+                        Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
                         is Screen.Editor -> EditorScreen(
                             state = state,
                             vm = vm,
@@ -344,17 +360,18 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             }
         }
 
-        // —— 侧边抽屉（参考 Aiqyll 分组设置行 + dsh-Go 右侧大圆角玻璃抽屉）——
+        // —— 侧边抽屉：全屏遮罩独立一层，点击遮罩任意位置关闭 ——
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val drawerWidth = minOf(maxWidth * 0.84f, 336.dp)
             AnimatedVisibility(
                 visible = drawerOpen,
+                modifier = Modifier.fillMaxSize(),
                 enter = fadeIn(tween(200)),
                 exit = fadeOut(tween(180)),
             ) {
                 Box(
                     modifier = Modifier
-                        .matchParentSize()
+                        .fillMaxSize()
                         .background(Color(0x52101420))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -364,6 +381,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             }
             AnimatedVisibility(
                 visible = drawerOpen,
+                modifier = Modifier.align(Alignment.TopStart),
                 enter = slideInHorizontally(
                     animationSpec = tween(320, easing = MiaoMotion.Emphasized),
                 ) { -it } + fadeIn(tween(200)),
@@ -373,7 +391,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             ) {
                 DrawerPanel(
                     state = state,
-                    vm = vm,
                     current = current,
                     modifier = Modifier
                         .width(drawerWidth)
@@ -386,16 +403,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         selectTop(Screen.Chat)
                     },
                     onOpenSettings = { goFromDrawer(Screen.Settings) },
+                    onOpenMemory = {
+                        drawerOpen = false
+                        push(Screen.Memory)
+                    },
                     onSwitchConversation = { id ->
                         drawerOpen = false
                         vm.switchConversation(id)
                         selectTop(Screen.Chat)
                     },
                     onDeleteConversation = { id -> vm.deleteConversation(id) },
-                    onClearAll = {
-                        drawerOpen = false
-                        vm.clearAllConversations()
-                    },
                 )
             }
         }
@@ -409,7 +426,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 }
 
 // ============================================================
-// 顶部导航：菜单 + [常规 | AI] 分段 + 新建 + 云端状态
+// 顶部导航：菜单 + [常规 | AI] 分段 + 右侧 AI 配置/模型/余额
 // ============================================================
 
 @Composable
@@ -418,10 +435,8 @@ private fun AppTopBar(
     isAi: Boolean,
     onMenu: () -> Unit,
     onSelectMode: (Screen) -> Unit,
-    onPlus: () -> Unit,
-    onStatus: () -> Unit,
+    onAiConfig: () -> Unit,
 ) {
-    val palette = MiaoColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -436,26 +451,15 @@ private fun AppTopBar(
             size = 44.dp,
         )
         Spacer(Modifier.width(8.dp))
-        // 中间：[常规 | AI] 双按钮分段（参考图：选中 AI 为主色胶囊）
+        // 中间：[常规 | AI] 双按钮分段
         ModeSwitch(
             isAi = isAi,
             aiCount = state.messages.size,
             onSelect = onSelectMode,
         )
         Spacer(Modifier.weight(1f))
-        // 右侧：新建
-        GlassIconButton(
-            icon = Icons.Rounded.Add,
-            contentDescription = if (isAi) "新对话" else "新建笔记",
-            onClick = onPlus,
-            size = 44.dp,
-        )
-        Spacer(Modifier.width(8.dp))
-        // 云端状态胶囊
-        CloudStatusPill(
-            configured = state.config.isConfigured,
-            onClick = onStatus,
-        )
+        // 右侧：AI 配置 / 当前模型（3 秒）→ 余额
+        AiStatusPill(state = state, onClick = onAiConfig)
     }
 }
 
@@ -542,9 +546,26 @@ private fun ModeSegment(
     }
 }
 
+/**
+ * 右上角状态胶囊：点击进入 AI 参数配置页。
+ * 未配置 → 「配置 AI」；配置完成先显示当前模型 3 秒，再切到余额（会话完成后自动刷新）。
+ */
 @Composable
-private fun CloudStatusPill(configured: Boolean, onClick: () -> Unit) {
+private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
     val palette = MiaoColors.current
+    val configured = state.config.isConfigured
+    var showModel by remember(state.config.model, state.configVersion, configured) {
+        mutableStateOf(configured)
+    }
+    LaunchedEffect(state.config.model, state.configVersion, configured) {
+        if (configured) {
+            showModel = true
+            delay(3000)
+            showModel = false
+        } else {
+            showModel = false
+        }
+    }
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
@@ -564,9 +585,9 @@ private fun CloudStatusPill(configured: Boolean, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val dot by animateColorAsState(
-            targetValue = if (configured) palette.success else palette.textFaint,
+            targetValue = if (configured) palette.success else palette.warning,
             animationSpec = tween(MiaoMotion.SETTLE_MS),
-            label = "cloudDot",
+            label = "aiDot",
         )
         Box(
             modifier = Modifier
@@ -575,39 +596,46 @@ private fun CloudStatusPill(configured: Boolean, onClick: () -> Unit) {
                 .background(dot),
         )
         Spacer(Modifier.width(6.dp))
+        val label = when {
+            !configured -> "配置 AI"
+            showModel -> state.config.model.ifBlank { "已配置" }
+            state.balanceLoading && state.balance == null -> "余额 …"
+            state.balance != null -> "余额 ${CostEstimator.formatBalance(state.balance.amount, state.balance.currency)}"
+            else -> "余额 —"
+        }
         Text(
-            text = if (configured) "云端" else "待配置",
+            text = label,
             color = palette.text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 118.dp),
         )
     }
 }
 
 // ============================================================
-// 侧边抽屉
+// 侧边抽屉：会话历史 + 知识库/待办/记忆入口 + 设置入口
 // ============================================================
 
 @Composable
 private fun DrawerPanel(
     state: MiaoUiState,
-    vm: MiaoViewModel,
     current: Screen,
     modifier: Modifier = Modifier,
     onClose: () -> Unit,
     onNavigate: (Screen) -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMemory: () -> Unit,
     onSwitchConversation: (Long) -> Unit,
     onDeleteConversation: (Long) -> Unit,
-    onClearAll: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("全部") }
-    var moreOpen by remember { mutableStateOf(false) }
     val filters = listOf("全部", "今天", "近7天", "更早")
     val now = remember { System.currentTimeMillis() }
 
@@ -640,7 +668,7 @@ private fun DrawerPanel(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // —— 固定头部：品牌来过天数 + 层叠键 + 新对话 + 搜索 + 快捷胶囊（参考图 1 / 图 5）——
+        // —— 固定头部：品牌来过天数 + 新对话 + 搜索 + 快捷胶囊 ——
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -685,22 +713,6 @@ private fun DrawerPanel(
                             fontSize = 11.sp,
                         )
                     }
-                }
-                // 层叠键：展开/收起底部「更多功能」
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .pressable(onClick = { moreOpen = !moreOpen }, shape = CircleShape, scaleDown = 0.9f)
-                        .background(Color.White.copy(alpha = 0.82f), CircleShape)
-                        .border(1.dp, palette.hairline, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiaoIcons.Layers,
-                        contentDescription = "更多功能",
-                        tint = if (moreOpen) palette.primary else palette.text,
-                        modifier = Modifier.size(19.dp),
-                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 // 新对话主色胶囊
@@ -776,7 +788,7 @@ private fun DrawerPanel(
                 } else null,
             )
             Spacer(Modifier.height(10.dp))
-            // 快捷胶囊（参考图 5：知识库 / 记忆 / 任务）
+            // 快捷胶囊：知识库 / 待办 / 记忆（记忆点击进入用户记忆页）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -784,7 +796,7 @@ private fun DrawerPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SoftChip(
-                    text = "笔记",
+                    text = "知识库",
                     icon = Icons.Rounded.List,
                     bg = palette.success.copy(alpha = 0.13f),
                     fg = palette.success,
@@ -803,7 +815,7 @@ private fun DrawerPanel(
                     bg = if (state.memoryEnabled) Color(0xFF7C5CE6).copy(alpha = 0.13f)
                     else palette.text.copy(alpha = 0.06f),
                     fg = if (state.memoryEnabled) Color(0xFF6D4FD8) else palette.textSub,
-                    onClick = { vm.setMemoryEnabled(!state.memoryEnabled) },
+                    onClick = onOpenMemory,
                 )
             }
             Spacer(Modifier.height(4.dp))
@@ -911,7 +923,7 @@ private fun DrawerPanel(
             Spacer(Modifier.height(8.dp))
         }
 
-        // —— 底部固定卡片：更多功能 / 云端 API / 设置（参考图 2 / 图 5）——
+        // —— 底部固定：设置入口（已移除云端 API 行与重复的「更多功能」）——
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -925,145 +937,17 @@ private fun DrawerPanel(
                 color = Color.White.copy(alpha = 0.95f),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
-                // 更多功能（折叠）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressable(
-                            onClick = { moreOpen = !moreOpen },
-                            shape = RoundedCornerShape(16.dp),
-                            scaleDown = 0.98f,
-                        )
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = MiaoIcons.Grid,
-                        contentDescription = null,
-                        tint = palette.text,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "更多功能",
-                        color = palette.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val rot by animateFloatAsState(
-                        targetValue = if (moreOpen) 180f else 0f,
-                        animationSpec = tween(MiaoMotion.QUICK_MS),
-                        label = "moreChevron",
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = if (moreOpen) "收起更多功能" else "展开更多功能",
-                        tint = palette.textSub,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .rotate(rot),
-                    )
-                }
-                AnimatedVisibility(
-                    visible = moreOpen,
-                    enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
-                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-                    ),
-                    exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(
-                        animationSpec = tween(MiaoMotion.QUICK_MS),
-                    ),
-                ) {
-                    Column {
-                        MenuDivider()
-                        MenuRow(icon = Icons.Rounded.Home, title = "常规首页，今日概览") {
-                            onNavigate(Screen.Home)
-                        }
-                        MenuRow(icon = Icons.Rounded.List, title = "笔记，" + state.notes.size + " 篇") {
-                            onNavigate(Screen.Notes)
-                        }
-                        MenuRow(icon = Icons.Rounded.CheckCircle, title = "待办清单，" + state.todos.count { !it.done } + " 项未完成") {
-                            onNavigate(Screen.Todos)
-                        }
-                        MenuRow(icon = Icons.Rounded.Delete, title = "清空全部会话历史", tint = palette.danger, showChevron = false) {
-                            onClearAll()
-                        }
-                    }
-                }
-                MenuDivider()
-                // 云端 API 状态（对应图 5 的余额查询行）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressable(onClick = onOpenSettings, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(palette.primary.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (state.config.isConfigured) palette.success else palette.warning),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "云端 API",
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = if (state.config.isConfigured) {
-                                "${state.config.provider.label} · ${state.config.model}"
-                            } else {
-                                "未配置 · 点此填写 Key 与模型"
-                            },
-                            color = palette.textFaint,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = palette.textFaint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                MenuDivider()
                 MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.3 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.4 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
     }
-}
-
-@Composable
-private fun MenuDivider() {
-    val palette = MiaoColors.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .height(1.dp)
-            .background(palette.hairline),
-    )
 }
 
 @Composable
@@ -1080,7 +964,7 @@ private fun MenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressable(onClick = onClick, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1093,7 +977,7 @@ private fun MenuRow(
         Text(
             text = title,
             color = fg,
-            fontSize = 14.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -1217,7 +1101,7 @@ private fun ConversationItem(
 }
 
 // ============================================================
-// 会话时间分组 / 搜索辅助（参考 Aiqyll ChatDrawer 的分组口径：今天/昨天/7天内/30天内/更早按月）
+// 会话时间分组 / 搜索辅助（参考 Aiqyll ChatDrawer 的分组口径）
 // ============================================================
 
 private fun sessionGroupKey(updatedAt: Long, now: Long): String {

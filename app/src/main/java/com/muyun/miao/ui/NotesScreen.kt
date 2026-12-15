@@ -65,13 +65,13 @@ fun NotesScreen(
     ) {
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
-            title = "笔记",
-            subtitle = "共 ${state.notes.size} 篇 · 置顶优先",
+            title = "知识库",
+            subtitle = "共 ${state.notes.size} 条 · 置顶优先",
             onBack = onBack,
             trailing = {
                 GradientRoundButton(
                     icon = Icons.Rounded.Add,
-                    contentDescription = "新建笔记",
+                    contentDescription = "新建知识",
                     onClick = { onOpenNote(null) },
                 )
             },
@@ -81,7 +81,7 @@ fun NotesScreen(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "搜索标题或正文…",
+            placeholder = "搜索知识库标题或正文…",
             minHeight = 48.dp,
             leading = {
                 Icon(
@@ -122,8 +122,8 @@ fun NotesScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 EmptyHint(
                     icon = if (state.notes.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Search,
-                    title = if (state.notes.isEmpty()) "还没有笔记" else "没有匹配的笔记",
-                    description = if (state.notes.isEmpty()) "点右上角 + 写下第一条记录" else "换个关键词或标签试试",
+                    title = if (state.notes.isEmpty()) "知识库还没有内容" else "没有匹配的知识",
+                    description = if (state.notes.isEmpty()) "点右上角 + 记录第一条知识，或回常规页快速记录" else "换个关键词或标签试试",
                 )
             }
         } else {

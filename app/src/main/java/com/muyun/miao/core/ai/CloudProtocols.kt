@@ -22,6 +22,8 @@ sealed interface ChatChunk {
     data class Reasoning(val text: String) : ChatChunk
     data class Done(val reason: String) : ChatChunk
     data class Failure(val message: String) : ChatChunk
+    /** 服务商返回的累计 token 用量（用于余额与单轮费用估算）。 */
+    data class Usage(val inputTokens: Int, val outputTokens: Int) : ChatChunk
 }
 
 /** 协议编解码契约：三家各自实现请求构造、SSE 解析、模型清单解析。 */
@@ -80,7 +82,10 @@ private object OpenAiCodec : ProtocolCodec {
         val body = JSONObject()
             .put("model", config.model.trim())
             .put("stream", true)
+            .put("stream_options", JSONObject().put("include_usage", true))
             .put("messages", messages)
+        if (config.temperature >= 0f) body.put("temperature", config.temperature)
+        if (config.maxTokens > 0) body.put("max_tokens", config.maxTokens)
         return Request.Builder()
             .url("$base/chat/completions")
             .header("Authorization", "Bearer ${config.apiKey.trim()}")
@@ -102,11 +107,17 @@ private object OpenAiCodec : ProtocolCodec {
             val msg = err.opt("message") as? String ?: "服务商返回错误"
             return listOf(ChatChunk.Failure(msg))
         }
+        val out = mutableListOf<ChatChunk>()
+        // 流式 usage：OpenAI 兼容接口在末尾附带 usage（include_usage 生效时）
+        root.optJSONObject("usage")?.let { usage ->
+            val input = usage.optInt("prompt_tokens", 0)
+            val output = usage.optInt("completion_tokens", 0)
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+        }
         val delta = root.optJSONArray("choices")
             ?.optJSONObject(0)
             ?.optJSONObject("delta")
-            ?: return emptyList()
-        val out = mutableListOf<ChatChunk>()
+            ?: return out
         val reasoning = (delta.opt("reasoning_content") as? String)?.takeIf { it.isNotEmpty() }
             ?: (delta.opt("reasoning") as? String)?.takeIf { it.isNotEmpty() }
         if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
@@ -156,9 +167,10 @@ private object AnthropicCodec : ProtocolCodec {
         }
         val body = JSONObject()
             .put("model", config.model.trim())
-            .put("max_tokens", 2048)
+            .put("max_tokens", config.maxTokens.coerceAtLeast(1))
             .put("stream", true)
             .put("messages", messages)
+        if (config.temperature >= 0f) body.put("temperature", config.temperature.coerceIn(0f, 1f))
         if (system.isNotBlank()) body.put("system", system)
 
         return Request.Builder()
@@ -181,6 +193,17 @@ private object AnthropicCodec : ProtocolCodec {
     override fun decodeFrame(payload: String): List<ChatChunk> {
         val root = Codecs.parseObject(payload) ?: return emptyList()
         return when (root.optString("type")) {
+            "message_start" -> {
+                val usage = root.optJSONObject("message")?.optJSONObject("usage")
+                val input = usage?.optInt("input_tokens", 0) ?: 0
+                val output = usage?.optInt("output_tokens", 0) ?: 0
+                if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output)) else emptyList()
+            }
+            "message_delta" -> {
+                val usage = root.optJSONObject("usage")
+                val output = usage?.optInt("output_tokens", 0) ?: 0
+                if (output > 0) listOf(ChatChunk.Usage(0, output)) else emptyList()
+            }
             "content_block_delta" -> {
                 val delta = root.optJSONObject("delta") ?: return emptyList()
                 when (delta.optString("type")) {
@@ -232,7 +255,11 @@ private object GeminiCodec : ProtocolCodec {
             val parts = JSONArray().put(JSONObject().put("text", turn.content))
             contents.put(JSONObject().put("role", role).put("parts", parts))
         }
+        val generationConfig = JSONObject()
+        if (config.temperature >= 0f) generationConfig.put("temperature", config.temperature)
+        if (config.maxTokens > 0) generationConfig.put("maxOutputTokens", config.maxTokens)
         val body = JSONObject().put("contents", contents)
+        if (generationConfig.length() > 0) body.put("generationConfig", generationConfig)
         if (system.isNotBlank()) {
             body.put(
                 "systemInstruction",
@@ -263,8 +290,13 @@ private object GeminiCodec : ProtocolCodec {
             val msg = err.opt("message") as? String ?: "Gemini 返回错误"
             return listOf(ChatChunk.Failure(msg))
         }
-        val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return emptyList()
         val out = mutableListOf<ChatChunk>()
+        root.optJSONObject("usageMetadata")?.let { meta ->
+            val input = meta.optInt("promptTokenCount", 0)
+            val output = meta.optInt("candidatesTokenCount", 0)
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+        }
+        val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return out
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
         if (parts != null) {
             for (i in 0 until parts.length()) {

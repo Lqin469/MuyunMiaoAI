@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
@@ -97,20 +98,18 @@ import kotlin.math.roundToInt
 private val suggestions = listOf(
     "今天有什么安排？",
     "帮我记住一件事",
-    "帮我整理最近的想法",
+    "帮我整理最近的知识",
 )
 
 @Composable
 fun ChatScreen(
     state: MiaoUiState,
     vm: MiaoViewModel,
-    onOpenSettings: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
     var focused by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -146,16 +145,48 @@ fun ChatScreen(
             }
         }
 
+        // 本轮对话费用提示（红色小字；点击或新会话后消失）
+        val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId }
+        AnimatedVisibility(
+            visible = turnCost != null,
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 2 },
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            if (turnCost != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .pressable(onClick = { vm.dismissTurnCost() }, shape = RoundedCornerShape(8.dp), scaleDown = 0.99f)
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "本轮对话消耗 ${CostEstimator.formatCost(turnCost.cost, turnCost.currency)}",
+                        color = palette.danger,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "· 输入 ${turnCost.inputTokens} / 输出 ${turnCost.outputTokens} tokens · 点击关闭",
+                        color = palette.danger.copy(alpha = 0.72f),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
         // 底部输入区（dsh-Go 风格玻璃胶囊）
-        val expanded = focused || input.contains('\n') || input.length > 22 || menuOpen
+        val expanded = focused || input.contains('\n') || input.length > 22
         Composer(
             state = state,
             input = input,
             expanded = expanded,
-            menuOpen = menuOpen,
             onInputChange = { input = it },
             onFocusChange = { focused = it },
-            onToggleMenu = { menuOpen = !menuOpen },
             onSend = {
                 val text = input.trim()
                 if (text.isNotEmpty()) {
@@ -164,16 +195,7 @@ fun ChatScreen(
                 }
             },
             onStop = { vm.stopGeneration() },
-            onClearChat = {
-                menuOpen = false
-                vm.newConversation()
-            },
-            onOpenSettings = {
-                menuOpen = false
-                onOpenSettings()
-            },
             onUsageClick = { vm.notify(usageSummary(state)) },
-            onMemoryToggle = { vm.setMemoryEnabled(!state.memoryEnabled) },
             onMicClick = { vm.notify("语音输入将在后续版本支持") },
         )
         Spacer(Modifier.height(6.dp))
@@ -266,7 +288,7 @@ private fun WelcomePane(
         }
         Spacer(Modifier.height(22.dp))
         Text(
-            text = if (memoryEnabled) "对话会参考最近 5 条笔记 · 回答由云端模型生成" else "笔记记忆已关闭 · 回答由云端模型生成",
+            text = if (memoryEnabled) "对话会参考用户记忆与最近 5 条知识 · 回答由云端模型生成" else "记忆已关闭 · 回答由云端模型生成",
             color = palette.textFaint,
             fontSize = 11.sp,
         )
@@ -440,16 +462,11 @@ private fun Composer(
     state: MiaoUiState,
     input: String,
     expanded: Boolean,
-    menuOpen: Boolean,
     onInputChange: (String) -> Unit,
     onFocusChange: (Boolean) -> Unit,
-    onToggleMenu: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onClearChat: () -> Unit,
-    onOpenSettings: () -> Unit,
     onUsageClick: () -> Unit,
-    onMemoryToggle: () -> Unit,
     onMicClick: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -461,11 +478,6 @@ private fun Composer(
         label = "composerCorner",
     )
     val shape = RoundedCornerShape(corner)
-    val plusRotation by animateFloatAsState(
-        targetValue = if (menuOpen) 45f else 0f,
-        animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
-        label = "plusRotate",
-    )
 
     Column(
         modifier = Modifier
@@ -473,18 +485,6 @@ private fun Composer(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 加号菜单（清空 / 模型设置）
-        AnimatedVisibility(
-            visible = menuOpen,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 3 },
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillChip(text = "新对话", selected = false, onClick = onClearChat)
-                PillChip(text = "模型与 API 设置", selected = false, onClick = onOpenSettings)
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -505,23 +505,6 @@ private fun Composer(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = if (expanded) Alignment.Bottom else Alignment.CenterVertically,
             ) {
-                // ＋ 键 36dp
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .pressable(onClick = onToggleMenu, shape = CircleShape, scaleDown = 0.9f)
-                        .background(palette.text.copy(alpha = 0.06f), CircleShape)
-                        .rotate(plusRotation),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = if (menuOpen) "关闭菜单" else "更多操作",
-                        tint = palette.textSub,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
                 // 文字输入区
                 BasicTextField(
                     value = input,
@@ -542,7 +525,7 @@ private fun Composer(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 36.dp)
-                                .padding(horizontal = 4.dp, vertical = if (expanded) 8.dp else 7.dp),
+                                .padding(horizontal = 12.dp, vertical = if (expanded) 8.dp else 7.dp),
                         ) {
                             if (input.isEmpty()) {
                                 Text(
@@ -568,36 +551,6 @@ private fun Composer(
                     onStop = onStop,
                     onMic = onMicClick,
                 )
-            }
-
-            // 展开态 footer 胶囊
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(MiaoMotion.QUICK_MS, delayMillis = 50)) + expandVertically(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, start = 2.dp, end = 2.dp, bottom = 2.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillChip(
-                        text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
-                        selected = state.memoryEnabled,
-                        onClick = onMemoryToggle,
-                    )
-                    PillChip(
-                        text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
-                        selected = false,
-                        onClick = onOpenSettings,
-                    )
-                    if (state.messages.isNotEmpty()) {
-                        PillChip(text = "新对话", selected = false, onClick = onClearChat)
-                    }
-                }
             }
         }
     }
