@@ -10,7 +10,7 @@
 | 四套主题与切换 | core/ui, settings | done | `core/ui/Theme.kt`、`SettingsScreen.kt` | 实时切换并持久化 |
 | 玻璃组件与背景 | core/ui | done | `core/ui/Components.kt` | MiaoBackground / GlassCard / MiaoInput |
 | 自绘图标补充 | core/ui | done | `core/ui/MiaoIcons.kt` | Spark/Mic/Stop/ArrowUp/CircleOutline |
-| 页面转场 | app | done | `MainActivity.kt` | AnimatedContent 双向转场 + Toast |
+| 页面转场 | app | done | `MainActivity.kt` | AnimatedContent 双向转场 + Toast；v0.1.4 新增设置子路由 |
 | 顶部双按钮导航（常规/AI，默认 AI） | app | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch` | v0.1.1（未实机） |
 | 侧边抽屉（主导航/主题/记忆/设置） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.1（未实机） |
 | 欢迎页参考图样式 | app, ui | done | `ChatScreen.kt` `WelcomePane` | v0.1.1（未实机） |
@@ -21,7 +21,16 @@
 | 抽屉重做：头部来过天数/新对话胶囊/搜索/快捷胶囊 | app, data | done | `MainActivity.kt` `DrawerPanel`/`SoftChip`、`MiaoStore.saveFirstUse`、`MiaoViewModel.daysUsed` | v0.1.3（未实机） |
 | 会话时间分组（今天/昨天/7天/30天/更早按月）+ 筛选 | app | done | `MainActivity.kt` `sessionGroupKey`/`buildSessionGroups`/`sessionGroupLabel`（参考 Aiqyll ChatDrawer） | v0.1.3（未实机） |
 | 跨会话搜索 + 命中片段高亮 | app | done | `MainActivity.kt` `conversationMatches`/`findSnippet`/`highlightKeyword`/`ConversationItem` | v0.1.3（未实机） |
-| 抽屉底部固定卡（更多功能/云端 API/设置） | app | done | `MainActivity.kt` `MenuRow`/`MenuDivider`/`DrawerPanel` | v0.1.3（未实机） |
+| 抽屉底部固定卡（更多功能/云端 API/设置） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.3 建立；v0.1.4 精简为仅设置入口 |
+| 抽屉遮罩点击收回修复 | app | done | `MainActivity.kt` 全屏遮罩 `fillMaxSize().clickable` | v0.1.4（未实机） |
+| 知识库改名（原笔记） | ui, vm | done | `HomeScreen.kt`、`NotesScreen.kt`、`EditorScreen.kt`、`MainActivity.kt`、`MiaoViewModel.buildSystemPrompt` | v0.1.4（未实机） |
+| 常规页直接操作（内联待办/知识快速记录/点开编辑） | ui, vm | done | `HomeScreen.kt`、`MiaoViewModel.quickAddNote` | v0.1.4（未实机） |
+| 用户记忆（按使用习惯生成 + 微调 + 重新生成） | vm, data, ui | done | `MemoryScreen.kt`、`MiaoViewModel.generateMemory/updateUserMemory/regenerateUserMemory`、`MiaoStore.saveUserMemory` | v0.1.4（未实机） |
+| 顶栏 AI 状态胶囊（配置入口 / 模型 3 秒 / 余额） | app, vm, ai | done | `MainActivity.kt` `AiStatusPill`、`CloudChatService.fetchBalance`、`MiaoViewModel.refreshBalance` | v0.1.4（未实机） |
+| AI 具体参数（温度 / 最大 tokens / 自定义指令） | core/model, ai, ui | done | `Models.kt`、`CloudProtocols.kt`、`SettingsAiScreen.kt` | v0.1.4（未实机） |
+| 本轮对话费用红字（点击/新会话消失） | vm, ai, ui | done | `CostEstimator.kt`、`ChatScreen.kt` 费用横幅、`MiaoViewModel.dismissTurnCost` | v0.1.4（未实机） |
+| 设置中心入口页 + 6 个独立子页（语义化路由/返回键） | ui, app | done | `ui/settings/*`、`Navigation.kt`、`MainActivity.kt` `settingsChildFor` | v0.1.4（未实机） |
+| 去重复功能按钮（顶栏＋/Hero/QuickAction/输入条重复胶囊） | ui, app | done | `MainActivity.kt`、`HomeScreen.kt`、`ChatScreen.kt` | v0.1.4（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -42,7 +51,7 @@
 
 ## 完成度
 
-- 总计 33 项：done 27 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 42 项：done 36 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

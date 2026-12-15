@@ -22,16 +22,26 @@
 
 | 我要做什么 | 改这些文件 | 注意 |
 |---|---|---|
-| 改首页 | `ui/HomeScreen.kt` | 卡片复用 `ui/UiBits.kt` |
-| 改笔记列表/搜索/筛选 | `ui/NotesScreen.kt` | 带 `onBack` 返回键 |
+| 改常规首页（内联待办/知识快速记录） | `ui/HomeScreen.kt` | 卡片复用 `ui/UiBits.kt`；`vm.quickAddNote` |
+| 改知识库列表/搜索/筛选 | `ui/NotesScreen.kt` | 带 `onBack` 返回键；文案已改知识库 |
 | 改笔记编辑 | `ui/EditorScreen.kt` | 返回时自动保存 |
 | 改待办 | `ui/TodosScreen.kt` | 进度环 `TodoProgressRing` |
 | 改聊天页/输入条 | `ui/ChatScreen.kt` | 几何/动效口径见 `docs/UI设计规范.md` |
-| 改设置/主题/API 表单 | `ui/SettingsScreen.kt` | 保存调 `vm.saveConfig`；`onBack` 返回 |
-| 改顶部导航（常规/AI/＋/云端）/侧边抽屉/转场/Toast | `MainActivity.kt` | `AppTopBar`、`ModeSwitch`、`DrawerPanel`、`ConversationItem`、`SoftChip`、`MenuRow`、`sessionGroupKey`；`MiaoSwitch` 在 `core/ui/Components.kt` |
+| 改设置中心入口 | `ui/settings/SettingsCenterScreen.kt` | 只放入口卡片，点击 `onOpen(Screen.SettingsXxx)` |
+| 改外观主题子页 | `ui/settings/SettingsAppearanceScreen.kt` | `vm.setTheme` |
+| 改对话与记忆子页 | `ui/settings/SettingsConversationScreen.kt` | 记忆/思考过程开关 |
+| 改 AI 参数子页 | `ui/settings/SettingsAiScreen.kt` | 校验 baseUrl/apiKey/model 非空后 `vm.saveConfig`；`vm.fetchModels` |
+| 改用量/余额子页 | `ui/settings/SettingsUsageScreen.kt` | `vm.refreshBalance` |
+| 改数据管理子页 | `ui/settings/SettingsDataScreen.kt` | `vm.clearChat/clearAllConversations` |
+| 改关于子页 | `ui/settings/SettingsAboutScreen.kt` | 版本文案 |
+| 改用户记忆页 | `ui/MemoryScreen.kt` | `vm.updateUserMemory/regenerateUserMemory/setMemoryEnabled` |
+| 改 AI 状态胶囊（模型/余额） | `MainActivity.kt` `AiStatusPill`、`MiaoViewModel.refreshBalance/saveConfig` | 模型显示 3s 后切余额 |
+| 改费用估算/计价表 | `core/ai/CostEstimator.kt` | 每百万 tokens 标价；`ChatScreen.kt` 红字横幅 |
+| 改 AI 生成参数/存储 | `core/model/Models.kt` `AiConfig`、`core/data/MiaoStore.kt`、`core/ai/CloudProtocols.kt` | temperature/maxTokens/customPrompt |
+| 改顶部导航（常规/AI/AI 状态胶囊）/侧边抽屉/转场/Toast | `MainActivity.kt` | `AppTopBar`、`ModeSwitch`、`AiStatusPill`、`DrawerPanel`、`ConversationItem`、`SoftChip`、`MenuRow`、`sessionGroupKey`；`MiaoSwitch` 在 `core/ui/Components.kt` |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
-| 改 AI 欢迎页与建议卡 | `ChatScreen.kt` `WelcomePane` | 文案在 `suggestions` |
+| 改 AI 欢迎页/输入条/费用红字 | `ChatScreen.kt` `WelcomePane`/`Composer`/费用横幅 | 文案在 `suggestions`；费用横幅点击 `vm.dismissTurnCost` |
 | 改状态/持久化逻辑 | `MiaoViewModel.kt`、`core/data/MiaoStore.kt` | 字段修改要同步 encode/decode |
 | 改主题配色 | `core/ui/Theme.kt` | 新增主题加入 `MiaoPalettes.all` |
 | 改动效时长/曲线 | `core/ui/Motion.kt` | 四档 90/160/240/280ms |
