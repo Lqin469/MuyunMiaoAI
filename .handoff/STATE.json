@@ -1,30 +1,36 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T00:45:00+08:00",
+  "updated_at": "2026-12-16T07:20:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "d072a45",
+    "commit": "a4574d8",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.10：余额对齐 + 原图桌宠 + 插件导入/改名 + MCP 作用域/工具开关 + 输入框一体化（待实机）",
+  "phase": "v0.1.11：笔记/知识库分离 + 会话多选/文件夹/绑定目录 + 输入框重构/附件/提示词优化/全屏输入 + 云端胶囊会话模型弹层 + MCP 配置/工具双标签 + 插件/skills 双切换与底部添加（待实机）",
   "now": {
-    "task": "按用户 00:45 指令与 2 张图：余额气泡左移对齐聊天输入框；插件支持 zip/文件夹/文件导入并把技能改名插件；MCP 新增全局/项目作用域并展示工具逐个开关；大肥鱼与图片画风一致；输入框一体化容器对齐 dsh-Go 且无多余遮盖层；下方按钮参考 Aiqyll",
-    "started_at": "2026-12-16T00:45:00+08:00",
+    "task": "按用户 07:06 指令参考 Aiqyll / dsh-Go：笔记与知识库彻底分离；侧边栏长按会话多选/移动文件夹/绑定目录；聊天输入框改透明，左上加号移至余额同行并打开拍照/相册/文件底部弹层，加号旁加提示词优化，去除语音/爱心/笔/模型胶囊，150 字以上在发送键上方显示全屏输入按钮；点击云端胶囊选择当前会话模型/思考强度/配置 API；MCP 工具迁移到编辑页（配置/工具双标签+搜索+单独开关）；添加插件改底部弹层，改名插件/skills 并双切换，导入 skills 合并为一个插件",
+    "started_at": "2026-12-16T07:06:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsSkillsScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsMcpScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/skill/SkillImport.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/res/drawable-nodpi/pet_whale_idle.png",
-      "app/src/main/res/drawable-nodpi/pet_whale_happy.png",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/skill/SkillImport.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ConversationModelSheet.kt",
+      "app/src/main/java/com/muyun/miao/ui/NotesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsMcpScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsSkillsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -32,12 +38,12 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.10 / versionCode 11；compileDebugKotlin、assembleDebug 通过；APK 14,176,176 字节 sha256 57ed2db1…d76404；未实机"
+    "note": "0.1.11 / versionCode 12；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 6ab93f05…44b6e；未实机"
   },
   "next": [
-    "实机验收 v0.1.10：余额气泡与输入框右缘、原图桌宠三态/嘴部气泡、插件新建与文件/ZIP/文件夹导入、MCP 全局/项目分组与工具单独开关、输入框模型胶囊+Aiqyll 圆按钮+tray 菜单",
-    "真实 Markdown/ZIP/文件夹与真实 MCP 服务验证导入、连接测试、工具开关与对话工具调用",
-    "后续批次：本地 MNN 接入、附件多模态、语音、RAG、MCP OAuth/stdio、背景图动图/视频"
+    "实机验收 v0.1.11：笔记/知识库分离路由与存储、抽屉长按多选/移动文件夹/绑定目录、输入框透明与加号附件弹层、提示词优化、150 字全屏输入、云端胶囊会话模型/思考强度、MCP 配置/工具双标签与工具搜索、插件/skills 双切换/底部添加/导入合并",
+    "真实 Markdown/ZIP/文件夹导入验证合并为一个插件；真实 MCP 服务验证配置/工具页搜索与开关；真实云端 Key 验证会话模型覆盖与各协议思考强度参数",
+    "后续批次：本地 MNN 接入、附件真正多模态上传、语音、RAG；MCP OAuth/stdio、背景图动图/视频"
   ],
   "blockers": [
     {
@@ -51,7 +57,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T00:45:00+08:00"
+    "last_checked": "2026-12-16T07:20:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

@@ -92,9 +92,21 @@
 | 本地 MNN 推理 | — | deferred | — | 用户选择先云端 + 预留接口 |
 | 对话草稿跨 Tab 保留 | chat | todo | — | 当前 remember 会随页面销毁 |
 
+| 笔记与知识库彻底分离（独立存储/路由/编辑/提示注入） | ui, vm, data | done | `Models.kt` `Note`、`MiaoStore.kt` `knowledge_json`、`MiaoViewModel.saveKnowledge/deleteKnowledge/togglePinKnowledge`、`MainActivity.kt` `Screen.Knowledge`、`NotesScreen.kt`/`EditorScreen.kt` `knowledge` | v0.1.11（未实机） |
+| 抽屉长按会话多选 + 批量删除 + 文件夹筛选 | app, vm, data | done | `MainActivity.kt` `DrawerPanel`/`ConversationItem`、`MiaoViewModel.deleteConversations/moveConversations` | v0.1.11（未实机） |
+| 会话移动文件夹（新建/移入/移出） | app, vm, data | done | `ChatFolder`、`MoveFolderDialog`、`MiaoViewModel.createChatFolder`、`MiaoStore.saveChatFolders` | v0.1.11（未实机） |
+| 会话绑定本地目录（SAF tree + 持久授权 + 解除） | app, vm, data | done | `Conversation.boundDir/boundDirName`、`BindDirectoryDialog`、`MiaoViewModel.bindConversationDir` | v0.1.11（未实机） |
+| 聊天输入框透明背景 + 去除语音/爱心/笔/模型胶囊 | ui | done | `ChatScreen.kt` `Composer`/`SendKey` | v0.1.11（未实机） |
+| 加号与提示词优化移至余额同行 + 加号附件底部弹层（拍照/相册/文件） | ui, vm | done | `ChatScreen.kt` `ComposerTopRow`/`AttachmentBottomSheet`、`MiaoViewModel.optimizePrompt`、`CloudChatService.stream` | v0.1.11（未实机；附件仅写入输入框文本/标记） |
+| 150 字及以上显示全屏输入展开按钮 + 全屏输入弹窗 | ui | done | `ChatScreen.kt` `Composer`/`FullScreenInputDialog` | v0.1.11（未实机） |
+| 点击云端胶囊选择当前会话模型/思考强度/供应商配置 API | app, ui, vm, data, ai | done | `ui/ConversationModelSheet.kt`、`MainActivity.kt` `CloudLocalSwitch`、`Conversation.providerId/model/reasoningEffort`、`MiaoViewModel.setConversationModel/setConversationReasoningEffort`、`CloudProtocols.kt` | v0.1.11（未实机；无真实 Key 验证） |
+| MCP 工具清单迁至编辑页「配置/工具」双标签 + 搜索 + 单独开关 | ui | done | `SettingsMcpScreen.kt` `SettingsMcpEditScreen`/`McpToolsTab` | v0.1.11（未实机） |
+| 插件改名「插件/skills」+ 插件/Skills 双切换 + 底部弹层添加 | ui, vm, data | done | `SettingsSkillsScreen.kt`、`SkillItem.kind`、`MiaoStore.kt`、`PluginAddBottomSheet` | v0.1.11（未实机） |
+| 导入 skills 合并为一个插件（ZIP/文件夹/多文件） | core, vm | done | `core/skill/SkillImport.kt` `mergePlugins`、`MiaoViewModel.importSkills` | v0.1.11（未实机；无真实文件验证） |
+
 ## 完成度
 
-- 总计 84 项：done 78 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 95 项：done 89 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

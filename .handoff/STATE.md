@@ -4,18 +4,28 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.10 余额对齐 + 原图桌宠 + 插件导入/改名 + MCP 作用域与工具开关 + 输入框一体化完成
-- **正在做**：待实机验收 v0.1.10
-- **做到哪了**：余额气泡右移对齐聊天输入框右缘（16dp）；桌宠改用上传原图透明底精灵 `pet_whale_idle/happy.png`（休息/定时走动/点击说话，嘴部气泡与小泡泡，画风与原图一致，删除 Canvas 手绘）；「技能」改名「插件」，支持新建空白 + Markdown 文件 / ZIP / 文件夹（SKILL.md/CLAUDE.md）导入；MCP 支持全局/项目作用域分组、工具清单展示与逐个开关，停用工具不注入/不可调用；输入框底部改 dsh-Go 模型胶囊 + Aiqyll 圆形图标按钮（记忆/新对话），＋ 菜单改 dsh-Go tray 风格玻璃胶囊，无文字胶囊与多余遮盖层
-- **卡在哪**：未实机；插件三种导入、MCP 连接/工具调用无真实文件与服务验证；本地引擎仍为预留
+- **阶段**：v0.1.11 笔记/知识库分离 + 会话多选/文件夹/绑定目录 + 输入框透明化/附件/提示词优化/全屏输入 + 云端胶囊会话模型弹层 + MCP 配置/工具双标签 + 插件/skills 双切换与底部添加完成
+- **正在做**：待实机验收 v0.1.11
+- **做到哪了**：笔记与知识库拆成两套独立数据（`notes_json` / `knowledge_json`，路由 `Screen.Notes` / `Screen.Knowledge`，编辑器带 `knowledge` 标志）；侧边抽屉长按会话支持多选/批量删除/移动文件夹（`ChatFolder` 持久化、文件夹筛选）/绑定本地目录（SAF tree uri + 持久授权）；聊天输入框背景透明、去除语音键/爱心/笔/模型胶囊，＋ 与提示词优化移到余额同行左侧，点 ＋ 底部弹出「拍照/相册/文件」附件层，150 字及以上在发送键正上方显示全屏输入按钮与全屏输入弹窗；点击顶栏云端胶囊打开当前会话模型弹层（选供应商配置/模型/思考强度/直通 API 设置），会话级 `providerId/model/reasoningEffort` 持久化并接入三协议请求；MCP 列表卡片去除工具清单，编辑页顶部「配置/工具」双按钮，工具页带搜索框与逐个开关；「插件/skills」页双切换（插件/Skills）＋添加改底部弹层，导入 ZIP/文件夹/多文件合并为一个插件并归类 plugin
+- **卡在哪**：未实机；附件仅实现选择与文本/文件名写入输入框（未做真正多模态上传）；提示词优化/会话模型/思考强度无真实 Key 验证；导入合并与 MCP 工具页无真实文件/服务验证
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.10：余额气泡与输入框右缘对齐、原图桌宠三态与嘴部气泡、插件新建/文件/ZIP/文件夹导入与同名处理、MCP 全局/项目分组与工具单独开关、输入框容器/模型胶囊/圆形按钮/tray 菜单
-2. 真实 Markdown/ZIP/文件夹与真实 MCP 服务验证导入与连接/工具开关/调用
-3. 后续批次：本地 MNN 接入、附件多模态、语音、RAG；MCP OAuth/stdio、背景图动图/视频、插件 SKILL.md 脚本能力
+1. 实机验收 v0.1.11（逐项见 STATE.json next）
+2. 真实云端 Key 验证会话模型/思考强度请求字段、提示词优化；真实 SKILL.md/ZIP 验证合并导入；真实 MCP 服务验证工具搜索/开关
+3. 后续批次：附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 07:20 — 笔记/知识库分离 + 会话多选/文件夹/绑定目录 + 输入框重构/附件/优化/全屏 + 云端胶囊会话模型 + MCP 双标签 + 插件/skills（v0.1.11 / versionCode 12）
+- `Models.kt`/`MiaoStore.kt`：`Note` 两套存储键 `notes_json`/`knowledge_json`；`ChatFolder` + `chat_folders_json`；`Conversation` 新增 `folderId/boundDir/boundDirName/providerId/model/reasoningEffort`；`SkillItem.kind`（plugin/skill）；`AiConfig.reasoningEffort`；`ReasoningEffortOptions`。
+- `MiaoViewModel.kt`：笔记与知识库 CRUD 分离；`createChatFolder/moveConversations/bindConversationDir/deleteConversations`；`effectiveProvider` 与按会话覆盖的 `config`；`setConversationModel/setConversationReasoningEffort`；`optimizePrompt/consumeOptimizedPrompt`；`importSkills` 合并为单个插件。
+- `CloudProtocols.kt`：OpenAI Chat/Responses、Anthropic、Gemini 接入思考强度参数（归一化/预算/thinkingConfig）。
+- `MainActivity.kt` + `ui/ConversationModelSheet.kt`（新）：笔记/知识库路由、`Screen.Knowledge`、编辑器 knowledge 参数；抽屉多选条/文件夹筛选/长按菜单（多选/移动文件夹/绑定目录）；云端胶囊点击打开会话模型底部弹层（配置/模型/思考强度/管理 API），长按仍切云端本地；绑定目录持久授权。
+- `ChatScreen.kt` 重构：输入框透明描边；＋ 与提示词优化位于余额同行左侧；＋ 底部弹层「拍照/相册/文件」（TakePicturePreview/GetContent/OpenDocument）；移除语音键、爱心、笔、模型胶囊；发送键闲置态显示淡色上箭；≥150 字发送键上方显示全屏展开按钮 + 全屏输入 Dialog（可优化/发送）。
+- `SettingsMcpScreen.kt`：列表卡片仅保留工具计数；编辑页「配置/工具」双切换，工具页搜索框 + 刷新工具 + 逐个开关。
+- `SettingsSkillsScreen.kt`：标题/入口改「插件/skills」，插件/Skills 双切换，添加插件改底部弹层（遮罩+把手+四入口），编辑保留 kind；`SkillImport.kt` ZIP/文件夹多技能合并为一个插件。
+- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 `6ab93f051eefe5a5dd6bb657bc8cfa8920af4d0e3f826d07d9b21281eca44b6e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.11-20261216测试版.apk`（旧 v0.1.10 测试包删除）；Git 提交 `a4574d8`。**未实机**。
 
 ### 2026-12-16 00:45 — 余额对齐 + 原图桌宠 + 插件导入/改名 + MCP 作用域/工具开关 + 输入框一体化（v0.1.10 / versionCode 11）
 - `WhaleBalance.kt`：改用上传原图透明底精灵（`pet_whale_idle/happy.png`），三态休息/走动/说话，嘴部气泡与小泡泡，删除 Canvas 手绘；`ChatScreen` 余额条右边距 16dp 对齐输入框。
@@ -112,7 +122,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（compile 25s / assemble 48s） | 2026-12-15 16:33 |
+| 构建 | ✅ 通过（v0.1.11 compile 51s / assemble 22s） | 2026-12-16 07:17 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

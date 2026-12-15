@@ -71,6 +71,13 @@
 | 增删图标 | `core/ui/MiaoIcons.kt` | 仅使用 core 已有图标或自绘（已有 Spark/Mic/Stop/ArrowUp/CircleOutline/Layers/Grid） |
 | 改版本号 | `app/build.gradle.kts` | versionCode 每次构建 +1 |
 
+| 改笔记/知识库分离 | `Models.kt` `Note`、`core/data/MiaoStore.kt` `saveKnowledge`/`knowledge_json`、`MiaoViewModel.saveKnowledge/deleteKnowledge/togglePinKnowledge`、`ui/Navigation.kt` `Screen.Knowledge`、`ui/NotesScreen.kt`/`EditorScreen.kt` `knowledge`、`MainActivity.kt` 路由 `knowledge` | 两套独立列表；系统提示只注入 knowledge |
+| 改会话多选/文件夹/绑定目录 | `MainActivity.kt` `DrawerPanel`/`ConversationItem`/`ConversationActionSheet`/`MoveFolderDialog`/`BindDirectoryDialog`、`Models.kt` `ChatFolder`、`MiaoStore.kt` `saveChatFolders`、`MiaoViewModel` `createChatFolder/moveConversations/bindConversationDir/deleteConversations` | 长按菜单进入；SAF tree uri 持久授权 |
+| 改输入框/加号附件/提示词优化/全屏输入 | `ui/ChatScreen.kt` `ComposerTopRow`/`Composer`/`AttachmentBottomSheet`/`FullScreenInputDialog`/`SendKey`、`MiaoViewModel.optimizePrompt/consumeOptimizedPrompt`、`CloudChatService.stream` | 透明描边；≥150 字显示展开；附件写入输入框文本标记 |
+| 改当前会话模型/思考强度弹层 | `ui/ConversationModelSheet.kt`、`MainActivity.kt` `CloudLocalSwitch`/`modelSheetOpen`、`Conversation.providerId/model/reasoningEffort`、`MiaoViewModel.setConversationModel/setConversationReasoningEffort`、`MiaoUiState.effectiveProvider/config`、`CloudProtocols.kt` | 点击云端胶囊打开；长按仍切云端/本地 |
+| 改 MCP 配置/工具页 | `ui/settings/SettingsMcpScreen.kt` `SettingsMcpEditScreen`/`McpToolsTab`、`SettingsMcpScreen` 列表卡片 | 工具清单与开关在编辑页「工具」标签，带搜索 |
+| 改插件/skills 页与导入合并 | `ui/settings/SettingsSkillsScreen.kt` `PluginAddBottomSheet`、`core/skill/SkillImport.kt` `mergePlugins`、`SkillItem.kind`、`MiaoViewModel.importSkills`、`MiaoStore.kt` skills kind | 标题「插件/skills」；ZIP/文件夹多技能合并为一个插件 |
+
 ## 数据流
 
 Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `CloudChatService.stream`（OkHttp SSE，IO 调度）→ 逐片回写消息；笔记/待办/配置/对话经 `MiaoStore` 写 DataStore（JSON 字符串）。
