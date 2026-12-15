@@ -1,47 +1,87 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T16:33:34+08:00",
-  "updated_by": "muyun-handoff/bash init",
+  "updated_at": "2026-12-15T16:40:00+08:00",
+  "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
-    "branch": "",
-    "commit": "",
+    "branch": "main",
+    "commit": "1e68ae4",
     "dirty": false,
     "remote": ""
   },
-  "phase": "❓ 当前阶段（如：需求梳理 / 骨架搭建 / 功能开发 / 联调 / 上线前）",
+  "phase": "v0.1.0 MVP 已完成（全新重写，待实机验收与指定远端）",
   "now": {
-    "task": "❓ 正在做的具体任务",
-    "started_at": "",
-    "files_touched": [],
-    "note": ""
+    "task": "F:\\AIzyqu\\沐云杪AI 从零重写：笔记/待办/多供应商云端对话/四套主题/dsh+Aiqyll 风格动效",
+    "started_at": "2026-12-15T16:20:00+08:00",
+    "files_touched": [
+      "settings.gradle.kts",
+      "build.gradle.kts",
+      "gradle/libs.versions.toml",
+      "app/build.gradle.kts",
+      "app/src/main/AndroidManifest.xml",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProvider.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/LocalEngine.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Motion.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/NotesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TodosScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/SettingsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/UiBits.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "docs/开发日志.md",
+      "docs/功能日志.md",
+      "docs/UI设计规范.md",
+      "docs/开发过程恢复.md",
+      "FUSION/PROVENANCE.md",
+      "FUSION/DECISIONS.md",
+      "README.md"
+    ],
+    "note": "0.1.0 / versionCode 1；compileDebugKotlin 25s、assembleDebug 48s 通过；APK 13,054,203 字节 sha256 cf7e873b…0e53d；归档 e开发产物/测试版/a沐云杪AI-v0.1.0-20261215测试版.apk；未实机"
   },
   "next": [
-    "❓ 下一步 1（最优先）",
-    "❓ 下一步 2",
-    "❓ 下一步 3"
+    "实机验收 v0.1.0：主题切换、页面转场、笔记/待办持久化、设置并保存云端 API 后流式对话",
+    "确定 GitHub 远端仓库并推送本地 main（当前仅本地 git init，未推送到旧仓库）",
+    "后续批次：附件/图片多模态、语音入口、本地 MNN 引擎、RAG/文件索引"
   ],
   "blockers": [
     {
-      "issue": "❓ 阻塞项，没有就删掉这条",
-      "since": "",
+      "issue": "未实机验证（用户未授权功能测试）；云端三家协议无测试 Key",
+      "since": "2026-12-15",
+      "owner": "user"
+    },
+    {
+      "issue": "GitHub 远端未指定：旧仓库 Lqin469/MuyunMiaoAI 属旧工程，未擅自推送",
+      "since": "2026-12-15",
       "owner": "user"
     }
   ],
   "health": {
     "install": "unknown",
-    "build": "unknown",
+    "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": ""
+    "last_checked": "2026-12-15T16:40:00+08:00"
   },
   "commands": {
-    "install": "",
-    "dev": "",
-    "build": "",
-    "test": ""
+    "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
+    "dev": "无（Android 应用）",
+    "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
+    "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "❓ 需要用户拍板的问题，没有就清空"
+    "GitHub 远端用哪个仓库名（新建还是其它）？",
+    "对话草稿是否需要在切换页面后保留？",
+    "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
   ]
 }
