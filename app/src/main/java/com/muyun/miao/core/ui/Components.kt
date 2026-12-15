@@ -343,6 +343,7 @@ fun MiaoInput(
 fun ScreenTitle(
     title: String,
     subtitle: String? = null,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -351,6 +352,14 @@ fun ScreenTitle(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) {
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowLeft,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
+            Spacer(Modifier.width(12.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,

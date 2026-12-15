@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,10 +95,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private val suggestions = listOf(
-    "帮我整理今天的想法",
-    "把这段话润色得更简洁",
-    "列一个本周工作计划",
-    "用三句话解释一个概念",
+    "今天有什么安排？",
+    "帮我记住一件事",
+    "帮我整理最近的想法",
 )
 
 @Composable
@@ -125,54 +125,6 @@ fun ChatScreen(
             .fillMaxSize()
             .imePadding(),
     ) {
-        // 顶栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = MiaoIcons.Spark,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "沐云杪 AI",
-                    color = palette.text,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = if (state.config.isConfigured) {
-                        "${state.config.provider.label} · ${state.config.model}"
-                    } else {
-                        "尚未配置云端 API · 点右侧设置"
-                    },
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            GlassIconButton(
-                icon = Icons.Rounded.Settings,
-                contentDescription = "对话设置",
-                onClick = onOpenSettings,
-            )
-        }
-
         if (state.messages.isEmpty()) {
             WelcomePane(
                 memoryEnabled = state.memoryEnabled,
@@ -242,81 +194,82 @@ private fun WelcomePane(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = when (hour) {
+        in 5..10 -> "早上好"
+        in 11..13 -> "中午好"
+        in 14..17 -> "下午好"
+        else -> "晚上好"
+    }
+    val dateText = remember { SimpleDateFormat("M月d日 E", Locale.CHINA).format(Date()) }
+
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Spacer(Modifier.height(28.dp))
-        // 渐变光球
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .shadow(18.dp, CircleShape, clip = false, ambientColor = palette.primary.copy(alpha = 0.35f), spotColor = palette.primary.copy(alpha = 0.3f))
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
-            contentAlignment = Alignment.Center,
+        // 参考图：居中紫渐变问候语 + 日期
+        Text(
+            text = "$greeting。",
+            style = TextStyle(
+                brush = Brush.linearGradient(listOf(palette.primary, palette.primaryDeep, palette.accent)),
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+            ),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(text = dateText, color = palette.textSub, fontSize = 14.sp)
+        Spacer(Modifier.height(36.dp))
+        // 参考图：居中竖排白色建议卡（左侧圆点 + 文案）
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = MiaoIcons.Spark,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(38.dp),
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = "有什么可以帮你？",
-            color = palette.text,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = if (memoryEnabled) "把问题交给我，最近的笔记会作为参考" else "把问题交给我，当前未启用笔记记忆",
-            color = palette.textSub,
-            fontSize = 13.sp,
-        )
-        Spacer(Modifier.height(22.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            suggestions.chunked(2).forEach { rowItems ->
+            suggestions.take(3).forEach { text ->
+                val shape = RoundedCornerShape(18.dp)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rowItems.forEach { text ->
-                        val shape = RoundedCornerShape(20.dp)
-                        GlassCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .pressable(onClick = { onSuggestion(text) }, shape = shape, scaleDown = 0.96f),
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .pressable(onClick = { onSuggestion(text) }, shape = shape, scaleDown = 0.96f)
+                        .shadow(
+                            elevation = 3.dp,
                             shape = shape,
-                            elevation = 4.dp,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                        ) {
-                            Text(
-                                text = text,
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                            clip = false,
+                            ambientColor = palette.primary.copy(alpha = 0.12f),
+                            spotColor = palette.primary.copy(alpha = 0.08f),
+                        )
+                        .clip(shape)
+                        .background(Color.White.copy(alpha = 0.94f))
+                        .border(1.dp, palette.hairline, shape)
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = text,
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(22.dp))
         Text(
-            text = "回答由所选云端模型生成，请勿输入敏感凭据",
+            text = if (memoryEnabled) "对话会参考最近 5 条笔记 · 回答由云端模型生成" else "笔记记忆已关闭 · 回答由云端模型生成",
             color = palette.textFaint,
             fontSize = 11.sp,
         )
-        Spacer(Modifier.height(12.dp))
     }
 }
 

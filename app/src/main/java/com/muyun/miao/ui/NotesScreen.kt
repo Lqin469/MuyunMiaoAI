@@ -43,6 +43,7 @@ import com.muyun.miao.core.ui.pressable
 fun NotesScreen(
     state: MiaoUiState,
     vm: MiaoViewModel,
+    onBack: () -> Unit,
     onOpenNote: (Long?) -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -66,6 +67,7 @@ fun NotesScreen(
         ScreenTitle(
             title = "笔记",
             subtitle = "共 ${state.notes.size} 篇 · 置顶优先",
+            onBack = onBack,
             trailing = {
                 GradientRoundButton(
                     icon = Icons.Rounded.Add,

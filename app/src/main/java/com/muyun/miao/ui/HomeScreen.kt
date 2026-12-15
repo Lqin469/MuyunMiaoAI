@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,7 @@ fun HomeScreen(
         else -> "晚上好"
     }
     val dateText = remember {
-        SimpleDateFormat("M月d日 EEEE", Locale.getDefault()).format(Date())
+        SimpleDateFormat("M月d日 E", Locale.CHINA).format(Date())
     }
     val doneCount = state.todos.count { it.done }
     val pendingTodos = state.todos.filter { !it.done }
@@ -81,40 +82,24 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "$greeting，欢迎回来",
-                        color = palette.textSub,
-                        fontSize = 13.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "沐云杪 AI 笔记",
-                        color = palette.text,
-                        fontSize = 26.sp,
+            // 参考图：居中主色渐变问候语 + 日期
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp, bottom = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "$greeting。",
+                    style = TextStyle(
+                        brush = Brush.linearGradient(listOf(palette.primary, palette.primaryDeep, palette.accent)),
+                        fontSize = 36.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.4).sp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(text = dateText, color = palette.textFaint, fontSize = 12.sp)
-                }
-                // 品牌圆形徽标
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .shadow(8.dp, CircleShape, clip = false, ambientColor = palette.primary.copy(alpha = 0.3f))
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiaoIcons.Spark,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
+                        letterSpacing = 1.sp,
+                    ),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(text = dateText, color = palette.textSub, fontSize = 14.sp)
             }
         }
 

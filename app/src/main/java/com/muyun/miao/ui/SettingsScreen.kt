@@ -62,6 +62,7 @@ import com.muyun.miao.core.ui.pressable
 fun SettingsScreen(
     state: MiaoUiState,
     vm: MiaoViewModel,
+    onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
     var form by remember { mutableStateOf(state.config) }
@@ -75,7 +76,7 @@ fun SettingsScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(6.dp))
-        ScreenTitle(title = "设置", subtitle = "外观主题、云端 API 与数据管理")
+        ScreenTitle(title = "设置", subtitle = "外观主题、云端 API 与数据管理", onBack = onBack)
         Spacer(Modifier.height(18.dp))
 
         // ---------------- 外观主题 ----------------

@@ -10,7 +10,10 @@
 | 四套主题与切换 | core/ui, settings | done | `core/ui/Theme.kt`、`SettingsScreen.kt` | 实时切换并持久化 |
 | 玻璃组件与背景 | core/ui | done | `core/ui/Components.kt` | MiaoBackground / GlassCard / MiaoInput |
 | 自绘图标补充 | core/ui | done | `core/ui/MiaoIcons.kt` | Spark/Mic/Stop/ArrowUp/CircleOutline |
-| 页面转场与底部导航 | app | done | `MainActivity.kt` | AnimatedContent 双向转场 + 胶囊导航 + Toast |
+| 页面转场 | app | done | `MainActivity.kt` | AnimatedContent 双向转场 + Toast |
+| 顶部双按钮导航（常规/AI，默认 AI） | app | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch` | v0.1.1（未实机） |
+| 侧边抽屉（主导航/主题/记忆/设置） | app | done | `MainActivity.kt` `DrawerPanel` | v0.1.1（未实机） |
+| 欢迎页/常规问候参考图样式 | app, ui | done | `ChatScreen.kt` `WelcomePane`、`HomeScreen.kt` | v0.1.1（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
 | 待办清单 + 进度环 + 筛选 | ui, data | done | `TodosScreen.kt`、`MiaoStore.kt` | — |
@@ -30,7 +33,7 @@
 
 ## 完成度
 
-- 总计 21 项：done 15 / doing 0 / todo 3 / deferred 3 / broken 0
+- 总计 24 项：done 18 / doing 0 / todo 3 / deferred 3 / broken 0
 
 ## 坏掉的功能
 

@@ -10,6 +10,7 @@
 | D-004 | 单模块 + ViewModel/StateFlow + DataStore，不引 Hilt/Room | accepted | 2026-12-15 |
 | D-005 | 自绘 5 个缺失图标 + material-icons-core | accepted | 2026-12-15 |
 | D-006 | 首期本地引擎只留接口，先云端 | accepted（用户拍板） | 2026-12-15 |
+| D-007 | 顶部 [常规|AI] 双按钮 + 侧边抽屉替代底部 Tab，默认进 AI | accepted（用户指令 + 参考图） | 2026-12-15 |
 
 ---
 
@@ -56,3 +57,12 @@
 - **决定**：`LocalChatEngine` 接口 + `PendingLocalEngine` 占位提示；设置页保留「本地引擎 · 预留」。
 - **代价**：离线不可用。
 - **证据**：`core/ai/LocalEngine.kt`、`SettingsScreen.kt`
+
+## D-007 顶部双按钮导航 + 侧边抽屉
+
+- **状态**：accepted（用户 2026-12-15 17:26 指令 + 参考图）
+- **背景**：原底部 4 Tab（首页/笔记/对话/设置）占用底部空间且与参考图不符；用户要求顶部只保留「常规」「AI」两个按钮，默认进 AI，其他功能收进侧边菜单（参考 Aiqyll 分组行 / dsh-Go 玻璃抽屉）。
+- **决定**：移除 `BottomBar`；顶部 `AppTopBar` = 44dp 菜单键 + [常规|AI] 分段胶囊 + ＋ + 云端状态胶囊；默认页面栈 `[Screen.Chat]`；笔记/待办/设置/清空对话/主题/记忆收进左侧抽屉；笔记、设置页用 `ScreenTitle(onBack)` 返回。
+- **代价**：笔记/待办多一步（开抽屉）；没有底部 Tab 的直达性；未做抽屉边缘滑动手势。
+- **替代方案**：保留底部 Tab 只加顶部按钮 —— 与用户「精简成两个按钮」冲突，否。
+- **证据**：`MainActivity.kt`（AppTopBar/DrawerPanel）、`docs/UI设计规范.md` 第六节、Release v0.1.1
