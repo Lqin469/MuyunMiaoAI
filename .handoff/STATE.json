@@ -1,23 +1,34 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T19:00:00+08:00",
+  "updated_at": "2026-12-15T19:30:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "dd95cdb",
+    "commit": "9cfedf0",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.3：侧边抽屉按 5 张参考图重做（搜索/快捷胶囊/时间分组会话/底部更多功能卡）（待实机）",
+  "phase": "v0.1.4：抽屉遮罩修复 + 知识库/用户记忆 + 顶栏模型→余额 + 本轮费用红字 + 设置中心拆分（待实机）",
   "now": {
-    "task": "按用户 18:51 指令与 5 张参考图重做侧边抽屉内容，参考 Aiqyll ChatDrawer 分组/搜索与 dsh-Go 抽屉底部卡设计",
-    "started_at": "2026-12-15T18:51:00+08:00",
+    "task": "按用户 19:16 指令与截图：修复抽屉点击无法收回；知识库改名；记忆功能与用户记忆微调；抽屉去掉云端 API；顶栏 AI 参数配置 + 模型 3 秒→余额 + 会话后刷新余额 + 红字本轮消耗；去重复按钮、常规页直接操作；设置中心拆独立子页",
+    "started_at": "2026-12-15T19:16:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CostEstimator.kt",
+      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/NotesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/ui/UiBits.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/*",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -25,16 +36,16 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.3 / versionCode 4；compile 16s、assembleDebug 8s 通过；APK 13,136,123 字节 sha256 c37f19c2…2844；归档 a沐云杪AI-v0.1.3-20261215测试版.apk；Release v0.1.3（旧 v0.1.2 release/tag 与本地旧包清理）；未实机"
+    "note": "0.1.4 / versionCode 5；compileDebugKotlin 6s、assembleDebug 8s 通过；APK 13,201,659 字节 sha256 312a534f…e9a9；归档 a沐云杪AI-v0.1.4-20261215测试版.apk；Release v0.1.4 prerelease（旧 v0.1.3 release/tag 与本地旧包清理）；未实机"
   },
   "next": [
-    "实机验收 v0.1.3：抽屉头部/搜索高亮/快捷胶囊/时间分组筛选/更多功能展开/云端 API 与设置入口",
-    "按实机反馈修细节；考虑抽屉搜索定位到具体消息、左缘滑动手势",
-    "云端三家协议真实 Key 联调；下一批能力（附件多模态/语音/本地 MNN/RAG）"
+    "实机验收 v0.1.4：抽屉点遮罩收回、常规页内联待办/知识、用户记忆生成/微调/重新生成、顶栏配置入口与模型 3 秒→余额、余额刷新、红字本轮消耗点击/新会话消失、设置中心 6 个子页与返回",
+    "真实 Key 联调：OpenAI 兼容（DeepSeek 可同时验余额接口）/ Anthropic / Gemini 的 usage 与费用估算；验证余额查询失败时「余额 —」表现",
+    "按实机反馈修细节；后续批次：附件多模态、语音入口、本地 MNN、RAG/文件索引"
   ],
   "blockers": [
     {
-      "issue": "未实机验证（用户未授权功能测试）；云端三家协议无测试 Key",
+      "issue": "未实机验证（用户未授权功能测试）；云端三家协议与余额接口无真实测试 Key",
       "since": "2026-12-15",
       "owner": "user"
     }
@@ -44,7 +55,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T18:35:00+08:00"
+    "last_checked": "2026-12-15T19:30:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -53,8 +64,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "抽屉搜索是否需要定位/跳转到命中消息？",
-    "底部「更多功能」是否还要加入外观主题/用量统计入口？",
+    "余额查询仅支持 DeepSeek/Moonshot/SiliconFlow/OpenRouter 公开接口；其他服务商是否接受「余额 —」占位或需要手动余额？",
+    "费用估算按公开标价表（未含缓存命中折扣/阶梯价），是否需要允许自定义单价？",
     "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
   ]
 }
