@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "pending",
-    "dirty": true,
+    "commit": "0c9715f",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.1.9：顶栏调整 + 输入框修复 + 矢量桌宠 + 本地模型参数 + 技能/MCP + 设置精简（待实机）",
