@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CloudProvider
@@ -52,6 +53,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.MiaoPalettes
 import com.muyun.miao.core.ui.MiaoPalette
+import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.ScreenTitle
@@ -93,6 +95,49 @@ fun SettingsScreen(
                     modifier = Modifier.weight(1f),
                     onClick = { vm.setTheme(item.id) },
                 )
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+
+        // ---------------- 对话与记忆（参考 Aiqyll 偏好设置分组） ----------------
+        SectionLabel("对话与记忆")
+        Spacer(Modifier.height(10.dp))
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "笔记记忆", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "开启后对话会把最近 5 条笔记摘要作为上下文参考",
+                        color = palette.textFaint,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                MiaoSwitch(checked = state.memoryEnabled, onCheckedChange = { vm.setMemoryEnabled(it) })
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "显示思考过程", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "在 AI 回复上方以可折叠区域展示模型推理内容",
+                        color = palette.textFaint,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                MiaoSwitch(checked = state.showReasoning, onCheckedChange = { vm.setShowReasoning(it) })
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -339,6 +384,37 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(20.dp))
 
+        // ---------------- 用量统计（参考 Aiqyll usage） ----------------
+        SectionLabel("用量统计")
+        Spacer(Modifier.height(10.dp))
+        val totalMessages = state.conversations.sumOf { it.messages.size }
+        val totalChars = state.conversations.sumOf { c -> c.messages.sumOf { it.content.length } }
+        val estTokens = (totalChars / 1.6).roundToInt()
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Text(text = "累计对话用量", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "本机粗估（约 1.6 字符 / token），仅作参考",
+                color = palette.textFaint,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                UsageTile(value = state.conversations.size.toString(), label = "会话", modifier = Modifier.weight(1f))
+                UsageTile(value = totalMessages.toString(), label = "消息", modifier = Modifier.weight(1f))
+                UsageTile(value = estTokens.toString(), label = "约 Tokens", modifier = Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+
         // ---------------- 数据 ----------------
         SectionLabel("数据")
         Spacer(Modifier.height(10.dp))
@@ -350,10 +426,10 @@ fun SettingsScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "清空对话记录", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(text = "清空当前对话", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "删除全部聊天消息，不影响笔记与待办",
+                        text = "删除当前会话的消息，保留会话本身",
                         color = palette.textFaint,
                         fontSize = 12.sp,
                     )
@@ -365,6 +441,29 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .pressable(onClick = { vm.clearChat() }, shape = RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "清空全部会话历史", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "删除全部会话与消息，不影响笔记、待办与配置",
+                        color = palette.textFaint,
+                        fontSize = 12.sp,
+                    )
+                }
+                Text(
+                    text = "清空",
+                    color = palette.danger,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .pressable(onClick = { vm.clearAllConversations() }, shape = RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
@@ -457,5 +556,31 @@ private fun ThemeSwatch(
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
         )
+    }
+}
+
+@Composable
+private fun UsageTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.primary.copy(alpha = 0.06f))
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            color = palette.primary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(text = label, color = palette.textSub, fontSize = 11.sp, maxLines = 1)
     }
 }

@@ -141,7 +141,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message = message, modifier = Modifier.animateItem())
+                    MessageBubble(message = message, showReasoning = state.showReasoning, modifier = Modifier.animateItem())
                 }
             }
         }
@@ -166,7 +166,7 @@ fun ChatScreen(
             onStop = { vm.stopGeneration() },
             onClearChat = {
                 menuOpen = false
-                vm.clearChat()
+                vm.newConversation()
             },
             onOpenSettings = {
                 menuOpen = false
@@ -274,7 +274,7 @@ private fun WelcomePane(
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage, modifier: Modifier = Modifier) {
+private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier: Modifier = Modifier) {
     val palette = MiaoColors.current
     val isUser = message.role == "user"
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -327,7 +327,7 @@ private fun MessageBubble(message: ChatMessage, modifier: Modifier = Modifier) {
                         elevation = 4.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
                     ) {
-                        if (message.reasoning.isNotBlank()) {
+                        if (showReasoning && message.reasoning.isNotBlank()) {
                             ReasoningBlock(text = message.reasoning)
                             if (message.content.isNotBlank()) Spacer(Modifier.height(8.dp))
                         }

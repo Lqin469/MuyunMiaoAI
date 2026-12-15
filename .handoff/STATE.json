@@ -1,25 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-15T17:35:00+08:00",
+  "updated_at": "2026-12-15T18:35:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "0d8326b",
+    "commit": "TBD",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.1：顶部 [常规|AI] 双按钮导航 + 侧边抽屉改版（待实机）",
+  "phase": "v0.1.2：常规页去问候 + 启动恢复上次页面 + 多会话历史抽屉 + 设置对齐 Aiqyll（待实机）",
   "now": {
-    "task": "按用户指令与参考图：底部 Tab 改顶部双按钮（常规=首页 / AI=对话，默认 AI），新增侧边抽屉承载设置等入口",
-    "started_at": "2026-12-15T17:26:00+08:00",
+    "task": "用户 18:24 反馈三项：常规页去掉时段问候；进入页面按上次退出恢复；抽屉改为 Aiqyll/dsh-Go 风格（会话历史 + 设置功能）",
+    "started_at": "2026-12-15T18:24:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/NotesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/SettingsScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
+      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/SettingsScreen.kt",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -27,11 +29,11 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.1 / versionCode 2；compile 56s、assembleDebug 13s 通过；APK 13,086,971 字节 sha256 bc2da47c…4f975；归档 e开发产物/测试版/a沐云杪AI-v0.1.1-20261215测试版.apk；Release v0.1.1（旧 v0.1.0 release/tag 与本地旧包已清理）；未实机"
+    "note": "0.1.2 / versionCode 3；compileDebugKotlin 51s、assembleDebug 11s 通过；APK 13,119,739 字节 sha256 2fda89f6…b6ef；归档 e开发产物/测试版/a沐云杪AI-v0.1.2-20261215测试版.apk；Release v0.1.2（旧 v0.1.1 release/tag 与本地旧包清理）；未实机"
   },
   "next": [
-    "实机验收 v0.1.1：默认进 AI、[常规|AI] 切换、汉堡键开抽屉、抽屉各入口与返回、主题圆点/记忆开关、欢迎页建议卡",
-    "按实机反馈修细节；评估抽屉左缘滑动手势与对话草稿跨页保留",
+    "实机验收 v0.1.2：常规页无问候；杀掉重开恢复上次页面（常规/AI/笔记/待办/设置）；抽屉会话历史新建/切换/删除；思考过程开关；设置用量与清空",
+    "按实机反馈修复；确认旧 chat_json 迁移是否正常",
     "云端三家协议真实 Key 联调；下一批能力（附件多模态/语音/本地 MNN/RAG）"
   ],
   "blockers": [
@@ -46,7 +48,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-15T17:35:00+08:00"
+    "last_checked": "2026-12-15T18:35:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -55,8 +57,8 @@
     "test": "无测试源文件（未授权功能测试）"
   },
   "open_questions": [
-    "底部 Tab 已完全移除，抽屉作为唯一二级入口是否可行？",
-    "常规页顶部大问候 + 卡片布局是否达到参考图观感？",
+    "会话历史是否需要批量删除/重命名？",
+    "下拉/左缘滑动打开抽屉是否需要补？",
     "下一批优先做附件多模态、语音、本地 MNN 还是 RAG？"
   ]
 }

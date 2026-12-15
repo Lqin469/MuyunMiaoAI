@@ -11,6 +11,7 @@
 | D-005 | 自绘 5 个缺失图标 + material-icons-core | accepted | 2026-12-15 |
 | D-006 | 首期本地引擎只留接口，先云端 | accepted（用户拍板） | 2026-12-15 |
 | D-007 | 顶部 [常规|AI] 双按钮 + 侧边抽屉替代底部 Tab，默认进 AI | accepted（用户指令 + 参考图） | 2026-12-15 |
+| D-008 | 启动恢复上次页面；会话拆为多会话历史；抽屉与设置对齐 Aiqyll/dsh-Go | accepted（用户指令 + 截图） | 2026-12-15 |
 
 ---
 
@@ -66,3 +67,15 @@
 - **代价**：笔记/待办多一步（开抽屉）；没有底部 Tab 的直达性；未做抽屉边缘滑动手势。
 - **替代方案**：保留底部 Tab 只加顶部按钮 —— 与用户「精简成两个按钮」冲突，否。
 - **证据**：`MainActivity.kt`（AppTopBar/DrawerPanel）、`docs/UI设计规范.md` 第六节、Release v0.1.1
+
+## D-008 入口记忆 + 多会话历史 + 设置对齐
+
+- **状态**：accepted（用户 2026-12-15 18:24 指令）
+- **背景**：固定默认 AI 对话页不满足“上次在哪下次就在哪”；单会话无法保留历史记录；抽屉缺少会话历史与 Aiqyll 式设置分组。
+- **决定**：
+  - DataStore 记 `last_mode` + `last_screen`，每次页面变化写入；编辑页记父级；首次无记录默认 AI。
+  - 新增 `Conversation` 多会话模型（migrate 旧 `chat_json`），`MiaoUiState.messages` 派生保持旧 UI 兼容；抽屉列会话并可切换/删除。
+  - 常规页去除时段问候；抽屉加「显示思考过程」等开关；设置页加对话与记忆、用量统计、清空当前/全部会话。
+- **代价**：状态模型从单列表改为会话列表；停止/删除/切换需处理流式收尾（已处理）；草稿仍未跨页保留。
+- **替代方案**：仅恢复顶部常规/AI 模式不恢复子页 —— 不满足“上次是什么页面”；保留单会话 —— 无法提供会话历史，否。
+- **证据**：`MiaoViewModel.kt`、`MiaoStore.kt`、`MainActivity.kt`（buildInitialStack / DrawerPanel / ConversationRow）、`docs/UI设计规范.md` 第七节

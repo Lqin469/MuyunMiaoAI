@@ -31,6 +31,14 @@ data class ChatMessage(
     val error: Boolean = false,
 )
 
+/** 一次会话（会话历史，参考 Aiqyll / dsh-Go 的多会话结构）。 */
+data class Conversation(
+    val id: Long,
+    val title: String = "新对话",
+    val messages: List<ChatMessage> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
 /**
  * 云端 AI 配置（全新定义）。
  * 本地引擎（MNN）本期只预留接口，不参与实际请求。

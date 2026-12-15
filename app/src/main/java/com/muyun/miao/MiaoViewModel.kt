@@ -10,6 +10,7 @@ import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.ChatMessage
+import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.ToastMsg
@@ -19,26 +20,36 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 应用级 UI 状态（单 StateFlow，所有页面订阅）。 */
+/**
+ * 应用级 UI 状态（单 StateFlow，所有页面订阅）。
+ * 会话历史保存在 conversations 中，messages 始终指向当前会话，旧页面代码无需改动。
+ */
 data class MiaoUiState(
     val loaded: Boolean = false,
     val notes: List<Note> = emptyList(),
     val todos: List<TodoItem> = emptyList(),
-    val messages: List<ChatMessage> = emptyList(),
+    val conversations: List<Conversation> = emptyList(),
+    val currentConversationId: Long = 0L,
     val config: AiConfig = AiConfig(),
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
+    val showReasoning: Boolean = true,
+    val lastMode: String = "chat",
+    val lastScreen: String = "chat",
     val engineMode: EngineMode = EngineMode.CLOUD,
     val streaming: Boolean = false,
     val models: List<String> = emptyList(),
     val modelsLoading: Boolean = false,
     val modelsError: String = "",
     val toast: ToastMsg? = null,
-)
+) {
+    /** 当前会话的消息（派生属性，保持现有页面与路由兼容）。 */
+    val messages: List<ChatMessage>
+        get() = conversations.firstOrNull { it.id == currentConversationId }?.messages ?: emptyList()
+}
 
 class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -53,20 +64,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val stored = store.load()
-            idSeed = maxOf(
-                idSeed,
-                (stored.notes.map { it.id } + stored.todos.map { it.id } + stored.messages.map { it.id })
-                    .maxOrNull()?.plus(1) ?: idSeed,
-            )
+            val allIds = buildList {
+                addAll(stored.notes.map { it.id })
+                addAll(stored.todos.map { it.id })
+                stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
+            }
+            idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
             _ui.update {
                 it.copy(
                     loaded = true,
                     notes = stored.notes,
                     todos = stored.todos,
-                    messages = stored.messages,
+                    conversations = stored.conversations,
+                    currentConversationId = stored.currentConversationId,
                     config = stored.config,
                     themeId = stored.themeId,
                     memoryEnabled = stored.memoryEnabled,
+                    showReasoning = stored.showReasoning,
+                    lastMode = stored.lastMode,
+                    lastScreen = stored.lastScreen,
                 )
             }
         }
@@ -82,7 +98,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { if (it.toast?.id == id) it.copy(toast = null) else it }
     }
 
-    // ---------------- 主题与偏好 ----------------
+    // ---------------- 主题 / 偏好 / 上次页面 ----------------
 
     fun setTheme(id: String) {
         _ui.update { it.copy(themeId = id) }
@@ -95,12 +111,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast(if (enabled) "已开启笔记记忆：对话会参考最近笔记" else "已关闭笔记记忆")
     }
 
+    fun setShowReasoning(enabled: Boolean) {
+        _ui.update { it.copy(showReasoning = enabled) }
+        viewModelScope.launch { store.saveShowReasoning(enabled) }
+        toast(if (enabled) "已显示思考过程" else "已隐藏思考过程")
+    }
+
     fun setEngineMode(mode: EngineMode) {
         if (mode == EngineMode.LOCAL) {
             toast("本地引擎（MNN）为后续版本预留，当前请使用云端 API")
             return
         }
         _ui.update { it.copy(engineMode = mode) }
+    }
+
+    /** 记住上次停留的顶部模式（常规 / AI），下次启动沿用。 */
+    fun rememberMode(mode: String) {
+        if (_ui.value.lastMode == mode) return
+        _ui.update { it.copy(lastMode = mode) }
+        viewModelScope.launch { store.saveLastMode(mode) }
+    }
+
+    /** 记住上次停留的页面（home/chat/notes/todos/settings），下次启动恢复。 */
+    fun rememberScreen(screen: String) {
+        if (_ui.value.lastScreen == screen) return
+        _ui.update { it.copy(lastScreen = screen) }
+        viewModelScope.launch { store.saveLastScreen(screen) }
     }
 
     // ---------------- 笔记 ----------------
@@ -231,7 +267,87 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(models = emptyList(), modelsError = "") }
     }
 
-    // ---------------- 对话 ----------------
+    // ---------------- 会话历史 ----------------
+
+    private fun persistConversations() {
+        val st = _ui.value
+        val snapshot = st.conversations
+        val active = st.currentConversationId
+        viewModelScope.launch { store.saveConversations(snapshot, active) }
+    }
+
+    /** 开始新对话（若当前已是空对话则直接复用）。 */
+    fun newConversation() {
+        if (_ui.value.streaming) stopGeneration()
+        val st = _ui.value
+        val cur = st.conversations.firstOrNull { it.id == st.currentConversationId }
+        if (cur != null && cur.messages.isEmpty()) {
+            toast("已在新对话中")
+            return
+        }
+        val conv = Conversation(nextId(), "新对话", emptyList(), System.currentTimeMillis())
+        _ui.update {
+            it.copy(
+                conversations = listOf(conv) + it.conversations,
+                currentConversationId = conv.id,
+            )
+        }
+        persistConversations()
+        toast("已开始新对话")
+    }
+
+    /** 切换到某个历史会话。 */
+    fun switchConversation(id: Long) {
+        val st = _ui.value
+        if (st.currentConversationId == id) return
+        if (st.conversations.none { it.id == id }) return
+        if (st.streaming) stopGeneration()
+        _ui.update { it.copy(currentConversationId = id) }
+        persistConversations()
+    }
+
+    /** 删除某个会话；若删的是当前会话则自动切到最近一条。 */
+    fun deleteConversation(id: Long) {
+        if (_ui.value.streaming) stopGeneration()
+        val st = _ui.value
+        val remaining = st.conversations.filterNot { it.id == id }
+        val newCurrent = if (st.currentConversationId == id) {
+            remaining.firstOrNull()?.id ?: 0L
+        } else {
+            st.currentConversationId
+        }
+        _ui.update { it.copy(conversations = remaining, currentConversationId = newCurrent) }
+        persistConversations()
+        toast("会话已删除")
+    }
+
+    /** 清空当前会话的消息（保留该会话并重置标题）。 */
+    fun clearChat() {
+        val st = _ui.value
+        val active = st.currentConversationId
+        if (st.conversations.none { it.id == active }) {
+            toast("当前没有对话")
+            return
+        }
+        if (st.streaming) stopGeneration()
+        val now = System.currentTimeMillis()
+        val updated = st.conversations.map {
+            if (it.id == active) it.copy(title = "新对话", messages = emptyList(), updatedAt = now) else it
+        }
+        _ui.update { it.copy(conversations = updated, streaming = false) }
+        persistConversations()
+        toast("当前对话已清空")
+    }
+
+    /** 清空全部会话历史（不影响笔记、待办与配置）。 */
+    fun clearAllConversations() {
+        if (_ui.value.streaming) stopGeneration()
+        _ui.update { it.copy(conversations = emptyList(), currentConversationId = 0L, streaming = false) }
+        persistConversations()
+        toast("已清空全部会话历史")
+    }
+
+    // ---------------- 对话发送 ----------------
 
     private fun buildSystemPrompt(): String {
         val state = _ui.value
@@ -254,25 +370,46 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val state = _ui.value
         val cfg = state.config
         val now = System.currentTimeMillis()
+
+        // 确保存在当前会话（首次发送自动建会话）
+        var convs = state.conversations
+        var convId = state.currentConversationId
+        var active = convs.firstOrNull { it.id == convId }
+        if (active == null) {
+            active = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = now)
+            convs = listOf(active) + convs
+            convId = active.id
+        }
+        val priorMessages = active.messages
+
         val userMsg = ChatMessage(id = nextId(), role = "user", content = text, ts = now)
         val aiId = nextId()
         val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true)
-        val history = state.messages
+        val newTitle = if (active.title.isBlank() || active.title == "新对话") {
+            text.replace("\n", " ").take(24)
+        } else {
+            active.title
+        }
+        val updatedMessages = priorMessages + userMsg + aiMsg
+        val updatedConvs = convs.map {
+            if (it.id == convId) it.copy(title = newTitle, messages = updatedMessages, updatedAt = now) else it
+        }
+        _ui.update { it.copy(conversations = updatedConvs, currentConversationId = convId, streaming = true) }
+        persistConversations()
+
+        val history = priorMessages
             .filter { it.content.isNotBlank() && !it.pending && !it.error }
             .map { ChatTurn(it.role, it.content) } + ChatTurn("user", text)
-        _ui.update { it.copy(messages = it.messages + userMsg + aiMsg, streaming = true) }
 
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
-            // 未配置不请求网络，直接给出引导（自然语言，不标红）
-            viewModelScope.launch {
+            chatJob = viewModelScope.launch {
                 updateMessage(aiId) {
                     it.copy(
-                        content = "还没有配置云端 API。点右上角的设置按钮，选择服务商并填入 API Key 与模型，就可以开始对话了。",
+                        content = "还没有配置云端 API。点右上角的状态胶囊，或从左侧菜单进入设置，选择服务商并填入 API Key 与模型，就可以开始对话了。",
                         pending = false,
                     )
                 }
-                _ui.update { it.copy(streaming = false) }
-                store.saveChat(_ui.value.messages)
+                finishAssistant(aiId)
             }
             return
         }
@@ -281,7 +418,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val system = buildSystemPrompt()
             val chunks = when {
                 state.engineMode == EngineMode.LOCAL ->
-                    PendingLocalEngine.stream(text, state.messages, system)
+                    PendingLocalEngine.stream(text, priorMessages, system)
                 else -> CloudChatService.stream(cfg, system, history)
             }
             try {
@@ -301,7 +438,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (e: CancellationException) {
-                // 用户点击停止：finally 收尾
                 throw e
             } catch (e: Exception) {
                 updateMessage(aiId) { msg ->
@@ -315,41 +451,58 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateMessage(id: Long, transform: (ChatMessage) -> ChatMessage) {
         _ui.update { state ->
-            state.copy(messages = state.messages.map { if (it.id == id) transform(it) else it })
+            state.copy(
+                conversations = state.conversations.map { c ->
+                    if (c.messages.any { it.id == id }) {
+                        c.copy(messages = c.messages.map { if (it.id == id) transform(it) else it })
+                    } else {
+                        c
+                    }
+                },
+            )
         }
     }
 
     private suspend fun finishAssistant(aiId: Long) {
-        val state = _ui.value
-        val updated = state.messages.map { m ->
-            if (m.id == aiId && m.pending) {
-                val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
-                m.copy(content = m.content.ifBlank { fallback }, pending = false)
-            } else m
+        val now = System.currentTimeMillis()
+        var found = false
+        val updated = _ui.value.conversations.map { c ->
+            if (c.messages.any { it.id == aiId }) {
+                found = true
+                c.copy(
+                    messages = c.messages.map { m ->
+                        if (m.id == aiId && m.pending) {
+                            val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
+                            m.copy(content = m.content.ifBlank { fallback }, pending = false)
+                        } else m
+                    },
+                    updatedAt = now,
+                )
+            } else c
         }
-        _ui.update { it.copy(messages = updated, streaming = false) }
-        store.saveChat(updated)
+        _ui.update { it.copy(conversations = updated, streaming = false) }
+        if (found) store.saveConversations(updated, _ui.value.currentConversationId)
     }
 
     fun stopGeneration() {
         chatJob?.cancel()
         chatJob = null
-        val updated = _ui.value.messages.map { m ->
-            if (m.pending) {
-                val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
-                m.copy(content = m.content.ifBlank { fallback }, pending = false)
-            } else m
+        val now = System.currentTimeMillis()
+        val updated = _ui.value.conversations.map { c ->
+            if (c.messages.any { it.pending }) {
+                c.copy(
+                    messages = c.messages.map { m ->
+                        if (m.pending) {
+                            val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
+                            m.copy(content = m.content.ifBlank { fallback }, pending = false)
+                        } else m
+                    },
+                    updatedAt = now,
+                )
+            } else c
         }
-        _ui.update { it.copy(messages = updated, streaming = false) }
-        viewModelScope.launch { store.saveChat(updated) }
-    }
-
-    fun clearChat() {
-        chatJob?.cancel()
-        chatJob = null
-        _ui.update { it.copy(messages = emptyList(), streaming = false) }
-        viewModelScope.launch { store.saveChat(emptyList()) }
-        toast("对话已清空")
+        _ui.update { it.copy(conversations = updated, streaming = false) }
+        persistConversations()
     }
 
     /** 提示类 Toast 供界面直接调用。 */

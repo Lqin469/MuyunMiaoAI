@@ -1,6 +1,7 @@
 package com.muyun.miao.core.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -461,5 +463,45 @@ fun SubHeader(
             overflow = TextOverflow.Ellipsis,
         )
         if (actions != null) actions()
+    }
+}
+
+/** 自绘开关（抽屉与设置页共用）：40×24dp，160ms 轨道/滑块过渡。 */
+@Composable
+fun MiaoSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val track by animateColorAsState(
+        targetValue = if (checked) palette.primary else palette.text.copy(alpha = 0.14f),
+        animationSpec = tween(MiaoMotion.QUICK_MS),
+        label = "miaoSwitchTrack",
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 18.dp else 2.dp,
+        animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
+        label = "miaoSwitchThumb",
+    )
+    Box(
+        modifier = modifier
+            .size(width = 40.dp, height = 24.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(track)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onCheckedChange(!checked) },
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = thumbOffset)
+                .size(20.dp)
+                .shadow(2.dp, CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
     }
 }

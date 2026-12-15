@@ -81,28 +81,6 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        item {
-            // 参考图：居中主色渐变问候语 + 日期
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp, bottom = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = "$greeting。",
-                    style = TextStyle(
-                        brush = Brush.linearGradient(listOf(palette.primary, palette.primaryDeep, palette.accent)),
-                        fontSize = 36.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
-                    ),
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(text = dateText, color = palette.textSub, fontSize = 14.sp)
-            }
-        }
-
         item { HeroCard(onNewNote = { onOpenEditor(null) }, onAskAi = onOpenChat) }
 
         item {

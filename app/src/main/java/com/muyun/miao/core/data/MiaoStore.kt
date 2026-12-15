@@ -2,11 +2,13 @@ package com.muyun.miao.core.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.ChatMessage
+import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
 import kotlinx.coroutines.flow.first
@@ -19,10 +21,14 @@ private val Context.miaoDataStore by preferencesDataStore(name = "miao_store")
 data class StoredState(
     val notes: List<Note> = emptyList(),
     val todos: List<TodoItem> = emptyList(),
-    val messages: List<ChatMessage> = emptyList(),
+    val conversations: List<Conversation> = emptyList(),
+    val currentConversationId: Long = 0L,
     val config: AiConfig = AiConfig(),
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
+    val showReasoning: Boolean = true,
+    val lastMode: String = "chat",
+    val lastScreen: String = "chat",
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -31,21 +37,57 @@ class MiaoStore(private val context: Context) {
     private object Keys {
         val NOTES = stringPreferencesKey("notes_json")
         val TODOS = stringPreferencesKey("todos_json")
-        val CHAT = stringPreferencesKey("chat_json")
+        val CHAT = stringPreferencesKey("chat_json")               // 旧版单会话消息（迁移用）
+        val CONVERSATIONS = stringPreferencesKey("conversations_json")
+        val CURRENT_CONV = longPreferencesKey("current_conversation_id")
         val CONFIG = stringPreferencesKey("config_json")
         val THEME = stringPreferencesKey("theme_id")
         val MEMORY = stringPreferencesKey("memory_enabled")
+        val SHOW_REASONING = stringPreferencesKey("show_reasoning")
+        val LAST_MODE = stringPreferencesKey("last_mode")
+        val LAST_SCREEN = stringPreferencesKey("last_screen")
     }
 
     suspend fun load(): StoredState {
         val prefs = context.miaoDataStore.data.first()
+        val decodedConversations = runCatching {
+            decodeConversations(prefs[Keys.CONVERSATIONS].orEmpty())
+        }.getOrDefault(emptyList())
+        // 旧版本只有单会话 chat_json：迁移成一个会话，避免升级丢记录
+        val legacyMessages = runCatching {
+            decodeMessages(JSONArray(prefs[Keys.CHAT].orEmpty().ifBlank { "[]" }))
+        }.getOrDefault(emptyList())
+        val conversations = if (decodedConversations.isEmpty() && legacyMessages.isNotEmpty()) {
+            val firstUser = legacyMessages.firstOrNull { it.role == "user" }?.content
+            val title = firstUser?.lineSequence()?.firstOrNull()?.trim()?.take(24)?.ifBlank { "历史对话" } ?: "历史对话"
+            listOf(
+                Conversation(
+                    id = System.currentTimeMillis(),
+                    title = title,
+                    messages = legacyMessages,
+                    updatedAt = legacyMessages.lastOrNull()?.ts ?: System.currentTimeMillis(),
+                ),
+            )
+        } else {
+            decodedConversations.sortedByDescending { it.updatedAt }
+        }
+        val storedCurrent = prefs[Keys.CURRENT_CONV] ?: 0L
+        val currentId = when {
+            conversations.any { it.id == storedCurrent } -> storedCurrent
+            conversations.isNotEmpty() -> conversations.first().id
+            else -> 0L
+        }
         return StoredState(
             notes = runCatching { decodeNotes(prefs[Keys.NOTES].orEmpty()) }.getOrDefault(emptyList()),
             todos = runCatching { decodeTodos(prefs[Keys.TODOS].orEmpty()) }.getOrDefault(emptyList()),
-            messages = runCatching { decodeChat(prefs[Keys.CHAT].orEmpty()) }.getOrDefault(emptyList()),
+            conversations = conversations,
+            currentConversationId = currentId,
             config = runCatching { decodeConfig(prefs[Keys.CONFIG].orEmpty()) }.getOrDefault(AiConfig()),
             themeId = prefs[Keys.THEME]?.takeIf { it.isNotBlank() } ?: "mist",
             memoryEnabled = prefs[Keys.MEMORY] != "0",
+            showReasoning = prefs[Keys.SHOW_REASONING] != "0",
+            lastMode = prefs[Keys.LAST_MODE]?.takeIf { it == "home" || it == "chat" } ?: "chat",
+            lastScreen = prefs[Keys.LAST_SCREEN]?.takeIf { it.isNotBlank() } ?: "chat",
         )
     }
 
@@ -79,20 +121,20 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.TODOS] = arr.toString() }
     }
 
-    suspend fun saveChat(messages: List<ChatMessage>) {
+    suspend fun saveConversations(conversations: List<Conversation>, currentId: Long) {
         val arr = JSONArray()
-        messages.forEach { m ->
-            arr.put(
-                JSONObject()
-                    .put("id", m.id)
-                    .put("role", m.role)
-                    .put("content", m.content)
-                    .put("reasoning", m.reasoning)
-                    .put("ts", m.ts)
-                    .put("error", m.error),
-            )
+        conversations.forEach { c ->
+            val obj = JSONObject()
+                .put("id", c.id)
+                .put("title", c.title)
+                .put("updatedAt", c.updatedAt)
+                .put("messages", encodeMessages(c.messages))
+            arr.put(obj)
         }
-        context.miaoDataStore.edit { it[Keys.CHAT] = arr.toString() }
+        context.miaoDataStore.edit {
+            it[Keys.CONVERSATIONS] = arr.toString()
+            it[Keys.CURRENT_CONV] = currentId
+        }
     }
 
     suspend fun saveConfig(config: AiConfig) {
@@ -110,6 +152,64 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveMemory(enabled: Boolean) {
         context.miaoDataStore.edit { it[Keys.MEMORY] = if (enabled) "1" else "0" }
+    }
+
+    suspend fun saveShowReasoning(enabled: Boolean) {
+        context.miaoDataStore.edit { it[Keys.SHOW_REASONING] = if (enabled) "1" else "0" }
+    }
+
+    suspend fun saveLastMode(mode: String) {
+        context.miaoDataStore.edit { it[Keys.LAST_MODE] = mode }
+    }
+
+    suspend fun saveLastScreen(screen: String) {
+        context.miaoDataStore.edit { it[Keys.LAST_SCREEN] = screen }
+    }
+
+    // ---------------- JSON 编解码 ----------------
+
+    private fun encodeMessages(messages: List<ChatMessage>): JSONArray {
+        val arr = JSONArray()
+        messages.forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("role", m.role)
+                    .put("content", m.content)
+                    .put("reasoning", m.reasoning)
+                    .put("ts", m.ts)
+                    .put("error", m.error),
+            )
+        }
+        return arr
+    }
+
+    private fun decodeMessages(arr: JSONArray): List<ChatMessage> =
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ChatMessage(
+                id = o.optLong("id"),
+                role = o.optString("role", "user"),
+                content = o.optString("content"),
+                reasoning = o.optString("reasoning"),
+                ts = o.optLong("ts", System.currentTimeMillis()),
+                error = o.optBoolean("error", false),
+            )
+        }
+
+    private fun decodeConversations(json: String): List<Conversation> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val msgs = o.optJSONArray("messages")?.let { decodeMessages(it) } ?: emptyList()
+            Conversation(
+                id = o.optLong("id"),
+                title = o.optString("title", "新对话").ifBlank { "新对话" },
+                messages = msgs,
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            )
+        }.sortedByDescending { it.updatedAt }
     }
 
     private fun decodeNotes(json: String): List<Note> {
@@ -138,22 +238,6 @@ class MiaoStore(private val context: Context) {
                 text = o.optString("text"),
                 done = o.optBoolean("done", false),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
-            )
-        }
-    }
-
-    private fun decodeChat(json: String): List<ChatMessage> {
-        if (json.isBlank()) return emptyList()
-        val arr = JSONArray(json)
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            ChatMessage(
-                id = o.optLong("id"),
-                role = o.optString("role", "user"),
-                content = o.optString("content"),
-                reasoning = o.optString("reasoning"),
-                ts = o.optLong("ts", System.currentTimeMillis()),
-                error = o.optBoolean("error", false),
             )
         }
     }

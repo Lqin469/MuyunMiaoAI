@@ -4,18 +4,25 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.1 顶部双按钮导航 + 侧边抽屉改版完成
-- **正在做**：待实机验收 v0.1.1
-- **做到哪了**：底部 Tab 移除；顶部栏 = 菜单键 + [常规|AI] 分段（默认 AI）+ ＋ + 云端状态胶囊；左侧滑出抽屉（云端状态、开始新对话、常规/AI/笔记/待办、主题圆点、记忆开关、设置、清空对话）；AI 欢迎页与常规问候改居中渐变 + 竖排建议卡
+- **阶段**：v0.1.2 入口页面记忆 + 多会话历史抽屉 + 设置对齐 Aiqyll 完成
+- **正在做**：待实机验收 v0.1.2
+- **做到哪了**：常规页去时段问候；启动恢复上次页面（常规/AI/笔记/待办/设置，首次仍默认 AI）；会话改为多会话持久化（旧记录自动迁移）；抽屉 = 头部 + 云端卡 + 开始新对话 + 会话历史列表 + 功能 + 设置分组；设置页加对话与记忆 / 用量统计 / 清空当前与全部会话
 - **卡在哪**：未实机；云端协议无真实测试 Key
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.1：默认进 AI、[常规|AI] 切换、汉堡键开抽屉、抽屉各入口与返回、主题/记忆开关、欢迎页建议卡
-2. 按实机反馈修细节（左缘滑动手势、对话草稿跨页保留）；云端三家协议真实 Key 联调
+1. 实机验收 v0.1.2：常规无问候、退出重开恢复上次页面、抽屉会话新建/切换/删除、思考过程开关、设置用量与清空
+2. 按实机反馈修复（旧 chat_json 迁移、草稿跨页保留、抽屉滑动手势）；云端三家协议真实 Key 联调
 3. 后续批次：图片/文件附件与多模态、语音入口、本地 MNN 引擎、RAG/文件索引
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-15 18:35 — 入口记忆 + 会话历史抽屉 + 设置对齐 Aiqyll（v0.1.2 / versionCode 3）
+- 新增 `Conversation` 模型与 DataStore 键 `conversations_json/current_conversation_id/last_mode/last_screen/show_reasoning`；旧 `chat_json` 自动迁移为单会话。
+- `MiaoUiState` 改持 `conversations + currentConversationId`（`messages` 为派生属性）；新增会话新建/切换/删除/清空全部、思考过程开关、`rememberMode/rememberScreen`。
+- `MainActivity`：`buildInitialStack` 按 `lastScreen/lastMode` 恢复上次页面（首次默认 AI）；`LaunchedEffect(current)` 写记忆；抽屉新增会话历史（`ConversationRow`）与设置分组；`MiaoSwitch` 迁到 `Components.kt` 共用。
+- 常规首页移除时段问候；AI 欢迎页保留；`MessageBubble` 受 `showReasoning` 控制；设置页加对话与记忆、用量统计、清空当前/全部会话。
+- 验证：compileDebugKotlin 51s、assembleDebug 11s 通过；APK 13,119,739 字节 sha256 `2fda89f6…b6ef`；归档 v0.1.2；Release v0.1.2（旧 v0.1.1 清理）。**未实机**。
 
 ### 2026-12-15 17:35 — 顶部双按钮导航 + 侧边抽屉（v0.1.1 / versionCode 2）
 - 移除底部 Tab（`BottomBar`）；`MainActivity.kt` 新增 `AppTopBar`（44dp 菜单键、[常规|AI] 分段胶囊选中主色渐变、＋、云端状态胶囊）与 `DrawerPanel`（右侧 28dp 圆角白玻璃、遮罩点击关闭、`MiaoSwitch`、主题圆点）。
@@ -49,6 +56,7 @@
 ## 5. 待用户拍板
 
 - 抽屉左缘滑动手势、对话草稿跨页保留是否要做？
+- 会话历史是否需要批量删除/重命名、抽屉左缘滑动？
 - 下一批优先做附件多模态、语音、本地 MNN 还是 RAG？
 
 ## 6. 已知坑

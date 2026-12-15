@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
@@ -92,6 +93,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.MiaoPalettes
+import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.MiaoTheme
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.SectionLabel
@@ -103,8 +105,10 @@ import com.muyun.miao.ui.HomeScreen
 import com.muyun.miao.ui.NotesScreen
 import com.muyun.miao.ui.Screen
 import com.muyun.miao.ui.SettingsScreen
+import com.muyun.miao.ui.relativeTime
 import com.muyun.miao.ui.TodosScreen
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /** 应用入口：持有全局 ViewModel 的默认工厂（不引入 DI 框架）。 */
 class MiaoApp : Application()
@@ -153,14 +157,38 @@ private fun Screen.depth(): Int = when (this) {
     is Screen.Editor -> 2
 }
 
+/** 上次页面 key（Editor 不单独记忆，回退到其父级）。 */
+private fun routeKey(screen: Screen): String = when (screen) {
+    Screen.Home -> "home"
+    Screen.Chat -> "chat"
+    Screen.Notes -> "notes"
+    Screen.Todos -> "todos"
+    Screen.Settings -> "settings"
+    is Screen.Editor -> "chat"
+}
+
+/** 根据上次退出前的页面恢复入口（默认 AI 对话）。 */
+private fun buildInitialStack(state: MiaoUiState): List<Screen> {
+    val top = if (state.lastMode == "home") Screen.Home else Screen.Chat
+    return when (state.lastScreen) {
+        "home" -> listOf(Screen.Home)
+        "chat" -> listOf(Screen.Chat)
+        "notes" -> listOf(top, Screen.Notes)
+        "todos" -> listOf(top, Screen.Todos)
+        "settings" -> listOf(top, Screen.Settings)
+        else -> listOf(Screen.Chat)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
-    // 默认进入 AI 对话页；常规页 = 当前首页
-    val stack = remember { mutableStateListOf<Screen>(Screen.Chat) }
+    // 恢复上次退出前的页面；首次使用默认 AI 对话页
+    val stack = remember {
+        mutableStateListOf<Screen>().apply { addAll(buildInitialStack(state)) }
+    }
     val current = stack.last()
     var drawerOpen by remember { mutableStateOf(false) }
-    val imeVisible = WindowInsets.isImeVisible
 
     fun push(screen: Screen) {
         if (stack.last() != screen) stack.add(screen)
@@ -171,6 +199,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
 
     fun selectTop(screen: Screen) {
+        vm.rememberMode(if (screen is Screen.Home) "home" else "chat")
         if (stack.size == 1 && stack.last() == screen) return
         stack.clear()
         stack.add(screen)
@@ -187,6 +216,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
     BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
 
+    // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
+    LaunchedEffect(current) {
+        val persistScreen = if (current is Screen.Editor) {
+            stack.getOrNull(stack.lastIndex - 1) ?: Screen.Chat
+        } else {
+            current
+        }
+        vm.rememberScreen(routeKey(persistScreen))
+    }
+
     MiaoBackground {
         Column(
             modifier = Modifier
@@ -202,10 +241,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     onPlus = {
                         if (current is Screen.Home) {
                             push(Screen.Editor(null))
-                        } else if (state.messages.isEmpty()) {
-                            vm.notify("已在新对话中")
                         } else {
-                            vm.clearChat()
+                            vm.newConversation()
                         }
                     },
                     onStatus = { push(Screen.Settings) },
@@ -327,10 +364,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     onNavigate = { goFromDrawer(it) },
                     onNewChat = {
                         drawerOpen = false
-                        vm.clearChat()
+                        vm.newConversation()
                         selectTop(Screen.Chat)
                     },
                     onOpenSettings = { goFromDrawer(Screen.Settings) },
+                    onSwitchConversation = { id ->
+                        drawerOpen = false
+                        vm.switchConversation(id)
+                        selectTop(Screen.Chat)
+                    },
+                    onDeleteConversation = { id -> vm.deleteConversation(id) },
                     onClearChat = {
                         drawerOpen = false
                         vm.clearChat()
@@ -538,11 +581,16 @@ private fun DrawerPanel(
     onNavigate: (Screen) -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSwitchConversation: (Long) -> Unit,
+    onDeleteConversation: (Long) -> Unit,
     onClearChat: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     val pendingTodos = state.todos.count { !it.done }
+    val orderedConversations = state.conversations.sortedByDescending { it.updatedAt }
+    val totalChars = state.conversations.sumOf { c -> c.messages.sumOf { it.content.length } }
+    val estTokens = (totalChars / 1.6).roundToInt()
 
     Column(
         modifier = modifier
@@ -589,7 +637,7 @@ private fun DrawerPanel(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "v0.1.1 · 个人 AI 笔记",
+                    text = "v0.1.2 · 个人 AI 笔记",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -664,16 +712,40 @@ private fun DrawerPanel(
                 .padding(horizontal = 16.dp),
         )
 
-        // 可滚动功能列表
+        // 可滚动内容：会话历史 + 功能 + 设置
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 8.dp),
         ) {
+            // —— 会话历史（参考 dsh-Go 会话列表 + Aiqyll 多会话） ——
             SectionLabel(
-                text = "导航",
+                text = "会话历史",
                 modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp),
+            )
+            if (orderedConversations.isEmpty()) {
+                Text(
+                    text = "还没有会话，点上方「开始新对话」",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 8.dp),
+                )
+            } else {
+                orderedConversations.forEach { conv ->
+                    ConversationRow(
+                        conversation = conv,
+                        active = conv.id == state.currentConversationId && current is Screen.Chat,
+                        onClick = { onSwitchConversation(conv.id) },
+                        onDelete = { onDeleteConversation(conv.id) },
+                    )
+                }
+            }
+
+            // —— 功能入口 ——
+            SectionLabel(
+                text = "功能",
+                modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp),
             )
             DrawerRow(
                 icon = Icons.Rounded.Home,
@@ -681,13 +753,6 @@ private fun DrawerPanel(
                 subtitle = "今日概览 · 待办 · 最近笔记",
                 selected = current is Screen.Home,
                 onClick = { onNavigate(Screen.Home) },
-            )
-            DrawerRow(
-                icon = MiaoIcons.Spark,
-                title = "AI 对话",
-                subtitle = if (state.messages.isEmpty()) "云端对话 · 记忆参考笔记" else "${state.messages.size} 条消息",
-                selected = current is Screen.Chat,
-                onClick = { onNavigate(Screen.Chat) },
             )
             DrawerRow(
                 icon = Icons.Rounded.List,
@@ -704,8 +769,9 @@ private fun DrawerPanel(
                 onClick = { onNavigate(Screen.Todos) },
             )
 
+            // —— 设置（参考 Aiqyll 分组设置：外观 / 对话记忆 / 用量与数据） ——
             SectionLabel(
-                text = "偏好",
+                text = "设置",
                 modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 6.dp),
             )
             DrawerRow(
@@ -753,16 +819,28 @@ private fun DrawerPanel(
                 },
             )
             DrawerRow(
+                icon = MiaoIcons.Spark,
+                title = "显示思考过程",
+                subtitle = if (state.showReasoning) "已开启：回复上方折叠展示推理" else "已关闭：隐藏模型推理内容",
+                onClick = { vm.setShowReasoning(!state.showReasoning) },
+                trailing = {
+                    MiaoSwitch(
+                        checked = state.showReasoning,
+                        onCheckedChange = { vm.setShowReasoning(it) },
+                    )
+                },
+            )
+            DrawerRow(
                 icon = Icons.Rounded.Settings,
-                title = "设置",
-                subtitle = "云端 API · 主题 · 数据管理",
+                title = "更多设置",
+                subtitle = "云端 API 与模型 · 用量统计（约 $estTokens tokens）· 数据管理 · 关于",
                 selected = current is Screen.Settings,
                 onClick = onOpenSettings,
             )
             DrawerRow(
                 icon = Icons.Rounded.Delete,
                 title = "清空当前对话",
-                subtitle = if (state.messages.isEmpty()) "当前没有对话记录" else "删除 ${state.messages.size} 条消息",
+                subtitle = if (state.messages.isEmpty()) "当前没有对话记录" else "删除当前会话的 ${state.messages.size} 条消息",
                 tint = palette.danger,
                 onClick = if (state.messages.isEmpty()) null else onClearChat,
             )
@@ -783,7 +861,7 @@ private fun DrawerPanel(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "沐云杪AI · 全新重写版 v0.1.1",
+                text = "沐云杪AI · 全新重写版 v0.1.2",
                 color = palette.textSub,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
@@ -798,6 +876,81 @@ private fun DrawerPanel(
                 text = "github.com/Lqin469/MuyunMiaoAI",
                 color = palette.textFaint,
                 fontSize = 10.sp,
+            )
+        }
+    }
+}
+
+/** 会话历史行（标题 + 消息数/相对时间 + 删除）。 */
+@Composable
+private fun ConversationRow(
+    conversation: Conversation,
+    active: Boolean,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
+            .background(if (active) palette.primary.copy(alpha = 0.10f) else Color.Transparent, shape)
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) palette.primary.copy(alpha = 0.14f)
+                    else palette.text.copy(alpha = 0.06f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MiaoIcons.Spark,
+                contentDescription = null,
+                tint = if (active) palette.primary else palette.textSub,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = conversation.title.ifBlank { "新对话" },
+                color = if (active) palette.primary else palette.text,
+                fontSize = 14.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = if (conversation.messages.isEmpty()) {
+                    "空会话 · ${relativeTime(conversation.updatedAt)}"
+                } else {
+                    "${conversation.messages.size} 条消息 · ${relativeTime(conversation.updatedAt)}"
+                },
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = "删除会话",
+                tint = palette.textFaint,
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -875,44 +1028,6 @@ private fun DrawerRow(
             Spacer(Modifier.width(8.dp))
             trailing()
         }
-    }
-}
-
-@Composable
-private fun MiaoSwitch(
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val palette = MiaoColors.current
-    val track by animateColorAsState(
-        targetValue = if (checked) palette.primary else palette.text.copy(alpha = 0.14f),
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "switchTrack",
-    )
-    val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 2.dp,
-        animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
-        label = "switchThumb",
-    )
-    Box(
-        modifier = Modifier
-            .size(width = 40.dp, height = 24.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(track)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onCheckedChange(!checked) },
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = thumbOffset)
-                .size(20.dp)
-                .shadow(2.dp, CircleShape, clip = false)
-                .clip(CircleShape)
-                .background(Color.White),
-        )
     }
 }
 
