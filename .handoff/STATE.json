@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "TBD",
-    "dirty": true,
+    "commit": "0d8326b",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.1.1：顶部 [常规|AI] 双按钮导航 + 侧边抽屉改版（待实机）",
