@@ -4,6 +4,7 @@ package com.muyun.miao.ui
 sealed interface Screen {
     data object Home : Screen
     data object Notes : Screen
+    data object Knowledge : Screen
     data object Todos : Screen
     data object Chat : Screen
     data object Memory : Screen
@@ -22,5 +23,5 @@ sealed interface Screen {
     data object SettingsUsage : Screen
     data object SettingsData : Screen
     data object SettingsAbout : Screen
-    data class Editor(val noteId: Long?) : Screen
+    data class Editor(val noteId: Long?, val knowledge: Boolean = false) : Screen
 }

@@ -82,6 +82,22 @@ internal fun trimTurns(turns: List<ChatTurn>, budgetChars: Int): List<ChatTurn> 
     return kept.toList()
 }
 
+/** OpenAI 系思考强度归一：none/minimal 不发字段；xhigh/max 归一到 high（参考 Aiqyll OpenAIAdapter）。 */
+private fun openAiEffort(raw: String): String? = when (raw.trim().lowercase()) {
+    "", "none", "minimal" -> null
+    "xhigh", "max" -> "high"
+    "low", "medium", "high" -> raw.trim().lowercase()
+    else -> null
+}
+
+/** Anthropic 思考预算：minimal/low=1024，medium=4096，high/xhigh/max=8192。 */
+private fun anthropicBudget(raw: String): Int? = when (raw.trim().lowercase()) {
+    "minimal", "low" -> 1024
+    "medium" -> 4096
+    "high", "xhigh", "max" -> 8192
+    else -> null
+}
+
 // ============================================================
 // OpenAI 兼容协议：POST {base}/chat/completions
 // ============================================================
@@ -114,6 +130,9 @@ private object OpenAiCodec : ProtocolCodec {
             if (config.temperature >= 0f) body.put("temperature", config.temperature)
             if (config.maxTokens > 0) body.put("max_output_tokens", config.maxTokens)
             if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
+            openAiEffort(config.reasoningEffort)?.let { effort ->
+                body.put("reasoning", JSONObject().put("effort", effort).put("summary", "auto"))
+            }
             return Request.Builder()
                 .url(url)
                 .header("Authorization", "Bearer ${config.apiKey.trim()}")
@@ -137,6 +156,7 @@ private object OpenAiCodec : ProtocolCodec {
         if (config.temperature >= 0f) body.put("temperature", config.temperature)
         if (config.maxTokens > 0) body.put("max_tokens", config.maxTokens)
         if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
+        openAiEffort(config.reasoningEffort)?.let { body.put("reasoning_effort", it) }
         val url = if (config.fullUrl) base else "$base/chat/completions"
         return Request.Builder()
             .url(url)
@@ -259,12 +279,28 @@ private object AnthropicCodec : ProtocolCodec {
         merged.forEach { m ->
             messages.put(JSONObject().put("role", m.role).put("content", m.text.toString()))
         }
+        // 思考强度：none=关闭；其余按预算开启（开启时 max_tokens 必须大于预算，温度固定 1）
+        val effort = config.reasoningEffort.trim().lowercase()
+        val thinkingEnabled = effort.isNotBlank() && effort != "none" && anthropicBudget(effort) != null
+        val budget = anthropicBudget(effort)
+        val maxTokens = if (thinkingEnabled && budget != null) {
+            maxOf(config.maxTokens.coerceAtLeast(1), budget + 1024)
+        } else {
+            config.maxTokens.coerceAtLeast(1)
+        }
         val body = JSONObject()
             .put("model", config.model.trim())
-            .put("max_tokens", config.maxTokens.coerceAtLeast(1))
+            .put("max_tokens", maxTokens)
             .put("stream", true)
             .put("messages", messages)
-        if (config.temperature >= 0f) body.put("temperature", config.temperature.coerceIn(0f, 1f))
+        if (effort == "none") {
+            body.put("thinking", JSONObject().put("type", "disabled"))
+        } else if (thinkingEnabled && budget != null) {
+            body.put("thinking", JSONObject().put("type", "enabled").put("budget_tokens", budget))
+            body.put("temperature", 1f)
+        } else if (config.temperature >= 0f) {
+            body.put("temperature", config.temperature.coerceIn(0f, 1f))
+        }
         if (system.isNotBlank()) body.put("system", system)
 
         return Request.Builder()
@@ -353,6 +389,36 @@ private object GeminiCodec : ProtocolCodec {
         val generationConfig = JSONObject()
         if (config.temperature >= 0f) generationConfig.put("temperature", config.temperature)
         if (config.maxTokens > 0) generationConfig.put("maxOutputTokens", config.maxTokens)
+        // 思考强度：gemini-3 用 thinkingLevel，2.5 系用 thinkingBudget；none 不发送
+        val effort = config.reasoningEffort.trim().lowercase()
+        if (effort.isNotBlank() && effort != "none") {
+            if (model.contains("gemini-3", ignoreCase = true)) {
+                val level = when (effort) {
+                    "xhigh", "max" -> "high"
+                    "minimal", "low", "medium", "high" -> effort
+                    else -> null
+                }
+                if (level != null) {
+                    generationConfig.put(
+                        "thinkingConfig",
+                        JSONObject().put("thinkingLevel", level).put("includeThoughts", true),
+                    )
+                }
+            } else {
+                val budget = when (effort) {
+                    "low" -> 1024
+                    "medium" -> 4096
+                    "high", "xhigh", "max" -> 8192
+                    else -> null
+                }
+                if (budget != null) {
+                    generationConfig.put(
+                        "thinkingConfig",
+                        JSONObject().put("thinkingBudget", budget).put("includeThoughts", true),
+                    )
+                }
+            }
+        }
         val body = JSONObject().put("contents", contents)
         if (generationConfig.length() > 0) body.put("generationConfig", generationConfig)
         if (system.isNotBlank()) {

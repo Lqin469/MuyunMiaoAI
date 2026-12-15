@@ -1,11 +1,14 @@
 package com.muyun.miao.ui
 
-import com.muyun.miao.core.ui.MiaoIcons
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -18,19 +21,20 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,26 +42,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,28 +73,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CostEstimator
@@ -100,10 +99,13 @@ import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoMotion
-import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +117,9 @@ private val suggestions = listOf(
     "帮我整理最近的知识",
 )
 
+/** 输入达到该字数后在发送键上方显示「全屏输入」展开按钮。 */
+private const val FULLSCREEN_INPUT_THRESHOLD = 150
+
 @Composable
 fun ChatScreen(
     state: MiaoUiState,
@@ -122,10 +127,11 @@ fun ChatScreen(
     onOpenSettings: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
-    var focused by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var attachOpen by remember { mutableStateOf(false) }
+    var fullScreenOpen by remember { mutableStateOf(false) }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -134,73 +140,197 @@ fun ChatScreen(
             listState.animateScrollToItem(state.messages.lastIndex)
         }
     }
+    // 提示词优化结果回填输入框（一次性消费）
+    LaunchedEffect(state.optimizedPrompt) {
+        state.optimizedPrompt?.let { optimized ->
+            input = optimized
+            vm.consumeOptimizedPrompt()
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // 同时为底部导航栏与输入法留白；再额外上移输入区，避免贴底
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-    ) {
-        if (state.messages.isEmpty()) {
-            WelcomePane(
-                memoryEnabled = state.memoryEnabled,
-                local = state.engineMode == com.muyun.miao.core.model.EngineMode.LOCAL,
-                onSuggestion = { text -> vm.sendMessage(text) },
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message = message, showReasoning = state.showReasoning, modifier = Modifier.animateItem())
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val name = saveCapturedPhoto(context, bitmap)
+            input = appendAttachment(input, "[拍照：$name]")
+            vm.notify("已添加照片 $name")
+        }
+    }
+    val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val name = displayNameOf(context, uri) ?: "图片"
+            input = appendAttachment(input, "[相册：$name]")
+            vm.notify("已添加图片 $name")
+        }
+    }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = displayNameOf(context, uri) ?: "文件"
+            val text = readTextFile(context, uri)
+            val block = if (!text.isNullOrBlank()) "[文件：$name]\n${text.trim()}" else "[文件：$name]"
+            input = appendAttachment(input, block)
+            vm.notify(if (!text.isNullOrBlank()) "已读取文件 $name" else "已添加文件 $name")
+        }
+    }
+
+    fun sendCurrent() {
+        val text = input.trim()
+        if (text.isNotEmpty() && !state.streaming) {
+            input = ""
+            vm.sendMessage(text)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // 同时为底部导航栏与输入法留白
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+        ) {
+            if (state.messages.isEmpty()) {
+                WelcomePane(
+                    memoryEnabled = state.memoryEnabled,
+                    local = state.engineMode == com.muyun.miao.core.model.EngineMode.LOCAL,
+                    onSuggestion = { text -> vm.sendMessage(text) },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(state.messages, key = { it.id }) { message ->
+                        MessageBubble(message = message, showReasoning = state.showReasoning, modifier = Modifier.animateItem())
+                    }
                 }
             }
+
+            // 余额与桌宠 + 左侧＋（拍照/相册/文件）与提示词优化：同一行位（底部对齐余额气泡）
+            ComposerTopRow(
+                state = state,
+                onAttach = { attachOpen = true },
+                onOptimize = { vm.optimizePrompt(input) },
+                onDismissCost = { vm.dismissTurnCost() },
+                modifier = Modifier.padding(top = 2.dp, start = 16.dp, end = 16.dp),
+            )
+
+            // 底部输入区：透明背景玻璃描边胶囊（无语音、无爱心/笔、无模型胶囊）
+            Composer(
+                state = state,
+                input = input,
+                onInputChange = { input = it },
+                onSend = { sendCurrent() },
+                onStop = { vm.stopGeneration() },
+                onUsageClick = { vm.notify(usageSummary(state)) },
+                onExpand = { fullScreenOpen = true },
+            )
+            Spacer(Modifier.height(14.dp))
         }
 
-        // 余额 + 小鲸娘（缩小到输入框右上方）+ 本轮余额消耗红字
-        WhaleBalanceBar(
-            state = state,
-            onDismissCost = { vm.dismissTurnCost() },
-            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 16.dp),
-        )
+        // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
+        AnimatedVisibility(
+            visible = attachOpen,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { attachOpen = false },
+            )
+        }
+        AnimatedVisibility(
+            visible = attachOpen,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Emphasized)) { it } +
+                fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = slideOutVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it } +
+                fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            AttachmentBottomSheet(
+                onCamera = {
+                    attachOpen = false
+                    runCatching { photoLauncher.launch(null) }.onFailure { vm.notify("无法打开相机") }
+                },
+                onAlbum = {
+                    attachOpen = false
+                    runCatching { albumLauncher.launch("image/*") }.onFailure { vm.notify("无法打开相册") }
+                },
+                onFile = {
+                    attachOpen = false
+                    runCatching { fileLauncher.launch(arrayOf("*/*")) }.onFailure { vm.notify("无法打开文件选择器") }
+                },
+            )
+        }
 
-        // 底部输入区（dsh-Go 风格玻璃胶囊；单一 open 进度驱动点击展开动画）
-        Composer(
-            state = state,
-            input = input,
-            focused = focused,
-            menuOpen = menuOpen,
-            onInputChange = { input = it },
-            onFocusChange = { focused = it },
-            onToggleMenu = { menuOpen = !menuOpen },
-            onSend = {
-                val text = input.trim()
-                if (text.isNotEmpty()) {
-                    input = ""
-                    vm.sendMessage(text)
-                }
-            },
-            onStop = { vm.stopGeneration() },
-            onClearChat = {
-                menuOpen = false
-                vm.newConversation()
-            },
-            onOpenSettings = {
-                menuOpen = false
-                onOpenSettings()
-            },
-            onUsageClick = { vm.notify(usageSummary(state)) },
-            onMemoryToggle = { vm.setMemoryEnabled(!state.memoryEnabled) },
-            onMicClick = { vm.notify("语音输入将在后续版本支持") },
-        )
-        Spacer(Modifier.height(14.dp))
+        // 全屏输入（150 字及以上出现展开按钮）
+        if (fullScreenOpen) {
+            FullScreenInputDialog(
+                value = input,
+                onValueChange = { input = it },
+                optimizing = state.promptOptimizing,
+                onOptimize = { vm.optimizePrompt(input) },
+                onDismiss = { fullScreenOpen = false },
+                onSend = {
+                    fullScreenOpen = false
+                    sendCurrent()
+                },
+            )
+        }
     }
+}
+
+private fun appendAttachment(current: String, block: String): String =
+    if (current.isBlank()) block else current.trimEnd() + "\n" + block
+
+private fun saveCapturedPhoto(context: Context, bitmap: Bitmap): String {
+    val name = "photo_${System.currentTimeMillis()}.jpg"
+    runCatching {
+        val dir = File(context.filesDir, "attachments").apply { mkdirs() }
+        FileOutputStream(File(dir, name)).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        }
+    }
+    return name
+}
+
+private fun displayNameOf(context: Context, uri: Uri): String? {
+    var name: String? = null
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) name = cursor.getString(0)
+        }
+    }
+    return name ?: uri.lastPathSegment?.substringAfterLast('/')
+}
+
+/** 读取文档文本（≤64KB，含 NUL 视为二进制返回 null）。 */
+private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024): String? {
+    return runCatching {
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@use null
+                out.write(buf, 0, n)
+            }
+            val bytes = out.toByteArray()
+            if (bytes.any { it == 0.toByte() }) null else String(bytes, Charsets.UTF_8)
+        }
+    }.getOrNull()
 }
 
 private fun usageSummary(state: MiaoUiState): String {
@@ -208,6 +338,183 @@ private fun usageSummary(state: MiaoUiState): String {
     val chars = state.messages.sumOf { it.content.length }
     val tokens = (chars / 1.6).roundToInt()
     return "当前对话 $turns 轮 · 约 $tokens tokens · 记忆${if (state.memoryEnabled) "开启" else "关闭"}"
+}
+
+/** 输入区上方一行：左「＋ / 提示词优化」，右「余额气泡 + 桌宠」，底部对齐使两者同行位。 */
+@Composable
+private fun ComposerTopRow(
+    state: MiaoUiState,
+    onAttach: () -> Unit,
+    onOptimize: () -> Unit,
+    onDismissCost: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth().height(112.dp)) {
+        WhaleBalanceBar(
+            state = state,
+            onDismissCost = onDismissCost,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            TopActionButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "添加附件（拍照 / 相册 / 文件）",
+                onClick = onAttach,
+            )
+            TopActionButton(
+                icon = MiaoIcons.Bulb,
+                contentDescription = if (state.promptOptimizing) "正在优化提示词" else "优化提示词",
+                onClick = onOptimize,
+                active = state.promptOptimizing,
+                loading = state.promptOptimizing,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    loading: Boolean = false,
+) {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.9f)
+            .clip(CircleShape)
+            .background(palette.surface.copy(alpha = 0.92f))
+            .border(1.dp, palette.hairline, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(17.dp),
+                color = palette.primary,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) palette.primary else palette.textSub,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttachmentBottomSheet(
+    onCamera: () -> Unit,
+    onAlbum: () -> Unit,
+    onFile: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .shadow(
+                elevation = 24.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.24f),
+                spotColor = palette.primary.copy(alpha = 0.18f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.hairline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .padding(horizontal = 20.dp)
+            .padding(top = 10.dp, bottom = 18.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 38.dp, height = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.16f)),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = "添加附件",
+            color = palette.text,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(8.dp))
+        AttachmentSheetRow(
+            icon = MiaoIcons.Camera,
+            title = "拍照",
+            desc = "调用相机拍摄照片",
+            onClick = onCamera,
+        )
+        AttachmentSheetRow(
+            icon = MiaoIcons.Image,
+            title = "相册",
+            desc = "从相册选择一张图片",
+            onClick = onAlbum,
+        )
+        AttachmentSheetRow(
+            icon = MiaoIcons.FileDoc,
+            title = "文件",
+            desc = "选择文档并读取文本内容",
+            onClick = onFile,
+        )
+    }
+}
+
+@Composable
+private fun AttachmentSheetRow(
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = RoundedCornerShape(14.dp), scaleDown = 0.97f)
+            .padding(horizontal = 6.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(palette.primary.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(text = desc, color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
 }
 
 @Composable
@@ -232,7 +539,6 @@ private fun WelcomePane(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        // 参考图：居中紫渐变问候语 + 日期
         Text(
             text = "$greeting。",
             style = TextStyle(
@@ -246,7 +552,6 @@ private fun WelcomePane(
         Spacer(Modifier.height(10.dp))
         Text(text = dateText, color = palette.textSub, fontSize = 14.sp)
         Spacer(Modifier.height(36.dp))
-        // 参考图：居中竖排白色建议卡（左侧圆点 + 文案）
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -309,8 +614,7 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
         return
     }
     val isUser = message.role == "user"
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val maxBubble = maxWidth * 0.82f
+    BoxWithConstraintsCompat(modifier = modifier) { maxBubbleWidth ->
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -336,7 +640,7 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
             }
             Column(
                 horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-                modifier = Modifier.widthIn(max = maxBubble),
+                modifier = Modifier.widthIn(max = maxBubbleWidth),
             ) {
                 if (isUser) {
                     Box(
@@ -384,6 +688,14 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
                 )
             }
         }
+    }
+}
+
+/** 轻量替代 BoxWithConstraints：按父宽度 82% 限制气泡最大宽度。 */
+@Composable
+private fun BoxWithConstraintsCompat(modifier: Modifier = Modifier, content: @Composable (maxBubbleWidth: androidx.compose.ui.unit.Dp) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        content(maxWidth * 0.82f)
     }
 }
 
@@ -521,321 +833,193 @@ private fun TypingDots() {
 private fun Composer(
     state: MiaoUiState,
     input: String,
-    focused: Boolean,
-    menuOpen: Boolean,
     onInputChange: (String) -> Unit,
-    onFocusChange: (Boolean) -> Unit,
-    onToggleMenu: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onClearChat: () -> Unit,
-    onOpenSettings: () -> Unit,
     onUsageClick: () -> Unit,
-    onMemoryToggle: () -> Unit,
-    onMicClick: () -> Unit,
+    onExpand: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val streaming = state.streaming
     val hasText = input.isNotBlank()
-    val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
+    val showExpand = input.length >= FULLSCREEN_INPUT_THRESHOLD
+    val shape = RoundedCornerShape(28.dp)
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = palette.text)
-    val plusRotation by animateFloatAsState(
-        targetValue = if (menuOpen) 45f else 0f,
-        animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
-        label = "plusRotate",
-    )
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 加号展开的快捷条（参考 dsh-Go ComposerTray：输入框上方的独立玻璃胶囊，不遮挡输入框）
-        AnimatedVisibility(
-            visible = menuOpen,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
-                slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 3 },
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                // 输入框背景透明：直接透出对话背景，仅保留细描边
+                .background(Color.Transparent)
+                .border(1.dp, palette.hairline, shape)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
-            val trayShape = RoundedCornerShape(999.dp)
-            Row(
-                modifier = Modifier
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = trayShape,
-                        clip = false,
-                        ambientColor = palette.primary.copy(alpha = 0.12f),
-                        spotColor = palette.primary.copy(alpha = 0.08f),
-                    )
-                    .clip(trayShape)
-                    .background(palette.glass)
-                    .border(1.dp, palette.hairline, trayShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            BasicTextField(
+                value = input,
+                onValueChange = onInputChange,
+                modifier = Modifier.weight(1f),
+                textStyle = textStyle,
+                cursorBrush = SolidColor(palette.primary),
+                maxLines = 6,
+                decorationBox = { inner ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 36.dp)
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
+                    ) {
+                        if (input.isEmpty()) {
+                            Text(
+                                text = "给沐云杪发消息…",
+                                color = palette.textFaint,
+                                fontSize = 15.sp,
+                                lineHeight = 22.sp,
+                            )
+                        }
+                        inner()
+                    }
+                },
+            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                ComposerTrayAction(
-                    icon = Icons.Rounded.Edit,
-                    text = "新对话",
-                    onClick = onClearChat,
-                )
-                ComposerTrayAction(
-                    icon = Icons.Rounded.Settings,
-                    text = "模型与 API",
-                    onClick = onOpenSettings,
-                )
-            }
-        }
-
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // 收起（单行）时输入区可用宽度：总宽 − 玻璃内边距 − 前导键 − 两处间距 − 尾部键组（30+6+36）
-            val restWidthPx = with(density) {
-                (maxWidth - 12.dp - 36.dp - 8.dp - 8.dp - 72.dp).coerceAtLeast(0.dp).roundToPx()
-            }
-            // 草稿在单行宽度下是否换行：与 dsh-Go _draftWrapsOnOneRow 同思路
-            val wraps = remember(input, restWidthPx, textStyle) {
-                if (input.isEmpty() || restWidthPx <= 0) {
-                    false
-                } else {
-                    textMeasurer.measure(
-                        text = AnnotatedString(input),
-                        style = textStyle,
-                        constraints = Constraints(maxWidth = restWidthPx),
-                    ).lineCount > 1
+                // 150 字及以上：发送键正上方出现「全屏输入」展开按钮
+                if (showExpand) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .pressable(onClick = onExpand, shape = CircleShape, scaleDown = 0.88f)
+                            .clip(CircleShape)
+                            .background(palette.text.copy(alpha = 0.06f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiaoIcons.Expand,
+                            contentDescription = "全屏输入",
+                            tint = palette.primary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ContextRing(state = state, onClick = onUsageClick)
+                    Spacer(Modifier.width(6.dp))
+                    SendKey(
+                        streaming = streaming,
+                        canSend = hasText,
+                        onSend = onSend,
+                        onStop = onStop,
+                    )
                 }
             }
-            val targetOpen = focused || input.contains('\n') || wraps
-            // 单一开合进度 open(0→1)：圆角、文本宽度/位置、高度、尾行淡入全由它驱动
-            // （参考 dsh-Go composer：一次运动，而不是几个动画各走各的）
-            val open by animateFloatAsState(
-                targetValue = if (targetOpen) 1f else 0f,
-                animationSpec = tween(durationMillis = MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Collapse),
-                label = "composerOpen",
-            )
-            val corner = 28.dp + (22.dp - 28.dp) * open
-            val shape = RoundedCornerShape(corner)
-            val footerT = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
-            val footerAlpha = 1f - (1f - footerT) * (1f - footerT) * (1f - footerT)
+        }
+    }
+}
 
+@Composable
+private fun FullScreenInputDialog(
+    value: String,
+    onValueChange: (String) -> Unit,
+    optimizing: Boolean,
+    onOptimize: () -> Unit,
+    onDismiss: () -> Unit,
+    onSend: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val focusRequester = remember { FocusRequester() }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+                .statusBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    icon = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "关闭全屏输入",
+                    onClick = onDismiss,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "全屏输入", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(text = "${value.length} 字", color = palette.textFaint, fontSize = 11.sp)
+                }
+                if (optimizing) {
+                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = palette.primary,
+                            strokeWidth = 2.dp,
+                        )
+                    }
+                } else {
+                    GlassIconButton(
+                        icon = MiaoIcons.Bulb,
+                        contentDescription = "优化提示词",
+                        onClick = { if (value.isNotBlank()) onOptimize() },
+                        tint = if (value.isNotBlank()) palette.primary else palette.textFaint,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                GlassIconButton(
+                    icon = MiaoIcons.ArrowUp,
+                    contentDescription = "发送",
+                    onClick = { if (value.isNotBlank()) onSend() },
+                    tint = if (value.isNotBlank()) palette.primary else palette.textFaint,
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .shadow(
-                        elevation = 8.dp + 4.dp * open,
-                        shape = shape,
-                        clip = false,
-                        ambientColor = palette.primary.copy(alpha = 0.20f),
-                        spotColor = palette.primary.copy(alpha = 0.14f),
-                    )
-                    .clip(shape)
-                    .background(palette.surface.copy(alpha = 0.92f))
-                    .border(1.dp, palette.hairline, shape)
-                    .padding(6.dp),
+                    .weight(1f)
+                    .padding(top = 6.dp),
             ) {
-                Layout(
-                    content = {
-                        // 0 前导键：＋（展开/收起快捷菜单）
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .pressable(onClick = onToggleMenu, shape = CircleShape, scaleDown = 0.9f)
-                                .background(palette.text.copy(alpha = 0.06f), CircleShape)
-                                .rotate(plusRotation),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = if (menuOpen) "关闭菜单" else "更多操作",
-                                tint = palette.textSub,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        // 1 文字输入区
-                        BasicTextField(
-                            value = input,
-                            onValueChange = onInputChange,
-                            modifier = Modifier.onFocusChanged { onFocusChange(it.isFocused) },
-                            textStyle = textStyle,
-                            cursorBrush = SolidColor(palette.primary),
-                            maxLines = 6,
-                            decorationBox = { inner ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 36.dp)
-                                        .padding(horizontal = 2.dp, vertical = 7.dp),
-                                ) {
-                                    if (input.isEmpty()) {
-                                        Text(
-                                            text = "给沐云杪发消息…",
-                                            color = palette.textFaint,
-                                            fontSize = 15.sp,
-                                            lineHeight = 22.sp,
-                                        )
-                                    }
-                                    inner()
-                                }
-                            },
-                        )
-                        // 2 展开态 footer 胶囊（记忆 / 模型 / 新对话）：后 65% 淡入
-                        // 收起时必须是 0 尺寸占位：否则透明的胶囊会覆盖在输入框上方挡住点击/焦点（曾导致点击无反应）
-                        if (open > 0.005f) {
-                            Row(
-                                modifier = Modifier
-                                    .graphicsLayer { alpha = footerAlpha }
-                                    .horizontalScroll(rememberScrollState()),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                // dsh-Go ComposerModelPill：36dp 高、全圆角、onSurface 6% 底、12.5sp 常规模型名
-                                val modelPillShape = RoundedCornerShape(999.dp)
-                                Box(
-                                    modifier = Modifier
-                                        .height(36.dp)
-                                        .pressable(onClick = onOpenSettings, shape = modelPillShape, scaleDown = 0.96f)
-                                        .clip(modelPillShape)
-                                        .background(palette.text.copy(alpha = 0.06f))
-                                        .padding(horizontal = 12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = state.config.model.ifBlank { "未配置模型" },
-                                        color = palette.text,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.widthIn(max = 112.dp),
-                                    )
-                                }
-                                // 下方按钮参考 Aiqyll UploadIconButton：36dp 圆形、20dp 图标、无实体底、激活主色
-                                ComposerIconButton(
-                                    icon = Icons.Rounded.Favorite,
-                                    contentDescription = if (state.memoryEnabled) "关闭记忆" else "开启记忆",
-                                    active = state.memoryEnabled,
-                                    onClick = onMemoryToggle,
-                                )
-                                ComposerIconButton(
-                                    icon = Icons.Rounded.Edit,
-                                    contentDescription = "新对话",
-                                    active = false,
-                                    onClick = onClearChat,
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusRequester(focusRequester),
+                    textStyle = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = palette.text),
+                    cursorBrush = SolidColor(palette.primary),
+                    decorationBox = { inner ->
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = "输入长消息内容…",
+                                    color = palette.textFaint,
+                                    fontSize = 16.sp,
+                                    lineHeight = 24.sp,
                                 )
                             }
-                        } else {
-                            Spacer(Modifier.size(0.dp))
-                        }
-                        // 3 尾部：上下文用量环 + 发送 / 停止 / 麦克风
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ContextRing(state = state, onClick = onUsageClick)
-                            Spacer(Modifier.width(6.dp))
-                            SendKey(
-                                streaming = streaming,
-                                canSend = hasText,
-                                onSend = onSend,
-                                onStop = onStop,
-                                onMic = onMicClick,
-                            )
+                            inner()
                         }
                     },
-                ) { measurables, constraints ->
-                    // 参考 dsh-Go _RenderComposerRows 的排布：
-                    // 收起 (+) text… (key)  →  展开 text… / (+) (footer) (key)
-                    val width = constraints.maxWidth
-                    val gap = 8.dp.roundToPx()
-                    val rowGap = 6.dp.roundToPx()
-                    val inset = 10.dp.roundToPx()
-                    val rowsGap = 2.dp.roundToPx()
-                    val maxFieldH = 132.dp.roundToPx()
-
-                    val leading = measurables[0].measure(Constraints(maxWidth = width))
-                    val trailing = measurables[3].measure(Constraints(maxWidth = width))
-                    val footer = measurables[2].measure(
-                        Constraints(maxWidth = (width - leading.width - trailing.width - 2 * rowGap).coerceAtLeast(0)),
-                    )
-                    val rest = (width - (if (leading.width > 0) leading.width + gap else 0) - gap - trailing.width)
-                        .coerceAtLeast(0)
-                    val openWidth = (width - 2 * inset).coerceAtLeast(0)
-                    val textWidth = (rest + (openWidth - rest) * open).roundToInt().coerceAtLeast(0)
-                    val field = measurables[1].measure(
-                        Constraints(minWidth = textWidth, maxWidth = textWidth, maxHeight = maxFieldH),
-                    )
-                    val keys = maxOf(leading.height, trailing.height, footer.height)
-                    val closedH = maxOf(field.height, keys)
-                    val openedH = field.height + rowsGap + keys
-                    val height = (closedH + (openedH - closedH) * open).roundToInt()
-                    val totalH = height.coerceIn(constraints.minHeight, constraints.maxHeight)
-                    layout(width, totalH) {
-                        val restX = if (leading.width > 0) leading.width + gap else 0
-                        val restTop = (keys - field.height).coerceAtLeast(0)
-                        val fx = (restX + (inset - restX) * open).roundToInt()
-                        val fy = (restTop * (1f - open)).roundToInt()
-                        field.place(fx, fy)
-                        fun centred(childH: Int) = totalH - keys + (keys - childH) / 2
-                        leading.place(0, centred(leading.height))
-                        footer.place(leading.width + rowGap, centred(footer.height))
-                        trailing.place(width - trailing.width, centred(trailing.height))
-                    }
-                }
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun ComposerIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (active) palette.primary else palette.textSub,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun ComposerTrayAction(
-    icon: ImageVector,
-    text: String,
-    onClick: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    Row(
-        modifier = Modifier
-            .height(32.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textSub,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = text,
-            color = palette.text,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
+        LaunchedEffect(Unit) {
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 }
 
@@ -892,13 +1076,13 @@ private fun SendKey(
     canSend: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onMic: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    // 已移除语音输入键：无内容/生成中/可发送三态全部使用发送（停止）箭头
     val stateKey = when {
         streaming -> "stop"
         canSend -> "send"
-        else -> "mic"
+        else -> "idle"
     }
     val bg by animateColorAsState(
         targetValue = when (stateKey) {
@@ -916,7 +1100,7 @@ private fun SendKey(
                     when (stateKey) {
                         "stop" -> onStop()
                         "send" -> onSend()
-                        else -> onMic()
+                        else -> Unit
                     }
                 },
                 shape = CircleShape,
@@ -947,8 +1131,8 @@ private fun SendKey(
                     modifier = Modifier.size(18.dp),
                 )
                 else -> Icon(
-                    imageVector = MiaoIcons.Mic,
-                    contentDescription = "语音输入",
+                    imageVector = MiaoIcons.ArrowUp,
+                    contentDescription = "发送（请输入内容）",
                     tint = palette.textFaint,
                     modifier = Modifier.size(18.dp),
                 )

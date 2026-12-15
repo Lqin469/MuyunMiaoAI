@@ -92,7 +92,9 @@ object SkillImport {
             }
         }
         if (out.isEmpty()) throw IllegalStateException("ZIP 内未找到可导入的 Markdown / SKILL.md")
-        return out
+        // 不管压缩包里分了多少个技能文件，都合并归为同一个插件
+        val archiveName = queryDisplayName(context, uri).orEmpty().substringBeforeLast('.').ifBlank { out.first().name }
+        return listOf(mergePlugins(archiveName, out))
     }
 
     /** 从文件夹导入：读取所选目录本身的 SKILL.md/CLAUDE.md，以及下一层子目录中的 SKILL.md/CLAUDE.md。 */
@@ -169,8 +171,34 @@ object SkillImport {
             readDoc(file.second)?.let { tryAdd(it, file.first.substringBeforeLast('.')) }
         }
         if (out.isEmpty()) throw IllegalStateException("所选文件夹内未找到 SKILL.md / CLAUDE.md")
-        out
+        // 不管文件夹里分了多少个子技能，都合并归为同一个插件（插件就是插件）
+        listOf(mergePlugins(rootName, out))
     }.mapFailureFriendly()
+
+    /**
+     * 把一次导入解析出的多个技能合并为一个插件条目：
+     * 名称用压缩包/文件夹名（空则第一个技能名），描述说明包含几个技能，指令正文按「## 技能名」分段拼接。
+     */
+    private fun mergePlugins(name: String, items: List<SkillItem>): SkillItem {
+        if (items.size == 1) {
+            val only = items.first()
+            return only.copy(name = name.trim().take(24).ifBlank { only.name })
+        }
+        val mergedInstructions = items.joinToString("\n\n") { k ->
+            "## ${k.name.ifBlank { "未命名技能" }}\n${k.instructions.trim()}"
+        }.take(8000)
+        val desc = "导入技能包 · 含 ${items.size} 个技能（${items.take(3).joinToString("、") { it.name }}${if (items.size > 3) " 等" else ""}）"
+        return SkillItem(
+            id = 0L,
+            name = name.trim().take(24).ifBlank { "导入插件" },
+            description = desc.take(120),
+            instructions = mergedInstructions,
+            enabled = true,
+            builtin = false,
+            updatedAt = System.currentTimeMillis(),
+            kind = "plugin",
+        )
+    }
 
     private fun Parsed.toSkill(): SkillItem = SkillItem(
         id = 0L,
@@ -180,6 +208,7 @@ object SkillImport {
         enabled = true,
         builtin = false,
         updatedAt = System.currentTimeMillis(),
+        kind = "plugin",
     )
 
     private fun readTextLimited(input: InputStream, maxBytes: Int): String? {

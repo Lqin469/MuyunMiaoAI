@@ -39,6 +39,25 @@ data class Conversation(
     val updatedAt: Long = System.currentTimeMillis(),
     /** 置顶（参考 Aiqyll 会话长按菜单：置顶后排在列表最前）。 */
     val pinned: Boolean = false,
+    /** 所属会话文件夹 id（0 = 未分组）；参考 Aiqyll 会话分组/移动文件夹。 */
+    val folderId: Long = 0L,
+    /** 绑定的本地目录（参考 Aiqyll 会话绑定工作区；存 SAF tree uri 字符串）。 */
+    val boundDir: String = "",
+    /** 绑定目录显示名（仅用于列表展示）。 */
+    val boundDirName: String = "",
+    /** 当前会话覆盖的供应商配置 id（0 = 跟随全局默认供应商）。 */
+    val providerId: Long = 0L,
+    /** 当前会话覆盖的模型 id（空 = 使用供应商当前模型）。 */
+    val model: String = "",
+    /** 思考强度（空 = 默认；none/minimal/low/medium/high/xhigh/max）。 */
+    val reasoningEffort: String = "",
+)
+
+/** 会话文件夹（侧边栏「移动文件夹」目标）。 */
+data class ChatFolder(
+    val id: Long = 0L,
+    val name: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 /**
@@ -68,6 +87,8 @@ data class AiConfig(
     val customHeaders: Map<String, String> = emptyMap(),
     /** 单个供应商的网络代理（host:port，空 = 不使用代理）。 */
     val proxy: String = "",
+    /** 思考强度（空 = 不发送；none/minimal/low/medium/high/xhigh/max，按协议归一化）。 */
+    val reasoningEffort: String = "",
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
@@ -182,6 +203,12 @@ enum class EngineMode(val label: String) {
     LOCAL("本地引擎"),
 }
 
+/** 思考强度档位（空字符串 = 默认不指定）。 */
+val ReasoningEffortOptions = listOf("" to "默认", "none" to "关闭", "low" to "低", "medium" to "中", "high" to "高", "xhigh" to "很高", "max" to "最高")
+
+fun reasoningEffortLabel(value: String): String =
+    ReasoningEffortOptions.firstOrNull { it.first == value.trim().lowercase() }?.second ?: "默认"
+
 /**
  * 自定义背景图配置（参考 dsh-Go 壁纸：取景缩放/位置、模糊、浅色提亮 / 深色压暗、自动保证文字清晰）。
  * 图片导入后复制到应用私有目录，不依赖外置存储权限；on = 启用背景图。
@@ -220,6 +247,8 @@ data class SkillItem(
     val enabled: Boolean = true,
     val builtin: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 分类：plugin（插件：新建/导入）/ skill（内置技能）；页面用「插件 / Skills」双切换展示。 */
+    val kind: String = "plugin",
 )
 
 /** MCP 服务器暴露的单个工具描述（tools/list 缓存）。 */

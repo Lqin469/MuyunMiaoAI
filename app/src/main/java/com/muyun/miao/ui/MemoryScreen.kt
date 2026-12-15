@@ -114,7 +114,7 @@ fun MemoryScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "来过 ${state.daysUsed} 天 · 知识库 ${state.notes.size} 条 · 待办 ${state.todos.size} 条 · 对话 ${state.conversations.size} 段",
+                        text = "来过 ${state.daysUsed} 天 · 知识库 ${state.knowledge.size} 条 · 待办 ${state.todos.size} 条 · 对话 ${state.conversations.size} 段",
                         color = palette.textSub,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,

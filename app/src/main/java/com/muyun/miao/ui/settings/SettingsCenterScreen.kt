@@ -44,7 +44,7 @@ fun SettingsScreen(
         "system" -> "跟随系统"
         else -> "浅色"
     }
-    val active = state.activeProvider
+    val active = state.effectiveProvider
     val aiSummary = if (state.config.isConfigured) {
         "${active?.name ?: state.config.provider.label} · ${state.config.model}"
     } else {
@@ -55,7 +55,9 @@ fun SettingsScreen(
     } else {
         "模型文件、线程、上下文与采样"
     }
-    val skillSummary = "已启用 ${state.skills.count { it.enabled }} / ${state.skills.size} 个插件"
+    val pluginCount = state.skills.count { it.kind != "skill" }
+    val skillCount = state.skills.count { it.kind == "skill" }
+    val skillSummary = "已启用 ${state.skills.count { it.enabled }} / ${state.skills.size} · 插件 $pluginCount · Skills $skillCount"
     val enabledTools = state.mcpServers.filter { it.enabled }.sumOf { srv -> srv.tools.count { it.enabled } }
     val mcpSummary = if (state.mcpServers.isEmpty()) {
         "添加全局或项目 MCP 服务"
@@ -89,7 +91,7 @@ fun SettingsScreen(
             )
             SettingsEntryCard(
                 icon = MiaoIcons.Spark,
-                title = "插件",
+                title = "插件/skills",
                 subtitle = skillSummary,
                 onClick = { onOpen(Screen.SettingsSkills) },
             )
@@ -142,7 +144,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Info,
                 title = "关于",
-                subtitle = "版本 0.1.10 · 开源许可",
+                subtitle = "版本 0.1.11 · 开源许可",
                 onClick = { onOpen(Screen.SettingsAbout) },
             )
         }

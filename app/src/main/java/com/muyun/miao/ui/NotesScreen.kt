@@ -45,12 +45,17 @@ fun NotesScreen(
     vm: MiaoViewModel,
     onBack: () -> Unit,
     onOpenNote: (Long?) -> Unit,
+    knowledge: Boolean = false,
 ) {
     val palette = MiaoColors.current
     var query by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf("全部") }
+    // 笔记与知识库是两套独立数据：knowledge=true 时读写知识库列表
+    val list = if (knowledge) state.knowledge else state.notes
+    val itemLabel = if (knowledge) "知识" else "笔记"
+    val sectionTitle = if (knowledge) "知识库" else "笔记"
 
-    val filtered = state.notes.filter { note ->
+    val filtered = list.filter { note ->
         val tagOk = selectedTag == "全部" || note.tag == selectedTag
         val queryOk = query.isBlank() ||
             note.title.contains(query.trim(), ignoreCase = true) ||
@@ -65,13 +70,13 @@ fun NotesScreen(
     ) {
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
-            title = "知识库",
-            subtitle = "共 ${state.notes.size} 条 · 置顶优先",
+            title = sectionTitle,
+            subtitle = "共 ${list.size} 条 · 置顶优先",
             onBack = onBack,
             trailing = {
                 GradientRoundButton(
                     icon = Icons.Rounded.Add,
-                    contentDescription = "新建知识",
+                    contentDescription = "新建$itemLabel",
                     onClick = { onOpenNote(null) },
                 )
             },
@@ -81,7 +86,7 @@ fun NotesScreen(
             value = query,
             onValueChange = { query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "搜索知识库标题或正文…",
+            placeholder = "搜索${sectionTitle}标题或正文…",
             minHeight = 48.dp,
             leading = {
                 Icon(
@@ -121,9 +126,13 @@ fun NotesScreen(
         if (filtered.isEmpty()) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 EmptyHint(
-                    icon = if (state.notes.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Search,
-                    title = if (state.notes.isEmpty()) "知识库还没有内容" else "没有匹配的知识",
-                    description = if (state.notes.isEmpty()) "点右上角 + 记录第一条知识，或回常规页快速记录" else "换个关键词或标签试试",
+                    icon = if (list.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Search,
+                    title = if (list.isEmpty()) "${sectionTitle}还没有内容" else "没有匹配的$itemLabel",
+                    description = if (list.isEmpty()) {
+                        if (knowledge) "点右上角 + 记录第一条知识" else "点右上角 + 写第一条笔记，或回常规页快速记录"
+                    } else {
+                        "换个关键词或标签试试"
+                    },
                 )
             }
         } else {

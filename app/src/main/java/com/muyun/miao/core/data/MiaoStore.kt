@@ -11,6 +11,7 @@ import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
+import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
@@ -30,8 +31,11 @@ private val Context.miaoDataStore by preferencesDataStore(name = "miao_store")
 
 data class StoredState(
     val notes: List<Note> = emptyList(),
+    /** 知识库条目（与笔记分离的独立数据）。 */
+    val knowledge: List<Note> = emptyList(),
     val todos: List<TodoItem> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
+    val folders: List<ChatFolder> = emptyList(),
     val currentConversationId: Long = 0L,
     val config: AiConfig = AiConfig(),
     val providers: List<AiProvider> = emptyList(),
@@ -60,9 +64,11 @@ class MiaoStore(private val context: Context) {
 
     private object Keys {
         val NOTES = stringPreferencesKey("notes_json")
+        val KNOWLEDGE = stringPreferencesKey("knowledge_json")
         val TODOS = stringPreferencesKey("todos_json")
         val CHAT = stringPreferencesKey("chat_json")               // 旧版单会话消息（迁移用）
         val CONVERSATIONS = stringPreferencesKey("conversations_json")
+        val CHAT_FOLDERS = stringPreferencesKey("chat_folders_json")
         val CURRENT_CONV = longPreferencesKey("current_conversation_id")
         val CONFIG = stringPreferencesKey("config_json")
         val THEME = stringPreferencesKey("theme_id")
@@ -157,8 +163,10 @@ class MiaoStore(private val context: Context) {
         val customPrompt = prefs[Keys.AI_CUSTOM_PROMPT] ?: legacyConfig.customPrompt
         return StoredState(
             notes = runCatching { decodeNotes(prefs[Keys.NOTES].orEmpty()) }.getOrDefault(emptyList()),
+            knowledge = runCatching { decodeNotes(prefs[Keys.KNOWLEDGE].orEmpty()) }.getOrDefault(emptyList()),
             todos = runCatching { decodeTodos(prefs[Keys.TODOS].orEmpty()) }.getOrDefault(emptyList()),
             conversations = conversations,
+            folders = runCatching { decodeChatFolders(prefs[Keys.CHAT_FOLDERS].orEmpty()) }.getOrDefault(emptyList()),
             currentConversationId = currentId,
             config = legacyConfig,
             providers = providers,
@@ -209,6 +217,22 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.NOTES] = arr.toString() }
     }
 
+    suspend fun saveKnowledge(notes: List<Note>) {
+        val arr = JSONArray()
+        notes.forEach { n ->
+            arr.put(
+                JSONObject()
+                    .put("id", n.id)
+                    .put("title", n.title)
+                    .put("body", n.body)
+                    .put("tag", n.tag)
+                    .put("updatedAt", n.updatedAt)
+                    .put("pinned", n.pinned),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.KNOWLEDGE] = arr.toString() }
+    }
+
     suspend fun saveTodos(todos: List<TodoItem>) {
         val arr = JSONArray()
         todos.forEach { t ->
@@ -231,6 +255,12 @@ class MiaoStore(private val context: Context) {
                 .put("title", c.title)
                 .put("updatedAt", c.updatedAt)
                 .put("pinned", c.pinned)
+                .put("folderId", c.folderId)
+                .put("boundDir", c.boundDir)
+                .put("boundDirName", c.boundDirName)
+                .put("providerId", c.providerId)
+                .put("model", c.model)
+                .put("reasoningEffort", c.reasoningEffort)
                 .put("messages", encodeMessages(c.messages))
             arr.put(obj)
         }
@@ -238,6 +268,19 @@ class MiaoStore(private val context: Context) {
             it[Keys.CONVERSATIONS] = arr.toString()
             it[Keys.CURRENT_CONV] = currentId
         }
+    }
+
+    suspend fun saveChatFolders(folders: List<ChatFolder>) {
+        val arr = JSONArray()
+        folders.forEach { f ->
+            arr.put(
+                JSONObject()
+                    .put("id", f.id)
+                    .put("name", f.name)
+                    .put("createdAt", f.createdAt),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.CHAT_FOLDERS] = arr.toString() }
     }
 
     suspend fun saveConfig(config: AiConfig) {
@@ -371,6 +414,7 @@ class MiaoStore(private val context: Context) {
                     .put("instructions", k.instructions)
                     .put("enabled", k.enabled)
                     .put("builtin", k.builtin)
+                    .put("kind", k.kind)
                     .put("updatedAt", k.updatedAt),
             )
         }
@@ -472,8 +516,29 @@ class MiaoStore(private val context: Context) {
                 messages = msgs,
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 pinned = o.optBoolean("pinned", false),
+                folderId = o.optLong("folderId", 0L),
+                boundDir = o.optString("boundDir"),
+                boundDirName = o.optString("boundDirName"),
+                providerId = o.optLong("providerId", 0L),
+                model = o.optString("model"),
+                reasoningEffort = o.optString("reasoningEffort"),
             )
         }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
+    }
+
+    private fun decodeChatFolders(json: String): List<ChatFolder> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("name")
+            if (name.isBlank()) return@mapNotNull null
+            ChatFolder(
+                id = o.optLong("id"),
+                name = name,
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+            )
+        }.sortedBy { it.createdAt }
     }
 
     private fun decodeNotes(json: String): List<Note> {
@@ -599,6 +664,10 @@ class MiaoStore(private val context: Context) {
                 enabled = o.optBoolean("enabled", true),
                 builtin = o.optBoolean("builtin", false),
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                // 兼容旧数据：内置默认归为 skill，其余归为 plugin
+                kind = o.optString("kind").ifBlank {
+                    if (o.optBoolean("builtin", false)) "skill" else "plugin"
+                },
             )
         }
     }

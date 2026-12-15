@@ -116,7 +116,6 @@ fun SettingsMcpScreen(
                                     onOpen = { onEdit(server.id) },
                                     onToggle = { vm.toggleMcpServer(server.id, it) },
                                     onTest = { vm.testMcpServer(server.id) },
-                                    onToggleTool = { tool, enabled -> vm.toggleMcpTool(server.id, tool, enabled) },
                                 )
                             }
                         }
@@ -132,7 +131,6 @@ fun SettingsMcpScreen(
                                     onOpen = { onEdit(server.id) },
                                     onToggle = { vm.toggleMcpServer(server.id, it) },
                                     onTest = { vm.testMcpServer(server.id) },
-                                    onToggleTool = { tool, enabled -> vm.toggleMcpTool(server.id, tool, enabled) },
                                 )
                             }
                         }
@@ -158,7 +156,6 @@ private fun McpServerCard(
     onOpen: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onTest: () -> Unit,
-    onToggleTool: (String, Boolean) -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
@@ -273,63 +270,19 @@ private fun McpServerCard(
             )
         }
         if (server.tools.isNotEmpty()) {
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "工具",
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "已启用 $enabledTools / ${server.tools.size}",
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            server.tools.forEach { tool ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = tool.name,
-                            color = if (tool.enabled) palette.text else palette.textFaint,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (tool.description.isNotBlank()) {
-                            Text(
-                                text = tool.description,
-                                color = palette.textFaint,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    MiaoSwitch(
-                        checked = tool.enabled,
-                        onCheckedChange = { onToggleTool(tool.name, it) },
-                    )
-                }
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "工具 $enabledTools / ${server.tools.size} 个已启用 · 点击卡片进入「工具」页管理",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
-/** MCP 服务器编辑页（新建 / 编辑 / 删除）。 */
+/** MCP 服务器编辑页（新建 / 编辑 / 删除）：顶部「配置 / 工具」双切换；工具清单与单独开关迁移到本页。 */
 @Composable
 fun SettingsMcpEditScreen(
     state: MiaoUiState,
@@ -339,6 +292,8 @@ fun SettingsMcpEditScreen(
 ) {
     val palette = MiaoColors.current
     val existing = serverId?.let { id -> state.mcpServers.firstOrNull { it.id == id } }
+    var tab by remember(serverId) { mutableStateOf("config") }
+    var toolQuery by remember(serverId) { mutableStateOf("") }
     var name by remember(serverId) { mutableStateOf(existing?.name.orEmpty()) }
     var url by remember(serverId) { mutableStateOf(existing?.url.orEmpty()) }
     var headers by remember(serverId) { mutableStateOf(existing?.headers.orEmpty()) }
@@ -351,6 +306,43 @@ fun SettingsMcpEditScreen(
         subtitle = "远程 Streamable HTTP 端点（JSON-RPC 2.0）",
         onBack = onBack,
     ) {
+        // 两个切换按钮：配置（编辑内容）/ 工具（可调用工具 + 单独开关）
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            PillChip(
+                text = "配置",
+                selected = tab == "config",
+                onClick = { tab = "config" },
+            )
+            PillChip(
+                text = "工具",
+                selected = tab == "tools",
+                onClick = { tab = "tools" },
+            )
+            Spacer(Modifier.weight(1f))
+            if (existing != null) {
+                Text(
+                    text = "${existing.tools.count { it.enabled }} / ${existing.tools.size} 个工具启用",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (tab == "tools") {
+            McpToolsTab(
+                existing = existing,
+                query = toolQuery,
+                onQueryChange = { if (it.length <= 40) toolQuery = it },
+                vm = vm,
+            )
+            return@SettingsPage
+        }
+
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -512,4 +504,162 @@ fun SettingsMcpEditScreen(
             },
         )
     }
+}
+
+/** MCP 编辑页「工具」标签：上方搜索框 + 该服务可调用的工具清单，逐个开关。 */
+@Composable
+private fun McpToolsTab(
+    existing: McpServer?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    vm: MiaoViewModel,
+) {
+    val palette = MiaoColors.current
+    if (existing == null) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            Text("先保存服务器配置", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "回到「配置」填写名称与地址并保存，连接成功后会拉取该 MCP 服务可调用的工具，再回来即可逐个开关。",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        return
+    }
+
+    // 工具上方搜索框：按名称/描述过滤
+    MiaoInput(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = "搜索工具名称或描述…",
+        singleLine = true,
+        minHeight = 44.dp,
+        shape = RoundedCornerShape(999.dp),
+    )
+    Spacer(Modifier.height(10.dp))
+
+    val testing = existing.lastStatus == "连接中…"
+    val failed = existing.lastStatus.startsWith("连接失败")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "可调用工具 ${existing.tools.size} 个 · 已启用 ${existing.tools.count { it.enabled }}",
+                color = palette.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = when {
+                    existing.lastStatus.isBlank() -> "尚未连接 · 点右侧「刷新工具」拉取"
+                    else -> "最近状态：${existing.lastStatus}"
+                },
+                color = if (failed) palette.danger else palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        PillChip(
+            text = if (testing) "连接中…" else "刷新工具",
+            selected = false,
+            onClick = { if (!testing) vm.testMcpServer(existing.id) },
+        )
+    }
+    Spacer(Modifier.height(10.dp))
+
+    val keyword = query.trim()
+    val filtered = existing.tools.filter { tool ->
+        keyword.isBlank() ||
+            tool.name.contains(keyword, ignoreCase = true) ||
+            tool.description.contains(keyword, ignoreCase = true)
+    }
+    when {
+        existing.tools.isEmpty() -> GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            elevation = 2.dp,
+            contentPadding = PaddingValues(14.dp),
+        ) {
+            Text("还没有工具清单", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "点上方「刷新工具」测试连接并拉取该 MCP 服务暴露的工具。",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
+        filtered.isEmpty() -> Text(
+            text = "没有匹配「$keyword」的工具",
+            color = palette.textFaint,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+        )
+        else -> GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            filtered.forEachIndexed { index, tool ->
+                if (index > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(palette.hairline),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tool.name,
+                            color = if (tool.enabled) palette.text else palette.textFaint,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (tool.description.isNotBlank()) {
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = tool.description,
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MiaoSwitch(
+                        checked = tool.enabled,
+                        onCheckedChange = { vm.toggleMcpTool(existing.id, tool.name, it) },
+                    )
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        text = "关闭的工具不会注入对话提示，也无法被模型调用；重新连接会保留已有开关状态。",
+        color = palette.textFaint,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(horizontal = 2.dp),
+    )
 }

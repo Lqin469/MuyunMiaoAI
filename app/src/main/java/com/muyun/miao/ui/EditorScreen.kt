@@ -44,9 +44,12 @@ fun EditorScreen(
     vm: MiaoViewModel,
     noteId: Long?,
     onBack: () -> Unit,
+    knowledge: Boolean = false,
 ) {
     val palette = MiaoColors.current
-    val existing = remember(noteId, state.notes) { state.notes.firstOrNull { it.id == noteId } }
+    val source = if (knowledge) state.knowledge else state.notes
+    val itemLabel = if (knowledge) "知识" else "笔记"
+    val existing = remember(noteId, source) { source.firstOrNull { it.id == noteId } }
     var title by remember(noteId) { mutableStateOf(existing?.title.orEmpty()) }
     var body by remember(noteId) { mutableStateOf(existing?.body.orEmpty()) }
     var tag by remember(noteId) { mutableStateOf(existing?.tag ?: NoteTags.first()) }
@@ -54,7 +57,11 @@ fun EditorScreen(
 
     fun saveAndBack() {
         if (title.isNotBlank() || body.isNotBlank()) {
-            vm.saveNote(noteId, title, body, tag, pinned)
+            if (knowledge) {
+                vm.saveKnowledge(noteId, title, body, tag, pinned)
+            } else {
+                vm.saveNote(noteId, title, body, tag, pinned)
+            }
         }
         onBack()
     }
@@ -65,16 +72,16 @@ fun EditorScreen(
             .imePadding(),
     ) {
         SubHeader(
-            title = if (noteId == null) "新建笔记" else "编辑笔记",
+            title = if (noteId == null) "新建$itemLabel" else "编辑$itemLabel",
             onBack = { saveAndBack() },
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noteId != null) {
                         GlassIconButton(
                             icon = Icons.Rounded.Delete,
-                            contentDescription = "删除笔记",
+                            contentDescription = "删除$itemLabel",
                             onClick = {
-                                vm.deleteNote(noteId)
+                                if (knowledge) vm.deleteKnowledge(noteId) else vm.deleteNote(noteId)
                                 onBack()
                             },
                             tint = palette.danger,
@@ -82,7 +89,7 @@ fun EditorScreen(
                     }
                     GlassIconButton(
                         icon = Icons.Rounded.Check,
-                        contentDescription = "保存笔记",
+                        contentDescription = "保存$itemLabel",
                         onClick = { saveAndBack() },
                         tint = palette.primary,
                     )
@@ -143,7 +150,7 @@ fun EditorScreen(
             }
             Spacer(Modifier.height(2.dp))
             PrimaryButton(
-                text = if (noteId == null) "保存笔记" else "保存修改",
+                text = if (noteId == null) "保存$itemLabel" else "保存修改",
                 icon = if (pinned) Icons.Rounded.Star else Icons.Rounded.Check,
                 onClick = { saveAndBack() },
                 modifier = Modifier.fillMaxWidth(),

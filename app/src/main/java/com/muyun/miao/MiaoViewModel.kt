@@ -19,6 +19,7 @@ import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.Balance
+import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
@@ -53,9 +54,14 @@ import java.util.Calendar
  */
 data class MiaoUiState(
     val loaded: Boolean = false,
+    /** 常规页笔记（与知识库分离）。 */
     val notes: List<Note> = emptyList(),
+    /** 知识库条目（抽屉/设置知识库入口使用，与笔记各自独立存储）。 */
+    val knowledge: List<Note> = emptyList(),
     val todos: List<TodoItem> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
+    /** 会话文件夹（移动文件夹目标）。 */
+    val folders: List<ChatFolder> = emptyList(),
     val currentConversationId: Long = 0L,
     /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
     val providers: List<AiProvider> = emptyList(),
@@ -93,22 +99,41 @@ data class MiaoUiState(
     val lastTurnCost: TurnCost? = null,
     /** 每次保存 AI 设置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
     val configVersion: Int = 0,
+    /** 提示词优化请求进行中（输入框优化按钮转圈）。 */
+    val promptOptimizing: Boolean = false,
+    /** 最近一次优化结果（ChatScreen 消费后写回输入框并清空）。 */
+    val optimizedPrompt: String? = null,
     val toast: ToastMsg? = null,
 ) {
-    /** 当前生效的供应商：active 指向的可用项，否则第一条已启用的可用项。 */
+    /** 当前会话（未创建时返回 null）。 */
+    val currentConversation: Conversation?
+        get() = conversations.firstOrNull { it.id == currentConversationId }
+
+    /** 全局当前生效的供应商：active 指向的可用项，否则第一条已启用的可用项。 */
     val activeProvider: AiProvider?
         get() = providers.firstOrNull { it.id == activeProviderId && it.isConfigured }
             ?: providers.firstOrNull { it.isConfigured }
 
-    /** 当前会话/顶栏/引擎统一读取的云端配置（由 activeProvider + 全局参数派生）。 */
+    /** 当前会话实际生效的供应商：会话覆盖优先，否则回退全局默认。 */
+    val effectiveProvider: AiProvider?
+        get() {
+            val c = currentConversation
+            val bound = c?.providerId?.takeIf { it != 0L }
+                ?.let { id -> providers.firstOrNull { it.id == id && it.isConfigured } }
+            return bound ?: activeProvider
+        }
+
+    /** 当前会话/顶栏/引擎统一读取的云端配置（会话模型/思考强度覆盖优先，否则 activeProvider + 全局参数）。 */
     val config: AiConfig
         get() {
-            val p = activeProvider
+            val p = effectiveProvider
+            val c = currentConversation
+            val model = c?.model?.takeIf { it.isNotBlank() } ?: p?.model.orEmpty()
             return AiConfig(
                 provider = p?.protocol ?: CloudProvider.OPENAI,
                 baseUrl = p?.baseUrl.orEmpty(),
                 apiKey = p?.apiKey.orEmpty(),
-                model = p?.model.orEmpty(),
+                model = model,
                 temperature = temperature,
                 maxTokens = maxTokens,
                 customPrompt = customPrompt,
@@ -118,6 +143,7 @@ data class MiaoUiState(
                 fallbackKeys = if (p?.multiKey == true) parseKeyLines(p.multiKeys) else emptyList(),
                 customHeaders = parseHeaderLines(p?.customHeaders.orEmpty()),
                 proxy = p?.proxy.orEmpty(),
+                reasoningEffort = c?.reasoningEffort.orEmpty(),
             )
         }
 
@@ -146,6 +172,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var idSeed = System.currentTimeMillis() * 10
     private var toastSeed = 1L
     private var chatJob: Job? = null
+    private var promptJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -160,15 +187,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val daysUsed = (((now - firstUse) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
             val allIds = buildList {
                 addAll(stored.notes.map { it.id })
+                addAll(stored.knowledge.map { it.id })
                 addAll(stored.todos.map { it.id })
                 stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
+                addAll(stored.folders.map { it.id })
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
             val base = MiaoUiState(
                 loaded = true,
                 notes = stored.notes,
+                knowledge = stored.knowledge,
                 todos = stored.todos,
                 conversations = stored.conversations,
+                folders = stored.folders,
                 currentConversationId = stored.currentConversationId,
                 providers = stored.providers,
                 activeProviderId = stored.activeProviderId,
@@ -362,6 +393,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             description = "整理长文、会议记录或聊天内容为要点与行动项",
             instructions = "先一句话给出核心结论；再用 3–6 条要点概括关键信息；如有待办或下一步行动单独列出；不编造原文没有的信息。",
             builtin = true,
+            kind = "skill",
             enabled = true,
             updatedAt = now,
         ),
@@ -371,6 +403,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             description = "润色文字、调整语气、精简表达",
             instructions = "保留原意与事实，先直接给出润色后的完整版本；如需说明改动，只用 1–3 条简短要点指出主要修改；语言自然克制，避免空话套话。",
             builtin = true,
+            kind = "skill",
             enabled = true,
             updatedAt = now,
         ),
@@ -380,6 +413,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             description = "解释代码、排查错误、给出可直接使用的修改",
             instructions = "先给结论或原因，再给可直接复制运行的完整代码；指出关键修改行与注意事项；不确定的 API/路径要明确标注，不要编造。",
             builtin = true,
+            kind = "skill",
             enabled = true,
             updatedAt = now,
         ),
@@ -389,6 +423,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             description = "拆解学习目标、制定阶段计划与复习节奏",
             instructions = "把目标拆成可执行的阶段与每日任务（含时长建议）；指出先修知识与常见误区；给出检验学习效果的小练习或自测问题。",
             builtin = true,
+            kind = "skill",
             enabled = true,
             updatedAt = now,
         ),
@@ -423,6 +458,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             description = desc,
             instructions = instructions,
             updatedAt = System.currentTimeMillis(),
+            // 只允许两种分类：内置技能归 skill，其余（新建/导入）一律插件
+            kind = if (item.kind == "skill" || item.builtin) "skill" else "plugin",
         )
         val list = if (st.skills.any { it.id == id }) {
             st.skills.map { if (it.id == id) saved else it }
@@ -458,44 +495,51 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("已恢复内置插件")
     }
 
-    /** 批量导入插件（来自 Markdown / ZIP / 文件夹）：自动校验指令、同名追加序号，启用并落盘。 */
+    /**
+     * 导入插件（来自 Markdown / ZIP / 文件夹）：不管一个包/文件夹里分了多少个 SKILL.md，
+     * 都合并归为**同一个插件**（插件就是插件），自动启用、同名追加序号并落盘。
+     */
     fun importSkills(candidates: List<SkillItem>): Int {
-        val st = _ui.value
-        val names = st.skills.map { it.name.lowercase() }.toMutableSet()
-        val added = mutableListOf<SkillItem>()
-        candidates.forEach { raw ->
-            val instructions = raw.instructions.trim().take(8000)
-            if (instructions.isBlank()) return@forEach
-            val base = raw.name.trim().take(24).ifBlank { "导入插件" }
-            var name = base
-            var n = 2
-            while (name.lowercase() in names) {
-                val suffix = " ($n)"
-                name = base.take((24 - suffix.length).coerceAtLeast(1)) + suffix
-                n++
-            }
-            names.add(name.lowercase())
-            added.add(
-                SkillItem(
-                    id = nextId(),
-                    name = name,
-                    description = raw.description.trim().take(120),
-                    instructions = instructions,
-                    enabled = true,
-                    builtin = false,
-                    updatedAt = System.currentTimeMillis(),
-                ),
-            )
-        }
-        if (added.isEmpty()) {
+        val valid = candidates.filter { it.instructions.isNotBlank() }
+        if (valid.isEmpty()) {
             toast("没有可导入的插件内容")
             return 0
         }
+        val first = valid.first()
+        val mergedInstructions = if (valid.size == 1) {
+            first.instructions.trim()
+        } else {
+            valid.joinToString("\n\n") { k ->
+                "## ${k.name.ifBlank { "未命名技能" }}\n${k.instructions.trim()}"
+            }
+        }.take(8000)
+        val st = _ui.value
+        val names = st.skills.map { it.name.lowercase() }.toMutableSet()
+        val base = first.name.trim().take(24).ifBlank { "导入插件" }
+        var name = base
+        var n = 2
+        while (name.lowercase() in names) {
+            val suffix = " ($n)"
+            name = base.take((24 - suffix.length).coerceAtLeast(1)) + suffix
+            n++
+        }
+        val added = SkillItem(
+            id = nextId(),
+            name = name,
+            description = first.description.trim().take(120).ifBlank {
+                if (valid.size > 1) "导入技能包 · 含 ${valid.size} 个技能" else ""
+            },
+            instructions = mergedInstructions,
+            enabled = true,
+            builtin = false,
+            updatedAt = System.currentTimeMillis(),
+            kind = "plugin",
+        )
         val list = st.skills + added
         _ui.update { it.copy(skills = list) }
         persistSkills()
-        toast("已导入 ${added.size} 个插件")
-        return added.size
+        toast("已导入插件「$name」")
+        return 1
     }
 
     // ---------------- MCP 服务器（参考 Aiqyll MCP 配置/连接） ----------------
@@ -762,7 +806,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
         _ui.update { it.copy(notes = updated) }
         viewModelScope.launch { store.saveNotes(updated) }
-        toast(if (id == null) "知识已保存" else "修改已保存")
+        toast(if (id == null) "笔记已保存" else "修改已保存")
     }
 
     /** 常规页「快速记录」：一行内容直接存为知识条目。 */
@@ -776,7 +820,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updated = _ui.value.notes.filterNot { it.id == id }
         _ui.update { it.copy(notes = updated) }
         viewModelScope.launch { store.saveNotes(updated) }
-        toast("知识条目已删除")
+        toast("笔记已删除")
     }
 
     fun togglePinNote(id: Long) {
@@ -784,6 +828,57 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             .sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
         _ui.update { it.copy(notes = updated) }
         viewModelScope.launch { store.saveNotes(updated) }
+    }
+
+    // ---------------- 知识库（独立于笔记） ----------------
+
+    fun saveKnowledge(id: Long?, title: String, body: String, tag: String, pinned: Boolean) {
+        val t = title.trim()
+        val b = body.trim()
+        if (t.isEmpty() && b.isEmpty()) {
+            toast("内容为空，未保存")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val updated = if (id == null) {
+            _ui.value.knowledge + Note(
+                id = nextId(),
+                title = t.ifBlank { b.lineSequence().first().take(18) },
+                body = b,
+                tag = tag,
+                updatedAt = now,
+                pinned = pinned,
+            )
+        } else {
+            _ui.value.knowledge.map { n ->
+                if (n.id == id) {
+                    n.copy(
+                        title = t.ifBlank { b.lineSequence().first().take(18) },
+                        body = b,
+                        tag = tag,
+                        updatedAt = now,
+                        pinned = pinned,
+                    )
+                } else n
+            }
+        }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
+        _ui.update { it.copy(knowledge = updated) }
+        viewModelScope.launch { store.saveKnowledge(updated) }
+        toast(if (id == null) "知识已保存" else "修改已保存")
+    }
+
+    fun deleteKnowledge(id: Long) {
+        val updated = _ui.value.knowledge.filterNot { it.id == id }
+        _ui.update { it.copy(knowledge = updated) }
+        viewModelScope.launch { store.saveKnowledge(updated) }
+        toast("知识条目已删除")
+    }
+
+    fun togglePinKnowledge(id: Long) {
+        val updated = _ui.value.knowledge.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
+            .sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
+        _ui.update { it.copy(knowledge = updated) }
+        viewModelScope.launch { store.saveKnowledge(updated) }
     }
 
     // ---------------- 待办 ----------------
@@ -1118,6 +1213,134 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(models = emptyList(), modelsError = "") }
     }
 
+    // ---------------- 当前会话模型 / 思考强度覆盖（点击顶栏云端胶囊） ----------------
+
+    /** 确保当前存在一个会话（空对话时也能直接设置会话模型/思考强度）。 */
+    private fun ensureCurrentConversation(): Long {
+        val st = _ui.value
+        st.currentConversation?.let { return it.id }
+        val conv = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = System.currentTimeMillis())
+        _ui.update { it.copy(conversations = listOf(conv) + it.conversations, currentConversationId = conv.id) }
+        persistConversations()
+        return conv.id
+    }
+
+    /**
+     * 设置当前会话使用的模型与供应商配置：
+     * - providerId = 0 且 model 为空：清除会话覆盖，恢复跟随全局默认；
+     * - providerId = 0 且 model 非空：沿用全局供应商，仅覆盖当前会话模型；
+     * - providerId != 0：固定使用该供应商配置与指定模型。
+     */
+    fun setConversationModel(providerId: Long, model: String) {
+        val st = _ui.value
+        if (providerId == 0L) {
+            if (model.isBlank()) {
+                val id = st.currentConversation?.id ?: return
+                val updated = st.conversations.map {
+                    if (it.id == id) it.copy(providerId = 0L, model = "") else it
+                }
+                _ui.update { it.copy(conversations = updated) }
+                persistConversations()
+                toast("已恢复跟随全局默认模型")
+                return
+            }
+            val targetModel = model.trim()
+            val convId = ensureCurrentConversation()
+            val updated = _ui.value.conversations.map {
+                if (it.id == convId) it.copy(providerId = 0L, model = targetModel) else it
+            }
+            _ui.update { it.copy(conversations = updated) }
+            persistConversations()
+            toast("当前会话模型：$targetModel")
+            return
+        }
+        val provider = st.providers.firstOrNull { it.id == providerId }
+        if (provider == null) {
+            toast("供应商配置不存在")
+            return
+        }
+        if (!provider.isConfigured) {
+            toast("该配置尚未填写完整（地址 / API Key / 模型）")
+            return
+        }
+        val targetModel = model.trim().ifBlank { provider.model }
+        if (targetModel.isBlank()) {
+            toast("该配置还没有可用模型")
+            return
+        }
+        val convId = ensureCurrentConversation()
+        val updated = _ui.value.conversations.map {
+            if (it.id == convId) it.copy(providerId = providerId, model = targetModel) else it
+        }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast("当前会话模型：$targetModel")
+    }
+
+    /** 设置当前会话思考强度（空字符串 = 默认不指定）。 */
+    fun setConversationReasoningEffort(effort: String) {
+        val clean = effort.trim().lowercase()
+        val st = _ui.value
+        val convId = st.currentConversation?.id ?: ensureCurrentConversation()
+        val updated = _ui.value.conversations.map {
+            if (it.id == convId) it.copy(reasoningEffort = clean) else it
+        }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast("思考强度：${com.muyun.miao.core.model.reasoningEffortLabel(clean)}")
+    }
+
+    // ---------------- 提示词优化 ----------------
+
+    /** 用当前会话生效的云端配置把输入改写成更清晰的提示词；结果写入 optimizedPrompt 由输入框消费。 */
+    fun optimizePrompt(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty()) {
+            toast("先输入要优化的内容")
+            return
+        }
+        if (_ui.value.promptOptimizing) return
+        val state = _ui.value
+        val cfg = state.config
+        if (state.engineMode != EngineMode.CLOUD || !cfg.isConfigured) {
+            toast("请先配置云端 API，再使用提示词优化")
+            return
+        }
+        _ui.update { it.copy(promptOptimizing = true, optimizedPrompt = null) }
+        promptJob?.cancel()
+        promptJob = viewModelScope.launch {
+            val system = "你是提示词优化助手。请把用户的输入改写成表达清晰、目标明确、便于 AI 直接执行的中文提示词。" +
+                "只输出优化后的提示词正文，不要解释、不要加引号。保留用户原意与关键信息，不编造新事实。"
+            val sb = StringBuilder()
+            var failure: String? = null
+            try {
+                CloudChatService.stream(cfg, system, listOf(ChatTurn("user", text))).collect { chunk ->
+                    when (chunk) {
+                        is ChatChunk.Delta -> sb.append(chunk.text)
+                        is ChatChunk.Failure -> failure = chunk.message
+                        else -> Unit
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message ?: "未知错误"
+            }
+            val result = sb.toString().trim()
+            if (result.isNotBlank()) {
+                _ui.update { it.copy(promptOptimizing = false, optimizedPrompt = result) }
+            } else {
+                _ui.update { it.copy(promptOptimizing = false) }
+                toast("提示词优化失败：${failure ?: "未返回内容"}")
+            }
+        }
+    }
+
+    /** 输入框已消费优化结果，清理一次性字段。 */
+    fun consumeOptimizedPrompt() {
+        _ui.update { it.copy(optimizedPrompt = null) }
+    }
+
     // ---------------- 会话历史 ----------------
 
     private fun persistConversations() {
@@ -1128,6 +1351,82 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 开始新对话（若当前已是空对话则直接复用）。 */
+    // ---------------- 会话文件夹 / 多选 / 绑定目录（参考 Aiqyll 抽屉会话管理） ----------------
+
+    private fun persistFolders() {
+        val snapshot = _ui.value.folders
+        viewModelScope.launch { store.saveChatFolders(snapshot) }
+    }
+
+    /** 新建会话文件夹；名称为空/重复时返回 0 并提示。 */
+    fun createChatFolder(rawName: String): Long {
+        val name = rawName.trim().take(20)
+        if (name.isBlank()) {
+            toast("文件夹名称不能为空")
+            return 0L
+        }
+        val st = _ui.value
+        if (st.folders.any { it.name.equals(name, ignoreCase = true) }) {
+            toast("已有同名文件夹")
+            return 0L
+        }
+        val folder = ChatFolder(id = nextId(), name = name)
+        val list = st.folders + folder
+        _ui.update { it.copy(folders = list) }
+        persistFolders()
+        toast("已新建文件夹「$name」")
+        return folder.id
+    }
+
+    /** 把一批会话移动到指定文件夹（folderId = 0 表示移出文件夹）。 */
+    fun moveConversations(ids: Set<Long>, folderId: Long) {
+        if (ids.isEmpty()) return
+        val st = _ui.value
+        if (folderId != 0L && st.folders.none { it.id == folderId }) {
+            toast("目标文件夹不存在")
+            return
+        }
+        val updated = st.conversations.map { if (it.id in ids) it.copy(folderId = folderId) else it }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        val folderName = st.folders.firstOrNull { it.id == folderId }?.name
+        toast(if (folderName == null) "已移出文件夹" else "已移动到「$folderName」")
+    }
+
+    /** 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。 */
+    fun bindConversationDir(id: Long, uri: String, displayName: String) {
+        val st = _ui.value
+        val target = st.conversations.firstOrNull { it.id == id } ?: return
+        val updated = st.conversations.map {
+            if (it.id == id) it.copy(boundDir = uri.trim(), boundDirName = displayName.trim()) else it
+        }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast(if (uri.isBlank()) "已解除目录绑定" else "已绑定目录「${displayName.ifBlank { target.title }}」")
+    }
+
+    /** 批量删除会话（多选删除）；当前会话被删则切到剩余第一条。 */
+    fun deleteConversations(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val st = _ui.value
+        if (st.streaming && st.currentConversationId in ids) stopGeneration()
+        val remaining = st.conversations.filterNot { it.id in ids }
+        val newCurrent = if (st.currentConversationId in ids) {
+            remaining.firstOrNull()?.id ?: 0L
+        } else {
+            st.currentConversationId
+        }
+        _ui.update {
+            it.copy(
+                conversations = remaining,
+                currentConversationId = newCurrent,
+                lastTurnCost = if (st.currentConversationId in ids) null else it.lastTurnCost,
+            )
+        }
+        persistConversations()
+        toast("已删除 ${ids.size} 个会话")
+    }
+
     /** 重命名会话（Aiqyll 会话长按菜单）。 */
     fun renameConversation(id: Long, rawTitle: String) {
         val title = rawTitle.trim().take(40)
@@ -1280,9 +1579,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (m.habits.isNotBlank()) sb.append("\n- 使用习惯：").append(m.habits)
                 if (m.notes.isNotBlank()) sb.append("\n- 其他备注：").append(m.notes)
             }
-            if (state.notes.isNotEmpty()) {
+            if (state.knowledge.isNotEmpty()) {
                 sb.append("\n\n以下是用户知识库中最近的条目摘要，仅在相关时参考，不要编造不存在的内容：")
-                state.notes.take(5).forEach { n ->
+                state.knowledge.take(5).forEach { n ->
                     val snippet = n.body.replace("\n", " ").take(100)
                     sb.append("\n- ").append(n.title.ifBlank { "无标题" })
                     if (snippet.isNotBlank()) sb.append("：").append(snippet)

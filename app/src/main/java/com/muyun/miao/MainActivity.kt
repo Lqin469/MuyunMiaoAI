@@ -5,7 +5,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -41,6 +43,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,6 +89,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -97,6 +101,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.EmptyHint
@@ -113,6 +118,7 @@ import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.pressableLong
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.ChatScreen
+import com.muyun.miao.ui.ConversationModelSheet
 import com.muyun.miao.ui.EditorScreen
 import com.muyun.miao.ui.HomeScreen
 import com.muyun.miao.ui.MemoryScreen
@@ -202,7 +208,7 @@ private fun Screen.isTop(): Boolean = this is Screen.Home || this is Screen.Chat
 
 private fun Screen.depth(): Int = when (this) {
     Screen.Home, Screen.Chat -> 0
-    Screen.Notes, Screen.Todos, Screen.Settings -> 1
+    Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
@@ -217,6 +223,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.Home -> "home"
     Screen.Chat -> "chat"
     Screen.Notes -> "notes"
+    Screen.Knowledge -> "knowledge"
     Screen.Todos -> "todos"
     Screen.Settings -> "settings"
     Screen.Memory -> "memory"
@@ -262,6 +269,7 @@ private fun buildInitialStack(state: MiaoUiState): List<Screen> {
         "home" -> listOf(Screen.Home)
         "chat" -> listOf(Screen.Chat)
         "notes" -> listOf(top, Screen.Notes)
+        "knowledge" -> listOf(top, Screen.Knowledge)
         "todos" -> listOf(top, Screen.Todos)
         "settings" -> listOf(top, Screen.Settings)
         "memory" -> listOf(top, Screen.Memory)
@@ -282,6 +290,20 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     var lastActionConv by remember { mutableStateOf<Conversation?>(null) }
     var renameConv by remember { mutableStateOf<Conversation?>(null) }
     var deleteConv by remember { mutableStateOf<Conversation?>(null) }
+    // 多选 / 移动文件夹 / 绑定目录（参考 Aiqyll 抽屉批量操作）
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var moveIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var bindConv by remember { mutableStateOf<Conversation?>(null) }
+    var batchDeleteIds by remember { mutableStateOf<Set<Long>?>(null) }
+    // 点击顶栏云端胶囊打开的「当前会话模型」底部弹层
+    var modelSheetOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(drawerOpen) {
+        if (!drawerOpen) {
+            selecting = false
+            selectedIds = emptySet()
+        }
+    }
 
     fun push(screen: Screen) {
         if (stack.last() != screen) stack.add(screen)
@@ -307,6 +329,11 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
 
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
+    BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
+    BackHandler(enabled = drawerOpen && selecting) {
+        selecting = false
+        selectedIds = emptySet()
+    }
     BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
     BackHandler(enabled = actionConv != null) { actionConv = null }
 
@@ -332,7 +359,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     isAi = current is Screen.Chat,
                     onMenu = { drawerOpen = true },
                     onSelectMode = { selectTop(it) },
-                    onAiConfig = { push(Screen.SettingsAi) },
+                    onAiConfig = { modelSheetOpen = true },
                     onToggleEngine = {
                         vm.setEngineMode(
                             if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
@@ -400,6 +427,14 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             vm = vm,
                             onBack = { back() },
                             onOpenNote = { id -> push(Screen.Editor(id)) },
+                            knowledge = false,
+                        )
+                        Screen.Knowledge -> NotesScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onOpenNote = { id -> push(Screen.Editor(id, knowledge = true)) },
+                            knowledge = true,
                         )
                         Screen.Todos -> TodosScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Memory -> MemoryScreen(state = state, vm = vm, onBack = { back() })
@@ -478,6 +513,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             vm = vm,
                             noteId = screen.noteId,
                             onBack = { back() },
+                            knowledge = screen.knowledge,
                         )
                     }
                 }
@@ -545,8 +581,53 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         drawerOpen = false
                         vm.clearAllConversations()
                     },
+                    selecting = selecting,
+                    selectedIds = selectedIds,
+                    onToggleSelect = { id ->
+                        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                    },
+                    onSetSelection = { ids -> selectedIds = ids },
+                    onExitSelection = {
+                        selecting = false
+                        selectedIds = emptySet()
+                    },
+                    onRequestMoveSelected = { if (selectedIds.isNotEmpty()) moveIds = selectedIds },
+                    onRequestDeleteSelected = { if (selectedIds.isNotEmpty()) batchDeleteIds = selectedIds },
                 )
             }
+        }
+
+        // —— 当前会话模型选择底部弹层（点击顶栏云端胶囊打开） ——
+        AnimatedVisibility(
+            visible = modelSheetOpen,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { modelSheetOpen = false },
+            )
+        }
+        AnimatedVisibility(
+            visible = modelSheetOpen,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Emphasized)) { it } +
+                fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = slideOutVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it } +
+                fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            ConversationModelSheet(
+                state = state,
+                vm = vm,
+                onDismiss = { modelSheetOpen = false },
+                onOpenApiSettings = { push(Screen.SettingsAi) },
+            )
         }
 
         // —— 会话长按选择菜单（底部弹层，参考 Aiqyll SessionActionSheet） ——
@@ -592,6 +673,84 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 onDelete = {
                     deleteConv = actionConv
                     actionConv = null
+                },
+                onMultiSelect = {
+                    actionConv?.let {
+                        selecting = true
+                        selectedIds = setOf(it.id)
+                    }
+                    actionConv = null
+                },
+                onMoveFolder = {
+                    actionConv?.let { moveIds = setOf(it.id) }
+                    actionConv = null
+                },
+                onBindDir = {
+                    bindConv = actionConv
+                    actionConv = null
+                },
+            )
+        }
+
+        // 移动到文件夹（单个/多选共用）
+        moveIds?.let { ids ->
+            MoveFolderDialog(
+                count = ids.size,
+                folders = state.folders,
+                onDismiss = { moveIds = null },
+                onCreateFolder = { name -> vm.createChatFolder(name) },
+                onMove = { folderId ->
+                    vm.moveConversations(ids, folderId)
+                    moveIds = null
+                    selecting = false
+                    selectedIds = emptySet()
+                },
+            )
+        }
+        // 绑定目录
+        bindConv?.let { conv ->
+            BindDirectoryDialog(
+                conversation = conv,
+                onDismiss = { bindConv = null },
+                onBind = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
+            )
+        }
+        // 批量删除确认
+        batchDeleteIds?.let { ids ->
+            AlertDialog(
+                onDismissRequest = { batchDeleteIds = null },
+                containerColor = MiaoColors.current.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = "删除所选会话",
+                        color = MiaoColors.current.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        text = "确定删除所选 ${ids.size} 个会话吗？删除后这些会话的消息记录不可恢复。",
+                        color = MiaoColors.current.textSub,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.deleteConversations(ids)
+                        batchDeleteIds = null
+                        selecting = false
+                        selectedIds = emptySet()
+                    }) {
+                        Text("删除", color = MiaoColors.current.danger, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { batchDeleteIds = null }) {
+                        Text("取消", color = MiaoColors.current.textSub)
+                    }
                 },
             )
         }
@@ -825,17 +984,30 @@ private fun DrawerPanel(
     onDeleteConversation: (Long) -> Unit,
     onLongPressConversation: (Conversation) -> Unit,
     onClearAll: () -> Unit,
+    selecting: Boolean,
+    selectedIds: Set<Long>,
+    onToggleSelect: (Long) -> Unit,
+    onSetSelection: (Set<Long>) -> Unit,
+    onExitSelection: () -> Unit,
+    onRequestMoveSelected: () -> Unit,
+    onRequestDeleteSelected: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     var query by remember { mutableStateOf("") }
     var moreOpen by remember { mutableStateOf(false) }
+    var folderFilter by remember { mutableStateOf<Long?>(null) }
 
-    // 置顶在前、其余按最近更新倒序；搜索按标题/消息内容过滤（不再显示 全部/今天/近7天/更早 筛选与时间分组）
-    val filtered = remember(state.conversations, query) {
+    // 置顶在前、其余按最近更新倒序；搜索按标题/消息内容过滤；可选按文件夹筛选
+    val filtered = remember(state.conversations, query, folderFilter, state.folders) {
+        val activeFolder = folderFilter?.takeIf { fid -> fid == 0L || state.folders.any { it.id == fid } }
         state.conversations
             .sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
-            .filter { query.isBlank() || conversationMatches(it, query.trim()) }
+            .filter { conv ->
+                val queryOk = query.isBlank() || conversationMatches(conv, query.trim())
+                val folderOk = activeFolder == null || conv.folderId == activeFolder
+                queryOk && folderOk
+            }
     }
 
     Column(
@@ -959,6 +1131,58 @@ private fun DrawerPanel(
                 }
             }
 
+            // 多选操作条（长按会话 → 多选进入；参考 Aiqyll 批量选择）
+            if (selecting) {
+                Spacer(Modifier.height(10.dp))
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = 2.dp,
+                    color = palette.primary.copy(alpha = 0.07f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "已选 ${selectedIds.size} 项",
+                            color = palette.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                        PillChip(
+                            text = "全选",
+                            selected = filtered.isNotEmpty() && selectedIds.containsAll(filtered.map { it.id }),
+                            onClick = { onSetSelection(filtered.map { it.id }.toSet()) },
+                        )
+                        PillChip(
+                            text = "移动",
+                            selected = false,
+                            onClick = onRequestMoveSelected,
+                        )
+                        PillChip(
+                            text = "删除",
+                            selected = false,
+                            onClick = onRequestDeleteSelected,
+                        )
+                        Text(
+                            text = "取消",
+                            color = palette.textSub,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .pressable(onClick = onExitSelection, shape = RoundedCornerShape(10.dp), scaleDown = 0.94f)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
             // 「更多功能」内容：由层叠键展开，紧贴头部下方显示（原底部折叠卡已移除）
             AnimatedVisibility(
                 visible = moreOpen,
@@ -982,9 +1206,9 @@ private fun DrawerPanel(
                         moreOpen = false
                         onNavigate(Screen.Home)
                     }
-                    MenuRow(icon = Icons.Rounded.List, title = "知识库，${state.notes.size} 条") {
+                    MenuRow(icon = Icons.Rounded.List, title = "知识库，${state.knowledge.size} 条") {
                         moreOpen = false
-                        onNavigate(Screen.Notes)
+                        onNavigate(Screen.Knowledge)
                     }
                     MenuRow(icon = Icons.Rounded.CheckCircle, title = "待办清单，${state.todos.count { !it.done }} 项未完成") {
                         moreOpen = false
@@ -1054,7 +1278,7 @@ private fun DrawerPanel(
                     icon = Icons.Rounded.List,
                     bg = palette.success.copy(alpha = 0.13f),
                     fg = palette.success,
-                    onClick = { onNavigate(Screen.Notes) },
+                    onClick = { onNavigate(Screen.Knowledge) },
                 )
                 SoftChip(
                     text = "记忆库",
@@ -1071,6 +1295,40 @@ private fun DrawerPanel(
                     fg = palette.primary,
                     onClick = { onNavigate(Screen.Todos) },
                 )
+            }
+            if (state.folders.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Folder,
+                        contentDescription = null,
+                        tint = palette.textFaint,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    PillChip(
+                        text = "全部",
+                        selected = folderFilter == null,
+                        onClick = { folderFilter = null },
+                    )
+                    PillChip(
+                        text = "未分组",
+                        selected = folderFilter == 0L,
+                        onClick = { folderFilter = 0L },
+                    )
+                    state.folders.forEach { folder ->
+                        PillChip(
+                            text = folder.name,
+                            selected = folderFilter == folder.id,
+                            onClick = { folderFilter = folder.id },
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -1095,14 +1353,18 @@ private fun DrawerPanel(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (query.isNotBlank()) "搜索结果" else "会话历史",
+                    text = when {
+                        selecting -> "选择会话"
+                        query.isNotBlank() -> "搜索结果"
+                        else -> "会话历史"
+                    },
                     color = palette.text,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${filtered.size} 个会话 · 长按可管理",
+                    text = if (selecting) "${selectedIds.size} / ${filtered.size} 已选" else "${filtered.size} 个会话 · 长按可管理",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -1130,9 +1392,17 @@ private fun DrawerPanel(
                         conversation = conv,
                         active = conv.id == state.currentConversationId && current is Screen.Chat,
                         query = query.trim(),
-                        onClick = { onSwitchConversation(conv.id) },
-                        onLongPress = { onLongPressConversation(conv) },
+                        onClick = {
+                            if (selecting) onToggleSelect(conv.id) else onSwitchConversation(conv.id)
+                        },
+                        onLongPress = {
+                            if (selecting) onToggleSelect(conv.id) else onLongPressConversation(conv)
+                        },
                         onDelete = { onDeleteConversation(conv.id) },
+                        selectionMode = selecting,
+                        selected = conv.id in selectedIds,
+                        folderName = state.folders.firstOrNull { it.id == conv.folderId }?.name,
+                        boundDirName = conv.boundDirName,
                     )
                 }
             }
@@ -1157,7 +1427,7 @@ private fun DrawerPanel(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.10 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.11 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -1257,7 +1527,7 @@ private fun SoftChip(
     }
 }
 
-/** 会话条目：标题 + 置顶标记 + 右侧「云端」+ 删除；点击切换、长按弹出选择菜单；搜索时附命中片段。 */
+/** 会话条目：标题 + 置顶/文件夹/绑定目录标记 + 右侧「云端」+ 删除；多选模式显示勾选；长按弹选择菜单。 */
 @Composable
 private fun ConversationItem(
     conversation: Conversation,
@@ -1266,24 +1536,47 @@ private fun ConversationItem(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onDelete: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+    folderName: String? = null,
+    boundDirName: String = "",
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(14.dp)
     val snippet = remember(conversation.id, conversation.messages.size, conversation.updatedAt, query) {
         if (query.isBlank()) "" else findSnippet(conversation, query)
     }
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 10.dp, vertical = 1.dp)
+    val interactionModifier = if (selectionMode) {
+        Modifier.pressable(onClick = onClick, shape = shape, scaleDown = 0.98f)
+    } else {
+        Modifier.pressableLong(onClick = onClick, onLongClick = onLongPress, shape = shape, scaleDown = 0.98f)
+    }
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 1.dp)
-            .pressableLong(onClick = onClick, onLongClick = onLongPress, shape = shape, scaleDown = 0.98f)
+        modifier = baseModifier
+            .then(interactionModifier)
             .background(
-                if (active) palette.primary.copy(alpha = 0.08f) else Color.Transparent,
+                when {
+                    selectionMode && selected -> palette.primary.copy(alpha = 0.12f)
+                    active -> palette.primary.copy(alpha = 0.08f)
+                    else -> Color.Transparent
+                },
                 shape,
             )
-            .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = if (selectionMode) 8.dp else 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else MiaoIcons.CircleOutline,
+                    contentDescription = if (selected) "取消选择" else "选择会话",
+                    tint = if (selected) palette.primary else palette.textFaint,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             if (conversation.pinned) {
                 Icon(
                     imageVector = MiaoIcons.Pin,
@@ -1308,19 +1601,58 @@ private fun ConversationItem(
                 color = palette.textFaint,
                 fontSize = 10.sp,
             )
-            Spacer(Modifier.width(4.dp))
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
-                contentAlignment = Alignment.Center,
+            if (!selectionMode) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = "删除会话",
+                        tint = palette.textFaint,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+        val hasMeta = !folderName.isNullOrBlank() || boundDirName.isNotBlank()
+        if (hasMeta) {
+            Spacer(Modifier.height(3.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "删除会话",
-                    tint = palette.textFaint,
-                    modifier = Modifier.size(14.dp),
-                )
+                if (!folderName.isNullOrBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = MiaoIcons.Folder,
+                            contentDescription = null,
+                            tint = palette.primary.copy(alpha = 0.75f),
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = folderName,
+                            color = palette.primary.copy(alpha = 0.85f),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (boundDirName.isNotBlank()) {
+                    Text(
+                        text = "目录 · $boundDirName",
+                        color = palette.textFaint,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
         }
         if (snippet.isNotEmpty()) {
@@ -1350,6 +1682,9 @@ private fun ConversationActionSheet(
     onRename: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
+    onMultiSelect: () -> Unit,
+    onMoveFolder: () -> Unit,
+    onBindDir: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -1403,6 +1738,24 @@ private fun ConversationActionSheet(
             title = if (conversation.pinned) "取消置顶" else "置顶会话",
             tint = if (conversation.pinned) palette.primary else palette.text,
             onClick = onTogglePin,
+        )
+        SheetActionRow(
+            icon = Icons.Rounded.CheckCircle,
+            title = "多选",
+            tint = palette.text,
+            onClick = onMultiSelect,
+        )
+        SheetActionRow(
+            icon = MiaoIcons.Folder,
+            title = "移动到文件夹",
+            tint = palette.text,
+            onClick = onMoveFolder,
+        )
+        SheetActionRow(
+            icon = MiaoIcons.Folder,
+            title = if (conversation.boundDirName.isBlank()) "绑定目录" else "更改绑定目录（${conversation.boundDirName}）",
+            tint = palette.text,
+            onClick = onBindDir,
         )
         SheetActionRow(
             icon = Icons.Rounded.Edit,
@@ -1503,6 +1856,192 @@ private fun RenameConversationDialog(
                     color = if (canSave) palette.primary else palette.textFaint,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消", color = palette.textSub)
+            }
+        },
+    )
+}
+
+/** 移动到文件夹弹窗：选择已有文件夹 / 移出文件夹 / 新建文件夹并移入。 */
+@Composable
+private fun MoveFolderDialog(
+    count: Int,
+    folders: List<ChatFolder>,
+    onDismiss: () -> Unit,
+    onCreateFolder: (String) -> Long,
+    onMove: (Long) -> Unit,
+) {
+    val palette = MiaoColors.current
+    var newName by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = if (count > 1) "移动 $count 个会话" else "移动到文件夹",
+                color = palette.text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                FolderPickRow(
+                    name = "移出文件夹（未分组）",
+                    onClick = { onMove(0L) },
+                )
+                folders.forEach { folder ->
+                    FolderPickRow(
+                        name = folder.name,
+                        onClick = { onMove(folder.id) },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                MiaoInput(
+                    value = newName,
+                    onValueChange = { if (it.length <= 20) newName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "新建文件夹名称",
+                    singleLine = true,
+                    minHeight = 44.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = palette.glassSoft,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            val id = onCreateFolder(newName)
+                            if (id != 0L) onMove(id)
+                        },
+                        enabled = newName.isNotBlank(),
+                    ) {
+                        Text(
+                            text = "新建并移入",
+                            color = if (newName.isNotBlank()) palette.primary else palette.textFaint,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "取消", color = palette.textSub)
+            }
+        },
+    )
+}
+
+@Composable
+private fun FolderPickRow(
+    name: String,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = RoundedCornerShape(12.dp), scaleDown = 0.97f)
+            .padding(horizontal = 8.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Folder,
+            contentDescription = null,
+            tint = palette.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = name,
+            color = palette.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 绑定目录弹窗：SAF 选择目录（OpenDocumentTree），可解除绑定。 */
+@Composable
+private fun BindDirectoryDialog(
+    conversation: Conversation,
+    onDismiss: () -> Unit,
+    onBind: (String, String) -> Unit,
+) {
+    val palette = MiaoColors.current
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // 持久化读取授权，重启后绑定目录仍可访问
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val name = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast(':')
+                ?.ifBlank { "已绑定目录" } ?: "已绑定目录"
+            onBind(uri.toString(), name)
+            onDismiss()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = if (conversation.boundDirName.isBlank()) "绑定目录" else "更改绑定目录",
+                color = palette.text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column {
+                Text(
+                    text = "当前绑定：${conversation.boundDirName.ifBlank { "未绑定" }}",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "为会话关联一个本地目录（参考 Aiqyll 会话绑定工作区）；后续文件/工作区能力将读取该目录。",
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+                if (conversation.boundDir.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(
+                        onClick = {
+                            onBind("", "")
+                            onDismiss()
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    ) {
+                        Text(text = "解除绑定", color = palette.danger, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { runCatching { launcher.launch(null) } }) {
+                Text(text = "选择文件夹", color = palette.primary, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
