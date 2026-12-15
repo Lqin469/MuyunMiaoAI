@@ -145,4 +145,4 @@
   - 新增渠道详情页（参考 dsh-Go provider_detail_page）与模型编辑页（参考图 2/3 与 provider_model_page）：`AiModelConfig` 持久化（名称/上下文/输出上限/输入类型/思考档位）；模型行点击编辑、右侧切换当前。
   - 外观主题重写：6 预设（新增暮霞/石墨）+ 自定义色环槽、浅/深/跟随系统预览卡、色相条+推荐色；`MiaoTheme` 支持 `themeMode/customColor`，`darkOf` 派生深色并在状态栏/导航栏同步图标明暗。dsh-Go 为 AGPL-3.0，仅参考视觉与交互口径，Compose 代码独立重写未复制 Dart。
 - **代价**：鲸娘为简化三态 Canvas 绘制，无骨骼/导入宠物包；深色模式部分自绘色仍沿用主题色；本地引擎仍无法真正推理；图 4 的官方/订阅账号登录页未实现（当前 API Key 体系）。
-- **证据**：`ShaleBalance.kt`（实际 `WhaleBalance.kt`）、`MainActivity.kt` `CloudLocalSwitch`/`ApplySystemBars`、`SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Theme.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十二节、Release v0.1.7
+- **证据**：`WhaleBalance.kt`、`MainActivity.kt` `CloudLocalSwitch`/`ApplySystemBars`、`SettingsProviderDetailScreen.kt`、`SettingsModelEditScreen.kt`、`Theme.kt`、`SettingsAppearanceScreen.kt`、`docs/UI设计规范.md` 第十二节、Release v0.1.7
