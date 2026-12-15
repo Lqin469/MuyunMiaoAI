@@ -1,6 +1,8 @@
 package com.muyun.miao.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +64,7 @@ fun HomeScreen(
     onOpenEditor: (Long?) -> Unit,
     onOpenNotes: () -> Unit,
     onOpenTodos: () -> Unit,
+    onOpenChat: () -> Unit,
 ) {
     val palette = MiaoColors.current
     var todoInput by remember { mutableStateOf("") }
@@ -71,7 +80,10 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 概览统计（纯展示，不放重复功能按钮）
+        // 恢复被移除的 Hero 快捷卡（新建知识 / 问 AI）
+        item { HeroCard(onNewNote = { onOpenEditor(null) }, onAskAi = onOpenChat) }
+
+        // 概览统计
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -83,6 +95,33 @@ fun HomeScreen(
                     value = state.conversations.sumOf { c -> c.messages.count { it.role == "user" } }.toString(),
                     label = "对话提问",
                     modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // 恢复被移除的快捷入口行（待办清单 / 问 AI / 全部知识库）
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                QuickAction(
+                    icon = Icons.Rounded.CheckCircle,
+                    label = "待办清单",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenTodos,
+                )
+                QuickAction(
+                    icon = MiaoIcons.Spark,
+                    label = "问 AI",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenChat,
+                )
+                QuickAction(
+                    icon = Icons.Rounded.List,
+                    label = "全部知识库",
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenNotes,
                 )
             }
         }
@@ -257,5 +296,147 @@ private fun InlineTodoRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+    }
+}
+
+@Composable
+private fun HeroCard(
+    onNewNote: () -> Unit,
+    onAskAi: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 14.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.32f),
+                spotColor = palette.primary.copy(alpha = 0.26f),
+            )
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(palette.primary, palette.primaryDeep))),
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.10f),
+                radius = size.width * 0.34f,
+                center = Offset(size.width * 0.94f, size.height * 0.02f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.07f),
+                radius = size.width * 0.22f,
+                center = Offset(size.width * 0.72f, size.height * 1.05f),
+            )
+        }
+        Column(modifier = Modifier.padding(22.dp)) {
+            Text(
+                text = "今天想记点什么？",
+                color = Color.White,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "知识库、待办与 AI 对话，都在这一处",
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HeroMiniButton(
+                    text = "新建知识",
+                    icon = Icons.Rounded.Add,
+                    filled = true,
+                    onClick = onNewNote,
+                )
+                HeroMiniButton(
+                    text = "问 AI",
+                    icon = MiaoIcons.Spark,
+                    filled = false,
+                    onClick = onAskAi,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMiniButton(
+    text: String,
+    icon: ImageVector,
+    filled: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    val bg = if (filled) Color.White else Color.White.copy(alpha = 0.18f)
+    val fg = if (filled) MiaoColors.current.primary else Color.White
+    Row(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .background(bg, shape)
+            .border(1.dp, Color.White.copy(alpha = if (filled) 0.0f else 0.28f), shape)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
+private fun QuickAction(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(22.dp)
+    GlassCard(
+        modifier = modifier.pressable(onClick = onClick, shape = shape, scaleDown = 0.95f),
+        shape = shape,
+        elevation = 4.dp,
+        contentPadding = PaddingValues(vertical = 14.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(palette.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                color = palette.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }

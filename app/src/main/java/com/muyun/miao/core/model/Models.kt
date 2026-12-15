@@ -54,9 +54,58 @@ data class AiConfig(
     val maxTokens: Int = 2048,
     /** 用户自定义系统提示词（追加在内置人设之后）。 */
     val customPrompt: String = "",
+    /** Base URL 即完整请求地址，不再拼接默认协议路径。 */
+    val fullUrl: Boolean = false,
+    /** OpenAI 走 Responses API（新版端点）；Gemini 走新版统一端点。 */
+    val responseApi: Boolean = false,
+    /** 请求携带 prompt_cache_key 缓存键（OpenAI 兼容服务）。 */
+    val cacheKey: Boolean = false,
+    /** 多 Key 模式的备用 Key（主 Key 限流/失效时依次切换重发）。 */
+    val fallbackKeys: List<String> = emptyList(),
+    /** 自定义请求头：完全覆盖同名默认头，值支持 {{API_KEY}} / {{SESSION_ID}}。 */
+    val customHeaders: Map<String, String> = emptyMap(),
+    /** 单个供应商的网络代理（host:port，空 = 不使用代理）。 */
+    val proxy: String = "",
 ) {
     val isConfigured: Boolean
         get() = baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+
+    /** 本次请求可依次尝试的 Key 列表（主 Key 在前）。 */
+    val keyCandidates: List<String>
+        get() = (listOf(apiKey) + fallbackKeys).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+}
+
+/**
+ * 一个 AI 供应商配置（参考 Aiqyll provider 实体精简）：
+ * 支持多供应商并存、启用开关、已添加模型与当前选中模型、高级选项。
+ */
+data class AiProvider(
+    val id: Long = 0L,
+    val name: String = "",
+    val protocol: CloudProvider = CloudProvider.OPENAI,
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    /** 当前选中使用的模型。 */
+    val model: String = "",
+    /** 该供应商已添加的模型列表（拉取或手动添加）。 */
+    val models: List<String> = emptyList(),
+    val enabled: Boolean = true,
+    val fullUrl: Boolean = false,
+    val responseApi: Boolean = false,
+    val cacheKey: Boolean = false,
+    val multiKey: Boolean = false,
+    /** 多 Key 模式下的附加 Key，每行一个。 */
+    val multiKeys: String = "",
+    /** 自定义请求头，每行 "Header: Value"。 */
+    val customHeaders: String = "",
+    /** 网络代理 host:port（空 = 未启用）。 */
+    val proxy: String = "",
+    val panelScript: String = "",
+    val scriptParams: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val isConfigured: Boolean
+        get() = enabled && baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
 }
 
 /** 根据使用习惯自动生成、可手动微调的用户记忆。 */

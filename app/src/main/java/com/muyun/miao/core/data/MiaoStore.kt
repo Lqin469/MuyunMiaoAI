@@ -1,12 +1,15 @@
 package com.muyun.miao.core.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.Note
@@ -25,6 +28,11 @@ data class StoredState(
     val conversations: List<Conversation> = emptyList(),
     val currentConversationId: Long = 0L,
     val config: AiConfig = AiConfig(),
+    val providers: List<AiProvider> = emptyList(),
+    val activeProviderId: Long = 0L,
+    val temperature: Float = 0.7f,
+    val maxTokens: Int = 2048,
+    val customPrompt: String = "",
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
@@ -51,6 +59,11 @@ class MiaoStore(private val context: Context) {
         val LAST_SCREEN = stringPreferencesKey("last_screen")
         val FIRST_USE = longPreferencesKey("first_use_at")
         val USER_MEMORY = stringPreferencesKey("user_memory_json")
+        val AI_PROVIDERS = stringPreferencesKey("ai_providers_json")
+        val ACTIVE_PROVIDER = longPreferencesKey("active_provider_id")
+        val AI_TEMPERATURE = doublePreferencesKey("ai_temperature")
+        val AI_MAX_TOKENS = intPreferencesKey("ai_max_tokens")
+        val AI_CUSTOM_PROMPT = stringPreferencesKey("ai_custom_prompt")
     }
 
     suspend fun load(): StoredState {
@@ -82,12 +95,49 @@ class MiaoStore(private val context: Context) {
             conversations.isNotEmpty() -> conversations.first().id
             else -> 0L
         }
+        val legacyRaw = prefs[Keys.CONFIG].orEmpty()
+        val legacyConfig = runCatching { decodeConfig(legacyRaw) }.getOrDefault(AiConfig())
+        val storedProviders = runCatching { decodeProviders(prefs[Keys.AI_PROVIDERS].orEmpty()) }.getOrDefault(emptyList())
+        val providers = if (storedProviders.isEmpty() && legacyRaw.isNotBlank() &&
+            (legacyConfig.baseUrl.isNotBlank() || legacyConfig.apiKey.isNotBlank())
+        ) {
+            // 旧版单一 config_json 迁移为一个「默认供应商」，避免升级丢配置
+            listOf(
+                AiProvider(
+                    id = 1L,
+                    name = "默认供应商",
+                    protocol = legacyConfig.provider,
+                    baseUrl = legacyConfig.baseUrl,
+                    apiKey = legacyConfig.apiKey,
+                    model = legacyConfig.model,
+                    models = listOf(legacyConfig.model).filter { it.isNotBlank() },
+                    enabled = true,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        } else {
+            storedProviders
+        }
+        val storedActive = prefs[Keys.ACTIVE_PROVIDER] ?: 0L
+        val activeId = when {
+            providers.any { it.id == storedActive } -> storedActive
+            providers.any { it.isConfigured } -> providers.first { it.isConfigured }.id
+            else -> providers.firstOrNull()?.id ?: 0L
+        }
+        val temperature = (prefs[Keys.AI_TEMPERATURE]?.toFloat() ?: legacyConfig.temperature).coerceIn(0f, 2f)
+        val maxTokens = (prefs[Keys.AI_MAX_TOKENS] ?: legacyConfig.maxTokens).coerceIn(1, 200_000)
+        val customPrompt = prefs[Keys.AI_CUSTOM_PROMPT] ?: legacyConfig.customPrompt
         return StoredState(
             notes = runCatching { decodeNotes(prefs[Keys.NOTES].orEmpty()) }.getOrDefault(emptyList()),
             todos = runCatching { decodeTodos(prefs[Keys.TODOS].orEmpty()) }.getOrDefault(emptyList()),
             conversations = conversations,
             currentConversationId = currentId,
-            config = runCatching { decodeConfig(prefs[Keys.CONFIG].orEmpty()) }.getOrDefault(AiConfig()),
+            config = legacyConfig,
+            providers = providers,
+            activeProviderId = activeId,
+            temperature = temperature,
+            maxTokens = maxTokens,
+            customPrompt = customPrompt,
             themeId = prefs[Keys.THEME]?.takeIf { it.isNotBlank() } ?: "mist",
             memoryEnabled = prefs[Keys.MEMORY] != "0",
             showReasoning = prefs[Keys.SHOW_REASONING] != "0",
@@ -154,6 +204,47 @@ class MiaoStore(private val context: Context) {
             .put("maxTokens", config.maxTokens)
             .put("customPrompt", config.customPrompt)
         context.miaoDataStore.edit { it[Keys.CONFIG] = obj.toString() }
+    }
+
+    suspend fun saveProviders(providers: List<AiProvider>, activeId: Long) {
+        val arr = JSONArray()
+        providers.forEach { p ->
+            val models = JSONArray()
+            p.models.forEach { models.put(it) }
+            arr.put(
+                JSONObject()
+                    .put("id", p.id)
+                    .put("name", p.name)
+                    .put("protocol", p.protocol.id)
+                    .put("baseUrl", p.baseUrl)
+                    .put("apiKey", p.apiKey)
+                    .put("model", p.model)
+                    .put("models", models)
+                    .put("enabled", p.enabled)
+                    .put("fullUrl", p.fullUrl)
+                    .put("responseApi", p.responseApi)
+                    .put("cacheKey", p.cacheKey)
+                    .put("multiKey", p.multiKey)
+                    .put("multiKeys", p.multiKeys)
+                    .put("customHeaders", p.customHeaders)
+                    .put("proxy", p.proxy)
+                    .put("panelScript", p.panelScript)
+                    .put("scriptParams", p.scriptParams)
+                    .put("updatedAt", p.updatedAt),
+            )
+        }
+        context.miaoDataStore.edit {
+            it[Keys.AI_PROVIDERS] = arr.toString()
+            it[Keys.ACTIVE_PROVIDER] = activeId
+        }
+    }
+
+    suspend fun saveAiParams(temperature: Float, maxTokens: Int, customPrompt: String) {
+        context.miaoDataStore.edit {
+            it[Keys.AI_TEMPERATURE] = temperature.toDouble()
+            it[Keys.AI_MAX_TOKENS] = maxTokens
+            it[Keys.AI_CUSTOM_PROMPT] = customPrompt
+        }
     }
 
     suspend fun saveTheme(themeId: String) {
@@ -265,6 +356,41 @@ class MiaoStore(private val context: Context) {
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
             )
         }
+    }
+
+    private fun decodeProviders(json: String): List<AiProvider> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val models = mutableListOf<String>()
+            o.optJSONArray("models")?.let { m ->
+                for (k in 0 until m.length()) {
+                    val v = m.optString(k)
+                    if (v.isNotBlank()) models.add(v)
+                }
+            }
+            AiProvider(
+                id = o.optLong("id"),
+                name = o.optString("name"),
+                protocol = CloudProvider.fromId(o.optString("protocol")),
+                baseUrl = o.optString("baseUrl"),
+                apiKey = o.optString("apiKey"),
+                model = o.optString("model"),
+                models = models.distinct(),
+                enabled = o.optBoolean("enabled", true),
+                fullUrl = o.optBoolean("fullUrl", false),
+                responseApi = o.optBoolean("responseApi", false),
+                cacheKey = o.optBoolean("cacheKey", false),
+                multiKey = o.optBoolean("multiKey", false),
+                multiKeys = o.optString("multiKeys"),
+                customHeaders = o.optString("customHeaders"),
+                proxy = o.optString("proxy"),
+                panelScript = o.optString("panelScript"),
+                scriptParams = o.optString("scriptParams"),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            )
+        }.sortedBy { it.updatedAt }
     }
 
     private fun decodeConfig(json: String): AiConfig {

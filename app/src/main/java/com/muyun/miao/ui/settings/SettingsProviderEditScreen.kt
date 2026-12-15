@@ -1,0 +1,1145 @@
+// SPDX-License-Identifier: GPL-3.0
+// Source: Aiqyll / AiCode V2.22 (https://github.com/jieapi/aicode, GPL-3.0)
+//    参考 feature/settings/presentation/component/ProviderEditorScreen.kt 的添加/编辑供应商设计
+//    （DeepSeek 一键预设、基本信息、上游格式、选项开关、自定义面板、模型列表、拉取模型底部弹层）
+// Modified by MuyunMiaoAI 2026-12-15: 适配本项目 Compose 主题与状态管理，独立重写；面板脚本仅保留入口。
+package com.muyun.miao.ui.settings
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muyun.miao.MiaoUiState
+import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.ai.CloudChatService
+import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.AiProvider
+import com.muyun.miao.core.ui.GlassCard
+import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.MiaoMotion
+import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.core.ui.PrimaryButton
+import com.muyun.miao.core.ui.pressable
+import kotlinx.coroutines.launch
+
+private fun parseHeaderText(text: String): Map<String, String> =
+    text.lines().mapNotNull { line ->
+        val idx = line.indexOf(':')
+        if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+    }.filter { it.first.isNotBlank() }.toMap()
+
+/**
+ * 添加/编辑供应商页（参考 Aiqyll ProviderEditorScreen）：
+ * 一键 DeepSeek 预设、基本信息、自定义请求头、上游格式、选项开关、自定义面板、模型列表与拉取模型弹层。
+ */
+@Composable
+fun SettingsProviderEditScreen(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    providerId: Long?,
+    onBack: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val existing = remember(providerId) {
+        providerId?.let { id -> state.providers.firstOrNull { it.id == id } }
+    }
+    var form by remember(providerId) {
+        mutableStateOf(
+            existing ?: AiProvider(
+                id = 0L,
+                name = "",
+                protocol = CloudProvider.OPENAI,
+                baseUrl = "",
+                apiKey = "",
+                model = "",
+                models = emptyList(),
+                enabled = true,
+            ),
+        )
+    }
+    var presetApplied by remember { mutableStateOf(false) }
+    var apiKeyVisible by remember { mutableStateOf(false) }
+    var showHeaders by remember { mutableStateOf(false) }
+    var showFormat by remember { mutableStateOf(false) }
+    var showMultiKeys by remember { mutableStateOf(false) }
+    var showProxy by remember { mutableStateOf(false) }
+    var showManualModel by remember { mutableStateOf(false) }
+    var showScriptParams by remember { mutableStateOf(false) }
+    var manualModel by remember { mutableStateOf("") }
+    var makeActive by remember { mutableStateOf(false) }
+
+    // 拉取模型弹层状态
+    var sheetOpen by remember { mutableStateOf(false) }
+    var fetching by remember { mutableStateOf(false) }
+    var fetched by remember { mutableStateOf(emptyList<String>()) }
+    var fetchError by remember { mutableStateOf("") }
+    var sheetQuery by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    fun addModel(raw: String) {
+        val m = raw.trim()
+        if (m.isEmpty()) return
+        val merged = (form.models + m).distinct()
+        form = form.copy(models = merged, model = form.model.ifBlank { m })
+    }
+
+    fun openFetch() {
+        sheetQuery = ""
+        fetchError = ""
+        fetched = emptyList()
+        fetching = false
+        sheetOpen = true
+        val key = form.apiKey.trim()
+        val base = form.baseUrl.trim()
+        if (key.isBlank()) {
+            fetchError = "请先填写 API Key"
+            return
+        }
+        if (base.isBlank()) {
+            fetchError = "请先填写 Base URL"
+            return
+        }
+        fetching = true
+        val cfg = AiConfig(
+            provider = form.protocol,
+            baseUrl = base,
+            apiKey = key,
+            model = form.model,
+            temperature = state.temperature,
+            maxTokens = state.maxTokens,
+            customPrompt = state.customPrompt,
+            fullUrl = form.fullUrl,
+            responseApi = form.responseApi,
+            cacheKey = form.cacheKey,
+            fallbackKeys = if (form.multiKey) {
+                form.multiKeys.lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            } else {
+                emptyList()
+            },
+            customHeaders = parseHeaderText(form.customHeaders),
+            proxy = form.proxy.trim(),
+        )
+        scope.launch {
+            val result = CloudChatService.fetchModels(cfg)
+            fetching = false
+            result.onSuccess { fetched = it }.onFailure { fetchError = it.message ?: "拉取模型失败" }
+        }
+    }
+
+    fun saveAndBack() {
+        if (form.name.isBlank() && form.baseUrl.isBlank() && form.apiKey.isBlank()) {
+            onBack()
+            return
+        }
+        if (form.name.isBlank()) {
+            vm.notify("请填写供应商名称")
+            return
+        }
+        if (form.baseUrl.isBlank()) {
+            vm.notify("请填写 Base URL")
+            return
+        }
+        val willHaveModel = form.model.isNotBlank() || form.models.isNotEmpty()
+        val activate = makeActive || (providerId == null && form.enabled && willHaveModel)
+        vm.saveProvider(form, activate = activate)
+        onBack()
+    }
+
+    BackHandler {
+        if (sheetOpen) sheetOpen = false else saveAndBack()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .verticalScroll(rememberScrollState()),
+        ) {
+            // 顶栏：返回 + 标题 + 保存
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    icon = Icons.Rounded.KeyboardArrowLeft,
+                    contentDescription = "返回",
+                    onClick = { saveAndBack() },
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = if (providerId == null) "添加供应商" else "编辑供应商",
+                    color = palette.text,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassIconButton(
+                    icon = Icons.Rounded.Check,
+                    contentDescription = "保存供应商",
+                    onClick = { saveAndBack() },
+                    tint = palette.primary,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 36.dp),
+            ) {
+                Spacer(Modifier.height(8.dp))
+
+                // ---------------- 快速配置（仅新建）：DeepSeek 一键填入 ----------------
+                if (providerId == null) {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(
+                                onClick = {
+                                    val defaultBase = CloudProvider.OPENAI.defaultBaseUrl
+                                    form = form.copy(
+                                        name = "DeepSeek",
+                                        protocol = CloudProvider.OPENAI,
+                                        baseUrl = defaultBase,
+                                    )
+                                    presetApplied = true
+                                },
+                                shape = RoundedCornerShape(22.dp),
+                                scaleDown = 0.98f,
+                            ),
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 4.dp,
+                        contentPadding = PaddingValues(14.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.primary.copy(alpha = 0.09f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = MiaoIcons.Spark,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "DeepSeek",
+                                    color = palette.text,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "一键填入官方配置，填 API Key 后拉取模型即可用",
+                                    color = palette.textSub,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = if (presetApplied) Icons.Rounded.Check else Icons.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = if (presetApplied) palette.primary else palette.textSub,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                // ---------------- 基本信息 ----------------
+                SettingsGroupLabel("基本信息")
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 4.dp,
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MiaoInput(
+                            value = form.name,
+                            onValueChange = { form = form.copy(name = it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "名称",
+                            minHeight = 50.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                        )
+                        MiaoInput(
+                            value = form.apiKey,
+                            onValueChange = { form = form.copy(apiKey = it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "API Key",
+                            minHeight = 50.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                            password = !apiKeyVisible,
+                            trailing = {
+                                Text(
+                                    text = if (apiKeyVisible) "隐藏" else "显示",
+                                    color = palette.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .pressable(
+                                            onClick = { apiKeyVisible = !apiKeyVisible },
+                                            shape = RoundedCornerShape(8.dp),
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                )
+                            },
+                        )
+                        MiaoInput(
+                            value = form.baseUrl,
+                            onValueChange = { form = form.copy(baseUrl = it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "Base URL",
+                            minHeight = 50.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                        )
+                        if (form.multiKey) {
+                            MiaoInput(
+                                value = form.multiKeys,
+                                onValueChange = { form = form.copy(multiKeys = it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "多 Key 列表（每行一个附加 Key，主 Key 填在上方）",
+                                singleLine = false,
+                                minHeight = 76.dp,
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = Color.White.copy(alpha = 0.72f),
+                                textStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    EditDivider()
+                    OptionRow(
+                        title = "自定义请求头",
+                        subtitle = if (form.customHeaders.isBlank()) {
+                            "完全覆盖该供应商请求的同名默认添加请求头"
+                        } else {
+                            "已配置 ${parseHeaderText(form.customHeaders).size} 条，点击修改"
+                        },
+                        trailingText = if (form.customHeaders.isBlank()) "" else "管理",
+                        onClick = { showHeaders = !showHeaders },
+                    )
+                    if (showHeaders) {
+                        MiaoInput(
+                            value = form.customHeaders,
+                            onValueChange = { form = form.copy(customHeaders = it) },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            placeholder = "每行 Header: Value，支持 {{API_KEY}} / {{SESSION_ID}}",
+                            singleLine = false,
+                            minHeight = 78.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                            textStyle = TextStyle(fontSize = 13.sp, lineHeight = 20.sp),
+                        )
+                    }
+                    EditDivider()
+                    OptionRow(
+                        title = "上游格式",
+                        trailingText = form.protocol.label,
+                        onClick = { showFormat = !showFormat },
+                    )
+                    if (showFormat) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CloudProvider.entries.forEach { p ->
+                                PillChip(
+                                    text = p.label,
+                                    selected = form.protocol == p,
+                                    onClick = {
+                                        if (form.protocol != p) {
+                                            val oldDefault = form.protocol.defaultBaseUrl
+                                            val newBase = if (form.baseUrl.isBlank() || form.baseUrl.trimEnd('/') == oldDefault) p.defaultBaseUrl else form.baseUrl
+                                            form = form.copy(protocol = p, baseUrl = newBase)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+
+                // ---------------- 选项 ----------------
+                SettingsGroupLabel("选项")
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 4.dp,
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    OptionSwitchRow(
+                        title = "已启用",
+                        checked = form.enabled,
+                        onCheckedChange = { form = form.copy(enabled = it) },
+                    )
+                    EditDivider()
+                    OptionSwitchRow(
+                        title = "完整 URL",
+                        subtitle = "Base URL 即完整请求地址，不自动拼接默认路径",
+                        checked = form.fullUrl,
+                        onCheckedChange = { form = form.copy(fullUrl = it) },
+                    )
+                    if (form.protocol == CloudProvider.OPENAI) {
+                        EditDivider()
+                        OptionSwitchRow(
+                            title = "Response API（新版）",
+                            subtitle = "OpenAI 使用 Responses API（/responses）",
+                            checked = form.responseApi,
+                            onCheckedChange = { form = form.copy(responseApi = it) },
+                        )
+                    }
+                    if (form.protocol == CloudProvider.OPENAI) {
+                        EditDivider()
+                        OptionSwitchRow(
+                            title = "OpenAI 兼容缓存键",
+                            subtitle = "为请求携带 prompt_cache_key 缓存键",
+                            checked = form.cacheKey,
+                            onCheckedChange = { form = form.copy(cacheKey = it) },
+                        )
+                    }
+                    EditDivider()
+                    OptionSwitchRow(
+                        title = "多 Key 模式",
+                        subtitle = "同一供应商下配多个 Key，密钥不可用时自动切换并重发",
+                        checked = form.multiKey,
+                        onCheckedChange = { form = form.copy(multiKey = it) },
+                    )
+                    EditDivider()
+                    OptionRow(
+                        title = "网络代理",
+                        trailingText = if (form.proxy.isBlank()) "未启用" else form.proxy,
+                        onClick = { showProxy = !showProxy },
+                    )
+                    if (showProxy) {
+                        MiaoInput(
+                            value = form.proxy,
+                            onValueChange = { form = form.copy(proxy = it) },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            placeholder = "host:port 或 http://host:port（留空关闭）",
+                            minHeight = 46.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+
+                // ---------------- 自定义面板 ----------------
+                SettingsGroupLabel("自定义面板")
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 4.dp,
+                    contentPadding = PaddingValues(14.dp),
+                ) {
+                    MiaoInput(
+                        value = form.panelScript,
+                        onValueChange = { form = form.copy(panelScript = it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "面板脚本",
+                        minHeight = 50.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = Color.White.copy(alpha = 0.72f),
+                        trailing = {
+                            Text(
+                                text = "…",
+                                color = palette.primary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    EditDivider()
+                    OptionRow(
+                        title = "运行测试",
+                        subtitle = "执行并预览面板（脚本能力后续版本支持）",
+                        trailingText = "",
+                        showChevron = false,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "运行测试",
+                                tint = palette.textFaint,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        },
+                        onClick = { vm.notify("自定义面板脚本将在后续版本支持") },
+                    )
+                    EditDivider()
+                    OptionRow(
+                        title = "脚本参数",
+                        subtitle = "以 AICODE_KEY_<KEY> 注入面板脚本环境变量",
+                        trailingText = if (form.scriptParams.isBlank()) "添加参数" else "已配置",
+                        onClick = { showScriptParams = !showScriptParams },
+                    )
+                    if (showScriptParams) {
+                        MiaoInput(
+                            value = form.scriptParams,
+                            onValueChange = { form = form.copy(scriptParams = it) },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            placeholder = "每行 KEY=VALUE",
+                            singleLine = false,
+                            minHeight = 70.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+
+                // ---------------- 模型（N） + 拉取模型 ----------------
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "模型（${form.models.size}）",
+                        color = palette.textSub,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .pressable(onClick = { openFetch() }, shape = RoundedCornerShape(10.dp), scaleDown = 0.93f)
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = palette.textSub,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Text(
+                            text = "拉取模型",
+                            color = palette.textSub,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+
+                if (form.models.isEmpty()) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 3.dp,
+                        contentPadding = PaddingValues(20.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "还没有模型",
+                                color = palette.textSub,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "点右上角「拉取模型」自动获取，或手动添加模型名",
+                                color = palette.textFaint,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                } else {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 4.dp,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        form.models.forEachIndexed { index, m ->
+                            val selected = form.model == m
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressable(
+                                        onClick = {
+                                            form = form.copy(model = m)
+                                            makeActive = true
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        scaleDown = 0.99f,
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) Icons.Rounded.CheckCircle else MiaoIcons.CircleOutline,
+                                    contentDescription = if (selected) "当前模型" else "选择模型",
+                                    tint = if (selected) palette.primary else palette.textFaint,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = m,
+                                    color = if (selected) palette.primary else palette.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (selected) {
+                                    Text(
+                                        text = "当前",
+                                        color = palette.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .pressable(
+                                            onClick = {
+                                                val remain = form.models - m
+                                                form = form.copy(
+                                                    models = remain,
+                                                    model = if (form.model == m) remain.firstOrNull().orEmpty() else form.model,
+                                                )
+                                            },
+                                            shape = CircleShape,
+                                            scaleDown = 0.85f,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "移除模型",
+                                        tint = palette.textFaint,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            if (index < form.models.lastIndex) EditDivider()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = { showManualModel = !showManualModel }, shape = RoundedCornerShape(12.dp), scaleDown = 0.98f)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "手动添加模型",
+                        color = palette.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                if (showManualModel) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MiaoInput(
+                            value = manualModel,
+                            onValueChange = { manualModel = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = "输入模型名，如 deepseek-chat",
+                            minHeight = 46.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = Color.White.copy(alpha = 0.72f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .height(46.dp)
+                                .pressable(
+                                    onClick = {
+                                        if (manualModel.isNotBlank()) {
+                                            addModel(manualModel)
+                                            manualModel = ""
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    scaleDown = 0.94f,
+                                )
+                                .background(palette.primary.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                                .border(1.dp, palette.primary.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "添加",
+                                color = palette.primary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+                PrimaryButton(
+                    text = if (providerId == null) "添加供应商" else "保存供应商",
+                    icon = Icons.Rounded.Check,
+                    onClick = { saveAndBack() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (providerId != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(
+                                onClick = {
+                                    vm.deleteProvider(providerId)
+                                    onBack()
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                scaleDown = 0.97f,
+                            )
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "删除供应商",
+                            color = palette.danger,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+
+        // ---------------- 拉取模型底部弹层（参考截图 4） ----------------
+        val newAvailable = fetched.filter { it !in form.models }
+        AnimatedVisibility(
+            visible = sheetOpen,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x66101420))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { sheetOpen = false },
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                        .background(Color.White)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(bottom = 18.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 10.dp)
+                            .size(width = 38.dp, height = 4.dp)
+                            .align(Alignment.CenterHorizontally)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.text.copy(alpha = 0.22f)),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "拉取模型",
+                            color = palette.text,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!fetching && fetchError.isBlank() && newAvailable.isNotEmpty()) {
+                            Text(
+                                text = "全部添加",
+                                color = palette.primary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .pressable(
+                                        onClick = {
+                                            val merged = (form.models + newAvailable).distinct()
+                                            form = form.copy(models = merged, model = form.model.ifBlank { newAvailable.first() })
+                                            vm.notify("已添加 ${newAvailable.size} 个模型")
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        scaleDown = 0.93f,
+                                    )
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                    MiaoInput(
+                        value = sheetQuery,
+                        onValueChange = { sheetQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        placeholder = "输入模型名称筛选",
+                        minHeight = 42.dp,
+                        shape = RoundedCornerShape(999.dp),
+                        containerColor = palette.text.copy(alpha = 0.05f),
+                        textStyle = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+                        leading = {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = palette.textFaint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        trailing = if (sheetQuery.isNotEmpty()) {
+                            {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .pressable(onClick = { sheetQuery = "" }, shape = CircleShape, scaleDown = 0.86f),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "清空筛选",
+                                        tint = palette.textFaint,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.White.copy(alpha = 0.72f))
+                            .border(1.dp, palette.hairline, RoundedCornerShape(20.dp))
+                            .heightIn(min = 330.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        when {
+                            fetching -> Column(
+                                modifier = Modifier.fillMaxWidth().height(310.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(28.dp),
+                                    color = palette.primary,
+                                    strokeWidth = 2.5.dp,
+                                )
+                                Spacer(Modifier.height(12.dp))
+                                Text(text = "正在拉取模型…", color = palette.textSub, fontSize = 13.sp)
+                            }
+                            fetchError.isNotBlank() -> Box(
+                                modifier = Modifier.fillMaxWidth().height(310.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .pressable(
+                                            onClick = { vm.notify(fetchError) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            scaleDown = 0.96f,
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Warning,
+                                        contentDescription = null,
+                                        tint = palette.danger,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = fetchError,
+                                        color = palette.danger,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = palette.textFaint.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            fetched.isEmpty() -> Box(
+                                modifier = Modifier.fillMaxWidth().height(310.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = "服务商没有返回可用模型", color = palette.textSub, fontSize = 13.sp)
+                            }
+                            else -> {
+                                val filtered = fetched.filter { it.contains(sheetQuery.trim(), ignoreCase = true) }
+                                if (filtered.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().height(310.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(text = "没有匹配的模型", color = palette.textSub, fontSize = 13.sp)
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                                    ) {
+                                        items(filtered, key = { it }) { m ->
+                                            val added = m in form.models
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .pressable(
+                                                        enabled = !added,
+                                                        onClick = { addModel(m) },
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        scaleDown = 0.98f,
+                                                    )
+                                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = m,
+                                                    color = if (added) palette.textFaint else palette.text,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (added) {
+                                                    Text(
+                                                        text = "已添加",
+                                                        color = palette.primary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Add,
+                                                        contentDescription = "添加模型",
+                                                        tint = palette.primary,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditDivider() {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .height(1.dp)
+            .background(palette.hairline),
+    )
+}
+
+@Composable
+private fun OptionSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        MiaoSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun OptionRow(
+    title: String,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    trailingText: String? = null,
+    showChevron: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = RoundedCornerShape(12.dp), scaleDown = 0.99f)
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+        }
+        if (!trailingText.isNullOrEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = trailingText,
+                color = palette.textSub,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(6.dp))
+            trailing()
+        } else if (showChevron) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = palette.textFaint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}

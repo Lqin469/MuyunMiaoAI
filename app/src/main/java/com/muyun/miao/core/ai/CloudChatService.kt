@@ -38,72 +38,106 @@ object CloudChatService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** 鉴权/计费/限流类状态码：多 Key 模式下命中后自动切换下一个 Key 重发。 */
+    private val KEY_SWITCH_CODES = setOf(401, 402, 403, 429)
+
+    /** 按供应商的代理设置构建客户端（空则复用默认客户端）。 */
+    private fun clientFor(config: AiConfig): OkHttpClient {
+        val raw = config.proxy.trim()
+        if (raw.isEmpty()) return client
+        val cleaned = raw.substringAfter("://").trim().trimEnd('/')
+        val host = cleaned.substringBefore(":").trim()
+        val port = cleaned.substringAfter(":", "8080").substringBefore("/").toIntOrNull() ?: 8080
+        if (host.isEmpty()) return client
+        return runCatching {
+            val proxy = java.net.Proxy(
+                java.net.Proxy.Type.HTTP,
+                java.net.InetSocketAddress(host, port),
+            )
+            client.newBuilder().proxy(proxy).build()
+        }.getOrDefault(client)
+    }
+
     /** 流式对话。取消收集协程会同时取消底层 HTTP 请求。 */
     fun stream(config: AiConfig, system: String, turns: List<ChatTurn>): Flow<ChatChunk> = flow {
         val codec = Codecs.forProvider(config.provider)
-        val call = try {
-            client.newCall(codec.chatRequest(config, system, turns))
-        } catch (e: Exception) {
-            emit(ChatChunk.Failure("请求构造失败：${e.message ?: "请检查 API 地址与模型"}"))
-            return@flow
-        }
-        val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
-        try {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val raw = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
-                    emit(ChatChunk.Failure(describeHttpError(resp.code, raw)))
-                    return@use
-                }
-                val source = resp.body?.source()
-                if (source == null) {
-                    emit(ChatChunk.Failure("服务商返回空响应"))
-                    return@use
-                }
-                var produced = false
-                var terminal = false
-                while (!source.exhausted()) {
-                    currentCoroutineContext().ensureActive()
-                    val line = source.readUtf8Line() ?: break
-                    if (!line.startsWith("data:")) continue
-                    val payload = line.removePrefix("data:").trim()
-                    if (payload.isEmpty()) continue
-                    if (codec.isEndFrame(payload)) {
-                        emit(ChatChunk.Done("stop"))
-                        terminal = true
-                        break
+        val candidates = config.keyCandidates.ifEmpty { listOf(config.apiKey) }
+        val http = clientFor(config)
+        for ((index, key) in candidates.withIndex()) {
+            val attemptConfig = config.copy(apiKey = key, fallbackKeys = emptyList())
+            val call = try {
+                http.newCall(codec.chatRequest(attemptConfig, system, turns))
+            } catch (e: Exception) {
+                emit(ChatChunk.Failure("请求构造失败：${e.message ?: "请检查 API 地址与模型"}"))
+                return@flow
+            }
+            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+            var retryNext = false
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val raw = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                        // 多 Key 模式：鉴权/限流失败时静默切换下一个 Key 重发
+                        if (resp.code in KEY_SWITCH_CODES && index < candidates.lastIndex) {
+                            retryNext = true
+                            return@use
+                        }
+                        emit(ChatChunk.Failure(describeHttpError(resp.code, raw)))
+                        return@use
                     }
-                    for (chunk in codec.decodeFrame(payload)) {
-                        when (chunk) {
-                            is ChatChunk.Delta -> {
-                                produced = true
-                                emit(chunk)
-                            }
-                            is ChatChunk.Reasoning -> emit(chunk)
-                            is ChatChunk.Usage -> emit(chunk)
-                            is ChatChunk.Done -> {
-                                terminal = true
-                                emit(chunk)
-                            }
-                            is ChatChunk.Failure -> {
-                                terminal = true
-                                emit(chunk)
+                    val source = resp.body?.source()
+                    if (source == null) {
+                        emit(ChatChunk.Failure("服务商返回空响应"))
+                        return@use
+                    }
+                    var produced = false
+                    var terminal = false
+                    while (!source.exhausted()) {
+                        currentCoroutineContext().ensureActive()
+                        val line = source.readUtf8Line() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload.isEmpty()) continue
+                        if (codec.isEndFrame(payload)) {
+                            emit(ChatChunk.Done("stop"))
+                            terminal = true
+                            break
+                        }
+                        for (chunk in codec.decodeFrame(payload)) {
+                            when (chunk) {
+                                is ChatChunk.Delta -> {
+                                    produced = true
+                                    emit(chunk)
+                                }
+                                is ChatChunk.Reasoning -> emit(chunk)
+                                is ChatChunk.Usage -> emit(chunk)
+                                is ChatChunk.Done -> {
+                                    terminal = true
+                                    emit(chunk)
+                                }
+                                is ChatChunk.Failure -> {
+                                    terminal = true
+                                    emit(chunk)
+                                }
                             }
                         }
+                        if (terminal) break
                     }
-                    if (terminal) break
+                    if (!terminal) {
+                        if (produced) emit(ChatChunk.Done("stop"))
+                        else emit(ChatChunk.Failure("服务商没有返回内容"))
+                    }
                 }
-                if (!terminal) {
-                    if (produced) emit(ChatChunk.Done("stop"))
-                    else emit(ChatChunk.Failure("服务商没有返回内容"))
-                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emit(ChatChunk.Failure(describeIoError(e)))
+                return@flow
+            } finally {
+                handle?.dispose()
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emit(ChatChunk.Failure(describeIoError(e)))
-        } finally {
-            handle?.dispose()
+            if (retryNext) continue
+            return@flow
         }
     }.flowOn(Dispatchers.IO)
 
@@ -163,7 +197,7 @@ object CloudChatService {
             .header("Accept", "application/json")
             .get()
             .build()
-        client.newCall(req).execute().use { resp ->
+        clientFor(config).newCall(req.newBuilder().withCustomHeaders(config).build()).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 if (resp.code == 404) throw IOException("该服务商不支持余额查询")
@@ -224,8 +258,10 @@ object CloudChatService {
 
     private fun doFetchModels(config: AiConfig): List<String> {
         val base = config.baseUrl.trim().trimEnd('/')
-        if (base.isEmpty()) throw IOException("请先填写 API 地址")
+        if (base.isEmpty()) throw IOException("请先填写 Base URL")
+        if (config.apiKey.trim().isEmpty()) throw IOException("请先填写 API Key")
         val codec = Codecs.forProvider(config.provider)
+        val http = clientFor(config)
         val urls = when (config.provider) {
             CloudProvider.OPENAI, CloudProvider.ANTHROPIC -> buildList {
                 if (base.endsWith("/v1")) add("$base/models") else add("$base/v1/models")
@@ -236,8 +272,11 @@ object CloudChatService {
         var lastError: Exception? = null
         for ((index, url) in urls.withIndex()) {
             val req: Request = codec.modelsRequest(url, config.apiKey)
+                .newBuilder()
+                .withCustomHeaders(config)
+                .build()
             try {
-                client.newCall(req).execute().use { resp ->
+                http.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         val err = IOException(errorText(resp.code))

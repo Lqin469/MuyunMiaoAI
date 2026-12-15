@@ -11,6 +11,8 @@ sealed interface Screen {
     data object SettingsAppearance : Screen
     data object SettingsConversation : Screen
     data object SettingsAi : Screen
+    data object SettingsGeneration : Screen
+    data class SettingsProvider(val providerId: Long?) : Screen
     data object SettingsUsage : Screen
     data object SettingsData : Screen
     data object SettingsAbout : Screen

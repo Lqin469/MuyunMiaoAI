@@ -10,6 +10,7 @@ import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.Balance
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
@@ -19,6 +20,7 @@ import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.TurnCost
 import com.muyun.miao.core.model.UserMemory
+import com.muyun.miao.core.ai.CloudProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,7 +40,13 @@ data class MiaoUiState(
     val todos: List<TodoItem> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
     val currentConversationId: Long = 0L,
-    val config: AiConfig = AiConfig(),
+    /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
+    val providers: List<AiProvider> = emptyList(),
+    val activeProviderId: Long = 0L,
+    /** 全局生成参数（对所有供应商生效）。 */
+    val temperature: Float = 0.7f,
+    val maxTokens: Int = 2048,
+    val customPrompt: String = "",
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
@@ -55,14 +63,51 @@ data class MiaoUiState(
     val balanceLoading: Boolean = false,
     val balanceError: String = "",
     val lastTurnCost: TurnCost? = null,
-    /** 每次保存 AI 配置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
+    /** 每次保存 AI 设置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
     val configVersion: Int = 0,
     val toast: ToastMsg? = null,
 ) {
+    /** 当前生效的供应商：active 指向的可用项，否则第一条已启用的可用项。 */
+    val activeProvider: AiProvider?
+        get() = providers.firstOrNull { it.id == activeProviderId && it.isConfigured }
+            ?: providers.firstOrNull { it.isConfigured }
+
+    /** 当前会话/顶栏/引擎统一读取的云端配置（由 activeProvider + 全局参数派生）。 */
+    val config: AiConfig
+        get() {
+            val p = activeProvider
+            return AiConfig(
+                provider = p?.protocol ?: CloudProvider.OPENAI,
+                baseUrl = p?.baseUrl.orEmpty(),
+                apiKey = p?.apiKey.orEmpty(),
+                model = p?.model.orEmpty(),
+                temperature = temperature,
+                maxTokens = maxTokens,
+                customPrompt = customPrompt,
+                fullUrl = p?.fullUrl ?: false,
+                responseApi = p?.responseApi ?: false,
+                cacheKey = p?.cacheKey ?: false,
+                fallbackKeys = if (p?.multiKey == true) parseKeyLines(p.multiKeys) else emptyList(),
+                customHeaders = parseHeaderLines(p?.customHeaders.orEmpty()),
+                proxy = p?.proxy.orEmpty(),
+            )
+        }
+
     /** 当前会话的消息（派生属性，保持现有页面与路由兼容）。 */
     val messages: List<ChatMessage>
         get() = conversations.firstOrNull { it.id == currentConversationId }?.messages ?: emptyList()
 }
+
+/** 多 Key 文本（每行/逗号分隔）解析为去重列表。 */
+private fun parseKeyLines(text: String): List<String> =
+    text.split('\n', ',', '，', ';').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+/** 自定义请求头文本（每行 "Name: Value"）解析为 Map。 */
+private fun parseHeaderLines(text: String): Map<String, String> =
+    text.lines().mapNotNull { line ->
+        val idx = line.indexOf(':')
+        if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+    }.filter { it.first.isNotBlank() }.toMap()
 
 class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -97,7 +142,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 todos = stored.todos,
                 conversations = stored.conversations,
                 currentConversationId = stored.currentConversationId,
-                config = stored.config,
+                providers = stored.providers,
+                activeProviderId = stored.activeProviderId,
+                temperature = stored.temperature,
+                maxTokens = stored.maxTokens,
+                customPrompt = stored.customPrompt,
                 themeId = stored.themeId,
                 memoryEnabled = stored.memoryEnabled,
                 showReasoning = stored.showReasoning,
@@ -115,7 +164,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.userMemory
             }
             _ui.value = base.copy(userMemory = memory)
-            if (stored.config.isConfigured) refreshBalance()
+            // 迁移后的供应商配置落盘，后续启动直接读取新格式
+            if (stored.providers.isNotEmpty()) {
+                store.saveProviders(stored.providers, stored.activeProviderId)
+            }
+            if (base.config.isConfigured) refreshBalance()
         }
     }
 
@@ -316,8 +369,155 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("已清理完成项")
     }
 
-    // ---------------- 云端配置 / 余额 ----------------
+    // ---------------- AI 设置：多供应商 / 模型 / 参数 / 余额 ----------------
 
+    private fun sanitizeProvider(input: AiProvider): AiProvider {
+        val models = input.models.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val model = input.model.trim().let { selected ->
+            when {
+                selected.isNotBlank() -> selected
+                models.isNotEmpty() -> models.first()
+                else -> ""
+            }
+        }
+        val mergedModels = if (model.isNotBlank() && model !in models) listOf(model) + models else models
+        return input.copy(
+            name = input.name.trim().ifBlank { input.protocol.label },
+            protocol = input.protocol,
+            baseUrl = input.baseUrl.trim().trimEnd('/'),
+            apiKey = input.apiKey.trim(),
+            model = model,
+            models = mergedModels,
+            multiKeys = input.multiKeys.trim(),
+            customHeaders = input.customHeaders.trim(),
+            proxy = input.proxy.trim(),
+            panelScript = input.panelScript.trim(),
+            scriptParams = input.scriptParams.trim(),
+        )
+    }
+
+    /**
+     * 新增或更新供应商。activate=true（或当前没有可用供应商）且该供应商配置完整时，
+     * 自动设为当前生效供应商。
+     */
+    fun saveProvider(provider: AiProvider, activate: Boolean = false): Long {
+        val clean = sanitizeProvider(provider)
+        val st = _ui.value
+        val id = if (clean.id == 0L) nextId() else clean.id
+        val saved = clean.copy(id = id, updatedAt = System.currentTimeMillis())
+        val list = if (st.providers.any { it.id == id }) {
+            st.providers.map { if (it.id == id) saved else it }
+        } else {
+            st.providers + saved
+        }
+        var active = st.activeProviderId
+        val currentActive = list.firstOrNull { it.id == active }
+        if (saved.isConfigured && (activate || active == 0L || currentActive == null || !currentActive.isConfigured)) {
+            active = saved.id
+        }
+        if (list.none { it.id == active && it.isConfigured }) {
+            active = list.firstOrNull { it.isConfigured }?.id ?: 0L
+        }
+        _ui.update {
+            it.copy(
+                providers = list,
+                activeProviderId = active,
+                configVersion = it.configVersion + 1,
+                lastTurnCost = null,
+                models = emptyList(),
+                modelsError = "",
+            )
+        }
+        viewModelScope.launch { store.saveProviders(list, active) }
+        toast(if (provider.id == 0L) "供应商已添加" else "供应商已保存")
+        refreshBalance()
+        return id
+    }
+
+    /** 删除供应商；若删的是当前项则自动回退到第一条可用项。 */
+    fun deleteProvider(id: Long) {
+        val st = _ui.value
+        val list = st.providers.filterNot { it.id == id }
+        val active = when {
+            list.any { it.id == st.activeProviderId && it.isConfigured } -> st.activeProviderId
+            list.any { it.isConfigured } -> list.first { it.isConfigured }.id
+            else -> list.firstOrNull()?.id ?: 0L
+        }
+        _ui.update {
+            it.copy(
+                providers = list,
+                activeProviderId = active,
+                configVersion = it.configVersion + 1,
+                lastTurnCost = null,
+            )
+        }
+        viewModelScope.launch { store.saveProviders(list, active) }
+        toast("供应商已删除")
+        refreshBalance()
+    }
+
+    /** 在供应商模型中点选当前使用模型：同时把该供应商设为当前生效。 */
+    fun selectProviderModel(providerId: Long, model: String) {
+        val st = _ui.value
+        val target = st.providers.firstOrNull { it.id == providerId } ?: return
+        val updated = target.copy(
+            model = model,
+            models = if (model.isNotBlank() && model !in target.models) listOf(model) + target.models else target.models,
+            updatedAt = System.currentTimeMillis(),
+        )
+        val list = st.providers.map { if (it.id == providerId) updated else it }
+        val active = if (updated.isConfigured) providerId else st.activeProviderId
+        _ui.update {
+            it.copy(
+                providers = list,
+                activeProviderId = active,
+                configVersion = it.configVersion + 1,
+                lastTurnCost = null,
+            )
+        }
+        viewModelScope.launch { store.saveProviders(list, active) }
+        toast("当前模型：$model")
+        refreshBalance()
+    }
+
+    /** 把某个配置完整的供应商设为当前生效。 */
+    fun setActiveProvider(id: Long) {
+        val st = _ui.value
+        val target = st.providers.firstOrNull { it.id == id } ?: return
+        if (!target.isConfigured) {
+            toast("请先补全地址、API Key 与模型")
+            return
+        }
+        _ui.update {
+            it.copy(
+                activeProviderId = id,
+                configVersion = it.configVersion + 1,
+                lastTurnCost = null,
+            )
+        }
+        viewModelScope.launch { store.saveProviders(st.providers, id) }
+        toast("已切换到 ${target.name} · ${target.model}")
+        refreshBalance()
+    }
+
+    /** 保存全局生成参数（温度 / 最大输出 tokens / 自定义指令）。 */
+    fun setAiParams(temperature: Float, maxTokens: Int, customPrompt: String) {
+        val temp = temperature.coerceIn(0f, 2f)
+        val tokens = maxTokens.coerceIn(1, 200_000)
+        val prompt = customPrompt.trim()
+        _ui.update {
+            it.copy(
+                temperature = temp,
+                maxTokens = tokens,
+                customPrompt = prompt,
+                configVersion = it.configVersion + 1,
+            )
+        }
+        viewModelScope.launch { store.saveAiParams(temp, tokens, prompt) }
+        toast("生成参数已保存")
+    }
+
+    /** 兼容旧入口：把单个配置写回当前供应商与全局参数（v0.1.4 及之前使用）。 */
     fun saveConfig(config: AiConfig) {
         val clean = config.copy(
             baseUrl = config.baseUrl.trim().trimEnd('/'),
@@ -327,16 +527,53 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             maxTokens = config.maxTokens.coerceIn(1, 200_000),
             customPrompt = config.customPrompt.trim(),
         )
+        val st = _ui.value
+        val active = st.activeProvider
+        val now = System.currentTimeMillis()
+        val list = if (active != null) {
+            st.providers.map { p ->
+                if (p.id == active.id) {
+                    p.copy(
+                        protocol = clean.provider,
+                        baseUrl = clean.baseUrl,
+                        apiKey = clean.apiKey,
+                        model = clean.model,
+                        models = (p.models + clean.model).map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+                        updatedAt = now,
+                    )
+                } else p
+            }
+        } else {
+            st.providers + AiProvider(
+                id = nextId(),
+                name = "默认供应商",
+                protocol = clean.provider,
+                baseUrl = clean.baseUrl,
+                apiKey = clean.apiKey,
+                model = clean.model,
+                models = listOf(clean.model).filter { it.isNotBlank() },
+                enabled = true,
+                updatedAt = now,
+            )
+        }
+        val activeId = if (active != null) active.id else list.last().id
         _ui.update {
             it.copy(
-                config = clean,
+                providers = list,
+                activeProviderId = activeId,
+                temperature = clean.temperature,
+                maxTokens = clean.maxTokens,
+                customPrompt = clean.customPrompt,
                 engineMode = EngineMode.CLOUD,
                 configVersion = it.configVersion + 1,
                 lastTurnCost = null,
             )
         }
-        viewModelScope.launch { store.saveConfig(clean) }
-        toast("AI 参数已保存")
+        viewModelScope.launch {
+            store.saveProviders(list, activeId)
+            store.saveAiParams(clean.temperature, clean.maxTokens, clean.customPrompt)
+        }
+        toast("AI 设置已保存")
         refreshBalance()
     }
 
@@ -369,6 +606,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(lastTurnCost = null) }
     }
 
+    /** 旧入口：拉取模型到全局状态（新 AI 设置页使用 CloudChatService 本地状态）。 */
     fun fetchModels(config: AiConfig) {
         if (_ui.value.modelsLoading) return
         if (config.baseUrl.isBlank() || config.apiKey.isBlank()) {
@@ -394,9 +632,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun applyModel(model: String) {
-        val updated = _ui.value.config.copy(model = model)
-        _ui.update { it.copy(config = updated) }
-        viewModelScope.launch { store.saveConfig(updated) }
+        val st = _ui.value
+        val active = st.activeProvider
+        if (active != null) {
+            selectProviderModel(active.id, model)
+        } else {
+            _ui.update { it.copy(configVersion = it.configVersion + 1) }
+        }
     }
 
     /** 切换服务商时清空上一次拉取的模型列表，避免误点旧清单。 */

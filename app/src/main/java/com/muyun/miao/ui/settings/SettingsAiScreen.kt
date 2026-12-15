@@ -1,376 +1,293 @@
+// SPDX-License-Identifier: GPL-3.0
+// Source: Aiqyll / AiCode V2.22 (https://github.com/jieapi/aicode, GPL-3.0)
+//    参考 feature/settings/presentation/component/ProvidersAndLogSection.kt 的供应商列表卡片
+//    （左侧品牌容器 + 名称 + 协议/模型数胶囊 + 右侧启用状态与箭头）
+// Modified by MuyunMiaoAI 2026-12-15: 适配本项目主题/单模块状态管理，独立重写。
 package com.muyun.miao.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
-import com.muyun.miao.core.ai.CloudProvider
-import com.muyun.miao.core.model.EngineMode
+import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.ui.GlassCard
+import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
-import com.muyun.miao.core.ui.MiaoInput
-import com.muyun.miao.core.ui.PillChip
-import com.muyun.miao.core.ui.PrimaryButton
+import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.pressable
 
+/**
+ * AI 设置（原「AI 引擎与参数」）：供应商列表 + 生成参数入口。
+ * 列表卡片参考 Aiqyll 供应商管理页：品牌容器、名称、协议/模型数胶囊、启用状态与箭头。
+ */
 @Composable
 fun SettingsAiScreen(
     state: MiaoUiState,
     vm: MiaoViewModel,
     onBack: () -> Unit,
+    onAddProvider: () -> Unit,
+    onEditProvider: (Long) -> Unit,
+    onOpenGeneration: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    var form by remember { mutableStateOf(state.config) }
-    var showKey by remember { mutableStateOf(false) }
-    var tempText by remember { mutableStateOf(state.config.temperature.toString()) }
-    var maxTokText by remember { mutableStateOf(state.config.maxTokens.toString()) }
+    val active = state.activeProvider
 
-    fun syncParamTexts(cfg: com.muyun.miao.core.model.AiConfig) {
-        tempText = cfg.temperature.toString()
-        maxTokText = cfg.maxTokens.toString()
-    }
-
-    SettingsPage(
-        title = "AI 引擎与参数",
-        subtitle = "服务商、密钥、模型与生成参数（保存在本机，仅用于请求所选服务商）",
-        onBack = onBack,
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
     ) {
-        // ---------------- 引擎模式 ----------------
-        SettingsGroupLabel("引擎模式")
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(16.dp),
+        // 顶栏：返回 + 标题 + 添加供应商
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EngineMode.entries.forEach { mode ->
-                    val active = state.engineMode == mode
-                    val shape = RoundedCornerShape(16.dp)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .pressable(onClick = { vm.setEngineMode(mode) }, shape = shape, scaleDown = 0.96f)
-                            .background(
-                                if (active) palette.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                shape,
-                            )
-                            .border(
-                                1.dp,
-                                if (active) palette.primary.copy(alpha = 0.35f) else palette.hairline,
-                                shape,
-                            )
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (mode == EngineMode.LOCAL) "${mode.label} · 预留" else mode.label,
-                            color = if (active) palette.primary else palette.textSub,
-                            fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
+            GlassIconButton(
+                icon = Icons.Rounded.KeyboardArrowLeft,
+                contentDescription = "返回",
+                onClick = onBack,
+            )
+            Spacer(Modifier.width(10.dp))
             Text(
-                text = "当前支持云端流式对话（OpenAI 兼容 / Anthropic / Gemini）；本地 MNN 引擎已预留接口。",
+                text = "AI 设置",
+                color = palette.text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+            )
+            GlassIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = "添加供应商",
+                onClick = onAddProvider,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (active != null) {
+                    "当前使用：${active.name} · ${active.model}"
+                } else {
+                    "尚未配置可用的供应商：点右上角 ＋ 添加并填入 API Key"
+                },
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // ---------------- 云端 API 配置 ----------------
-        SettingsGroupLabel("云端 API 配置")
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            elevation = 6.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Text(text = "服务协议", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CloudProvider.entries.forEach { provider ->
-                    PillChip(
-                        text = provider.label,
-                        selected = form.provider == provider,
-                        onClick = {
-                            if (form.provider != provider) {
-                                form = form.copy(
-                                    provider = provider,
-                                    baseUrl = provider.defaultBaseUrl,
-                                    model = provider.defaultModel,
-                                )
-                                vm.resetModels()
-                            }
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = form.provider.hint,
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
 
-            Text(text = "API 地址", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            MiaoInput(
-                value = form.baseUrl,
-                onValueChange = { form = form.copy(baseUrl = it) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "https://api.example.com/v1",
-                minHeight = 48.dp,
-                keyboardType = KeyboardType.Uri,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Text(text = "API Key", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            MiaoInput(
-                value = form.apiKey,
-                onValueChange = { form = form.copy(apiKey = it) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "粘贴你的 API Key",
-                minHeight = 48.dp,
-                password = !showKey,
-                trailing = {
-                    Text(
-                        text = if (showKey) "隐藏" else "显示",
-                        color = palette.primary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .pressable(
-                                onClick = { showKey = !showKey },
-                                shape = RoundedCornerShape(8.dp),
-                            )
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                    )
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Text(text = "模型", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MiaoInput(
-                    value = form.model,
-                    onValueChange = { form = form.copy(model = it) },
-                    modifier = Modifier.weight(1f),
-                    placeholder = "模型名，如 deepseek-chat",
-                    minHeight = 48.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                val fetchShape = RoundedCornerShape(16.dp)
-                Box(
-                    modifier = Modifier
-                        .height(48.dp)
-                        .pressable(
-                            onClick = { vm.fetchModels(form) },
-                            shape = fetchShape,
-                            enabled = !state.modelsLoading,
-                            scaleDown = 0.94f,
-                        )
-                        .background(palette.primary.copy(alpha = 0.10f), fetchShape)
-                        .border(1.dp, palette.primary.copy(alpha = 0.25f), fetchShape)
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (state.modelsLoading) "拉取中…" else "拉取模型",
-                        color = palette.primary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-            if (state.modelsError.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = state.modelsError,
-                    color = palette.danger,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                )
-            }
-            if (state.models.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Row(
+            SettingsGroupLabel("AI 供应商")
+            if (state.providers.isEmpty()) {
+                GlassCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .pressable(onClick = onAddProvider, shape = RoundedCornerShape(22.dp), scaleDown = 0.98f),
+                    shape = RoundedCornerShape(22.dp),
+                    elevation = 4.dp,
+                    contentPadding = PaddingValues(20.dp),
                 ) {
-                    state.models.forEach { model ->
-                        PillChip(
-                            text = model,
-                            selected = form.model == model,
-                            onClick = { form = form.copy(model = model) },
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.primary.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "还没有供应商",
+                                color = palette.text,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "添加 DeepSeek / OpenAI / Anthropic / Gemini 等供应商，填入 API Key 后拉取模型即可使用",
+                                color = palette.textFaint,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    state.providers.forEach { provider ->
+                        ProviderCard(
+                            provider = provider,
+                            isActive = active?.id == provider.id,
+                            onClick = { onEditProvider(provider.id) },
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "共 ${state.models.size} 个模型，点选后记得保存配置",
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
+            }
+            Spacer(Modifier.height(18.dp))
+
+            SettingsGroupLabel("生成参数")
+            SettingsEntryCard(
+                icon = Icons.Rounded.Build,
+                title = "生成参数",
+                subtitle = "温度 ${state.temperature} · 最大 ${state.maxTokens} tokens" +
+                    if (state.customPrompt.isNotBlank()) " · 已填写自定义指令" else " · 未填写自定义指令",
+                onClick = onOpenGeneration,
+            )
+        }
+    }
+}
+
+/** 供应商行：品牌容器 + 名称 + [协议] [N 个模型] + 已启用/已停用 + 箭头。 */
+@Composable
+private fun ProviderCard(
+    provider: AiProvider,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(22.dp)
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.98f),
+        shape = shape,
+        elevation = 4.dp,
+        color = if (isActive) palette.primary.copy(alpha = 0.04f) else palette.glass,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // 品牌图标容器（按协议显示：Spark / 渐变首字母）
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.primary.copy(alpha = 0.09f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Spark,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(20.dp),
                 )
             }
-            Spacer(Modifier.height(16.dp))
-
-            // ---------------- 生成参数 ----------------
-            Text(text = "温度 temperature（0 ~ 2）", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf("0.2" to "稳定", "0.7" to "均衡", "1.0" to "发散", "1.5" to "创意").forEach { (value, label) ->
-                    PillChip(
-                        text = "$value · $label",
-                        selected = tempText == value,
-                        onClick = { tempText = value },
-                    )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = provider.name.ifBlank { "未命名供应商" },
+                    color = palette.text,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(5.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProviderTag(text = provider.protocol.label)
+                    ProviderTag(text = "${provider.models.size} 个模型")
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            MiaoInput(
-                value = tempText,
-                onValueChange = { tempText = it.filter { ch -> ch.isDigit() || ch == '.' }.take(4) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "0.7",
-                minHeight = 48.dp,
-                keyboardType = KeyboardType.Decimal,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "越低越稳定严谨，越高越发散有创意；默认 0.7。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Text(text = "最大输出 tokens", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            MiaoInput(
-                value = maxTokText,
-                onValueChange = { maxTokText = it.filter { ch -> ch.isDigit() }.take(6) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "2048",
-                minHeight = 48.dp,
-                keyboardType = KeyboardType.Number,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "单次回复长度上限；Anthropic 必填，默认 2048。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            Text(text = "自定义指令（可选）", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            MiaoInput(
-                value = form.customPrompt,
-                onValueChange = { form = form.copy(customPrompt = it) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "例如：回答先给结论，尽量控制在 200 字内…",
-                singleLine = false,
-                minHeight = 88.dp,
-                shape = RoundedCornerShape(18.dp),
-                textStyle = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "会追加在内置人设之后，与用户记忆一起作为系统提示。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            PrimaryButton(
-                text = "保存 AI 参数",
-                icon = Icons.Rounded.Check,
-                onClick = {
-                    if (form.baseUrl.isBlank() || form.apiKey.isBlank() || form.model.isBlank()) {
-                        vm.notify("请完整填写地址、API Key 与模型")
-                    } else {
-                        val temperature = tempText.toFloatOrNull()?.coerceIn(0f, 2f) ?: 0.7f
-                        val maxTokens = maxTokText.toIntOrNull()?.coerceIn(1, 200_000) ?: 2048
-                        val clean = form.copy(temperature = temperature, maxTokens = maxTokens)
-                        syncParamTexts(clean)
-                        vm.saveConfig(clean)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.width(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(if (state.config.isConfigured) palette.success else palette.warning),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (state.config.isConfigured) {
-                        "当前生效：${state.config.provider.label} · ${state.config.model} · 温度 ${state.config.temperature} · 最大 ${state.config.maxTokens} tokens"
-                    } else {
-                        "尚未保存可用配置"
-                    },
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                ProviderStatusBadge(enabled = provider.enabled)
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.textFaint,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ProviderTag(text: String) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.text.copy(alpha = 0.06f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            color = palette.textSub,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ProviderStatusBadge(enabled: Boolean) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    val fg = if (enabled) palette.success else palette.textFaint
+    val bg = if (enabled) palette.success.copy(alpha = 0.12f) else palette.text.copy(alpha = 0.06f)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(bg)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = if (enabled) "已启用" else "已停用",
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }

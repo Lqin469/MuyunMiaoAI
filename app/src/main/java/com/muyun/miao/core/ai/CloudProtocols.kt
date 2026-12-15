@@ -51,6 +51,23 @@ internal object Codecs {
         runCatching { JSONObject(payload) }.getOrNull()
 }
 
+/** 应用供应商自定义请求头：完全覆盖同名默认头，支持 {{API_KEY}} / {{SESSION_ID}} 占位符。 */
+internal fun Request.Builder.withCustomHeaders(config: AiConfig): Request.Builder {
+    if (config.customHeaders.isNotEmpty()) {
+        config.customHeaders.forEach { (rawKey, rawValue) ->
+            val key = rawKey.trim()
+            if (key.isNotEmpty()) {
+                val value = rawValue
+                    .replace("{{API_KEY}}", config.apiKey.trim())
+                    .replace("{{SESSION_ID}}", "muyun-miao")
+                removeHeader(key)
+                header(key, value)
+            }
+        }
+    }
+    return this
+}
+
 /** 上下文裁剪：按估算 token（约 1.6 字符/token）保留最近消息，避免超限。 */
 internal fun trimTurns(turns: List<ChatTurn>, budgetChars: Int): List<ChatTurn> {
     if (budgetChars <= 0) return turns
@@ -72,6 +89,39 @@ private object OpenAiCodec : ProtocolCodec {
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
         val base = config.baseUrl.trim().trimEnd('/')
+        // Response API（新版，/responses）：input 为消息数组，system 走 instructions
+        if (config.responseApi) {
+            val url = if (config.fullUrl) base else "$base/responses"
+            val input = JSONArray()
+            trimTurns(turns, 0).forEach { turn ->
+                val isAssistant = turn.role == "assistant"
+                val content = JSONArray().put(
+                    JSONObject()
+                        .put("type", if (isAssistant) "output_text" else "input_text")
+                        .put("text", turn.content),
+                )
+                input.put(
+                    JSONObject()
+                        .put("role", if (isAssistant) "assistant" else "user")
+                        .put("content", content),
+                )
+            }
+            val body = JSONObject()
+                .put("model", config.model.trim())
+                .put("stream", true)
+                .put("input", input)
+            if (system.isNotBlank()) body.put("instructions", system)
+            if (config.temperature >= 0f) body.put("temperature", config.temperature)
+            if (config.maxTokens > 0) body.put("max_output_tokens", config.maxTokens)
+            if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
+            return Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer ${config.apiKey.trim()}")
+                .header("Accept", "text/event-stream")
+                .post(Codecs.jsonBody(body))
+                .withCustomHeaders(config)
+                .build()
+        }
         val messages = JSONArray()
         if (system.isNotBlank()) {
             messages.put(JSONObject().put("role", "system").put("content", system))
@@ -86,11 +136,14 @@ private object OpenAiCodec : ProtocolCodec {
             .put("messages", messages)
         if (config.temperature >= 0f) body.put("temperature", config.temperature)
         if (config.maxTokens > 0) body.put("max_tokens", config.maxTokens)
+        if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
+        val url = if (config.fullUrl) base else "$base/chat/completions"
         return Request.Builder()
-            .url("$base/chat/completions")
+            .url(url)
             .header("Authorization", "Bearer ${config.apiKey.trim()}")
             .header("Accept", "text/event-stream")
             .post(Codecs.jsonBody(body))
+            .withCustomHeaders(config)
             .build()
     }
 
@@ -103,6 +156,43 @@ private object OpenAiCodec : ProtocolCodec {
 
     override fun decodeFrame(payload: String): List<ChatChunk> {
         val root = Codecs.parseObject(payload) ?: return emptyList()
+        val eventType = root.optString("type")
+        if (eventType.startsWith("response.")) {
+            val out = mutableListOf<ChatChunk>()
+            when (eventType) {
+                "response.output_text.delta" -> {
+                    (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }
+                        ?.let { out.add(ChatChunk.Delta(it)) }
+                }
+                "response.reasoning_summary_text.delta",
+                "response.reasoning_text.delta",
+                -> {
+                    (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }
+                        ?.let { out.add(ChatChunk.Reasoning(it)) }
+                }
+                "response.completed" -> {
+                    val response = root.optJSONObject("response")
+                    response?.optJSONObject("usage")?.let { usage ->
+                        val input = usage.optInt("input_tokens", 0)
+                        val output = usage.optInt("output_tokens", 0)
+                        if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+                    }
+                    out.add(ChatChunk.Done("stop"))
+                }
+                "response.failed" -> {
+                    val msg = root.optJSONObject("response")
+                        ?.optJSONObject("error")?.optString("message")
+                        ?.takeIf { it.isNotBlank() } ?: "Responses API 返回错误"
+                    out.add(ChatChunk.Failure(msg))
+                }
+                "error" -> {
+                    val msg = root.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                        ?: "Responses API 错误"
+                    out.add(ChatChunk.Failure(msg))
+                }
+            }
+            return out
+        }
         root.optJSONObject("error")?.let { err ->
             val msg = err.opt("message") as? String ?: "服务商返回错误"
             return listOf(ChatChunk.Failure(msg))
@@ -147,7 +237,11 @@ private object AnthropicCodec : ProtocolCodec {
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
         val base = config.baseUrl.trim().trimEnd('/')
-        val url = if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages"
+        val url = when {
+            config.fullUrl -> base
+            base.endsWith("/v1") -> "$base/messages"
+            else -> "$base/v1/messages"
+        }
 
         // Anthropic 要求 user/assistant 交替出现：把相邻同角色合并
         data class Merged(val role: String, val text: StringBuilder)
@@ -179,6 +273,7 @@ private object AnthropicCodec : ProtocolCodec {
             .header("anthropic-version", VERSION)
             .header("Accept", "text/event-stream")
             .post(Codecs.jsonBody(body))
+            .withCustomHeaders(config)
             .build()
     }
 
@@ -248,7 +343,7 @@ private object GeminiCodec : ProtocolCodec {
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
         val base = config.baseUrl.trim().trimEnd('/')
         val model = config.model.trim().removePrefix("models/")
-        val url = "$base/models/$model:streamGenerateContent?alt=sse"
+        val url = if (config.fullUrl) base else "$base/models/$model:streamGenerateContent?alt=sse"
         val contents = JSONArray()
         trimTurns(turns, 0).forEach { turn ->
             val role = if (turn.role == "assistant") "model" else "user"
@@ -274,6 +369,7 @@ private object GeminiCodec : ProtocolCodec {
             .header("x-goog-api-key", config.apiKey.trim())
             .header("Accept", "text/event-stream")
             .post(Codecs.jsonBody(body))
+            .withCustomHeaders(config)
             .build()
     }
 

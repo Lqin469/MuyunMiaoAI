@@ -42,10 +42,11 @@ fun SettingsScreen(
     val themeName = MiaoPalettes.byId(state.themeId).name
     val memoryStatus = if (state.memoryEnabled) "已开启" else "已关闭"
     val reasoningStatus = if (state.showReasoning) "显示思考过程" else "隐藏思考过程"
+    val activeProvider = state.activeProvider
     val aiSummary = if (state.config.isConfigured) {
-        "${state.config.provider.label} · ${state.config.model}"
+        "${activeProvider?.name ?: state.config.provider.label} · ${state.config.model} · 温度 ${state.temperature}"
     } else {
-        "未配置 · 填写地址、Key 与模型参数"
+        "管理 AI 供应商、配置 API Key、拉取模型与生成参数"
     }
 
     Column(
@@ -84,7 +85,7 @@ fun SettingsScreen(
         SettingsGroupLabel("AI")
         SettingsEntryCard(
             icon = Icons.Rounded.Build,
-            title = "AI 引擎与参数",
+            title = "AI 设置",
             subtitle = aiSummary,
             onClick = { onOpen(Screen.SettingsAi) },
         )

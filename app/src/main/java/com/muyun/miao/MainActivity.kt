@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -51,11 +52,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.List
@@ -75,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -116,6 +120,8 @@ import com.muyun.miao.ui.settings.SettingsAiScreen
 import com.muyun.miao.ui.settings.SettingsAppearanceScreen
 import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
+import com.muyun.miao.ui.settings.SettingsGenerationScreen
+import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
 import kotlinx.coroutines.delay
@@ -170,6 +176,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Notes, Screen.Todos, Screen.Settings -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
+    Screen.SettingsGeneration, is Screen.SettingsProvider -> 3
     is Screen.Editor -> 2
 }
 
@@ -184,6 +191,8 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
+    Screen.SettingsGeneration -> "settings_ai"
+    is Screen.SettingsProvider -> "settings_ai"
     Screen.SettingsUsage -> "settings_usage"
     Screen.SettingsData -> "settings_data"
     Screen.SettingsAbout -> "settings_about"
@@ -276,6 +285,13 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     isAi = current is Screen.Chat,
                     onMenu = { drawerOpen = true },
                     onSelectMode = { selectTop(it) },
+                    onPlus = {
+                        if (current is Screen.Home) {
+                            push(Screen.Editor(null))
+                        } else {
+                            vm.newConversation()
+                        }
+                    },
                     onAiConfig = { push(Screen.SettingsAi) },
                 )
             }
@@ -327,8 +343,13 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onOpenEditor = { id -> push(Screen.Editor(id)) },
                             onOpenNotes = { push(Screen.Notes) },
                             onOpenTodos = { push(Screen.Todos) },
+                            onOpenChat = { selectTop(Screen.Chat) },
                         )
-                        Screen.Chat -> ChatScreen(state = state, vm = vm)
+                        Screen.Chat -> ChatScreen(
+                            state = state,
+                            vm = vm,
+                            onOpenSettings = { push(Screen.SettingsAi) },
+                        )
                         Screen.Notes -> NotesScreen(
                             state = state,
                             vm = vm,
@@ -345,7 +366,21 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         )
                         Screen.SettingsAppearance -> SettingsAppearanceScreen(state, vm, onBack = { back() })
                         Screen.SettingsConversation -> SettingsConversationScreen(state, vm, onBack = { back() })
-                        Screen.SettingsAi -> SettingsAiScreen(state, vm, onBack = { back() })
+                        Screen.SettingsAi -> SettingsAiScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onAddProvider = { push(Screen.SettingsProvider(null)) },
+                            onEditProvider = { id -> push(Screen.SettingsProvider(id)) },
+                            onOpenGeneration = { push(Screen.SettingsGeneration) },
+                        )
+                        Screen.SettingsGeneration -> SettingsGenerationScreen(state, vm, onBack = { back() })
+                        is Screen.SettingsProvider -> SettingsProviderEditScreen(
+                            state = state,
+                            vm = vm,
+                            providerId = screen.providerId,
+                            onBack = { back() },
+                        )
                         Screen.SettingsUsage -> SettingsUsageScreen(state, vm, onBack = { back() })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
@@ -413,6 +448,10 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         selectTop(Screen.Chat)
                     },
                     onDeleteConversation = { id -> vm.deleteConversation(id) },
+                    onClearAll = {
+                        drawerOpen = false
+                        vm.clearAllConversations()
+                    },
                 )
             }
         }
@@ -435,6 +474,7 @@ private fun AppTopBar(
     isAi: Boolean,
     onMenu: () -> Unit,
     onSelectMode: (Screen) -> Unit,
+    onPlus: () -> Unit,
     onAiConfig: () -> Unit,
 ) {
     Row(
@@ -458,7 +498,15 @@ private fun AppTopBar(
             onSelect = onSelectMode,
         )
         Spacer(Modifier.weight(1f))
-        // 右侧：AI 配置 / 当前模型（3 秒）→ 余额
+        // 右侧：新建（常规=新建知识 / AI=新对话）
+        GlassIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = if (isAi) "新对话" else "新建知识",
+            onClick = onPlus,
+            size = 44.dp,
+        )
+        Spacer(Modifier.width(8.dp))
+        // 右侧：AI 设置入口 / 当前模型（3 秒）→ 余额
         AiStatusPill(state = state, onClick = onAiConfig)
     }
 }
@@ -631,11 +679,13 @@ private fun DrawerPanel(
     onOpenMemory: () -> Unit,
     onSwitchConversation: (Long) -> Unit,
     onDeleteConversation: (Long) -> Unit,
+    onClearAll: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("全部") }
+    var moreOpen by remember { mutableStateOf(false) }
     val filters = listOf("全部", "今天", "近7天", "更早")
     val now = remember { System.currentTimeMillis() }
 
@@ -713,6 +763,22 @@ private fun DrawerPanel(
                             fontSize = 11.sp,
                         )
                     }
+                }
+                // 层叠键：展开/收起底部「更多功能」
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .pressable(onClick = { moreOpen = !moreOpen }, shape = CircleShape, scaleDown = 0.9f)
+                        .background(Color.White.copy(alpha = 0.82f), CircleShape)
+                        .border(1.dp, palette.hairline, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Layers,
+                        contentDescription = "更多功能",
+                        tint = if (moreOpen) palette.primary else palette.text,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
                 Spacer(Modifier.width(8.dp))
                 // 新对话主色胶囊
@@ -923,7 +989,7 @@ private fun DrawerPanel(
             Spacer(Modifier.height(8.dp))
         }
 
-        // —— 底部固定：设置入口（已移除云端 API 行与重复的「更多功能」）——
+        // —— 底部固定卡：更多功能 / 云端 API / 设置（恢复被移除的功能）——
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -937,17 +1003,145 @@ private fun DrawerPanel(
                 color = Color.White.copy(alpha = 0.95f),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
+                // 更多功能（折叠）
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(
+                            onClick = { moreOpen = !moreOpen },
+                            shape = RoundedCornerShape(16.dp),
+                            scaleDown = 0.98f,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Grid,
+                        contentDescription = null,
+                        tint = palette.text,
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "更多功能",
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val rot by animateFloatAsState(
+                        targetValue = if (moreOpen) 180f else 0f,
+                        animationSpec = tween(MiaoMotion.QUICK_MS),
+                        label = "moreChevron",
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (moreOpen) "收起更多功能" else "展开更多功能",
+                        tint = palette.textSub,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .rotate(rot),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = moreOpen,
+                    enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                    ),
+                    exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(
+                        animationSpec = tween(MiaoMotion.QUICK_MS),
+                    ),
+                ) {
+                    Column {
+                        MenuDivider()
+                        MenuRow(icon = Icons.Rounded.Home, title = "常规首页，今日概览") {
+                            onNavigate(Screen.Home)
+                        }
+                        MenuRow(icon = Icons.Rounded.List, title = "知识库，${state.notes.size} 条") {
+                            onNavigate(Screen.Notes)
+                        }
+                        MenuRow(icon = Icons.Rounded.CheckCircle, title = "待办清单，${state.todos.count { !it.done }} 项未完成") {
+                            onNavigate(Screen.Todos)
+                        }
+                        MenuRow(icon = Icons.Rounded.Delete, title = "清空全部会话历史", tint = palette.danger, showChevron = false) {
+                            onClearAll()
+                        }
+                    }
+                }
+                MenuDivider()
+                // 云端 API 状态
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = onOpenSettings, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary.copy(alpha = 0.10f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (state.config.isConfigured) palette.success else palette.warning),
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "云端 API",
+                            color = palette.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = if (state.config.isConfigured) {
+                                "${state.config.provider.label} · ${state.config.model}"
+                            } else {
+                                "未配置 · 点此填写 Key 与模型"
+                            },
+                            color = palette.textFaint,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = palette.textFaint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                MenuDivider()
                 MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.4 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.5 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             )
         }
     }
+}
+
+@Composable
+private fun MenuDivider() {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .height(1.dp)
+            .background(palette.hairline),
+    )
 }
 
 @Composable
