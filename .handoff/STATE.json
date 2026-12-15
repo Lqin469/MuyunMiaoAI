@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "project": "MuyunMiaoAI-New",
+  "updated_at": "2026-12-15T16:33:34+08:00",
+  "updated_by": "muyun-handoff/bash init",
+  "git": {
+    "branch": "",
+    "commit": "",
+    "dirty": false,
+    "remote": ""
+  },
+  "phase": "❓ 当前阶段（如：需求梳理 / 骨架搭建 / 功能开发 / 联调 / 上线前）",
+  "now": {
+    "task": "❓ 正在做的具体任务",
+    "started_at": "",
+    "files_touched": [],
+    "note": ""
+  },
+  "next": [
+    "❓ 下一步 1（最优先）",
+    "❓ 下一步 2",
+    "❓ 下一步 3"
+  ],
+  "blockers": [
+    {
+      "issue": "❓ 阻塞项，没有就删掉这条",
+      "since": "",
+      "owner": "user"
+    }
+  ],
+  "health": {
+    "install": "unknown",
+    "build": "unknown",
+    "test": "unknown",
+    "run": "unknown",
+    "last_checked": ""
+  },
+  "commands": {
+    "install": "",
+    "dev": "",
+    "build": "",
+    "test": ""
+  },
+  "open_questions": [
+    "❓ 需要用户拍板的问题，没有就清空"
+  ]
+}

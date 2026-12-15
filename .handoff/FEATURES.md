@@ -1,0 +1,47 @@
+# 功能台账
+
+> 状态：`todo` / `doing` / `done` / `broken` / `deferred`
+
+## 总览
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 全新工程骨架与构建配置 | build | done | `app/build.gradle.kts`、`gradle/libs.versions.toml` | 离线构建通过 |
+| 四套主题与切换 | core/ui, settings | done | `core/ui/Theme.kt`、`SettingsScreen.kt` | 实时切换并持久化 |
+| 玻璃组件与背景 | core/ui | done | `core/ui/Components.kt` | MiaoBackground / GlassCard / MiaoInput |
+| 自绘图标补充 | core/ui | done | `core/ui/MiaoIcons.kt` | Spark/Mic/Stop/ArrowUp/CircleOutline |
+| 页面转场与底部导航 | app | done | `MainActivity.kt` | AnimatedContent 双向转场 + 胶囊导航 + Toast |
+| 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
+| 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
+| 待办清单 + 进度环 + 筛选 | ui, data | done | `TodosScreen.kt`、`MiaoStore.kt` | — |
+| 云端流式对话（OpenAI/Anthropic/Gemini） | core/ai, ui | done | `CloudProtocols.kt`、`CloudChatService.kt`、`ChatScreen.kt` | 未用真实 Key 实测 |
+| 模型列表拉取 | core/ai, settings | done | `CloudChatService.fetchModels`、`SettingsScreen.kt` | 三家协议解析 |
+| dsh-Go 风格输入条与动效 | ui | done | `ChatScreen.kt` Composer / SendKey / ContextRing | 90/160/240/280ms |
+| 思考过程折叠 | ui | done | `ChatScreen.kt` ReasoningBlock | — |
+| 停止生成 / 新对话 / 用量环 | ui, vm | done | `ChatScreen.kt`、`MiaoViewModel.kt` | — |
+| 笔记记忆开关（最近 5 条摘要进系统提示） | vm | done | `MiaoViewModel.buildSystemPrompt` | — |
+| 本地引擎接口预留 | core/ai | done | `core/ai/LocalEngine.kt` | 未接入 MNN |
+| 语音输入 | chat | todo | — | 仅占位提示 |
+| 图片/文件附件与多模态 | chat | todo | — | 后续批次 |
+| RAG / 文档入库 / 文件索引 | — | todo | — | 后续批次 |
+| 局域网传输 / 设备自检 / 模型管理 | — | deferred | — | 旧工程功能，MVP 外 |
+| 本地 MNN 推理 | — | deferred | — | 用户选择先云端 + 预留接口 |
+| 对话草稿跨 Tab 保留 | chat | todo | — | 当前 remember 会随页面销毁 |
+
+## 完成度
+
+- 总计 21 项：done 15 / doing 0 / todo 3 / deferred 3 / broken 0
+
+## 坏掉的功能
+
+| 功能 | 症状 | 怀疑原因 | 开始时间 |
+|---|---|---|---|
+| — | 暂未发现（未实机） | — | — |
+
+## 主动推迟
+
+| 功能 | 原因 | 重启条件 |
+|---|---|---|
+| 本地 MNN 推理 | 用户拍板首期先云端 | 需要离线对话时独立接入 MNN 模块 |
+| RAG / 文档入库 / 文件索引 | MVP 范围外 | 第二轮功能扩展 |
+| 局域网 / 设备自检 / 模型管理 | MVP 范围外 | 用户要求对齐旧工程完整功能时 |

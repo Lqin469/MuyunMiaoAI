@@ -1,0 +1,43 @@
+# 编码约定
+
+## 语言与风格
+
+| 项 | 值 |
+|---|---|
+| 缩进 | 4 空格 |
+| 注释 | 关键行中文注释，解释「为什么」 |
+| 命名 | 文件 PascalCase；Composable PascalCase；函数 camelCase 动词开头；常量 UPPER_SNAKE_CASE |
+| 包名 | `com.muyun.miao`，子包 `core.model / core.data / core.ai / core.ui / ui` |
+| 主题取色 | 只能经 `MiaoColors.current`，不硬编码与主题冲突的色值（白字/白玻璃除外） |
+
+## 技术栈约束
+
+- 单模块 `:app`；Kotlin 2.1.20 + Compose BOM 2026.05.00 + Material3
+- 无 Hilt / Room / 注解处理器；状态用 ViewModel + StateFlow
+- 持久化只用 DataStore JSON（`MiaoStore`）
+- 网络只用 OkHttp 5.1.0（`CloudChatService`）
+- 图标只用 material-icons-core 或 `MiaoIcons.kt` 自绘
+- 依赖版本以 `gradle/libs.versions.toml` 为准，新增依赖须确认离线缓存可用
+
+## 融合约定
+
+- 不复制原沐云杪AI 任何代码（只参考 `docs/` 设计文档）
+- dsh-Go（AGPL-3.0）只参考数值/曲线，不复制 `.dart` 代码
+- Aiqyll（GPL-3.0）移植文件顶部保留 SPDX + Source + Modified 注释块，并登记 `FUSION/PROVENANCE.md`
+- 动效时长/曲线统一走 `MiaoMotion`，不散落魔法数字
+
+## 提交
+
+- 提交格式：`feat|fix|refactor|docs|chore(scope): 说明`
+- 提交前必跑 `:app:compileDebugKotlin --offline`；发版再跑 `:app:assembleDebug`
+- 禁止提交 `local.properties`、`build/`、真实 API Key
+
+## 禁止事项
+
+- [ ] 不要修改 `applicationId`（`com.muyun.miao`）与包名
+- [ ] 不要引入原沐云杪AI 源码或 dsh-Go 代码
+- [ ] 不要提交任何 API Key / 凭据
+- [ ] 不要在 `GlassCard` 之外打乱 shadow→clip→background→border 顺序
+- [ ] 不要用纯黑作为正文前景（最深 `#1E232E`）
+- [ ] 不要在离线环境新增未缓存依赖（先确认 Gradle 缓存）
+- [ ] 不要跳过构建直接把功能标 done

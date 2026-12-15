@@ -1,0 +1,153 @@
+package com.muyun.miao.core.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * 自绘矢量图标（全新实现）：
+ * 只补 material-icons-core 没有的 5 个图标（星芒 / 麦克风 / 停止 / 上箭头 / 空心圆），
+ * 避免引入体积较大的 extended 图标库。
+ */
+object MiaoIcons {
+
+    /** 四角星芒（AI 标志）。 */
+    val Spark: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoSpark",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(11f, 2f)
+                lineTo(13.3f, 8.7f)
+                lineTo(20f, 11f)
+                lineTo(13.3f, 13.3f)
+                lineTo(11f, 20f)
+                lineTo(8.7f, 13.3f)
+                lineTo(2f, 11f)
+                lineTo(8.7f, 8.7f)
+                close()
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(19f, 2.5f)
+                lineTo(19.9f, 5.1f)
+                lineTo(22.5f, 6f)
+                lineTo(19.9f, 6.9f)
+                lineTo(19f, 9.5f)
+                lineTo(18.1f, 6.9f)
+                lineTo(15.5f, 6f)
+                lineTo(18.1f, 5.1f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 麦克风。 */
+    val Mic: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoMic",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 14f)
+                curveTo(13.66f, 14f, 15f, 12.66f, 15f, 11f)
+                verticalLineTo(5f)
+                curveTo(15f, 3.34f, 13.66f, 2f, 12f, 2f)
+                reflectiveCurveTo(9f, 3.34f, 9f, 5f)
+                verticalLineTo(11f)
+                curveTo(9f, 12.66f, 10.34f, 14f, 12f, 14f)
+                close()
+                moveTo(17f, 11f)
+                curveTo(17f, 13.76f, 14.76f, 16f, 12f, 16f)
+                reflectiveCurveTo(7f, 13.76f, 7f, 11f)
+                horizontalLineTo(5f)
+                curveTo(5f, 14.53f, 7.61f, 17.43f, 11f, 17.92f)
+                verticalLineTo(21f)
+                horizontalLineTo(13f)
+                verticalLineTo(17.92f)
+                curveTo(16.39f, 17.43f, 19f, 14.53f, 19f, 11f)
+                horizontalLineTo(17f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 停止（圆角方块）。 */
+    val Stop: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoStop",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(8f, 6f)
+                horizontalLineTo(16f)
+                curveTo(17.1f, 6f, 18f, 6.9f, 18f, 8f)
+                verticalLineTo(16f)
+                curveTo(18f, 17.1f, 17.1f, 18f, 16f, 18f)
+                horizontalLineTo(8f)
+                curveTo(6.9f, 18f, 6f, 17.1f, 6f, 16f)
+                verticalLineTo(8f)
+                curveTo(6f, 6.9f, 6.9f, 6f, 8f, 6f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 向上箭头（发送）。 */
+    val ArrowUp: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoArrowUp",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(11f, 20f)
+                horizontalLineTo(13f)
+                verticalLineTo(9.83f)
+                lineTo(17.59f, 14.41f)
+                lineTo(19f, 13f)
+                lineTo(12f, 6f)
+                lineTo(5f, 13f)
+                lineTo(6.41f, 14.41f)
+                lineTo(11f, 9.83f)
+                close()
+            }
+        }.build()
+    }
+
+    /** 空心圆（未完成待办）。 */
+    val CircleOutline: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoCircleOutline",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+                moveTo(12f, 2f)
+                arcToRelative(10f, 10f, 0f, true, true, 0f, 20f)
+                arcToRelative(10f, 10f, 0f, true, true, 0f, -20f)
+                close()
+                moveTo(12f, 4f)
+                arcToRelative(8f, 8f, 0f, true, false, 0f, 16f)
+                arcToRelative(8f, 8f, 0f, true, false, 0f, -16f)
+                close()
+            }
+        }.build()
+    }
+}

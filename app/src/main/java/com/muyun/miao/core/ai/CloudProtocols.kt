@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-3.0
+// Source: Aiqyll / AiCode V2.22 (https://github.com/jieapi/aicode, GPL-3.0)
+//    参考 feature/agent/domain/provider/{OpenAIAdapter,AnthropicAdapter,GeminiAdapter}.kt
+//    （请求路径、鉴权头、请求体字段与 SSE 事件结构）
+// Modified by MuyunMiaoAI 2026-12-15（全新重写工程）: 不移植 Agent 工具循环 / 多 Key 轮换，
+//    仅实现 MVP 所需的三协议「请求构造 + SSE 解析 + 模型清单解析」，独立编写。
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.model.AiConfig
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 对话上下文里的一轮消息（role：user / assistant）。 */
+data class ChatTurn(val role: String, val content: String)
+
+/** 流式对话回调分片。 */
+sealed interface ChatChunk {
+    data class Delta(val text: String) : ChatChunk
+    data class Reasoning(val text: String) : ChatChunk
+    data class Done(val reason: String) : ChatChunk
+    data class Failure(val message: String) : ChatChunk
+}
+
+/** 协议编解码契约：三家各自实现请求构造、SSE 解析、模型清单解析。 */
+internal interface ProtocolCodec {
+    fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request
+    fun modelsRequest(url: String, apiKey: String): Request
+    fun isEndFrame(payload: String): Boolean = payload == "[DONE]"
+    fun decodeFrame(payload: String): List<ChatChunk>
+    fun parseModelIds(body: String): List<String>
+}
+
+internal object Codecs {
+    private val JSON_TYPE = "application/json".toMediaType()
+
+    fun forProvider(provider: CloudProvider): ProtocolCodec = when (provider) {
+        CloudProvider.OPENAI -> OpenAiCodec
+        CloudProvider.ANTHROPIC -> AnthropicCodec
+        CloudProvider.GEMINI -> GeminiCodec
+    }
+
+    fun jsonBody(obj: JSONObject) = obj.toString().toRequestBody(JSON_TYPE)
+
+    /** 把异常安全的 JSON 解析收拢到一处。 */
+    fun parseObject(payload: String): JSONObject? =
+        runCatching { JSONObject(payload) }.getOrNull()
+}
+
+/** 上下文裁剪：按估算 token（约 1.6 字符/token）保留最近消息，避免超限。 */
+internal fun trimTurns(turns: List<ChatTurn>, budgetChars: Int): List<ChatTurn> {
+    if (budgetChars <= 0) return turns
+    val kept = ArrayDeque<ChatTurn>()
+    var used = 0
+    for (turn in turns.asReversed()) {
+        val cost = turn.content.length + 8
+        if (kept.isNotEmpty() && used + cost > budgetChars) break
+        kept.addFirst(turn)
+        used += cost
+    }
+    return kept.toList()
+}
+
+// ============================================================
+// OpenAI 兼容协议：POST {base}/chat/completions
+// ============================================================
+private object OpenAiCodec : ProtocolCodec {
+
+    override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
+        val base = config.baseUrl.trim().trimEnd('/')
+        val messages = JSONArray()
+        if (system.isNotBlank()) {
+            messages.put(JSONObject().put("role", "system").put("content", system))
+        }
+        trimTurns(turns, 0).forEach { turn ->
+            messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
+        }
+        val body = JSONObject()
+            .put("model", config.model.trim())
+            .put("stream", true)
+            .put("messages", messages)
+        return Request.Builder()
+            .url("$base/chat/completions")
+            .header("Authorization", "Bearer ${config.apiKey.trim()}")
+            .header("Accept", "text/event-stream")
+            .post(Codecs.jsonBody(body))
+            .build()
+    }
+
+    override fun modelsRequest(url: String, apiKey: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer ${apiKey.trim()}")
+            .get()
+            .build()
+
+    override fun decodeFrame(payload: String): List<ChatChunk> {
+        val root = Codecs.parseObject(payload) ?: return emptyList()
+        root.optJSONObject("error")?.let { err ->
+            val msg = err.opt("message") as? String ?: "服务商返回错误"
+            return listOf(ChatChunk.Failure(msg))
+        }
+        val delta = root.optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("delta")
+            ?: return emptyList()
+        val out = mutableListOf<ChatChunk>()
+        val reasoning = (delta.opt("reasoning_content") as? String)?.takeIf { it.isNotEmpty() }
+            ?: (delta.opt("reasoning") as? String)?.takeIf { it.isNotEmpty() }
+        if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
+        val content = (delta.opt("content") as? String)?.takeIf { it.isNotEmpty() }
+        if (content != null) out.add(ChatChunk.Delta(content))
+        return out
+    }
+
+    override fun parseModelIds(body: String): List<String> {
+        val arr = JSONObject(body).optJSONArray("data")
+            ?: throw IllegalStateException("接口没有返回模型列表（缺少 data 字段）")
+        val ids = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optJSONObject(i)?.opt("id") as? String
+            if (!id.isNullOrBlank()) ids.add(id)
+        }
+        return ids
+    }
+}
+
+// ============================================================
+// Anthropic Messages 协议：POST {base}/v1/messages
+// ============================================================
+private object AnthropicCodec : ProtocolCodec {
+
+    private const val VERSION = "2023-06-01"
+
+    override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
+        val base = config.baseUrl.trim().trimEnd('/')
+        val url = if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages"
+
+        // Anthropic 要求 user/assistant 交替出现：把相邻同角色合并
+        data class Merged(val role: String, val text: StringBuilder)
+        val merged = mutableListOf<Merged>()
+        trimTurns(turns, 0).forEach { turn ->
+            val role = if (turn.role == "assistant") "assistant" else "user"
+            val last = merged.lastOrNull()
+            if (last != null && last.role == role) {
+                last.text.append("\n\n").append(turn.content)
+            } else {
+                merged.add(Merged(role, StringBuilder(turn.content)))
+            }
+        }
+        val messages = JSONArray()
+        merged.forEach { m ->
+            messages.put(JSONObject().put("role", m.role).put("content", m.text.toString()))
+        }
+        val body = JSONObject()
+            .put("model", config.model.trim())
+            .put("max_tokens", 2048)
+            .put("stream", true)
+            .put("messages", messages)
+        if (system.isNotBlank()) body.put("system", system)
+
+        return Request.Builder()
+            .url(url)
+            .header("x-api-key", config.apiKey.trim())
+            .header("anthropic-version", VERSION)
+            .header("Accept", "text/event-stream")
+            .post(Codecs.jsonBody(body))
+            .build()
+    }
+
+    override fun modelsRequest(url: String, apiKey: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("x-api-key", apiKey.trim())
+            .header("anthropic-version", VERSION)
+            .get()
+            .build()
+
+    override fun decodeFrame(payload: String): List<ChatChunk> {
+        val root = Codecs.parseObject(payload) ?: return emptyList()
+        return when (root.optString("type")) {
+            "content_block_delta" -> {
+                val delta = root.optJSONObject("delta") ?: return emptyList()
+                when (delta.optString("type")) {
+                    "text_delta" -> (delta.opt("text") as? String)?.takeIf { it.isNotEmpty() }
+                        ?.let { listOf(ChatChunk.Delta(it)) } ?: emptyList()
+                    "thinking_delta" -> (delta.opt("thinking") as? String)?.takeIf { it.isNotEmpty() }
+                        ?.let { listOf(ChatChunk.Reasoning(it)) } ?: emptyList()
+                    else -> emptyList()
+                }
+            }
+            "content_block_start" -> {
+                val block = root.optJSONObject("content_block")
+                val text = block?.opt("text") as? String
+                if (!text.isNullOrEmpty()) listOf(ChatChunk.Delta(text)) else emptyList()
+            }
+            "message_stop" -> listOf(ChatChunk.Done("stop"))
+            "error" -> {
+                val msg = root.optJSONObject("error")?.opt("message") as? String ?: "Anthropic 返回错误"
+                listOf(ChatChunk.Failure(msg))
+            }
+            else -> emptyList()
+        }
+    }
+
+    override fun parseModelIds(body: String): List<String> {
+        val arr = JSONObject(body).optJSONArray("data")
+            ?: throw IllegalStateException("接口没有返回模型列表（缺少 data 字段）")
+        val ids = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optJSONObject(i)?.opt("id") as? String
+            if (!id.isNullOrBlank()) ids.add(id)
+        }
+        return ids
+    }
+}
+
+// ============================================================
+// Google Gemini 协议：POST {base}/models/{model}:streamGenerateContent?alt=sse
+// ============================================================
+private object GeminiCodec : ProtocolCodec {
+
+    override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
+        val base = config.baseUrl.trim().trimEnd('/')
+        val model = config.model.trim().removePrefix("models/")
+        val url = "$base/models/$model:streamGenerateContent?alt=sse"
+        val contents = JSONArray()
+        trimTurns(turns, 0).forEach { turn ->
+            val role = if (turn.role == "assistant") "model" else "user"
+            val parts = JSONArray().put(JSONObject().put("text", turn.content))
+            contents.put(JSONObject().put("role", role).put("parts", parts))
+        }
+        val body = JSONObject().put("contents", contents)
+        if (system.isNotBlank()) {
+            body.put(
+                "systemInstruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", system)),
+                ),
+            )
+        }
+        return Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", config.apiKey.trim())
+            .header("Accept", "text/event-stream")
+            .post(Codecs.jsonBody(body))
+            .build()
+    }
+
+    override fun modelsRequest(url: String, apiKey: String): Request =
+        Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey.trim())
+            .get()
+            .build()
+
+    override fun decodeFrame(payload: String): List<ChatChunk> {
+        val root = Codecs.parseObject(payload) ?: return emptyList()
+        root.optJSONObject("error")?.let { err ->
+            val msg = err.opt("message") as? String ?: "Gemini 返回错误"
+            return listOf(ChatChunk.Failure(msg))
+        }
+        val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return emptyList()
+        val out = mutableListOf<ChatChunk>()
+        val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
+        if (parts != null) {
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val text = part.opt("text") as? String ?: continue
+                if (text.isEmpty()) continue
+                if (part.optBoolean("thought", false)) {
+                    out.add(ChatChunk.Reasoning(text))
+                } else {
+                    out.add(ChatChunk.Delta(text))
+                }
+            }
+        }
+        val finish = candidate.opt("finishReason") as? String
+        if (!finish.isNullOrBlank() && out.isEmpty()) {
+            val reason = when (finish.uppercase()) {
+                "STOP" -> "stop"
+                "MAX_TOKENS" -> "length"
+                else -> finish.lowercase()
+            }
+            out.add(ChatChunk.Done(reason))
+        }
+        return out
+    }
+
+    override fun parseModelIds(body: String): List<String> {
+        val arr = JSONObject(body).optJSONArray("models")
+            ?: throw IllegalStateException("接口没有返回模型列表（缺少 models 字段）")
+        val ids = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val name = arr.optJSONObject(i)?.opt("name") as? String
+            if (!name.isNullOrBlank()) ids.add(name.removePrefix("models/"))
+        }
+        return ids
+    }
+}
