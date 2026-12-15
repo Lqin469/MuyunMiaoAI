@@ -65,14 +65,14 @@ fun EditorScreen(
             .imePadding(),
     ) {
         SubHeader(
-            title = if (noteId == null) "新建知识" else "编辑知识",
+            title = if (noteId == null) "新建笔记" else "编辑笔记",
             onBack = { saveAndBack() },
             actions = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (noteId != null) {
                         GlassIconButton(
                             icon = Icons.Rounded.Delete,
-                            contentDescription = "删除知识",
+                            contentDescription = "删除笔记",
                             onClick = {
                                 vm.deleteNote(noteId)
                                 onBack()
@@ -82,7 +82,7 @@ fun EditorScreen(
                     }
                     GlassIconButton(
                         icon = Icons.Rounded.Check,
-                        contentDescription = "保存知识",
+                        contentDescription = "保存笔记",
                         onClick = { saveAndBack() },
                         tint = palette.primary,
                     )
@@ -127,7 +127,7 @@ fun EditorScreen(
                 value = body,
                 onValueChange = { body = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "开始记录知识…",
+                placeholder = "开始记录…",
                 singleLine = false,
                 minHeight = 300.dp,
                 shape = RoundedCornerShape(24.dp),
@@ -143,7 +143,7 @@ fun EditorScreen(
             }
             Spacer(Modifier.height(2.dp))
             PrimaryButton(
-                text = if (noteId == null) "保存知识" else "保存修改",
+                text = if (noteId == null) "保存笔记" else "保存修改",
                 icon = if (pinned) Icons.Rounded.Star else Icons.Rounded.Check,
                 onClick = { saveAndBack() },
                 modifier = Modifier.fillMaxWidth(),

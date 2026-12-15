@@ -66,7 +66,7 @@ fun MemoryScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(6.dp))
-        ScreenTitle(title = "用户记忆", subtitle = "根据使用习惯自动生成 · 可点击微调", onBack = onBack)
+        ScreenTitle(title = "记忆库", subtitle = "根据使用习惯自动生成 · 可点击微调", onBack = onBack)
         Spacer(Modifier.height(18.dp))
 
         // 记忆开关

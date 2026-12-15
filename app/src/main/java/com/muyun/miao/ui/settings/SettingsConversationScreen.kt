@@ -46,7 +46,7 @@ fun SettingsConversationScreen(
                     Text(text = "记忆功能", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "开启后对话会参考用户记忆与知识库最近 5 条摘要；可在「用户记忆」中微调",
+                        text = "开启后对话会参考记忆库与知识库最近 5 条摘要；可在「记忆库」中微调",
                         color = palette.textFaint,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,

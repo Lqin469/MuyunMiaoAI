@@ -54,8 +54,8 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
 
 /**
- * 常规首页：知识库与待办直接在本页操作（快速添加 / 点按勾选 / 点开编辑），
- * 不再重复放置「问 AI / 新建笔记 / 待办清单」等跨页快捷按钮。
+ * 常规首页：笔记与待办直接在本页操作（快速添加 / 点按勾选 / 点开编辑），
+ * 并保留 Hero 与快捷入口；知识库、记忆库从侧边抽屉进入。
  */
 @Composable
 fun HomeScreen(
@@ -78,18 +78,18 @@ fun HomeScreen(
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // 恢复被移除的 Hero 快捷卡（新建知识 / 问 AI）
+        // 恢复 Hero 快捷卡（新建笔记 / 问 AI）
         item { HeroCard(onNewNote = { onOpenEditor(null) }, onAskAi = onOpenChat) }
 
         // 概览统计
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                StatTile(value = state.notes.size.toString(), label = "知识库", modifier = Modifier.weight(1f))
+                StatTile(value = state.notes.size.toString(), label = "笔记", modifier = Modifier.weight(1f))
                 StatTile(value = "$doneCount/${state.todos.size}", label = "待办完成", modifier = Modifier.weight(1f))
                 StatTile(
                     value = state.conversations.sumOf { c -> c.messages.count { it.role == "user" } }.toString(),
@@ -99,11 +99,11 @@ fun HomeScreen(
             }
         }
 
-        // 恢复被移除的快捷入口行（待办清单 / 问 AI / 全部知识库）
+        // 恢复快捷入口行（待办清单 / 问 AI / 全部笔记）
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 QuickAction(
                     icon = Icons.Rounded.CheckCircle,
@@ -119,7 +119,7 @@ fun HomeScreen(
                 )
                 QuickAction(
                     icon = Icons.Rounded.List,
-                    label = "全部知识库",
+                    label = "全部笔记",
                     modifier = Modifier.weight(1f),
                     onClick = onOpenNotes,
                 )
@@ -185,23 +185,23 @@ fun HomeScreen(
             }
         }
 
-        // ---------------- 知识库：直接在本页快速记录 / 点开编辑 ----------------
+        // ---------------- 笔记：直接在本页快速记录 / 点开编辑 ----------------
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionRow(title = "知识库", actionText = "全部 ›", onAction = onOpenNotes)
+                SectionRow(title = "笔记", actionText = "全部 ›", onAction = onOpenNotes)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MiaoInput(
                         value = noteInput,
                         onValueChange = { noteInput = it },
                         modifier = Modifier.weight(1f),
-                        placeholder = "快速记录一条知识，点 + 直接保存…",
+                        placeholder = "快速记录一条笔记，点 + 直接保存…",
                         minHeight = 46.dp,
                         shape = RoundedCornerShape(16.dp),
                     )
                     Spacer(Modifier.width(8.dp))
                     GradientRoundButton(
                         icon = Icons.Rounded.Add,
-                        contentDescription = "快速记录知识",
+                        contentDescription = "快速记录笔记",
                         onClick = {
                             if (noteInput.isNotBlank()) {
                                 vm.quickAddNote(noteInput)
@@ -237,7 +237,7 @@ fun HomeScreen(
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(
-                                    text = "知识库还是空的",
+                                    text = "笔记还是空的",
                                     color = palette.text,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -340,14 +340,14 @@ private fun HeroCard(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "知识库、待办与 AI 对话，都在这一处",
+                text = "笔记、待办与 AI 对话，都在这一处",
                 color = Color.White.copy(alpha = 0.82f),
                 fontSize = 13.sp,
             )
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroMiniButton(
-                    text = "新建知识",
+                    text = "新建笔记",
                     icon = Icons.Rounded.Add,
                     filled = true,
                     onClick = onNewNote,

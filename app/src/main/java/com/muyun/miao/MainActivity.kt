@@ -477,37 +477,80 @@ private fun AppTopBar(
     onPlus: () -> Unit,
     onAiConfig: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 左侧：汉堡菜单（打开侧边栏）
-        GlassIconButton(
-            icon = Icons.Rounded.Menu,
-            contentDescription = "打开菜单",
-            onClick = onMenu,
-            size = 44.dp,
-        )
-        Spacer(Modifier.width(8.dp))
-        // 中间：[常规 | AI] 双按钮分段
-        ModeSwitch(
-            isAi = isAi,
-            aiCount = state.messages.size,
-            onSelect = onSelectMode,
-        )
-        Spacer(Modifier.weight(1f))
-        // 右侧：新建（常规=新建知识 / AI=新对话）
-        GlassIconButton(
-            icon = Icons.Rounded.Add,
-            contentDescription = if (isAi) "新对话" else "新建知识",
-            onClick = onPlus,
-            size = 44.dp,
-        )
-        Spacer(Modifier.width(8.dp))
-        // 右侧：AI 设置入口 / 当前模型（3 秒）→ 余额
-        AiStatusPill(state = state, onClick = onAiConfig)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // 窄屏（< 380dp）改为两行：导航键一行、AI 状态胶囊单独一行，避免按钮挤在一起
+        val narrow = maxWidth < 380.dp
+        if (narrow) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassIconButton(
+                        icon = Icons.Rounded.Menu,
+                        contentDescription = "打开菜单",
+                        onClick = onMenu,
+                        size = 42.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    ModeSwitch(
+                        isAi = isAi,
+                        aiCount = state.messages.size,
+                        onSelect = onSelectMode,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Spacer(Modifier.width(12.dp))
+                    GlassIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = if (isAi) "新对话" else "新建笔记",
+                        onClick = onPlus,
+                        size = 42.dp,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    AiStatusPill(state = state, onClick = onAiConfig)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassIconButton(
+                    icon = Icons.Rounded.Menu,
+                    contentDescription = "打开菜单",
+                    onClick = onMenu,
+                    size = 42.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                ModeSwitch(
+                    isAi = isAi,
+                    aiCount = state.messages.size,
+                    onSelect = onSelectMode,
+                )
+                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(10.dp))
+                GlassIconButton(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = if (isAi) "新对话" else "新建笔记",
+                    onClick = onPlus,
+                    size = 42.dp,
+                )
+                Spacer(Modifier.width(12.dp))
+                AiStatusPill(state = state, onClick = onAiConfig)
+            }
+        }
     }
 }
 
@@ -521,7 +564,7 @@ private fun ModeSwitch(
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
-            .height(44.dp)
+            .height(42.dp)
             .shadow(
                 elevation = 6.dp,
                 shape = shape,
@@ -564,7 +607,7 @@ private fun ModeSegment(
     )
     Box(
         modifier = Modifier
-            .height(36.dp)
+            .height(34.dp)
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
             .then(
                 if (selected) {
@@ -581,7 +624,7 @@ private fun ModeSegment(
                     Modifier
                 },
             )
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -617,7 +660,7 @@ private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = Modifier
-            .height(44.dp)
+            .height(40.dp)
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
             .shadow(
                 elevation = 4.dp,
@@ -629,7 +672,7 @@ private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
             .clip(shape)
             .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val dot by animateColorAsState(
@@ -658,7 +701,7 @@ private fun AiStatusPill(state: MiaoUiState, onClick: () -> Unit) {
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 118.dp),
+            modifier = Modifier.widthIn(max = 108.dp),
         )
     }
 }
@@ -859,7 +902,7 @@ private fun DrawerPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SoftChip(
                     text = "知识库",
@@ -876,7 +919,7 @@ private fun DrawerPanel(
                     onClick = { onNavigate(Screen.Todos) },
                 )
                 SoftChip(
-                    text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
+                    text = "记忆库",
                     icon = Icons.Rounded.Favorite,
                     bg = if (state.memoryEnabled) Color(0xFF7C5CE6).copy(alpha = 0.13f)
                     else palette.text.copy(alpha = 0.06f),
@@ -989,7 +1032,7 @@ private fun DrawerPanel(
             Spacer(Modifier.height(8.dp))
         }
 
-        // —— 底部固定卡：更多功能 / 云端 API / 设置（恢复被移除的功能）——
+        // —— 底部固定卡：更多功能 / 设置 ——
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1069,61 +1112,11 @@ private fun DrawerPanel(
                     }
                 }
                 MenuDivider()
-                // 云端 API 状态
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressable(onClick = onOpenSettings, shape = RoundedCornerShape(16.dp), scaleDown = 0.98f)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(palette.primary.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (state.config.isConfigured) palette.success else palette.warning),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "云端 API",
-                            color = palette.text,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = if (state.config.isConfigured) {
-                                "${state.config.provider.label} · ${state.config.model}"
-                            } else {
-                                "未配置 · 点此填写 Key 与模型"
-                            },
-                            color = palette.textFaint,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = palette.textFaint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                MenuDivider()
                 MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.5 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.6 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),

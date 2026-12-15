@@ -75,7 +75,7 @@ fun SettingsScreen(
             )
             SettingsEntryCard(
                 icon = Icons.Rounded.Person,
-                title = "用户记忆",
+                title = "记忆库",
                 subtitle = "根据使用习惯生成，可点击进入微调",
                 onClick = { onOpen(Screen.Memory) },
             )

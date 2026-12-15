@@ -301,7 +301,7 @@ private fun WelcomePane(
         }
         Spacer(Modifier.height(22.dp))
         Text(
-            text = if (memoryEnabled) "对话会参考用户记忆与最近 5 条知识 · 回答由云端模型生成" else "记忆已关闭 · 回答由云端模型生成",
+            text = if (memoryEnabled) "对话会参考记忆库与最近 5 条知识 · 回答由云端模型生成" else "记忆已关闭 · 回答由云端模型生成",
             color = palette.textFaint,
             fontSize = 11.sp,
         )

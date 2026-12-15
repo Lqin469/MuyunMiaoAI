@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0
 // Source: Aiqyll / AiCode V2.22 (https://github.com/jieapi/aicode, GPL-3.0)
 //    参考 feature/settings/presentation/component/ProviderEditorScreen.kt 的添加/编辑供应商设计
-//    （DeepSeek 一键预设、基本信息、上游格式、选项开关、自定义面板、模型列表、拉取模型底部弹层）
-// Modified by MuyunMiaoAI 2026-12-15: 适配本项目 Compose 主题与状态管理，独立重写；面板脚本仅保留入口。
+//    （DeepSeek 一键预设、基本信息、上游格式、选项开关、模型列表、拉取模型底部弹层）
+// Modified by MuyunMiaoAI 2026-12-15: 适配本项目 Compose 主题与状态管理，独立重写；v0.1.6 去除自定义面板。
 package com.muyun.miao.ui.settings
 
 import androidx.activity.compose.BackHandler
@@ -92,7 +92,7 @@ private fun parseHeaderText(text: String): Map<String, String> =
 
 /**
  * 添加/编辑供应商页（参考 Aiqyll ProviderEditorScreen）：
- * 一键 DeepSeek 预设、基本信息、自定义请求头、上游格式、选项开关、自定义面板、模型列表与拉取模型弹层。
+ * 一键 DeepSeek 预设、基本信息、自定义请求头、上游格式、选项开关、模型列表与拉取模型弹层。
  */
 @Composable
 fun SettingsProviderEditScreen(
@@ -126,7 +126,6 @@ fun SettingsProviderEditScreen(
     var showMultiKeys by remember { mutableStateOf(false) }
     var showProxy by remember { mutableStateOf(false) }
     var showManualModel by remember { mutableStateOf(false) }
-    var showScriptParams by remember { mutableStateOf(false) }
     var manualModel by remember { mutableStateOf("") }
     var makeActive by remember { mutableStateOf(false) }
 
@@ -499,71 +498,6 @@ fun SettingsProviderEditScreen(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                             placeholder = "host:port 或 http://host:port（留空关闭）",
                             minHeight = 46.dp,
-                            shape = RoundedCornerShape(14.dp),
-                            containerColor = Color.White.copy(alpha = 0.72f),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-
-                // ---------------- 自定义面板 ----------------
-                SettingsGroupLabel("自定义面板")
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    elevation = 4.dp,
-                    contentPadding = PaddingValues(14.dp),
-                ) {
-                    MiaoInput(
-                        value = form.panelScript,
-                        onValueChange = { form = form.copy(panelScript = it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = "面板脚本",
-                        minHeight = 50.dp,
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = Color.White.copy(alpha = 0.72f),
-                        trailing = {
-                            Text(
-                                text = "…",
-                                color = palette.primary,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                            )
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    EditDivider()
-                    OptionRow(
-                        title = "运行测试",
-                        subtitle = "执行并预览面板（脚本能力后续版本支持）",
-                        trailingText = "",
-                        showChevron = false,
-                        trailing = {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "运行测试",
-                                tint = palette.textFaint,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        },
-                        onClick = { vm.notify("自定义面板脚本将在后续版本支持") },
-                    )
-                    EditDivider()
-                    OptionRow(
-                        title = "脚本参数",
-                        subtitle = "以 AICODE_KEY_<KEY> 注入面板脚本环境变量",
-                        trailingText = if (form.scriptParams.isBlank()) "添加参数" else "已配置",
-                        onClick = { showScriptParams = !showScriptParams },
-                    )
-                    if (showScriptParams) {
-                        MiaoInput(
-                            value = form.scriptParams,
-                            onValueChange = { form = form.copy(scriptParams = it) },
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            placeholder = "每行 KEY=VALUE",
-                            singleLine = false,
-                            minHeight = 70.dp,
                             shape = RoundedCornerShape(14.dp),
                             containerColor = Color.White.copy(alpha = 0.72f),
                         )
