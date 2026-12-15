@@ -54,6 +54,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -75,6 +77,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -164,7 +167,7 @@ fun ChatScreen(
         WhaleBalanceBar(
             state = state,
             onDismissCost = { vm.dismissTurnCost() },
-            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 12.dp),
+            modifier = Modifier.padding(top = 2.dp, start = 10.dp, end = 16.dp),
         )
 
         // 底部输入区（dsh-Go 风格玻璃胶囊；单一 open 进度驱动点击展开动画）
@@ -549,16 +552,40 @@ private fun Composer(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 加号菜单（新对话 / 模型与 API 设置）
+        // 加号展开的快捷条（参考 dsh-Go ComposerTray：输入框上方的独立玻璃胶囊，不遮挡输入框）
         AnimatedVisibility(
             visible = menuOpen,
             enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
                 slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) { it / 3 },
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillChip(text = "新对话", selected = false, onClick = onClearChat)
-                PillChip(text = "模型与 API 设置", selected = false, onClick = onOpenSettings)
+            val trayShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = trayShape,
+                        clip = false,
+                        ambientColor = palette.primary.copy(alpha = 0.12f),
+                        spotColor = palette.primary.copy(alpha = 0.08f),
+                    )
+                    .clip(trayShape)
+                    .background(palette.glass)
+                    .border(1.dp, palette.hairline, trayShape)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ComposerTrayAction(
+                    icon = Icons.Rounded.Edit,
+                    text = "新对话",
+                    onClick = onClearChat,
+                )
+                ComposerTrayAction(
+                    icon = Icons.Rounded.Settings,
+                    text = "模型与 API",
+                    onClick = onOpenSettings,
+                )
             }
         }
 
@@ -659,22 +686,43 @@ private fun Composer(
                                 modifier = Modifier
                                     .graphicsLayer { alpha = footerAlpha }
                                     .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                PillChip(
-                                    text = if (state.memoryEnabled) "记忆 · 开" else "记忆 · 关",
-                                    selected = state.memoryEnabled,
+                                // dsh-Go ComposerModelPill：36dp 高、全圆角、onSurface 6% 底、12.5sp 常规模型名
+                                val modelPillShape = RoundedCornerShape(999.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .pressable(onClick = onOpenSettings, shape = modelPillShape, scaleDown = 0.96f)
+                                        .clip(modelPillShape)
+                                        .background(palette.text.copy(alpha = 0.06f))
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = state.config.model.ifBlank { "未配置模型" },
+                                        color = palette.text,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 112.dp),
+                                    )
+                                }
+                                // 下方按钮参考 Aiqyll UploadIconButton：36dp 圆形、20dp 图标、无实体底、激活主色
+                                ComposerIconButton(
+                                    icon = Icons.Rounded.Favorite,
+                                    contentDescription = if (state.memoryEnabled) "关闭记忆" else "开启记忆",
+                                    active = state.memoryEnabled,
                                     onClick = onMemoryToggle,
                                 )
-                                PillChip(
-                                    text = "模型 · ${state.config.model.ifBlank { "未配置" }}",
-                                    selected = false,
-                                    onClick = onOpenSettings,
+                                ComposerIconButton(
+                                    icon = Icons.Rounded.Edit,
+                                    contentDescription = "新对话",
+                                    active = false,
+                                    onClick = onClearChat,
                                 )
-                                if (state.messages.isNotEmpty()) {
-                                    PillChip(text = "新对话", selected = false, onClick = onClearChat)
-                                }
                             }
                         } else {
                             Spacer(Modifier.size(0.dp))
@@ -733,6 +781,61 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ComposerIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) palette.primary else palette.textSub,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun ComposerTrayAction(
+    icon: ImageVector,
+    text: String,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .height(32.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.textSub,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = text,
+            color = palette.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 

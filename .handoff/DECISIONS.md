@@ -174,3 +174,15 @@
   - 设置中心重排为三组，精简外观/对话页说明卡。
 - **代价**：MCP 工具调用依赖模型遵循提示词标记而非原生 function calling；不支持 OAuth/stdio；技能暂不支持 SKILL.md 导入；本地模型参数仅保存不推理；矢量桌宠为程序化绘制，细节受 Canvas 简化所限。
 - **证据**：`MainActivity.kt` `AppTopBar`、`ChatScreen.kt` `Composer`/`ToolResultBubble`、`WhaleBalance.kt`、`core/ai/McpService.kt`、`SettingsLocalModelScreen.kt`、`SettingsSkillsScreen.kt`、`SettingsMcpScreen.kt`、`SettingsCenterScreen.kt`、`docs/UI设计规范.md` 第十四节
+
+## D-016 余额对齐 + 原图桌宠 + 插件导入/改名 + MCP 作用域/工具开关 + 输入框一体化
+
+- **状态**：accepted（用户 2026-12-16 00:45 指令 + 2 张原图）
+- **决定**：
+  - 余额悬浮条右边距 16dp，与输入框玻璃右缘对齐。
+  - 桌宠放弃手绘 Canvas，改用用户两张原图裁切的透明底精灵（idle/happy），确保画风与参考图一致；保留休息/走动/说话与嘴部小气泡。
+  - 「技能」更名「插件」，新增 SAF 文件 / ZIP / 文件夹（SKILL.md/CLAUDE.md）三种导入，解析 frontmatter（参考 Aiqyll SkillParser）。
+  - MCP 增 `scope`（global/project）与 `McpToolInfo.enabled`，列表分组、编辑页选作用域、卡片内逐工具开关；停用工具不注入提示也不可调用。
+  - 输入框收起/展开几何沿用 dsh-Go composer；展开尾行改为 dsh-Go 模型胶囊 + Aiqyll 36dp 圆形图标按钮（记忆/新对话）；＋ 菜单改为 dsh-Go tray 风格玻璃胶囊，无额外覆盖层。
+- **代价**：原图精灵无逐帧动画/眨眼（靠整体弹跳、摇摆、翻转表现）；ZIP 导入会忽略目录内脚本/资源文件；MCP 仍无 OAuth/stdio；输入框按钮较图标化，需靠语义与激活色辨识。
+- **证据**：`WhaleBalance.kt`、`ChatScreen.kt` `Composer`、`core/skill/SkillImport.kt`、`SettingsSkillsScreen.kt`、`SettingsMcpScreen.kt`、`docs/UI设计规范.md` 第十五节

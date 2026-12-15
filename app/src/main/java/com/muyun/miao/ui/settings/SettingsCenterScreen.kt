@@ -55,11 +55,12 @@ fun SettingsScreen(
     } else {
         "模型文件、线程、上下文与采样"
     }
-    val skillSummary = "已启用 ${state.skills.count { it.enabled }} / ${state.skills.size} 个"
+    val skillSummary = "已启用 ${state.skills.count { it.enabled }} / ${state.skills.size} 个插件"
+    val enabledTools = state.mcpServers.filter { it.enabled }.sumOf { srv -> srv.tools.count { it.enabled } }
     val mcpSummary = if (state.mcpServers.isEmpty()) {
-        "添加远程 MCP 服务并连接工具"
+        "添加全局或项目 MCP 服务"
     } else {
-        "已启用 ${state.mcpServers.count { it.enabled }} / ${state.mcpServers.size} 个服务器"
+        "全局 ${state.mcpServers.count { it.scope != "project" }} · 项目 ${state.mcpServers.count { it.scope == "project" }} · $enabledTools 个工具启用"
     }
 
     Column(
@@ -88,7 +89,7 @@ fun SettingsScreen(
             )
             SettingsEntryCard(
                 icon = MiaoIcons.Spark,
-                title = "技能",
+                title = "插件",
                 subtitle = skillSummary,
                 onClick = { onOpen(Screen.SettingsSkills) },
             )
@@ -141,7 +142,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Info,
                 title = "关于",
-                subtitle = "版本 0.1.9 · 开源许可",
+                subtitle = "版本 0.1.10 · 开源许可",
                 onClick = { onOpen(Screen.SettingsAbout) },
             )
         }

@@ -1,8 +1,18 @@
-// 技能（Skills）：参考 Aiqyll 技能体系（name / description / instructions + 启用开关）。
-// 列表页管理内置与自定义技能；编辑页新建/修改技能名称、描述与指令正文；启用后注入对话系统提示。
+// 插件（原 Skills）：参考 Aiqyll 技能体系（name / description / instructions + 启用开关）。
+// 列表页管理内置与自定义插件，并支持 Markdown 文件 / ZIP / 文件夹（SKILL.md）三种导入方式；
+// 编辑页新建/修改插件名称、描述与指令正文；启用后注入对话系统提示。
 package com.muyun.miao.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -34,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,17 +55,19 @@ import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.model.SkillItem
+import com.muyun.miao.core.skill.SkillImport
 import com.muyun.miao.core.ui.EmptyHint
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.pressable
 
-/** 技能列表页。 */
+/** 插件列表页（新建 + 文件 / ZIP / 文件夹导入）。 */
 @Composable
 fun SettingsSkillsScreen(
     state: MiaoUiState,
@@ -61,7 +77,31 @@ fun SettingsSkillsScreen(
     onEdit: (Long) -> Unit,
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
     val enabledCount = state.skills.count { it.enabled }
+    var addOpen by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            SkillImport.fromFile(context, uri)
+                .onSuccess { vm.importSkills(it) }
+                .onFailure { vm.notify(it.message ?: "导入文件失败") }
+        }
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            SkillImport.fromZip(context, uri)
+                .onSuccess { vm.importSkills(it) }
+                .onFailure { vm.notify(it.message ?: "导入 ZIP 失败") }
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            SkillImport.fromFolder(context, uri)
+                .onSuccess { vm.importSkills(it) }
+                .onFailure { vm.notify(it.message ?: "导入文件夹失败") }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -78,26 +118,81 @@ fun SettingsSkillsScreen(
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "技能", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(text = "插件", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "已启用 $enabledCount / ${state.skills.size} · 启用后注入对话提示词",
+                    text = "已启用 $enabledCount / ${state.skills.size} 个 · 启用后注入对话提示",
                     color = palette.textSub,
                     fontSize = 12.sp,
                 )
             }
             GlassIconButton(
                 icon = Icons.Rounded.Add,
-                contentDescription = "新建技能",
-                onClick = onAdd,
+                contentDescription = if (addOpen) "收起添加菜单" else "新建或导入插件",
+                onClick = { addOpen = !addOpen },
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+
+        // —— 添加菜单：新建空白 / 导入文件 / 导入 ZIP / 导入文件夹 ——
+        AnimatedVisibility(
+            visible = addOpen,
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            ),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(
+                animationSpec = tween(MiaoMotion.QUICK_MS),
+            ),
+        ) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                elevation = 4.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                PluginAddRow(
+                    icon = MiaoIcons.Spark,
+                    title = "新建空白插件",
+                    desc = "手动填写名称、适用场景与指令正文",
+                ) {
+                    addOpen = false
+                    onAdd()
+                }
+                PluginAddRow(
+                    icon = MiaoIcons.Copy,
+                    title = "导入文件",
+                    desc = "选择 .md / .txt 插件文件（也支持直接选 .zip）",
+                ) {
+                    addOpen = false
+                    runCatching { filePicker.launch(arrayOf("*/*")) }
+                        .onFailure { vm.notify("无法打开文件选择器") }
+                }
+                PluginAddRow(
+                    icon = MiaoIcons.Layers,
+                    title = "导入 ZIP",
+                    desc = "解压读取 SKILL.md / CLAUDE.md 或 Markdown，可一次导入多个",
+                ) {
+                    addOpen = false
+                    runCatching { zipPicker.launch(arrayOf("*/*")) }
+                        .onFailure { vm.notify("无法打开文件选择器") }
+                }
+                PluginAddRow(
+                    icon = MiaoIcons.Grid,
+                    title = "导入文件夹",
+                    desc = "读取所选目录及下一层子目录的 SKILL.md / CLAUDE.md",
+                ) {
+                    addOpen = false
+                    runCatching { folderPicker.launch(null) }
+                        .onFailure { vm.notify("无法打开文件夹选择器") }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (state.skills.isEmpty()) {
             EmptyHint(
                 icon = MiaoIcons.Spark,
-                title = "还没有技能",
-                description = "点右上角 ＋ 新建一个技能，或恢复内置技能",
+                title = "还没有插件",
+                description = "点右上角 ＋ 新建插件或从文件 / ZIP / 文件夹导入",
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -112,7 +207,7 @@ fun SettingsSkillsScreen(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "恢复内置技能（保留自定义技能）",
+            text = "恢复内置插件（保留自定义插件）",
             color = palette.primary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
@@ -121,6 +216,50 @@ fun SettingsSkillsScreen(
                 .padding(horizontal = 4.dp, vertical = 8.dp),
         )
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun PluginAddRow(
+    icon: ImageVector,
+    title: String,
+    desc: String,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = RoundedCornerShape(14.dp), scaleDown = 0.98f)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(palette.primary.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(text = desc, color = palette.textFaint, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textFaint,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -196,7 +335,7 @@ private fun SkillCard(
     }
 }
 
-/** 技能编辑页（新建 / 编辑 / 删除）。 */
+/** 插件编辑页（新建 / 编辑 / 删除）。 */
 @Composable
 fun SettingsSkillEditScreen(
     state: MiaoUiState,
@@ -213,7 +352,7 @@ fun SettingsSkillEditScreen(
     var confirmDelete by remember { mutableStateOf(false) }
 
     SettingsPage(
-        title = if (existing == null) "新建技能" else "编辑技能",
+        title = if (existing == null) "新建插件" else "编辑插件",
         subtitle = if (existing == null) "填写名称、适用场景与指令正文" else "修改后保存立即生效",
         onBack = onBack,
     ) {
@@ -241,7 +380,7 @@ fun SettingsSkillEditScreen(
                 value = description,
                 onValueChange = { if (it.length <= 120) description = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "何时使用这个技能（一句话）",
+                placeholder = "何时使用这个插件（一句话）",
                 singleLine = true,
                 minHeight = 46.dp,
                 shape = RoundedCornerShape(14.dp),
@@ -256,7 +395,7 @@ fun SettingsSkillEditScreen(
                 value = instructions,
                 onValueChange = { if (it.length <= 8000) instructions = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "告诉 AI 匹配该技能时应如何回答、遵循哪些步骤或格式",
+                placeholder = "告诉 AI 匹配该插件时应如何回答、遵循哪些步骤或格式",
                 singleLine = false,
                 minHeight = 150.dp,
                 shape = RoundedCornerShape(14.dp),
@@ -271,7 +410,7 @@ fun SettingsSkillEditScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("启用技能", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("启用插件", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text("启用后注入对话系统提示", color = palette.textFaint, fontSize = 11.sp)
                 }
                 MiaoSwitch(checked = enabled, onCheckedChange = { enabled = it })
@@ -302,7 +441,7 @@ fun SettingsSkillEditScreen(
                 onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(text = "删除技能", color = palette.danger, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(text = "删除插件", color = palette.danger, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -312,10 +451,10 @@ fun SettingsSkillEditScreen(
             onDismissRequest = { confirmDelete = false },
             containerColor = palette.surface,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("删除技能", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("删除插件", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "确定删除技能「${existing.name}」吗？",
+                    text = "确定删除插件「${existing.name}」吗？",
                     color = palette.textSub,
                     fontSize = 13.sp,
                 )

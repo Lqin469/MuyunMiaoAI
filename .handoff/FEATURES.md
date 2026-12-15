@@ -69,6 +69,11 @@
 | MCP 服务管理（Streamable HTTP 测试连接/工具缓存/启停） | ui, vm, data, ai | done | `SettingsMcpScreen.kt`、`McpServer`、`McpService.kt`、`mcp_servers_json` | v0.1.9（未实机） |
 | 对话内 MCP 工具调用（标记块 → tools/call → 结果卡片 → 自动续写） | ai, vm, ui | done | `MiaoViewModel.sendMessage`、`McpService.callTool`、`ChatScreen.kt` `ToolResultBubble` | v0.1.9（未实机；未用真实服务验证） |
 | 设置中心分组重排与冗余说明精简 | ui | done | `SettingsCenterScreen.kt`、`SettingsAppearanceScreen.kt`、`SettingsConversationScreen.kt` | v0.1.9（未实机） |
+| 余额气泡右移对齐聊天输入框 | ui | done | `ChatScreen.kt`、`WhaleBalance.kt` | v0.1.10（未实机） |
+| 原图透明底大肥鱼桌宠（休息/走动/说话，画风一致） | ui | done | `WhaleBalance.kt`、`pet_whale_{idle,happy}.png` | v0.1.10（未实机） |
+| 技能改名插件 + Markdown/ZIP/文件夹导入 | ui, vm, core | done | `SettingsSkillsScreen.kt`、`core/skill/SkillImport.kt`、`MiaoViewModel.importSkills` | v0.1.10（未实机） |
+| MCP 全局/项目作用域与工具逐个开关 | ui, vm, data | done | `SettingsMcpScreen.kt`、`SettingsMcpEditScreen.kt`、`McpServer.scope`、`McpToolInfo.enabled`、`toggleMcpTool` | v0.1.10（未实机） |
+| 输入框一体化：dsh-Go 模型胶囊 + Aiqyll 圆形按钮 + tray | ui | done | `ChatScreen.kt` `Composer`/`ComposerIconButton`/`ComposerTrayAction` | v0.1.10（未实机） |
 | 设置页对话与记忆 / 用量统计 / 数据清理 | ui, vm | done | `SettingsScreen.kt`、`MiaoViewModel.clearAllConversations` | v0.1.2（未实机） |
 | 首页 | ui | done | `ui/HomeScreen.kt` | 统计/待办预览/最近笔记 |
 | 笔记 CRUD + 搜索/标签/置顶 | ui, data | done | `NotesScreen.kt`、`EditorScreen.kt`、`MiaoStore.kt` | DataStore 持久化 |
@@ -89,7 +94,7 @@
 
 ## 完成度
 
-- 总计 79 项：done 73 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 84 项：done 78 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

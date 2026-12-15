@@ -228,6 +228,8 @@ data class McpToolInfo(
     val description: String = "",
     /** 原始 inputSchema JSON 字符串（展示/透传给模型参考）。 */
     val inputSchema: String = "",
+    /** 单个工具开关（参考 Aiqyll disabledTools：关掉的工具不注入提示、也不允许被调用）。 */
+    val enabled: Boolean = true,
 )
 
 /**
@@ -240,6 +242,8 @@ data class McpServer(
     val url: String = "",
     /** 自定义请求头，每行 "Key: Value"。 */
     val headers: String = "",
+    /** 作用域：global（全局服务）/ project（项目服务），参考 Aiqyll McpScope。 */
+    val scope: String = "global",
     val enabled: Boolean = true,
     val tools: List<McpToolInfo> = emptyList(),
     /** 最近一次连接状态文案（如「已连接 · 3 个工具」/「连接失败：…」）。 */

@@ -59,3 +59,12 @@
 | 技能 Skills | Aiqyll `feature/agent/domain/skill/*`（GPL-3.0） | 参考技能模型（name/description/instructions）、内置技能与设置页管理模式；精简为单模块 DataStore 持久化 + 系统提示注入，未移植目录扫描/SKILL.md 导入 |
 | MCP 客户端/配置 | Aiqyll `feature/agent/domain/mcp/{McpServerConfig,McpJsonRpc,StreamableHttpTransport,McpClient}.kt`（GPL-3.0） | `core/ai/McpService.kt` 以 OkHttp + org.json 重写 Streamable HTTP JSON-RPC 2.0（initialize/initialized/tools/list/tools/call，SSE/JSON 解析、Session Id、自定义头）；未移植 OAuth/stdio/权限引擎；对话侧使用应用自有 ReAct 标记调用循环 |
 | 划分与精简 | dsh-Go / Aiqyll 设计参考 | 顶栏布局与设置分组为自有实现 |
+
+## v0.1.10 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 大肥鱼桌宠 | 用户上传的 2 张原图（开心张嘴 / 静态） | 去白底、去边线、最大连通域、440px 高裁切为透明底 PNG：`res/drawable-nodpi/pet_whale_happy.png`、`pet_whale_idle.png`，画风与原图完全一致；v0.1.9 的 Canvas 手绘已删除 |
+| 插件导入 | Aiqyll `SkillParser`（frontmatter 口径） | 用 Android SAF 自行实现 Markdown / ZIP / 文件夹（SKILL.md、CLAUDE.md）导入，未复制源码 |
+| MCP 作用域/工具开关 | Aiqyll `McpScope`、`McpServerConfig.disabledTools` 设计 | 以 `McpServer.scope`（global/project）与 `McpToolInfo.enabled` 实现分组与逐工具开关 |
+| 输入框底栏/快捷条 | dsh-Go `ComposerModelPill`、`ComposerTray`；Aiqyll `UploadIconButton` | 仅参考尺寸与交互（36dp、onSurface 6%、12.5sp、20dp 图标），Compose 独立实现 |

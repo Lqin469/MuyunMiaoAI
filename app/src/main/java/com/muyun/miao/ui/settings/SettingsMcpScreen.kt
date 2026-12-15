@@ -65,6 +65,8 @@ fun SettingsMcpScreen(
 ) {
     val palette = MiaoColors.current
     val connected = state.mcpServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
+    val globalServers = state.mcpServers.filter { it.scope != "project" }
+    val projectServers = state.mcpServers.filter { it.scope == "project" }
 
     Column(
         modifier = Modifier
@@ -83,7 +85,7 @@ fun SettingsMcpScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "MCP 服务", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "已连接 $connected / ${state.mcpServers.size} · Streamable HTTP",
+                    text = "全局 ${globalServers.size} · 项目 ${projectServers.size} · 已连接 $connected",
                     color = palette.textSub,
                     fontSize = 12.sp,
                 )
@@ -103,14 +105,38 @@ fun SettingsMcpScreen(
                 description = "点右上角 ＋ 添加远程 MCP 服务，连接后其工具可在对话中被调用",
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                state.mcpServers.forEach { server ->
-                    McpServerCard(
-                        server = server,
-                        onOpen = { onEdit(server.id) },
-                        onToggle = { vm.toggleMcpServer(server.id, it) },
-                        onTest = { vm.testMcpServer(server.id) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                if (globalServers.isNotEmpty()) {
+                    Column {
+                        SettingsGroupLabel("全局服务")
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            globalServers.forEach { server ->
+                                McpServerCard(
+                                    server = server,
+                                    onOpen = { onEdit(server.id) },
+                                    onToggle = { vm.toggleMcpServer(server.id, it) },
+                                    onTest = { vm.testMcpServer(server.id) },
+                                    onToggleTool = { tool, enabled -> vm.toggleMcpTool(server.id, tool, enabled) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (projectServers.isNotEmpty()) {
+                    Column {
+                        SettingsGroupLabel("项目服务")
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            projectServers.forEach { server ->
+                                McpServerCard(
+                                    server = server,
+                                    onOpen = { onEdit(server.id) },
+                                    onToggle = { vm.toggleMcpServer(server.id, it) },
+                                    onTest = { vm.testMcpServer(server.id) },
+                                    onToggleTool = { tool, enabled -> vm.toggleMcpTool(server.id, tool, enabled) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -132,6 +158,7 @@ private fun McpServerCard(
     onOpen: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onTest: () -> Unit,
+    onToggleTool: (String, Boolean) -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
@@ -150,11 +177,12 @@ private fun McpServerCard(
         server.lastStatus.isBlank() -> "未连接 · 点测试连接"
         else -> server.lastStatus
     }
+    val enabledTools = server.tools.count { it.enabled }
 
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .pressable(onClick = onOpen, shape = shape, scaleDown = 0.98f),
+            .pressable(onClick = onOpen, shape = shape, scaleDown = 0.985f),
         shape = shape,
         elevation = 4.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -176,14 +204,34 @@ private fun McpServerCard(
             }
             Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = server.name.ifBlank { "未命名服务器" },
-                    color = palette.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = server.name.ifBlank { "未命名服务器" },
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (server.scope == "project") palette.primary.copy(alpha = 0.10f)
+                                else palette.text.copy(alpha = 0.06f),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (server.scope == "project") "项目" else "全局",
+                            color = if (server.scope == "project") palette.primary else palette.textSub,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = server.url,
@@ -225,15 +273,58 @@ private fun McpServerCard(
             )
         }
         if (server.tools.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = "工具 · ${server.tools.joinToString("、") { it.name }}",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "工具",
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "已启用 $enabledTools / ${server.tools.size}",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            server.tools.forEach { tool ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tool.name,
+                            color = if (tool.enabled) palette.text else palette.textFaint,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (tool.description.isNotBlank()) {
+                            Text(
+                                text = tool.description,
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MiaoSwitch(
+                        checked = tool.enabled,
+                        onCheckedChange = { onToggleTool(tool.name, it) },
+                    )
+                }
+            }
         }
     }
 }
@@ -251,6 +342,7 @@ fun SettingsMcpEditScreen(
     var name by remember(serverId) { mutableStateOf(existing?.name.orEmpty()) }
     var url by remember(serverId) { mutableStateOf(existing?.url.orEmpty()) }
     var headers by remember(serverId) { mutableStateOf(existing?.headers.orEmpty()) }
+    var scope by remember(serverId) { mutableStateOf(existing?.scope ?: "global") }
     var enabled by remember(serverId) { mutableStateOf(existing?.enabled ?: true) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -287,6 +379,28 @@ fun SettingsMcpEditScreen(
                 singleLine = true,
                 minHeight = 46.dp,
                 shape = RoundedCornerShape(14.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text("服务作用域", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillChip(
+                    text = "全局服务",
+                    selected = scope == "global",
+                    onClick = { scope = "global" },
+                )
+                PillChip(
+                    text = "项目服务",
+                    selected = scope == "project",
+                    onClick = { scope = "project" },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (scope == "project") "项目内使用的服务，适合只在当前项目/工作中启用的工具" else "全局可用的服务，所有对话都可以调用其已启用工具",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
             )
             Spacer(Modifier.height(12.dp))
             Text("请求头（可选）", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -326,6 +440,7 @@ fun SettingsMcpEditScreen(
                         name = name,
                         url = url,
                         headers = headers,
+                        scope = scope,
                         enabled = enabled,
                         tools = existing?.tools.orEmpty(),
                         lastStatus = existing?.lastStatus.orEmpty(),

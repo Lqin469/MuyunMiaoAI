@@ -404,16 +404,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val desc = item.description.trim().take(120)
         val instructions = item.instructions.trim().take(8000)
         if (name.isBlank()) {
-            toast("技能名称不能为空")
+            toast("插件名称不能为空")
             return false
         }
         if (instructions.isBlank()) {
-            toast("技能指令不能为空")
+            toast("插件指令不能为空")
             return false
         }
         val st = _ui.value
         if (st.skills.any { it.id != item.id && it.name.equals(name, ignoreCase = true) }) {
-            toast("已有同名技能")
+            toast("已有同名插件")
             return false
         }
         val id = if (item.id == 0L) nextId() else item.id
@@ -431,7 +431,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _ui.update { it.copy(skills = list) }
         persistSkills()
-        toast(if (item.id == 0L) "已添加技能" else "技能已保存")
+        toast(if (item.id == 0L) "已添加插件" else "插件已保存")
         return true
     }
 
@@ -439,14 +439,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updated = _ui.value.skills.map { if (it.id == id) it.copy(enabled = enabled) else it }
         _ui.update { it.copy(skills = updated) }
         persistSkills()
-        toast(if (enabled) "已启用技能" else "已停用技能")
+        toast(if (enabled) "已启用插件" else "已停用插件")
     }
 
     fun deleteSkill(id: Long) {
         val updated = _ui.value.skills.filterNot { it.id == id }
         _ui.update { it.copy(skills = updated) }
         persistSkills()
-        toast("技能已删除")
+        toast("插件已删除")
     }
 
     /** 恢复内置技能（保留自定义技能；已改过的同名内置技能会被还原）。 */
@@ -455,7 +455,47 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val list = defaultSkills() + custom
         _ui.update { it.copy(skills = list) }
         persistSkills()
-        toast("已恢复内置技能")
+        toast("已恢复内置插件")
+    }
+
+    /** 批量导入插件（来自 Markdown / ZIP / 文件夹）：自动校验指令、同名追加序号，启用并落盘。 */
+    fun importSkills(candidates: List<SkillItem>): Int {
+        val st = _ui.value
+        val names = st.skills.map { it.name.lowercase() }.toMutableSet()
+        val added = mutableListOf<SkillItem>()
+        candidates.forEach { raw ->
+            val instructions = raw.instructions.trim().take(8000)
+            if (instructions.isBlank()) return@forEach
+            val base = raw.name.trim().take(24).ifBlank { "导入插件" }
+            var name = base
+            var n = 2
+            while (name.lowercase() in names) {
+                val suffix = " ($n)"
+                name = base.take((24 - suffix.length).coerceAtLeast(1)) + suffix
+                n++
+            }
+            names.add(name.lowercase())
+            added.add(
+                SkillItem(
+                    id = nextId(),
+                    name = name,
+                    description = raw.description.trim().take(120),
+                    instructions = instructions,
+                    enabled = true,
+                    builtin = false,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        if (added.isEmpty()) {
+            toast("没有可导入的插件内容")
+            return 0
+        }
+        val list = st.skills + added
+        _ui.update { it.copy(skills = list) }
+        persistSkills()
+        toast("已导入 ${added.size} 个插件")
+        return added.size
     }
 
     // ---------------- MCP 服务器（参考 Aiqyll MCP 配置/连接） ----------------
@@ -494,6 +534,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             name = name,
             url = url,
             headers = server.headers.trim(),
+            scope = if (server.scope == "project") "project" else "global",
             lastStatus = if (existed) server.lastStatus else "",
             updatedAt = System.currentTimeMillis(),
         )
@@ -518,6 +559,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (enabled) testMcpServer(id)
     }
 
+    /** 单独开关某个 MCP 工具（关掉后不注入提示，也不允许在对话中被调用）。 */
+    fun toggleMcpTool(serverId: Long, toolName: String, enabled: Boolean) {
+        var found = false
+        updateMcpServer(serverId) { server ->
+            val tools = server.tools.map { t ->
+                if (t.name == toolName) {
+                    found = true
+                    t.copy(enabled = enabled)
+                } else {
+                    t
+                }
+            }
+            server.copy(tools = tools)
+        }
+        if (found) toast(if (enabled) "已启用工具「$toolName」" else "已停用工具「$toolName」")
+    }
+
     /** 连接 MCP 服务器：initialize → initialized → tools/list，成功后缓存工具清单。 */
     fun testMcpServer(id: Long) {
         val server = _ui.value.mcpServers.firstOrNull { it.id == id } ?: return
@@ -530,10 +588,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val result = McpService.listTools(server)
             result.onSuccess { tools ->
-                updateMcpServer(id) {
-                    it.copy(
-                        tools = tools,
-                        lastStatus = "已连接 · ${tools.size} 个工具",
+                updateMcpServer(id) { current ->
+                    // 重新连接时保留原有单个工具的启停状态
+                    val previous = current.tools.associateBy { it.name }
+                    val merged = tools.map { t -> t.copy(enabled = previous[t.name]?.enabled ?: true) }
+                    current.copy(
+                        tools = merged,
+                        lastStatus = "已连接 · ${merged.size} 个工具",
                         updatedAt = System.currentTimeMillis(),
                     )
                 }
@@ -1228,18 +1289,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // Skills：启用的技能注入系统提示（参考 Aiqyll 技能体系：name/description/instructions）
+        // 插件（原 Skills）：启用的插件注入系统提示（参考 Aiqyll 技能体系：name/description/instructions）
         val skills = state.skills.filter { it.enabled && it.instructions.isNotBlank() }
         if (skills.isNotEmpty()) {
-            sb.append("\n\n以下是已启用的技能（Skills）。当用户需求与某技能匹配时，严格按该技能指令执行；不匹配时忽略：")
+            sb.append("\n\n以下是已启用的插件（Plugins，扩展技能）。当用户需求与某插件匹配时，严格按该插件的指令执行；不匹配时忽略：")
             skills.forEach { k ->
-                sb.append("\n### 技能：").append(k.name)
+                sb.append("\n### 插件：").append(k.name)
                 if (k.description.isNotBlank()) sb.append("（适用：").append(k.description).append("）")
                 sb.append("\n").append(k.instructions.trim())
             }
         }
         // MCP：已启用且已拉到工具清单的服务器，注入工具说明与调用约定
-        val mcpServers = state.mcpServers.filter { it.enabled && it.url.isNotBlank() && it.tools.isNotEmpty() }
+        val mcpServers = state.mcpServers.filter { srv ->
+            srv.enabled && srv.url.isNotBlank() && srv.tools.any { it.enabled }
+        }
         if (mcpServers.isNotEmpty()) {
             sb.append("\n\n以下是可调用的 MCP 外部工具。仅当用户问题确实需要外部工具时调用，最多连续调用 2 次。")
             sb.append("\n调用方式：在回复中单独输出以下标记块（中间是 JSON：server 用服务器名称，tool 用工具原名，arguments 为参数对象），系统会执行并把结果返回给你：")
@@ -1247,7 +1310,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             sb.append("\n不需要工具时不要输出该标记块；拿到工具结果后请基于结果用自然语言回答用户。")
             mcpServers.forEach { srv ->
                 sb.append("\n- 服务器「").append(srv.name).append("」")
-                srv.tools.take(24).forEach { t ->
+                srv.tools.filter { it.enabled }.take(24).forEach { t ->
                     sb.append("\n  · ").append(t.name)
                     if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
                     if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
@@ -1363,7 +1426,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         val call = parseMcpCall(current?.content.orEmpty())
                         val server = call?.let { c ->
                             _ui.value.mcpServers.firstOrNull { srv ->
-                                srv.enabled && srv.name == c.server && srv.tools.any { it.name == c.tool }
+                                srv.enabled && srv.name == c.server &&
+                                    srv.tools.any { it.name == c.tool && it.enabled }
                             }
                         }
                         if (call != null && server != null) {

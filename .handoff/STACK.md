@@ -4,7 +4,7 @@
 
 | 项 | 值 | 证据 |
 |---|---|---|
-| 语言 | Kotlin 2.1.20（38 个 `.kt` 文件；桌宠为 Canvas 矢量绘制无位图资源） | `gradle/libs.versions.toml`、`app/src/main/java` ✅ |
+| 语言 | Kotlin 2.1.20（39 个 `.kt` 文件 + 2 张原图透明底桌宠 PNG） | `gradle/libs.versions.toml`、`app/src/main/java` ✅ |
 | 框架 | Jetpack Compose（BOM 2026.05.00）+ Material3 + Activity Compose 1.10.1 | `app/build.gradle.kts` ✅ |
 | 构建 | AGP 8.9.2 / Gradle 8.14（本机分发） / JDK 17 | 实际构建通过 ✅ |
 | 网络 | OkHttp 5.1.0 | `libs.versions.toml` ✅ |
@@ -16,8 +16,8 @@
 
 | 动作 | 命令 | 验证结果 |
 |---|---|---|
-| 构建（编译） | `JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14> :app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true` | ✅ v0.1.9 通过（9s，仅图标弃用 warning） |
-| 构建（APK） | 同上 `:app:assembleDebug` | ✅ v0.1.9 通过（9s），APK 13,660,411 字节 |
+| 构建（编译） | `JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14> :app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true` | ✅ v0.1.10 通过（9s，仅图标弃用 warning） |
+| 构建（APK） | 同上 `:app:assembleDebug` | ✅ v0.1.10 通过（9s），APK 14,176,176 字节 |
 | 安装 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` | 待确认 未执行（无设备授权） |
 | 启动 | 桌面图标「沐云杪AI」 | 待确认 未执行 |
 | 测试 | 无 | N/A |
@@ -47,5 +47,5 @@
 
 | 方式 | 命令 | 产物 |
 |---|---|---|
-| 本地归档 | 复制 `app/build/outputs/apk/debug/app-debug.apk` | `e开发产物/测试版/a沐云杪AI-v0.1.9-20261216测试版.apk` |
+| 本地归档 | 复制 `app/build/outputs/apk/debug/app-debug.apk` | `e开发产物/测试版/a沐云杪AI-v0.1.10-20261216测试版.apk` |
 | GitHub | 推送到 `Lqin469/MuyunMiaoAI` main；`gh release create v<版本> <apk> --prerelease` | Release 资产（测试版只留最新） |

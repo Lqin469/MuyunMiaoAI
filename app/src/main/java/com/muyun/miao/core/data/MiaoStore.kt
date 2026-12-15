@@ -386,7 +386,8 @@ class MiaoStore(private val context: Context) {
                     JSONObject()
                         .put("name", t.name)
                         .put("description", t.description)
-                        .put("inputSchema", t.inputSchema),
+                        .put("inputSchema", t.inputSchema)
+                        .put("enabled", t.enabled),
                 )
             }
             arr.put(
@@ -395,6 +396,7 @@ class MiaoStore(private val context: Context) {
                     .put("name", s.name)
                     .put("url", s.url)
                     .put("headers", s.headers)
+                    .put("scope", s.scope)
                     .put("enabled", s.enabled)
                     .put("tools", tools)
                     .put("lastStatus", s.lastStatus)
@@ -617,6 +619,7 @@ class MiaoStore(private val context: Context) {
                                 name = name,
                                 description = t.optString("description"),
                                 inputSchema = t.optString("inputSchema"),
+                                enabled = t.optBoolean("enabled", true),
                             ),
                         )
                     }
@@ -627,6 +630,7 @@ class MiaoStore(private val context: Context) {
                 name = o.optString("name"),
                 url = o.optString("url"),
                 headers = o.optString("headers"),
+                scope = if (o.optString("scope") == "project") "project" else "global",
                 enabled = o.optBoolean("enabled", true),
                 tools = tools,
                 lastStatus = o.optString("lastStatus"),

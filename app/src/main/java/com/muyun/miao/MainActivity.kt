@@ -1157,7 +1157,7 @@ private fun DrawerPanel(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "沐云杪AI v0.1.9 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
+                text = "沐云杪AI v0.1.10 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
                 color = palette.textFaint,
                 fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally),

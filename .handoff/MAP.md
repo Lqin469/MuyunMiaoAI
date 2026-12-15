@@ -56,6 +56,10 @@
 | 改本地模型参数页 | `ui/settings/SettingsLocalModelScreen.kt`、`Models.kt` `LocalModelConfig`、`MiaoViewModel.setLocalModel/setLocalModelPath`、`MiaoStore.saveLocalModel` | SAF `OpenDocument`；`local_model_json`；引擎预留 |
 | 改矢量桌宠/余额气泡 | `ui/WhaleBalance.kt` `drawBigFishMaid`/puffs/bubble | 无位图资源；气泡宽度自适应；`¥` 符号 |
 | 改顶栏/聊天输入框 | `MainActivity.kt` `AppTopBar`、`ui/ChatScreen.kt` `Composer` | 单行；收起 footer 为 0 尺寸占位 |
+| 改插件导入（文件/ZIP/文件夹） | `core/skill/SkillImport.kt`、`ui/settings/SettingsSkillsScreen.kt`、`MiaoViewModel.importSkills` | SAF；SKILL.md/CLAUDE.md frontmatter |
+| 改 MCP 作用域/工具开关 | `ui/settings/SettingsMcpScreen.kt`、`SettingsMcpEditScreen.kt`、`McpServer.scope`、`McpToolInfo.enabled`、`MiaoViewModel.toggleMcpTool` | 停用工具过滤提示与调用 |
+| 改原图桌宠/余额对齐 | `ui/WhaleBalance.kt`、`res/drawable-nodpi/pet_whale_{idle,happy}.png`、`ChatScreen.kt` 余额条 padding | 原图透明底精灵 |
+| 改输入框底栏/tray | `ui/ChatScreen.kt` `Composer`/`ComposerIconButton`/`ComposerTrayAction` | dsh-Go 模型胶囊 + Aiqyll 圆按钮 |
 | 改启动恢复上次页面 | `MainActivity.kt` `routeKey/buildInitialStack/LaunchedEffect(current)`、`MiaoViewModel.rememberMode/rememberScreen` | 键 `last_mode`/`last_screen` |
 | 改会话历史模型/持久化 | `core/model/Models.kt` `Conversation`、`core/data/MiaoStore.kt`、`MiaoViewModel` 会话方法 | 旧 `chat_json` 自动迁移 |
 | 改 AI 欢迎页/输入条/费用红字 | `ChatScreen.kt` `WelcomePane`/`Composer`/费用横幅 | 输入条含 ＋ 菜单与展开胶囊；费用横幅点击 `vm.dismissTurnCost` |
