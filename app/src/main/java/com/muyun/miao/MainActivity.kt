@@ -329,13 +329,14 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
 
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
-    BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
     BackHandler(enabled = drawerOpen && selecting) {
         selecting = false
         selectedIds = emptySet()
     }
     BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
     BackHandler(enabled = actionConv != null) { actionConv = null }
+    // 最后注册优先：模型弹层打开时返回键先收起弹层，不退出页面
+    BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
 
     // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
     LaunchedEffect(current) {
