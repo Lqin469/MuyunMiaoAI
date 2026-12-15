@@ -25,7 +25,7 @@
 - `ChatScreen.kt` 重构：输入框透明描边；＋ 与提示词优化位于余额同行左侧；＋ 底部弹层「拍照/相册/文件」（TakePicturePreview/GetContent/OpenDocument）；移除语音键、爱心、笔、模型胶囊；发送键闲置态显示淡色上箭；≥150 字发送键上方显示全屏展开按钮 + 全屏输入 Dialog（可优化/发送）。
 - `SettingsMcpScreen.kt`：列表卡片仅保留工具计数；编辑页「配置/工具」双切换，工具页搜索框 + 刷新工具 + 逐个开关。
 - `SettingsSkillsScreen.kt`：标题/入口改「插件/skills」，插件/Skills 双切换，添加插件改底部弹层（遮罩+把手+四入口），编辑保留 kind；`SkillImport.kt` ZIP/文件夹多技能合并为一个插件。
-- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 `6ab93f051eefe5a5dd6bb657bc8cfa8920af4d0e3f826d07d9b21281eca44b6e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.11-20261216测试版.apk`（旧 v0.1.10 测试包删除）；Git 提交 `a4574d8`。**未实机**。
+- 验证：compileDebugKotlin、assembleDebug 通过；APK 14,547,704 字节 sha256 `89c0bb5a97516426511d23462b48a571e3cb52dfcbf8b595e3a39a029b28be97`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.11-20261216测试版.apk`（旧 v0.1.10 测试包删除）；Git 提交 `a4574d8` + `1c44c57`。**未实机**。
 
 ### 2026-12-16 00:45 — 余额对齐 + 原图桌宠 + 插件导入/改名 + MCP 作用域/工具开关 + 输入框一体化（v0.1.10 / versionCode 11）
 - `WhaleBalance.kt`：改用上传原图透明底精灵（`pet_whale_idle/happy.png`），三态休息/走动/说话，嘴部气泡与小泡泡，删除 Canvas 手绘；`ChatScreen` 余额条右边距 16dp 对齐输入框。

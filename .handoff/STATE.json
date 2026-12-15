@@ -5,7 +5,7 @@
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "a4574d8",
+    "commit": "1c44c57",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
@@ -38,7 +38,7 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.11 / versionCode 12；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 6ab93f05…44b6e；未实机"
+    "note": "0.1.11 / versionCode 12；compileDebugKotlin、assembleDebug 通过；APK 14,547,704 字节 sha256 89c0bb5a…be97；未实机"
   },
   "next": [
     "实机验收 v0.1.11：笔记/知识库分离路由与存储、抽屉长按多选/移动文件夹/绑定目录、输入框透明与加号附件弹层、提示词优化、150 字全屏输入、云端胶囊会话模型/思考强度、MCP 配置/工具双标签与工具搜索、插件/skills 双切换/底部添加/导入合并",
