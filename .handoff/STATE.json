@@ -1,22 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T22:35:00+08:00",
+  "updated_at": "2026-12-17T07:45:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "d3b3d5c",
+    "commit": "b788b8a",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.25：思考流式固定三行实时窗口 + 逐帧贴底校准修复抽搐；AI 输出左右铺满；开发直显改本地虚拟源 WebView 修复不显示；已推送并发布 Release v0.1.25（待实机）",
+  "phase": "v0.1.26：顶部毛玻璃错位修复、内置环境真实校验防误报安装完成、目录绑定自动创建同名文件夹收纳、直显点选多选逐项要求+防弹键盘+完成回对话、项目输入随键盘上移、引用 skills 搜索/置顶、AI 输出去边框、侧栏会话项缩小；已推送并发布 Release v0.1.26（待实机）",
   "now": {
-    "task": "按用户 22:20 指令（附参考视频，调用 ui-ux-pro-max/karpathy/沐云开发交接/code-surgeon）：修复视频中思考抽搐；AI 输出左右铺满；修复开发直显不显示；多使用 Aiqyll 与 dsh-Go 源码",
-    "started_at": "2026-12-16T22:20:00+08:00",
+    "task": "按用户 07:32 指令（附三张截图）：修复顶部毛玻璃镜像重影；修复内置环境未安装完成即显示已安装；绑定文件夹后直接出现文件夹名并收纳会话；修复直显点选点击输入框弹键盘；点选新增多选逐项提要求完成后回主对话并显示在对话框；修复开发主项目输入名字不随键盘上移；引用 skills 加搜索与置顶；取消 AI 输出边框；左侧栏会话按钮缩小",
+    "started_at": "2026-12-17T07:32:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/AndroidManifest.xml",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/build.gradle.kts",
@@ -27,12 +32,12 @@
       "docs/开发过程恢复.md",
       "docs/UI设计规范.md"
     ],
-    "note": "0.1.25 / versionCode 26；compileDebugKotlin、assembleDebug 通过；APK 23,016,672 字节 sha256 76dc4bc0…03b7；归档 e开发产物/测试版/a沐云杪AI-v0.1.25-20261216测试版.apk（旧 v0.1.24 测试包删除）；提交 d3b3d5c，推送 origin/main 并发布 Release v0.1.25（单 APK 资产 MuyunMiaoAI-v0.1.25-test.apk）；旧 v0.1.24 Release/tag 已清理；未实机"
+    "note": "0.1.26 / versionCode 27；compileDebugKotlin、assembleDebug 通过；APK 23,038,880 字节 sha256 adf4cc52…5bdb；归档 e开发产物/测试版/a沐云杪AI-v0.1.26-20261217测试版.apk（旧 v0.1.25 测试包删除）；提交 b788b8a，推送 origin/main 并发布 Release v0.1.26（单 APK 资产 MuyunMiaoAI-v0.1.26-test.apk）；旧 v0.1.25 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.25：展开思考时实时三行窗口平滑上滑不再抽搐、折叠摘要不再跳；流式正文贴底跟随流畅、上滑暂停/回底恢复；AI 卡片左右铺满、用户气泡靠右；开发直显能显示 Mychangwu 下 AI 生成的 HTML 页面（含相对路径 CSS/JS/图片），加载态/重试可用，点选/涂画/发送 AI 正常",
-    "若直显仍白屏：检查页面 URL 是否 https://muyun.local/ 且拦截返回 200；外部域名资源需联网；可看错误遮罩提示与工作区路径",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；直显涂画可带截图发给多模态模型",
+    "实机验收 v0.1.26：顶部毛玻璃无重影；内置环境卡片真实反映已安装/未安装且安装完成才变已安装；绑定目录后侧栏出现同名文件夹并收纳会话；直显点选点击输入框不弹键盘、多选逐项要求完成后回聊天且消息在对话框；项目新建输入随键盘上移；引用技能搜索与置顶持久化；AI 输出无边框；侧栏会话项变小",
+    "重点真机验证内置环境：环境安装耗时/隐私网络下 GitHub 下载失败时保持未安装并可重试；旧误标记录是否被清理",
+    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -47,7 +52,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T22:35:00+08:00"
+    "last_checked": "2026-12-17T07:45:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -60,5 +65,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.25"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.26"
 }

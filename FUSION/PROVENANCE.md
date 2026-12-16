@@ -126,3 +126,11 @@
 | 思考流式固定三行实时窗口（ThinkingTicker） | dsh-Go `app/lib/ui/chat/widgets/thinking_pill.dart`（`ThinkingPill` / `ThinkingTicker` / `thinkingTickerText`） | **参考交互与防抖设计、自有 Compose 实现**：`ui/ChatScreen.kt` `ReasoningTickerWindow`、`reasoningTickerTail`（窗口恒高三行、尾部 1200 字、平移用 graphicsLayer 线性 160ms，不复制 Dart 代码） |
 | 贴底跟随逐帧校准（锚点式） | Aiqyll `feature/agent/presentation/component/AIChatPanel.kt`（`calibrateToAnchor` 逐帧校准循环、`scrollToItem(lastIndex, Int.MAX_VALUE)`、用户拖拽暂停跟随） | **参考算法思路、自有 Kotlin/Compose 实现**：`ui/ChatScreen.kt` `followBottom` / `LaunchedEffect(listState)` 逐帧校准与 streamTick 旁路 |
 | 开发直显本地预览 | Aiqyll `feature/livedev/presentation/LiveDevWebView.kt`（WebView 生命周期、导航拦截、刷新前保留滚动位置）、dsh-Go 助手消息全宽排版思路（`assistant_message.dart` 无框全宽） | **参考设计、自有实现**：`ui/workbench/WorkbenchPanel.kt` 改用虚拟 https 源 `https://muyun.local/` + `shouldInterceptRequest` 从 Mychangwu 读取文件（绕开 Android 11+ file:// 白屏/中文路径问题），加加载中/错误重试态与页面扫描修复；聊天 AI 卡片改为全宽（用户气泡仍限宽靠右） |
+
+## v0.1.26 补充（2026-12-17）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 直播直选多选 / 点选防弹键盘 / 完成回对话 | 自有实现（延续 Aiqyll 点选交互） | `ui/workbench/WorkbenchPanel.kt`：`PICKER_INSTALL_JS` 增加 pointer/touch/mousedown/focusin 捕获拦截 + pointerup 选区、`MiaoLocalWebPreview` 点选态屏蔽 WebView 焦点并收键盘；`PickedDraft` 多选列表逐项要求，「完成（N）」汇总发给 AI 并回到聊天页 |
+| AI 输出无框裸排 | dsh-Go `assistant_message.dart` 思路（无框全宽正文） | `ui/ChatScreen.kt` `AssistantCard` 去掉 GlassCard 外框/边框，直接铺排正文与思考条 |
+| 贴底校准 / 三行思考窗口 | Aiqyll `AIChatPanel.kt`、dsh-Go `thinking_pill.dart`（v0.1.25 已登记） | v0.1.26 行为不变 |

@@ -183,7 +183,14 @@
 | 贴底跟随逐帧校准（拖拽暂停/回底恢复） | ui | done | `ui/ChatScreen.kt`（`followBottom`、`streamTick`、帧循环） | v0.1.25（参考 Aiqyll AIChatPanel 算法，未实机） |
 | AI 输出左右铺满（用户气泡 82% 靠右） | ui | done | `ui/ChatScreen.kt`（`BoxWithConstraintsCompat`、`MessageBubble`） | v0.1.25（未实机） |
 | 修复开发直显不显示（虚拟 https 本地资源源 WebView + 扫描/加载/错误重试态） | ui, core | done | `ui/workbench/WorkbenchPanel.kt`（`WorkbenchLiveTab`、`MiaoLocalWebPreview`、`localAssetResponse`）、`AndroidManifest.xml` | v0.1.25（参考 Aiqyll LiveDevWebView 思路，未实机） |
-- 总计 163 项：done 157 / doing 0 / todo 4 / deferred 2 / broken 0
+| 修复顶部毛玻璃错位重影（录制层与根坐标对齐） | ui | done | `MainActivity.kt`（`AnimatedContent` 承担 `statusBarsPadding`） | v0.1.26（未实机） |
+| 修复内置环境未完成即显示已安装（rootfs 工具校验 + 二次校验 + 过滤失效记录） | core, ui | done | `LinuxEnv.kt`、`DevEnvironment.kt`、`SettingsEnvScreen.kt` | v0.1.26（未实机） |
+| 绑定目录/项目自动创建同名文件夹并收纳会话；同名标签去重；侧栏会话项缩小 | vm, ui | done | `MiaoViewModel.kt`、`MainActivity.kt` `ConversationItem` | v0.1.26（未实机） |
+| 直显点选防弹键盘 + 多选逐项要求「完成（N）」回主对话并显示在对话框 | ui | done | `WorkbenchPanel.kt`（`PICKER_INSTALL_JS`、`PickedDraft`、`MiaoLocalWebPreview`、`WorkbenchLiveTab`） | v0.1.26（未实机） |
+| 开发主项目输入框随键盘上移 + 技能弹层 `imePadding` | ui | done | `ChatScreen.kt` `ProjectPickerSheet`/`SkillPickerSheet` | v0.1.26（未实机） |
+| 引用 Skills 搜索 + 置顶（持久化） | core, vm, ui | done | `MiaoStore.kt`、`MiaoViewModel.kt`、`ChatScreen.kt` `SkillPickerSheet` | v0.1.26（未实机） |
+| AI 输出取消边框（无框铺排） | ui | done | `ChatScreen.kt` `AssistantCard` | v0.1.26（未实机） |
+- 总计 170 项：done 164 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
