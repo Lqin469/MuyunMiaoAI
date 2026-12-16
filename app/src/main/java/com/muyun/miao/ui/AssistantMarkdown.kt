@@ -3,6 +3,7 @@ package com.muyun.miao.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,8 +85,12 @@ private fun parseAssistantMarkdown(raw: String): List<MdBlock> {
     return out
 }
 
-/** 轻量行内 Markdown：**粗体**、`行内代码`、[链接文字](url) 只显示文字。 */
-private fun inlineMd(text: String, codeColor: Color, codeBg: Color): AnnotatedString = buildAnnotatedString {
+/**
+ * 轻量行内 Markdown：**粗体**、`行内代码`、[链接文字](url) 只显示文字。
+ * 行内代码按 dsh-Go 使用 0.875 倍字号（正文 16sp 时约 14sp）。
+ */
+private fun inlineMd(text: String, baseSizeSp: Float, codeColor: Color, codeBg: Color): AnnotatedString = buildAnnotatedString {
+    val codeFontSize = (baseSizeSp * 0.875f).sp
     var i = 0
     while (i < text.length) {
         when {
@@ -101,7 +106,14 @@ private fun inlineMd(text: String, codeColor: Color, codeBg: Color): AnnotatedSt
             text[i] == '`' -> {
                 val end = text.indexOf('`', i + 1)
                 if (end > i) {
-                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = codeColor, background = codeBg)) {
+                    withStyle(
+                        SpanStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = codeFontSize,
+                            color = codeColor,
+                            background = codeBg,
+                        ),
+                    ) {
                         append(text.substring(i + 1, end))
                     }
                     i = end + 1
@@ -128,78 +140,138 @@ private fun inlineMd(text: String, codeColor: Color, codeBg: Color): AnnotatedSt
 }
 
 /**
- * AI 回复正文的轻量 Markdown 排版（v0.1.23，参考视频的紧凑聊天输出字号）：
- * 正文 13.5sp/20sp、代码块 11.5sp 等宽软底、标题/列表/引用/表格紧凑展示，保证开发内容完整可读。
+ * 行内文本（带 remember 缓存）：流式输出时已完成的块文本不变，
+ * 可复用旧的 AnnotatedString 与布局，避免整段反复重排导致画面抽搐。
+ */
+@Composable
+private fun MdInlineText(
+    text: String,
+    baseSizeSp: Float,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+) {
+    val palette = MiaoColors.current
+    val annotated = remember(text, baseSizeSp, palette.primary, palette.text) {
+        inlineMd(text, baseSizeSp, palette.primary, palette.text.copy(alpha = 0.06f))
+    }
+    if (fontWeight != null) {
+        Text(
+            text = annotated,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            fontWeight = fontWeight,
+            modifier = modifier,
+        )
+    } else {
+        Text(
+            text = annotated,
+            color = color,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * AI 回复正文的轻量 Markdown 排版（v0.1.24）：
+ * 字号与行高按 dsh-Go 同款：正文 16sp / 行高 1.65（26.4sp），
+ * 标题 h1 20sp、h2 18sp、h3 16.5sp（行高 1.4），代码块/行内代码为正文的 0.875 倍（14sp）。
  */
 @Composable
 fun AssistantMarkdownText(
     text: String,
     modifier: Modifier = Modifier,
     error: Boolean = false,
-    fontSize: TextUnit = 13.5.sp,
-    lineHeight: TextUnit = 20.sp,
+    fontSize: TextUnit = 16.sp,
+    lineHeight: TextUnit = 26.4.sp,
 ) {
     val palette = MiaoColors.current
     val blocks = remember(text) { parseAssistantMarkdown(text) }
     val mainColor = if (error) palette.danger else palette.text
-    Column(modifier = modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(5.dp)) {
+    val baseSp = fontSize.value
+    val codeSize = (baseSp * 0.875f).sp
+    val codeLineHeight = (baseSp * 0.875f * 1.55f).sp
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         blocks.forEach { block ->
             when (block) {
-                is MdBlock.Heading -> Text(
-                    text = inlineMd(block.text, palette.primary, palette.text.copy(alpha = 0.06f)),
-                    color = mainColor,
-                    fontSize = when (block.level) {
-                        1 -> (fontSize.value + 3.5f).sp
-                        2 -> (fontSize.value + 2f).sp
-                        else -> (fontSize.value + 1f).sp
-                    },
-                    lineHeight = (lineHeight.value + 4f).sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                is MdBlock.Paragraph -> Text(
-                    text = inlineMd(block.text, palette.primary, palette.text.copy(alpha = 0.06f)),
-                    color = mainColor,
+                is MdBlock.Heading -> {
+                    val sizeSp = when (block.level) {
+                        1 -> 20f
+                        2 -> 18f
+                        else -> 16.5f
+                    }
+                    val heightSp = if (block.level <= 2) sizeSp * 1.4f else sizeSp * 1.45f
+                    MdInlineText(
+                        text = block.text,
+                        baseSizeSp = sizeSp,
+                        fontSize = sizeSp.sp,
+                        lineHeight = heightSp.sp,
+                        color = mainColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                is MdBlock.Paragraph -> MdInlineText(
+                    text = block.text,
+                    baseSizeSp = baseSp,
                     fontSize = fontSize,
                     lineHeight = lineHeight,
+                    color = mainColor,
                 )
                 is MdBlock.Bullet -> Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("•", color = palette.primary, fontSize = fontSize, lineHeight = lineHeight, modifier = Modifier.width(12.dp))
                     Text(
-                        text = inlineMd(block.text, palette.primary, palette.text.copy(alpha = 0.06f)),
-                        color = mainColor,
+                        text = "•",
+                        color = palette.textSub,
                         fontSize = fontSize,
                         lineHeight = lineHeight,
+                        modifier = Modifier.width(16.dp),
+                    )
+                    MdInlineText(
+                        text = block.text,
+                        baseSizeSp = baseSp,
+                        fontSize = fontSize,
+                        lineHeight = lineHeight,
+                        color = mainColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 is MdBlock.Numbered -> Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "${block.marker}.",
-                        color = palette.primary,
+                        color = palette.textSub,
                         fontSize = fontSize,
                         lineHeight = lineHeight,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.width(20.dp),
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.width(24.dp),
                     )
-                    Text(
-                        text = inlineMd(block.text, palette.primary, palette.text.copy(alpha = 0.06f)),
-                        color = mainColor,
+                    MdInlineText(
+                        text = block.text,
+                        baseSizeSp = baseSp,
                         fontSize = fontSize,
                         lineHeight = lineHeight,
+                        color = mainColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 is MdBlock.Quote -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.primary.copy(alpha = 0.06f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 9.dp, vertical = 6.dp),
+                        .background(palette.primary.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
                 ) {
-                    Text(
-                        text = inlineMd(block.text, palette.primary, palette.text.copy(alpha = 0.06f)),
+                    MdInlineText(
+                        text = block.text,
+                        baseSizeSp = baseSp,
+                        fontSize = (baseSp - 0.5f).sp,
+                        lineHeight = (lineHeight.value - 1f).sp,
                         color = palette.textSub,
-                        fontSize = (fontSize.value - 1f).sp,
-                        lineHeight = (lineHeight.value - 2f).sp,
                     )
                 }
                 is MdBlock.Code -> Column(
@@ -207,23 +279,27 @@ fun AssistantMarkdownText(
                         .fillMaxWidth()
                         .background(palette.text.copy(alpha = 0.055f), RoundedCornerShape(10.dp))
                         .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 8.dp),
                 ) {
                     if (block.lang.isNotBlank()) {
                         Text(
                             text = block.lang.lowercase(),
                             color = palette.textFaint,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 0.dp),
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 0.dp),
                         )
-                        Spacer(Modifier.padding(top = 3.dp))
+                        Spacer(Modifier.padding(top = 4.dp))
                     }
-                    Box(modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp),
+                    ) {
                         Text(
                             text = block.text,
                             color = mainColor,
-                            fontSize = 11.5.sp,
-                            lineHeight = 17.sp,
+                            fontSize = codeSize,
+                            lineHeight = codeLineHeight,
                             fontFamily = FontFamily.Monospace,
                         )
                     }
@@ -232,16 +308,17 @@ fun AssistantMarkdownText(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(palette.surface.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     block.cells.forEachIndexed { i, cell ->
-                        Text(
-                            text = inlineMd(cell, palette.primary, palette.text.copy(alpha = 0.06f)),
+                        MdInlineText(
+                            text = cell,
+                            baseSizeSp = 14.5f,
+                            fontSize = 14.5.sp,
+                            lineHeight = 21.sp,
                             color = if (i == 0) mainColor else palette.textSub,
-                            fontSize = (fontSize.value - 1.5f).sp,
-                            lineHeight = (lineHeight.value - 4f).sp,
-                            fontWeight = if (i == 0) FontWeight.SemiBold else FontWeight.Normal,
-                            modifier = Modifier.weight(1f).padding(end = 4.dp),
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
+                            fontWeight = if (i == 0) FontWeight.SemiBold else null,
                         )
                     }
                 }

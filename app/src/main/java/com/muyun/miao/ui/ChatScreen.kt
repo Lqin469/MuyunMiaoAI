@@ -33,6 +33,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -85,6 +86,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -142,6 +145,7 @@ import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -204,13 +208,6 @@ fun ChatScreen(
         }
     }
 
-    // 新消息/流式增量时滚到底部
-    val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
-    LaunchedEffect(scrollSignal) {
-        if (state.messages.isNotEmpty()) {
-            listState.animateScrollToItem(state.messages.lastIndex)
-        }
-    }
     // 提示词优化结果回填输入框（一次性消费）
     LaunchedEffect(state.optimizedPrompt) {
         state.optimizedPrompt?.let { optimized ->
@@ -332,6 +329,55 @@ fun ChatScreen(
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
     val displayMessages = remember(state.messages) { attachDeliveredFilesToReply(state.messages) }
+    val bottomAnchorIndex = displayMessages.size
+
+    // —— 贴底跟随（修复流式输出抽搐） ——
+    // 旧实现：每个 token 都重启 animateScrollToItem，动画被反复取消/重播，且长消息会被滚到消息顶部，
+    // 导致输出过程中内容来回抽动。现在：
+    // 1) 用户上滑查看历史时暂停自动跟随，回到底部后恢复；
+    // 2) 流式增量直接 scrollToItem 对齐底部锚点（无动画、不抖动）；
+    // 3) 只有整条新消息出现且不在流式时，才播一次平滑滚动。
+    var stickBottom by remember { mutableStateOf(true) }
+    val dragged by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) {
+        if (dragged && listState.canScrollForward) stickBottom = false
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+            .distinctUntilChanged()
+            .collect { (scrolling, canForward) ->
+                if (!scrolling && !canForward) stickBottom = true
+            }
+    }
+    val lastMessage = displayMessages.lastOrNull()
+    val scrollTick = Triple(
+        displayMessages.size,
+        lastMessage?.let { it.content.length + it.reasoning.length + it.files.size } ?: 0,
+        lastMessage?.pending == true,
+    )
+    var lastMessageCount by remember { mutableStateOf(displayMessages.size) }
+    LaunchedEffect(scrollTick) {
+        if (displayMessages.isEmpty()) {
+            lastMessageCount = 0
+            return@LaunchedEffect
+        }
+        val countChanged = displayMessages.size != lastMessageCount
+        lastMessageCount = displayMessages.size
+        if (!stickBottom) return@LaunchedEffect
+        if (countChanged && !state.streaming) {
+            listState.animateScrollToItem(bottomAnchorIndex)
+        } else {
+            listState.scrollToItem(bottomAnchorIndex)
+        }
+    }
+    // 切换会话时回到最新位置
+    LaunchedEffect(state.currentConversationId) {
+        stickBottom = true
+        if (displayMessages.isNotEmpty()) {
+            withFrameNanos { }
+            listState.scrollToItem(bottomAnchorIndex)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 消息层占满整个区域（输入框直接悬浮其上，半透明输入框能直接看到背后的消息内容）
@@ -367,8 +413,11 @@ fun ChatScreen(
                         translateThinking = state.features.thinkingTranslate,
                         onTranslate = { raw, cb -> vm.translateText(raw, cb) },
                         onOpenFile = { previewPath = it },
-                        modifier = Modifier.animateItem(),
                     )
+                }
+                // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
+                item(key = "__bottom_anchor") {
+                    Spacer(Modifier.height(1.dp))
                 }
             }
         }
@@ -1695,8 +1744,8 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
 }
 
 /**
- * 助手消息一体化卡片（v0.1.23，参考视频的紧凑输出效果）：
- * - 合法正文用轻量 Markdown 排版（13.5sp/20sp），代码块独立软底等宽展示，开发内容完整可读；
+ * 助手消息一体化卡片（v0.1.23 紧凑结构，v0.1.24 正文字号对齐 dsh-Go）：
+ * - 合法正文用轻量 Markdown 排版（dsh-Go 同款 16sp / 行高 1.65 = 26.4sp；标题 20/18/16.5sp；代码块 14sp），开发内容完整可读；
  * - 纯思考/工具步骤的中间消息只显示一行紧凑「思考 · 摘要」条，不再出现空卡片或「（空响应）」；
  * - 思考区默认收起仅一行，点击展开完整思考链与翻译；交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
@@ -1790,8 +1839,8 @@ private fun AssistantCard(
                         message.content.isNotBlank() -> AssistantMarkdownText(
                             text = message.content,
                             error = message.error,
-                            fontSize = 13.5.sp,
-                            lineHeight = 20.sp,
+                            fontSize = 16.sp,
+                            lineHeight = 26.4.sp,
                         )
                         else -> Text(
                             text = message.content.ifBlank { "（空响应）" },
@@ -1893,7 +1942,7 @@ private fun ReasoningStrip(
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(4.dp))
             val rotation by animateFloatAsState(
