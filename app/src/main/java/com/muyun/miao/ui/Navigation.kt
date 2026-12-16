@@ -30,6 +30,10 @@ sealed interface Screen {
     data object SettingsPhoneControl : Screen
     /** 通知（完成 / 出错 / 确认 / 提问 / 实时活动）。 */
     data object SettingsNotifications : Screen
+    /** 防烧屏（Aiqyll 移植：扫描线 / 任务运行时黑屏）。 */
+    data object SettingsAntiBurn : Screen
+    /** 悬浮窗助手（Aiqyll 移植：小鲸鱼状态气泡与悬浮球）。 */
+    data object SettingsOverlay : Screen
     data object SettingsLocalModel : Screen
     data object SettingsSkills : Screen
     data class SettingsSkillEdit(val skillId: Long?) : Screen

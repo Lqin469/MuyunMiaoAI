@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 防烧屏服务 / 悬浮窗助手（Aiqyll 移植）使用 dataSync 前台服务类型 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
@@ -40,15 +42,28 @@
                 android:value="background_run" />
         </service>
 
-        <!-- 悬浮球服务 -->
+        <!-- 防烧屏（Aiqyll 移植）：扫描线 / 任务运行时黑屏 -->
         <service
-            android:name=".core.device.MiaoFloatingBallService"
+            android:name=".core.device.antburnin.AntiBurnInService"
+            android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="floating_ball" />
-        </service>
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 悬浮窗助手（Aiqyll 移植）：任务状态气泡 + 悬浮球，服务不自启，由任务开始处或设置页拉起 -->
+        <service
+            android:name=".core.device.overlay.AgentOverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- 防烧屏「任务运行时黑屏」：全屏纯黑、隐藏系统栏，点击任意位置退出 -->
+        <activity
+            android:name=".core.device.antburnin.AntiBurnInBlackActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity="${applicationId}.black"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <!-- 无障碍服务（手机控制：返回/主页/最近任务/通知栏） -->
         <service

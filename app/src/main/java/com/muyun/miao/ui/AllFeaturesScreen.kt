@@ -1,9 +1,6 @@
 package com.muyun.miao.ui
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,13 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.device.MiaoServices
+import com.muyun.miao.core.device.antburnin.AntiBurnInSettingsRepository
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
@@ -86,28 +85,21 @@ fun AllFeaturesScreen(
     onOpenChat: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val context = LocalContext.current
     val features = state.features
     var showDetail by remember { mutableStateOf(false) }
     val conv = state.currentConversation
     val messageCount = conv?.messages?.size ?: 0
     val userTurns = conv?.messages?.count { it.role == "user" } ?: 0
     val approxTokens = conv?.messages?.sumOf { (it.content.length + it.reasoning.length) / 2 } ?: 0
-
-    fun toggleFloatingBall() {
-        val next = !features.floatingBall
-        if (next && !Settings.canDrawOverlays(context)) {
-            vm.updateFeatures { it.copy(floatingBall = true) }
-            vm.notify("请授权「显示在其他应用上层」，返回后悬浮球自动出现")
-            runCatching {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")),
-                )
-            }
-            return
-        }
-        vm.updateFeatures { it.copy(floatingBall = next) }
-        vm.notify(if (next) "悬浮球已开启" else "悬浮球已关闭")
+    // 悬浮球/防烧屏改为 Aiqyll 移植的独立设置页：读取其 DataStore 开关决定卡片状态
+    val overlayEnabled by remember { MiaoServices.overlaySettings.enabledFlow }.collectAsState(initial = false)
+    val antiBurnMode by remember { MiaoServices.antiBurnInSettings.modeFlow }
+        .collectAsState(initial = AntiBurnInSettingsRepository.MODE_OFF)
+    val antiBurnSubtitle = when (antiBurnMode) {
+        AntiBurnInSettingsRepository.MODE_ALWAYS -> "始终防烧屏 · 扫描线定时刷新"
+        AntiBurnInSettingsRepository.MODE_TASK -> "仅任务运行时 · 扫描线"
+        AntiBurnInSettingsRepository.MODE_TASK_BLACK -> "任务运行时黑屏"
+        else -> "已关闭 · 点此配置防烧屏"
     }
 
     Column(
@@ -191,15 +183,15 @@ fun AllFeaturesScreen(
         val switchCells = listOf(
             FeatureCell(
                 key = "ball", icon = MiaoIcons.CircleOutline, title = "悬浮球",
-                subtitle = if (features.floatingBall) "已开启 · 可拖动返回应用" else "已关闭 · 需要悬浮窗权限",
-                tint = palette.primary, toggle = true, toggleOn = features.floatingBall,
-                onClick = { toggleFloatingBall() },
+                subtitle = if (overlayEnabled) "已开启 · 任务时显示小鲸鱼状态气泡" else "已关闭 · 点此进入悬浮窗助手",
+                tint = palette.primary, toggle = true, toggleOn = overlayEnabled,
+                onClick = { onOpen(Screen.SettingsOverlay) },
             ),
             FeatureCell(
                 key = "burn", icon = Icons.Rounded.Refresh, title = "防烧屏",
-                subtitle = if (features.burnInProtection) "已开启 · 移动像素与轻微压暗" else "已关闭",
-                tint = Color(0xFF0F766E), toggle = true, toggleOn = features.burnInProtection,
-                onClick = { vm.updateFeatures { it.copy(burnInProtection = !it.burnInProtection) } },
+                subtitle = antiBurnSubtitle,
+                tint = Color(0xFF0F766E), toggle = true, toggleOn = antiBurnMode != AntiBurnInSettingsRepository.MODE_OFF,
+                onClick = { onOpen(Screen.SettingsAntiBurn) },
             ),
             FeatureCell(
                 key = "bg", icon = MiaoIcons.Spark, title = "后台运行",

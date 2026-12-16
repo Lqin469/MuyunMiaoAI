@@ -12,6 +12,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import com.muyun.miao.core.model.WallpaperConfig
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 主题调色板（重新配平）。
@@ -157,6 +158,15 @@ object MiaoPalettes {
 }
 
 val LocalMiaoPalette = staticCompositionLocalOf { MiaoPalettes.mist }
+
+/**
+ * 当前应用主题快照（themeId, themeMode, customColor）：供 WindowManager 里的悬浮窗
+ * ComposeView 复用与主界面同一套主题（对应 Aiqyll 的 AIEditorTheme 全局容器）。
+ * 由 MiaoViewModel 在加载与切换主题时更新。
+ */
+object MiaoThemeState {
+    val theme = MutableStateFlow(Triple("mist", "light", 0xFF4F6BEDL))
+}
 
 object MiaoColors {
     val current: MiaoPalette

@@ -2,6 +2,7 @@ package com.muyun.miao.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +48,7 @@ fun BackgroundTasksScreen(
     state: MiaoUiState,
     vm: MiaoViewModel,
     onBack: () -> Unit,
+    onOpenOverlay: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val features = state.features
@@ -126,15 +131,32 @@ fun BackgroundTasksScreen(
                 },
             )
             Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-            TaskToggleRow(
-                title = "悬浮球",
-                desc = "显示在其他应用上层；可拖动、点按返回应用（需悬浮窗权限）",
-                checked = features.floatingBall,
-                onChange = { on ->
-                    vm.updateFeatures { it.copy(floatingBall = on) }
-                    vm.notify(if (on) "已请求开启悬浮球（需悬浮窗权限）" else "悬浮球已关闭")
-                },
-            )
+            // 悬浮球/悬浮窗助手（Aiqyll 移植）：完整配置在独立设置页，这里只做入口
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenOverlay() }
+                    .padding(vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("悬浮窗助手", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "任务时显示小鲸鱼状态气泡；点此开启、调形象与显示内容（需悬浮窗权限）",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = palette.textFaint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         Spacer(Modifier.height(14.dp))
 

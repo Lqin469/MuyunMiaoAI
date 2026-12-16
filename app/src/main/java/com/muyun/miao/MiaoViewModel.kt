@@ -23,7 +23,11 @@ import com.muyun.miao.core.dev.SubAgents
 import com.muyun.miao.core.dev.WebBrowser
 import com.muyun.miao.core.device.FeatureServices
 import com.muyun.miao.core.device.MiaoNotificationCenter
+import com.muyun.miao.core.device.MiaoServices
 import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
+import com.muyun.miao.core.device.overlay.OverlayPhase
+import com.muyun.miao.core.ui.MiaoThemeState
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
@@ -56,7 +60,11 @@ import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -283,7 +291,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 store.saveTavernCards(base.tavernCards)
             }
             runCatching { FeatureServices.sync(getApplication(), base.features) }
+            // 悬浮窗 ComposeView 跟随主界面主题（Aiqyll 移植）
+            runCatching { MiaoThemeState.theme.value = Triple(base.themeId, base.themeMode, base.customThemeColor) }
             if (base.config.isConfigured) refreshBalance()
+        }
+        // 任务运行状态（Aiqyll TaskRuntimeState）+ 任务开始时兜底拉起防烧屏服务（即使之前被系统回收）
+        viewModelScope.launch {
+            ui.map { it.streaming }.distinctUntilChanged().collect { running ->
+                runCatching {
+                    MiaoServices.taskRuntimeState.setRunning(running)
+                    if (running) {
+                        val mode = MiaoServices.antiBurnInSettings.modeFlow.first()
+                        applyAntiBurnMode(getApplication(), mode)
+                    }
+                }
+            }
         }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         viewModelScope.launch(Dispatchers.IO) {
@@ -305,14 +327,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setTheme(id: String) {
         _ui.update { it.copy(themeId = id) }
-        viewModelScope.launch { store.saveTheme(id) }
+        viewModelScope.launch {
+            store.saveTheme(id)
+            MiaoThemeState.theme.value = Triple(id, _ui.value.themeMode, _ui.value.customThemeColor)
+        }
     }
 
     /** 外观模式：浅色 / 深色 / 跟随系统。 */
     fun setThemeMode(mode: String) {
         if (mode !in listOf("light", "dark", "system")) return
         _ui.update { it.copy(themeMode = mode) }
-        viewModelScope.launch { store.saveThemeMode(mode) }
+        viewModelScope.launch {
+            store.saveThemeMode(mode)
+            MiaoThemeState.theme.value = Triple(_ui.value.themeId, mode, _ui.value.customThemeColor)
+        }
     }
 
     /** 自定义主色（ARGB）：选中后自动切到自定义配色。 */
@@ -321,6 +349,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.saveTheme("custom")
             store.saveCustomThemeColor(argb)
+            MiaoThemeState.theme.value = Triple("custom", _ui.value.themeMode, argb)
         }
     }
 
@@ -1373,6 +1402,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             CloudChatService.fetchBalance(cfg).onSuccess { b ->
                 _ui.update { it.copy(balance = b, balanceLoading = false, balanceError = "") }
+                runCatching {
+                    MiaoServices.overlayFeed.onBalance("${b.symbol}${String.format(Locale.US, "%.2f", b.amount)}")
+                }
             }.onFailure { e ->
                 _ui.update {
                     it.copy(
@@ -1381,6 +1413,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         balanceError = e.message ?: "余额查询失败",
                     )
                 }
+                runCatching { MiaoServices.overlayFeed.onBalance(null) }
             }
         }
     }
@@ -1966,6 +1999,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(conversations = updatedConvs, currentConversationId = convId, streaming = true) }
         persistConversations()
 
+        // 悬浮窗助手（Aiqyll 移植）：任务开始上报 + 条件满足时拉起悬浮窗服务
+        val overlayFeed = MiaoServices.overlayFeed
+        runCatching {
+            overlayFeed.onModel(cfg.model.takeIf { it.isNotBlank() })
+            overlayFeed.onTaskStarted(text, cfg.model.takeIf { it.isNotBlank() }, convId.toString())
+            MiaoServices.overlayController.start()
+        }
+
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
             chatJob = viewModelScope.launch {
                 updateMessage(aiId) {
@@ -1975,6 +2016,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 finishAssistant(aiId)
+                runCatching { overlayFeed.onTaskFinished(true) }
             }
             return
         }
@@ -2003,8 +2045,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         chunks.collect { chunk ->
                             when (chunk) {
-                                is ChatChunk.Delta -> updateMessage(currentAiId) { it.copy(content = it.content + chunk.text) }
-                                is ChatChunk.Reasoning -> updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
+                                is ChatChunk.Delta -> {
+                                    runCatching { overlayFeed.onReply(chunk.text) }
+                                    updateMessage(currentAiId) { it.copy(content = it.content + chunk.text) }
+                                }
+                                is ChatChunk.Reasoning -> {
+                                    runCatching { overlayFeed.onThinking(chunk.text) }
+                                    updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
+                                }
                                 is ChatChunk.Usage -> {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
                                     outputTok = maxOf(outputTok, chunk.outputTokens)
@@ -2042,6 +2090,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (devCall != null) {
                             val stripped = DevSandbox.stripCall(cur?.content.orEmpty()).trim()
                             updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
+                            runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             val result: DevToolResult = executeDevCall(cfg, devCall, convId)
                             val toolMsgId = nextId()
                             val prefix = when {
@@ -2082,6 +2131,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             devRounds++
                             handled = true
+                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
                     // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
@@ -2110,6 +2160,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     ts = System.currentTimeMillis(),
                                 ),
                             )
+                            runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             val outcome = try {
                                 McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
@@ -2135,6 +2186,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             rounds++
                             handled = true
+                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
                     if (handled) continue
@@ -2151,10 +2203,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         totalInputTok += inputTok
                         totalOutputTok += outputTok
+                        if (inputTok > 0 || outputTok > 0) {
+                            runCatching { overlayFeed.onTokens(inputTok, outputTok) }
+                        }
                     }
                     break
                 }
             } finally {
+                val cancelledRun = !isActive
                 withContext(NonCancellable) {
                     if (!localMode) {
                         val cost = CostEstimator.buildTurnCost(convId, cfg.model, totalInputTok, totalOutputTok)
@@ -2169,6 +2225,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     finishAssistant(currentAiId)
+                    runCatching {
+                        if (cancelledRun) overlayFeed.onTaskCancelled() else overlayFeed.onTaskFinished(!turnFailed)
+                    }
                 }
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
             }
@@ -2449,6 +2508,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun stopGeneration() {
         chatJob?.cancel()
         chatJob = null
+        runCatching { MiaoServices.overlayFeed.onTaskCancelled() }
         val stoppedId = _ui.value.conversations.asSequence()
             .flatMap { it.messages.asSequence() }
             .firstOrNull { it.pending }?.id

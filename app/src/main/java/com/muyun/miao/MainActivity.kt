@@ -126,6 +126,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.device.FeatureServices
 import com.muyun.miao.core.device.MiaoNotificationCenter
+import com.muyun.miao.core.device.MiaoServices
+import com.muyun.miao.core.device.antburnin.AntiBurnInSettingsRepository
+import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
+import com.muyun.miao.core.device.overlay.AgentOverlayService
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
@@ -160,6 +164,7 @@ import com.muyun.miao.ui.WorkspaceScreen
 import com.muyun.miao.ui.relativeTime
 import com.muyun.miao.ui.settings.SettingsAboutScreen
 import com.muyun.miao.ui.settings.SettingsAiScreen
+import com.muyun.miao.ui.settings.SettingsAntiBurnScreen
 import com.muyun.miao.ui.settings.SettingsAppearanceScreen
 import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
@@ -170,6 +175,7 @@ import com.muyun.miao.ui.settings.SettingsModelEditScreen
 import com.muyun.miao.ui.settings.SettingsSkillEditScreen
 import com.muyun.miao.ui.settings.SettingsSkillsScreen
 import com.muyun.miao.ui.settings.SettingsNotificationsScreen
+import com.muyun.miao.ui.settings.SettingsOverlayScreen
 import com.muyun.miao.ui.settings.SettingsPhoneControlScreen
 import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
@@ -177,14 +183,23 @@ import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** 悬浮窗「打开会话」跳转桥：AgentOverlayService 发 extra → MainActivity 写入 → Compose 消费（Aiqyll AppNavigationRequests 等价实现）。 */
+object MiaoOverlayNav {
+    val openSessionId = MutableStateFlow<Long?>(null)
+}
 
 /** 应用入口：持有全局 ViewModel 的默认工厂（不引入 DI 框架）。 */
 class MiaoApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        // 通知渠道（完成 / 错误 / 实时活动 / 后台服务）
+        // 手动单例容器（承接 Aiqyll 的 Hilt @Singleton：防烧屏 / 悬浮窗依赖）
+        MiaoServices.init(this)
+        // 通知渠道（完成 / 错误 / 后台服务 / 防烧屏 / 悬浮窗）
         runCatching { MiaoNotificationCenter.ensureChannels(this) }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         val app = this
@@ -207,10 +222,31 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         MiaoApp.isForeground = true
         appResumeAt = System.currentTimeMillis()
-        // 回到应用时同步后台运行 / 悬浮球服务（授权后自动生效）
+        // 回到应用时同步后台运行服务（授权后自动生效）
         runCatching {
             appVm?.let { vm -> FeatureServices.sync(this, vm.ui.value.features) }
         }
+        // 从系统设置授权返回后补启防烧屏服务（Aiqyll 移植）
+        lifecycleScope.launch {
+            runCatching {
+                val mode = MiaoServices.antiBurnInSettings.modeFlow.first()
+                if (mode != AntiBurnInSettingsRepository.MODE_OFF) applyAntiBurnMode(this@MainActivity, mode)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOverlayIntent(intent)
+    }
+
+    /** 悬浮窗「打开会话」：带会话 id 时写入跳转桥（消费后立刻摘掉，避免 Activity 重建时重复跳转）。 */
+    private fun consumeOverlayIntent(intent: Intent?) {
+        val sid = intent?.getStringExtra(AgentOverlayService.EXTRA_OPEN_SESSION_ID)
+            ?.takeIf { it.isNotBlank() } ?: return
+        intent.removeExtra(AgentOverlayService.EXTRA_OPEN_SESSION_ID)
+        MiaoOverlayNav.openSessionId.value = sid.toLongOrNull()
     }
 
     override fun onPause() {
@@ -241,6 +277,14 @@ class MainActivity : ComponentActivity() {
             ),
         )
         super.onCreate(savedInstanceState)
+        // 悬浮窗「打开会话」（冷启动）
+        consumeOverlayIntent(intent)
+        // 防烧屏模式变化立即启停服务：始终模式无需再次手动切换；关闭模式立即停止（Aiqyll 移植）
+        lifecycleScope.launch {
+            MiaoServices.antiBurnInSettings.modeFlow.collect { mode ->
+                applyAntiBurnMode(this@MainActivity, mode)
+            }
+        }
         setContent {
             val vm: MiaoViewModel = viewModel()
             appVm = vm
@@ -301,7 +345,8 @@ private fun Screen.depth(): Int = when (this) {
     Screen.AllFeatures, Screen.Terminal, Screen.Tavern, Screen.SubAgent, Screen.BackgroundTasks -> 1
     is Screen.Browser -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
-    Screen.SettingsPhoneControl, Screen.SettingsNotifications,
+    Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
+    Screen.SettingsOverlay,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
@@ -328,6 +373,8 @@ private fun routeKey(screen: Screen): String = when (screen) {
     is Screen.Browser -> "browser"
     Screen.SettingsPhoneControl -> "settings_phone_control"
     Screen.SettingsNotifications -> "settings_notifications"
+    Screen.SettingsAntiBurn -> "settings_anti_burn"
+    Screen.SettingsOverlay -> "settings_overlay"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
@@ -352,6 +399,8 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_ai" -> Screen.SettingsAi
     "settings_phone_control" -> Screen.SettingsPhoneControl
     "settings_notifications" -> Screen.SettingsNotifications
+    "settings_anti_burn" -> Screen.SettingsAntiBurn
+    "settings_overlay" -> Screen.SettingsOverlay
     "settings_generation", "settings_local_model" -> Screen.SettingsLocalModel
     "settings_skills" -> Screen.SettingsSkills
     "settings_mcp" -> Screen.SettingsMcp
@@ -385,6 +434,8 @@ private fun buildInitialStack(state: MiaoUiState): List<Screen> {
         "browser" -> listOf(top, Screen.Browser(""))
         "settings_phone_control" -> listOf(top, Screen.Settings, Screen.SettingsPhoneControl)
         "settings_notifications" -> listOf(top, Screen.Settings, Screen.SettingsNotifications)
+        "settings_anti_burn" -> listOf(top, Screen.Settings, Screen.SettingsAntiBurn)
+        "settings_overlay" -> listOf(top, Screen.Settings, Screen.SettingsOverlay)
         else -> listOf(Screen.Chat)
     }
 }
@@ -456,6 +507,17 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         if (url != null) {
             if (stack.last() != Screen.Browser(url)) push(Screen.Browser(url))
             vm.consumePendingBrowserUrl()
+        }
+    }
+
+    // 悬浮窗气泡「打开会话」：跳到任务所属会话（Aiqyll EXTRA_OPEN_SESSION_ID 语义）
+    val pendingOverlaySession by MiaoOverlayNav.openSessionId.collectAsState()
+    LaunchedEffect(pendingOverlaySession) {
+        val sid = pendingOverlaySession ?: return@LaunchedEffect
+        MiaoOverlayNav.openSessionId.value = null
+        if (state.conversations.any { it.id == sid }) {
+            vm.switchConversation(sid)
+            selectTop(Screen.Chat)
         }
     }
 
@@ -578,7 +640,12 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onOpenChat = { selectTop(Screen.Chat) },
                         )
                         Screen.SubAgent -> SubAgentScreen(state = state, vm = vm, onBack = { back() })
-                        Screen.BackgroundTasks -> BackgroundTasksScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.BackgroundTasks -> BackgroundTasksScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onOpenOverlay = { push(Screen.SettingsOverlay) },
+                        )
                         is Screen.Browser -> BrowserScreen(
                             state = state,
                             vm = vm,
@@ -654,6 +721,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsUsage -> SettingsUsageScreen(state, vm, onBack = { back() })
                         Screen.SettingsPhoneControl -> SettingsPhoneControlScreen(state, vm, onBack = { back() })
                         Screen.SettingsNotifications -> SettingsNotificationsScreen(state, vm, onBack = { back() })
+                        Screen.SettingsAntiBurn -> SettingsAntiBurnScreen(state, vm, onBack = { back() })
+                        Screen.SettingsOverlay -> SettingsOverlayScreen(state, vm, onBack = { back() })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
                         is Screen.Editor -> EditorScreen(
@@ -703,11 +772,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     .align(Alignment.TopCenter)
                     .padding(top = if (current.isTop()) 62.dp else 6.dp),
             )
-
-            // —— 防烧屏：极轻压暗 + 缓慢移动的像素点，保护 AMOLED 屏幕 ——
-            if (state.features.burnInProtection) {
-                BurnInProtectionOverlay(modifier = Modifier.fillMaxSize())
-            }
         }
 
         // —— 侧边抽屉：全屏遮罩独立一层，点击遮罩任意位置关闭 ——
@@ -1089,31 +1153,6 @@ private fun DynamicIsland(
                 maxLines = 1,
             )
         }
-    }
-}
-
-/** 防烧屏：屏幕极轻压暗 + 两个缓慢移动的小像素点（AMOLED 防残影），不拦截触摸。 */
-@Composable
-private fun BurnInProtectionOverlay(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "burnIn")
-    val progress by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(32_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "burnInProgress",
-    )
-    Canvas(modifier = modifier) {
-        drawRect(color = Color.Black.copy(alpha = 0.03f))
-        val r = 5.dp.toPx()
-        val x1 = size.width * (0.06f + 0.88f * progress)
-        val y1 = size.height * (0.16f + 0.10f * kotlin.math.sin(progress * Math.PI * 2).toFloat())
-        val x2 = size.width * (0.94f - 0.88f * progress)
-        val y2 = size.height * (0.86f + 0.08f * kotlin.math.cos(progress * Math.PI * 2).toFloat())
-        drawCircle(color = Color.Black.copy(alpha = 0.16f), radius = r, center = Offset(x1, y1))
-        drawCircle(color = Color.Black.copy(alpha = 0.16f), radius = r, center = Offset(x2, y2))
     }
 }
 

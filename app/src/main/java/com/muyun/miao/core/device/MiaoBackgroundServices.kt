@@ -7,29 +7,23 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.muyun.miao.MainActivity
 import com.muyun.miao.R
 import com.muyun.miao.core.model.FeatureSettings
 
-/** 通知中心：完成通知 / 错误通知 / 后台运行与悬浮球前台服务通知（参考 dsh-Go 实时活动与完成提醒）。 */
+/** 通知中心：完成通知 / 错误通知 / 后台运行与悬浮窗服务的常驻通知。 */
 object MiaoNotificationCenter {
     const val CHANNEL_SERVICE = "miao_service"
     const val CHANNEL_TASK = "miao_task"
+    /** 防烧屏服务渠道（Aiqyll 移植，服务里写死同名）。 */
+    const val CHANNEL_ANTI_BURN_IN = "anti_burn_in_service"
+    /** 悬浮窗助手渠道（Aiqyll 移植，AgentOverlayService.CHANNEL_ID 同名）。 */
+    const val CHANNEL_OVERLAY = "agent_overlay"
     const val ID_KEEP_ALIVE = 2001
-    const val ID_FLOATING_BALL = 2002
     const val ID_TASK_DONE = 1001
     const val ID_TASK_ERROR = 1002
 
@@ -39,8 +33,8 @@ object MiaoNotificationCenter {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL_SERVICE) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_SERVICE, "后台运行与悬浮球", NotificationManager.IMPORTANCE_MIN).apply {
-                        description = "保持沐云杪AI 在后台运行 / 悬浮球"
+                    NotificationChannel(CHANNEL_SERVICE, "后台运行", NotificationManager.IMPORTANCE_MIN).apply {
+                        description = "保持沐云杪AI 在后台运行"
                         setShowBadge(false)
                     },
                 )
@@ -49,6 +43,32 @@ object MiaoNotificationCenter {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_TASK, "任务完成与提醒", NotificationManager.IMPORTANCE_HIGH).apply {
                         description = "AI 回复完成、出错、等待确认或提问时提醒"
+                    },
+                )
+            }
+            // 防烧屏服务：静默常驻通知（Aiqyll 移植）
+            if (nm.getNotificationChannel(CHANNEL_ANTI_BURN_IN) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_ANTI_BURN_IN,
+                        context.getString(R.string.notification_channel_anti_burn_in),
+                        NotificationManager.IMPORTANCE_LOW,
+                    ).apply {
+                        description = context.getString(R.string.notification_channel_anti_burn_in_desc)
+                        setShowBadge(false)
+                    },
+                )
+            }
+            // 悬浮窗助手：静默常驻通知（Aiqyll 移植）
+            if (nm.getNotificationChannel(CHANNEL_OVERLAY) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        CHANNEL_OVERLAY,
+                        context.getString(R.string.overlay_notification_channel),
+                        NotificationManager.IMPORTANCE_LOW,
+                    ).apply {
+                        description = context.getString(R.string.overlay_notification_channel_desc)
+                        setShowBadge(false)
                     },
                 )
             }
@@ -141,134 +161,7 @@ class MiaoKeepAliveService : Service() {
     }
 }
 
-/**
- * 悬浮球：系统悬浮窗圆球，可拖动、点按返回应用；需要「显示在其他应用上层」权限。
- * 参考 Aiqyll 悬浮球交互（拖动 + 吸附 + 点按回到应用）。
- */
-class MiaoFloatingBallService : Service() {
-    private var windowManager: WindowManager? = null
-    private var ballView: View? = null
-    private var params: WindowManager.LayoutParams? = null
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onCreate() {
-        super.onCreate()
-        if (!Settings.canDrawOverlays(this)) {
-            stopSelf()
-            return
-        }
-        startAsForeground()
-        addBall()
-    }
-
-    private fun startAsForeground() {
-        MiaoNotificationCenter.ensureChannels(this)
-        val n = MiaoNotificationCenter.serviceNotification(
-            this,
-            "沐云杪AI 悬浮球运行中",
-            "点按悬浮球返回应用，拖动可移动位置",
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(MiaoNotificationCenter.ID_FLOATING_BALL, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(MiaoNotificationCenter.ID_FLOATING_BALL, n)
-        }
-    }
-
-    private fun addBall() {
-        val wm = getSystemService(WindowManager::class.java) ?: return
-        windowManager = wm
-        val size = (48 * resources.displayMetrics.density).toInt()
-        val view = TextView(this).apply {
-            text = "杪"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                colors = intArrayOf(0xFF4F6BED.toInt(), 0xFF3A55D4.toInt())
-                setStroke((1.5f * resources.displayMetrics.density).toInt(), 0x66FFFFFF)
-            }
-            elevation = 10f
-        }
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
-        val lp = WindowManager.LayoutParams(
-            size,
-            size,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = (12 * resources.displayMetrics.density).toInt()
-            y = (280 * resources.displayMetrics.density).toInt()
-        }
-        params = lp
-        var downRawX = 0f
-        var downRawY = 0f
-        var startX = 0
-        var startY = 0
-        var moved = false
-        view.setOnTouchListener { _, ev ->
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downRawX = ev.rawX
-                    downRawY = ev.rawY
-                    startX = lp.x
-                    startY = lp.y
-                    moved = false
-                    true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - downRawX
-                    val dy = ev.rawY - downRawY
-                    if (kotlin.math.abs(dx) > 8f || kotlin.math.abs(dy) > 8f) moved = true
-                    lp.x = startX + dx.toInt()
-                    lp.y = startY + dy.toInt()
-                    runCatching { wm.updateViewLayout(view, lp) }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        runCatching {
-                            startActivity(
-                                Intent(this@MiaoFloatingBallService, MainActivity::class.java)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                            )
-                        }
-                    } else {
-                        // 吸附屏幕左右边缘
-                        val dm = resources.displayMetrics
-                        val mid = dm.widthPixels / 2
-                        lp.x = if (lp.x + size / 2 < mid) (6 * dm.density).toInt() else dm.widthPixels - size - (6 * dm.density).toInt()
-                        runCatching { wm.updateViewLayout(view, lp) }
-                    }
-                    true
-                }
-                else -> false
-            }
-        }
-        runCatching { wm.addView(view, lp) }
-        ballView = view
-    }
-
-    override fun onDestroy() {
-        runCatching {
-            ballView?.let { windowManager?.removeView(it) }
-        }
-        ballView = null
-        windowManager = null
-        super.onDestroy()
-    }
-}
-
-/** 按功能开关同步后台/悬浮球服务。 */
+/** 按功能开关同步后台保活服务（悬浮球/悬浮窗已改由 Aiqyll 移植的 AgentOverlayService 承担）。 */
 object FeatureServices {
     fun setKeepAlive(context: Context, enabled: Boolean) {
         val intent = Intent(context, MiaoKeepAliveService::class.java)
@@ -281,19 +174,7 @@ object FeatureServices {
         }
     }
 
-    fun setFloatingBall(context: Context, enabled: Boolean) {
-        val intent = Intent(context, MiaoFloatingBallService::class.java)
-        runCatching {
-            if (enabled && Settings.canDrawOverlays(context)) {
-                context.startForegroundService(intent)
-            } else {
-                context.stopService(intent)
-            }
-        }
-    }
-
     fun sync(context: Context, features: FeatureSettings) {
         setKeepAlive(context, features.backgroundRun)
-        setFloatingBall(context, features.floatingBall)
     }
 }
