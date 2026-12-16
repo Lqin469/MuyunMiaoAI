@@ -217,29 +217,46 @@ fun ChatScreen(
                 }
             }
 
-            // 输入框背后的容器（透明、改矮）：仅承载余额气泡与桌宠
-            ComposerTopRow(
-                state = state,
-                onDismissCost = { vm.dismissTurnCost() },
-                modifier = Modifier.padding(top = 0.dp, start = 16.dp, end = 16.dp),
-            )
+            // —— 输入框背后容器（参考 Aiqyll）：透明底 + 竖向渐变蒙版（上透明→下 98% surface），
+            // 高度随底部内容自动收紧到余额气泡位置；余额/桌宠与输入框都在这一层之上 ——
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    palette.surface.copy(alpha = 0f),
+                                    palette.surface.copy(alpha = 0.98f),
+                                ),
+                            ),
+                        ),
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 余额气泡与桌宠：容器高度只到余额位置，桌宠向上溢出（修复余额被输入框遮盖）
+                    ComposerTopRow(
+                        state = state,
+                        onDismissCost = { vm.dismissTurnCost() },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+                    )
 
-            // 聊天输入框本体（非透明：玻璃底 + 阴影 + 细描边；dsh-Go 单进度开合动效）
-            // ＋（拍照/相册/文件）与提示词优化都在输入框内部左侧
-            Composer(
-                state = state,
-                input = input,
-                focused = focused,
-                onInputChange = { input = it },
-                onFocusChange = { focused = it },
-                onAttach = { attachOpen = true },
-                onOptimize = { vm.optimizePrompt(input) },
-                onSend = { sendCurrent() },
-                onStop = { vm.stopGeneration() },
-                onUsageClick = { vm.notify(usageSummary(state)) },
-                onExpand = { fullScreenOpen = true },
-            )
-            Spacer(Modifier.height(8.dp))
+                    // 聊天输入框：Aiqyll 外观（14dp 圆角、surface 98%、1dp 细描边、无投影）
+                    // + dsh-Go 单进度开合动效；按钮布局参考 Aiqyll（左侧优化/＋，右侧用量环包裹发送键）
+                    Composer(
+                        state = state,
+                        input = input,
+                        focused = focused,
+                        onInputChange = { input = it },
+                        onFocusChange = { focused = it },
+                        onAttach = { attachOpen = true },
+                        onOptimize = { vm.optimizePrompt(input) },
+                        onSend = { sendCurrent() },
+                        onStop = { vm.stopGeneration() },
+                        onExpand = { fullScreenOpen = true },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
         }
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
@@ -344,16 +361,10 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
     }.getOrNull()
 }
 
-private fun usageSummary(state: MiaoUiState): String {
-    val turns = state.messages.count { it.role == "user" }
-    val chars = state.messages.sumOf { it.content.length }
-    val tokens = (chars / 1.6).roundToInt()
-    return "当前对话 $turns 轮 · 约 $tokens tokens · 记忆${if (state.memoryEnabled) "开启" else "关闭"}"
-}
-
 /**
- * 输入框背后的透明容器：无背景/无描边，高度改矮到余额气泡位置（仅保留气泡行 42dp，底部留 4dp 间距）。
- * 桌宠按 90dp 内部坐标系向上溢出绘制（requiredHeight），不再为它预留独立高度。
+ * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（44dp）。
+ * 用自定义 Layout 以 90dp 自然高度测量 WhaleBalanceBar 并底边对齐放置，
+ * 桌宠向上溢出绘制到消息区，余额气泡贴容器底边上移 2dp，不再被输入框遮盖。
  */
 @Composable
 private fun ComposerTopRow(
@@ -361,19 +372,30 @@ private fun ComposerTopRow(
     onDismissCost: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .padding(bottom = 4.dp),
-    ) {
-        WhaleBalanceBar(
-            state = state,
-            onDismissCost = onDismissCost,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .fillMaxWidth(),
+    val density = LocalDensity.current
+    val rowHeight = 44.dp
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                WhaleBalanceBar(
+                    state = state,
+                    onDismissCost = onDismissCost,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val heightPx = with(density) { rowHeight.roundToPx() }
+        // 解除父级高度限制，让余额/桌宠按自身 90dp 坐标系完整测量
+        val placeable = measurables.first().measure(
+            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
         )
+        layout(width, heightPx) {
+            // 底边对齐：气泡完整落在容器内并位于输入框上方，桌宠超出部分向上绘制
+            placeable.place(0, heightPx - placeable.height)
+        }
     }
 }
 
@@ -802,7 +824,6 @@ private fun Composer(
     onOptimize: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
-    onUsageClick: () -> Unit,
     onExpand: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -814,15 +835,15 @@ private fun Composer(
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, color = palette.text)
     val optimizing = state.promptOptimizing
 
-    // 外层是透明容器（无背景/无描边），真正的输入框在内部玻璃 Box 上（非透明）
+    // 外层容器透明无背景；输入框本体按 Aiqyll 外观绘制（surface 98% + 14dp 圆角 + 1dp 描边）
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
     ) {
-        // 收起单行时输入区可用宽度：总宽 − 玻璃内边距 12 − 前导(＋+提示词 76) − 尾部(环+发送 72) − 两处间距 16
+        // 收起单行时文本可用宽度：总宽 − 输入框水平内边距 16 − 左组 74(36+2+36) − 尾组 44 − 两处间距 16 − 底行内缩 8
         val restWidthPx = with(density) {
-            (maxWidth - 12.dp - 76.dp - 72.dp - 16.dp).coerceAtLeast(0.dp).roundToPx()
+            (maxWidth - 158.dp).coerceAtLeast(0.dp).roundToPx()
         }
         // 草稿在单行宽度下是否换行（同 dsh-Go _draftWrapsOnOneRow 思路）
         val wraps = remember(input, restWidthPx, textStyle) {
@@ -837,52 +858,47 @@ private fun Composer(
             }
         }
         val targetOpen = focused || input.contains('\n') || wraps || showExpand
-        // 单一进度 open(0→1)：圆角、文本宽度/位置、高度全部由它驱动（参考 dsh-Go composer 单次运动）
+        // dsh-Go 式单进度开合动效：open(0→1) 驱动圆角、文本宽度/位置、整体高度与底行布局
         val open by animateFloatAsState(
             targetValue = if (targetOpen) 1f else 0f,
             animationSpec = tween(durationMillis = MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Collapse),
             label = "composerOpen",
         )
-        val corner = 28.dp + (22.dp - 28.dp) * open
+        // Aiqyll Radius.lg = 14dp；收起态略圆一点，展开后精确落到 14dp
+        val corner = 16.dp + (14.dp - 16.dp) * open
         val shape = RoundedCornerShape(corner)
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                // 输入框本体：玻璃底（非透明）+ 随开合增强的投影 + 细描边
-                .shadow(
-                    elevation = 8.dp + 4.dp * open,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.20f),
-                    spotColor = palette.primary.copy(alpha = 0.14f),
-                )
+                // Aiqyll 输入框显示效果：无阴影、surface 98% 底、1dp 细描边、圆角 14dp
                 .clip(shape)
-                .background(palette.surface.copy(alpha = 0.92f))
+                .background(palette.surface.copy(alpha = 0.98f))
                 .border(1.dp, palette.hairline, shape)
-                .padding(6.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             Layout(
                 content = {
-                    // 0 前导（输入框内左侧）：＋ 附件 + 提示词优化
+                    // 0 左侧按钮组（参考 Aiqyll UploadIconButton：36dp 无实体底、20dp 图标、次级色）
+                    // Aiqyll 顺序：提示词优化（灯泡）在前，＋（附件）在后
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        ComposerRoundButton(
+                            icon = MiaoIcons.Bulb,
+                            contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
+                            onClick = { if (!optimizing) onOptimize() },
+                            tint = if (optimizing) palette.primary else null,
+                            loading = optimizing,
+                        )
                         ComposerRoundButton(
                             icon = Icons.Rounded.Add,
                             contentDescription = "添加附件（拍照 / 相册 / 文件）",
                             onClick = onAttach,
                         )
-                        ComposerRoundButton(
-                            icon = MiaoIcons.Bulb,
-                            contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
-                            onClick = { if (!optimizing) onOptimize() },
-                            tint = if (optimizing) palette.primary else palette.textSub,
-                            loading = optimizing,
-                        )
                     }
-                    // 1 文字输入区
+                    // 1 文本输入区（Aiqyll 透明 TextField：contentPadding 16dp、高 44–140dp）
                     BasicTextField(
                         value = input,
                         onValueChange = onInputChange,
@@ -894,8 +910,8 @@ private fun Composer(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 36.dp)
-                                    .padding(horizontal = 2.dp, vertical = 7.dp),
+                                    .heightIn(min = 44.dp)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
                                 if (input.isEmpty()) {
                                     Text(
@@ -909,7 +925,7 @@ private fun Composer(
                             }
                         },
                     )
-                    // 2 尾部：全屏展开（与发送键同尺寸 36dp、同右缘对齐）在上，用量环 + 发送键在下
+                    // 2 尾部：全屏展开（与发送键 36dp 圆形同尺寸、同右缘，位于正上方）+ Aiqyll 发送键（外围用量弧）
                     Column(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -919,35 +935,32 @@ private fun Composer(
                                 icon = MiaoIcons.Expand,
                                 contentDescription = "全屏输入",
                                 onClick = onExpand,
-                                tint = palette.primary,
-                                background = palette.primary.copy(alpha = 0.10f),
+                                // 发送键外框 44dp 内 36dp 圆居中（左右各 4dp），展开键右移 4dp 对齐圆右缘
+                                modifier = Modifier.padding(end = 4.dp),
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ContextRing(state = state, onClick = onUsageClick)
-                            Spacer(Modifier.width(6.dp))
-                            SendKey(
-                                streaming = streaming,
-                                canSend = hasText,
-                                onSend = onSend,
-                                onStop = onStop,
-                            )
-                        }
+                        SendButton(
+                            state = state,
+                            streaming = streaming,
+                            canSend = hasText,
+                            onSend = onSend,
+                            onStop = onStop,
+                        )
                     }
                 },
             ) { measurables, constraints ->
-                // 参考 dsh-Go _RenderComposerRows 的排布：
-                // 收起 (＋ 提示词) text… (环 发送)  →  展开 text… / (＋ 提示词) …… (环 发送)
+                // 动效排布同 dsh-Go：收起 (提示词 ＋) text… (发送环) → 展开 text… / (提示词 ＋) …… (发送环)
                 val width = constraints.maxWidth
                 val gap = 8.dp.roundToPx()
-                val rowGap = 6.dp.roundToPx()
-                val inset = 10.dp.roundToPx()
-                val maxFieldH = 132.dp.roundToPx()
+                val rowGap = 4.dp.roundToPx()
+                val rowInset = 4.dp.roundToPx()
+                val maxFieldH = 140.dp.roundToPx()
 
                 val leading = measurables[0].measure(Constraints(maxWidth = width))
                 val trailing = measurables[2].measure(Constraints(maxWidth = width))
-                val rest = (width - leading.width - trailing.width - 2 * gap).coerceAtLeast(0)
-                val openWidth = (width - 2 * inset).coerceAtLeast(0)
+                val rest = (width - leading.width - trailing.width - 2 * gap - 2 * rowInset).coerceAtLeast(0)
+                // 展开后文本占满输入框内容宽（Aiqyll 文本内边距 16dp 负责视觉缩进）
+                val openWidth = width
                 val textWidth = (rest + (openWidth - rest) * open).roundToInt().coerceAtLeast(0)
                 val field = measurables[1].measure(
                     Constraints(minWidth = textWidth, maxWidth = textWidth, maxHeight = maxFieldH),
@@ -958,42 +971,40 @@ private fun Composer(
                 val height = (closedH + (openedH - closedH) * open).roundToInt()
                 val totalH = height.coerceIn(constraints.minHeight, constraints.maxHeight)
                 layout(width, totalH) {
-                    val restX = (leading.width + gap).coerceAtMost((width - trailing.width - gap).coerceAtLeast(0))
+                    val restX = rowInset + leading.width + gap
                     val restTop = (keys - field.height).coerceAtLeast(0)
-                    val fx = (restX + (inset - restX) * open).roundToInt()
+                    val fx = (restX + (0 - restX) * open).roundToInt()
                     val fy = (restTop * (1f - open)).roundToInt()
                     field.place(fx, fy)
                     fun centred(childH: Int) = totalH - keys + (keys - childH) / 2
-                    leading.place(0, centred(leading.height))
-                    trailing.place(width - trailing.width, centred(trailing.height))
+                    leading.place(rowInset, centred(leading.height))
+                    trailing.place(width - rowInset - trailing.width, centred(trailing.height))
                 }
             }
         }
     }
 }
 
-/** 输入框内 36dp 圆形按键（＋ / 提示词优化 / 全屏展开），与发送键同尺寸同右缘对齐。 */
+/** Aiqyll UploadIconButton 风格输入框按键：36dp、无实体底、20dp 图标、按压 0.88 缩放。 */
 @Composable
 private fun ComposerRoundButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    tint: Color = MiaoColors.current.textSub,
-    background: Color = MiaoColors.current.text.copy(alpha = 0.06f),
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
     loading: Boolean = false,
 ) {
     val palette = MiaoColors.current
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(36.dp)
-            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f)
-            .clip(CircleShape)
-            .background(background),
+            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(18.dp),
                 color = palette.primary,
                 strokeWidth = 2.dp,
             )
@@ -1001,9 +1012,103 @@ private fun ComposerRoundButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(19.dp),
+                tint = tint ?: palette.textSub,
+                modifier = Modifier.size(20.dp),
             )
+        }
+    }
+}
+
+/** Aiqyll SendButton：36dp 圆形发送键 + 外围 44dp 上下文用量进度弧（无独立用量环图标）。 */
+@Composable
+private fun SendButton(
+    state: MiaoUiState,
+    streaming: Boolean,
+    canSend: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val chars = state.messages.sumOf { it.content.length } + 120
+    val progress = (chars / 6000f).coerceIn(0f, 1f)
+    val mode = when {
+        streaming -> "stop"
+        canSend -> "send"
+        else -> "idle"
+    }
+    val buttonColor = when (mode) {
+        "stop" -> palette.danger
+        "send" -> palette.success
+        else -> palette.text.copy(alpha = 0.08f)
+    }
+    val iconTint = when (mode) {
+        "stop", "send" -> Color.White
+        else -> palette.textSub
+    }
+    Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+        // 上下文用量弧包裹发送键（Aiqyll：buttonColor 85% 透明、3dp 圆头弧）
+        if (progress > 0f) {
+            Canvas(modifier = Modifier.size(44.dp)) {
+                val stroke = 3.dp.toPx()
+                val arcSize = size.minDimension - stroke
+                drawArc(
+                    color = buttonColor.copy(alpha = 0.85f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress,
+                    useCenter = false,
+                    topLeft = Offset(stroke / 2f, stroke / 2f),
+                    size = Size(arcSize, arcSize),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(buttonColor)
+                .pressable(
+                    onClick = {
+                        when (mode) {
+                            "stop" -> onStop()
+                            "send" -> onSend()
+                            else -> Unit
+                        }
+                    },
+                    shape = CircleShape,
+                    scaleDown = MiaoMotion.TAB_SCALE,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    (fadeIn(tween(MiaoMotion.QUICK_MS)) + scaleIn(initialScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS))) togetherWith
+                        (fadeOut(tween(MiaoMotion.QUICK_MS)) + scaleOut(targetScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS)))
+                },
+                label = "sendButtonIcon",
+            ) { key ->
+                when (key) {
+                    "stop" -> Icon(
+                        imageVector = MiaoIcons.Stop,
+                        contentDescription = "停止生成",
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    "send" -> Icon(
+                        imageVector = MiaoIcons.ArrowUp,
+                        contentDescription = "发送",
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    else -> Icon(
+                        imageVector = MiaoIcons.ArrowUp,
+                        contentDescription = "发送（请输入内容）",
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -1107,120 +1212,4 @@ private fun FullScreenInputDialog(
     }
 }
 
-@Composable
-private fun ContextRing(state: MiaoUiState, onClick: () -> Unit) {
-    val palette = MiaoColors.current
-    val chars = state.messages.sumOf { it.content.length } + 120
-    val ratio = (chars / 6000f).coerceIn(0.05f, 1f)
-    val animated by animateFloatAsState(
-        targetValue = ratio,
-        animationSpec = tween(MiaoMotion.SETTLE_MS),
-        label = "contextRing",
-    )
-    val ringColor = when {
-        animated < 0.6f -> palette.primary
-        animated < 0.85f -> palette.warning
-        else -> palette.danger
-    }
-    Box(
-        modifier = Modifier
-            .size(30.dp)
-            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(18.dp)) {
-            val stroke = 2.2.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(
-                color = palette.text.copy(alpha = 0.12f),
-                startAngle = -90f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = 360f * animated,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-        }
-    }
-}
 
-@Composable
-private fun SendKey(
-    streaming: Boolean,
-    canSend: Boolean,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    // 已移除语音输入键：无内容/生成中/可发送三态全部使用发送（停止）箭头
-    val stateKey = when {
-        streaming -> "stop"
-        canSend -> "send"
-        else -> "idle"
-    }
-    val bg by animateColorAsState(
-        targetValue = when (stateKey) {
-            "send", "stop" -> palette.primary
-            else -> palette.text.copy(alpha = 0.06f)
-        },
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "sendKeyBg",
-    )
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .pressable(
-                onClick = {
-                    when (stateKey) {
-                        "stop" -> onStop()
-                        "send" -> onSend()
-                        else -> Unit
-                    }
-                },
-                shape = CircleShape,
-                scaleDown = MiaoMotion.TAB_SCALE,
-            )
-            .background(bg, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        AnimatedContent(
-            targetState = stateKey,
-            transitionSpec = {
-                (fadeIn(tween(MiaoMotion.QUICK_MS)) + scaleIn(initialScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS))) togetherWith
-                    (fadeOut(tween(MiaoMotion.QUICK_MS)) + scaleOut(targetScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS)))
-            },
-            label = "sendKeyIcon",
-        ) { key ->
-            when (key) {
-                "stop" -> Icon(
-                    imageVector = MiaoIcons.Stop,
-                    contentDescription = "停止生成",
-                    tint = Color.White,
-                    modifier = Modifier.size(17.dp),
-                )
-                "send" -> Icon(
-                    imageVector = MiaoIcons.ArrowUp,
-                    contentDescription = "发送",
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-                else -> Icon(
-                    imageVector = MiaoIcons.ArrowUp,
-                    contentDescription = "发送（请输入内容）",
-                    tint = palette.textFaint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
