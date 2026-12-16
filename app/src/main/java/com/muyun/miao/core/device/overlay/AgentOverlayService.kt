@@ -151,6 +151,11 @@ class AgentOverlayService : android.app.Service() {
      */
     private var expandedByUser = false
 
+    /** v0.1.20 优化：任务开始时自动展开气泡、任务结束停留片刻后自动收起（用户点过球则交还用户控制）。 */
+    private var prevTaskActive = false
+    private var autoExpandedByTask = false
+    private var autoCollapseAtMs = 0L
+
     private var latestPositionX = 0.02f
     private var latestPositionY = 0.55f
 
@@ -621,6 +626,9 @@ class AgentOverlayService : android.app.Service() {
         val collapsing = !latestDisplay.collapsed
         // 展开=用户主动要看：锁定"不自动收起"，直到有新任务事件接管
         expandedByUser = !collapsing
+        // 用户手动操作后不再自动收起/自动展开
+        autoExpandedByTask = false
+        autoCollapseAtMs = 0L
         setCollapsed(collapsing)
     }
 
@@ -683,6 +691,26 @@ class AgentOverlayService : android.app.Service() {
             // （任务收尾再追问），被"安静够久"判定收掉，用户看不到要选的选项（V1.82）。
             val waiting = questions.pendingQuestion.value != null ||
                 permissions.pendingRequest.value != null
+            // v0.1.20 优化：新任务开始时自动展开气泡展示实时进度；进入终态后先停留约 2.6 秒再自动收起
+            val taskActive = state.phase == OverlayPhase.THINKING ||
+                state.phase == OverlayPhase.WORKING
+            if (taskActive && !prevTaskActive && !waiting) {
+                if (latestDisplay.collapsed) {
+                    autoExpandedByTask = true
+                    setCollapsed(false)
+                }
+            }
+            if (!taskActive && prevTaskActive && autoExpandedByTask) {
+                autoCollapseAtMs = now + 2600L
+            }
+            prevTaskActive = taskActive
+            if (autoCollapseAtMs > 0L && now >= autoCollapseAtMs) {
+                autoCollapseAtMs = 0L
+                if (autoExpandedByTask) {
+                    autoExpandedByTask = false
+                    setCollapsed(true)
+                }
+            }
             // 新任务开始就把展开控制权交还自动策略：之后任务结束的安静窗口到了仍会收起
             if (state.phase == OverlayPhase.THINKING ||
                 state.phase == OverlayPhase.WORKING ||

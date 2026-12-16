@@ -152,7 +152,7 @@ fun SettingsNotificationsScreen(
                     Text("显示实时活动", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "干活、等你确认或操控手机时，把进度挂在状态栏、锁屏或灵动岛上",
+                        text = "任务运行时在状态栏、锁屏或系统灵动岛上显示实时进度（系统实时活动通知）",
                         color = palette.textFaint,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -163,14 +163,14 @@ fun SettingsNotificationsScreen(
                     checked = features.liveActivity,
                     onCheckedChange = { on ->
                         vm.updateFeatures { it.copy(liveActivity = on) }
-                        vm.notify(if (on) "已开启实时活动（执行时顶部灵动岛显示进度）" else "已关闭实时活动进度显示")
+                        vm.notify(if (on) "已开启实时活动（执行时在系统灵动岛 / 状态栏显示进度）" else "已关闭实时活动进度显示")
                     },
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "基于 Android 16 Live Updates：支持小米 HyperOS 3.1+、OPPO/一加 ColorOS 16、荣耀 MagicOS 10 及以上；其余机型回退为应用内灵动岛与普通通知。",
+            text = "基于 Android 16 Live Updates：小米 HyperOS 3.1+、OPPO/一加 ColorOS 16、荣耀 MagicOS 10 及以上会把进度直接画进系统灵动岛 / 超级岛；其余机型回退为通知栏常驻进度通知。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

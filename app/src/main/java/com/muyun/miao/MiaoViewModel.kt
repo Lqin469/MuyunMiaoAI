@@ -22,11 +22,13 @@ import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.SubAgents
 import com.muyun.miao.core.dev.WebBrowser
 import com.muyun.miao.core.device.FeatureServices
+import com.muyun.miao.core.device.MiaoLiveActivity
 import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.device.MiaoServices
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
 import com.muyun.miao.core.device.overlay.OverlayPhase
+import com.muyun.miao.core.device.overlay.OverlayPolicy
 import com.muyun.miao.core.ui.MiaoThemeState
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
@@ -297,7 +299,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         // 任务运行状态（Aiqyll TaskRuntimeState）+ 任务开始时兜底拉起防烧屏服务（即使之前被系统回收）
         viewModelScope.launch {
-            ui.map { it.streaming }.distinctUntilChanged().collect { running ->
+            ui.map { it.streaming || it.promptOptimizing }.distinctUntilChanged().collect { running ->
                 runCatching {
                     MiaoServices.taskRuntimeState.setRunning(running)
                     if (running) {
@@ -1557,6 +1559,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _ui.update { it.copy(promptOptimizing = true, optimizedPrompt = null) }
+        if (state.features.liveActivity) {
+            val optConv = _ui.value.currentConversation
+            runCatching {
+                MiaoLiveActivity.update(
+                    getApplication(),
+                    MiaoLiveActivity.Content(
+                        title = optConv?.title?.takeIf { it.isNotBlank() && it != "新对话" } ?: "优化提示词",
+                        text = "正在优化提示词…",
+                        chip = "优化中",
+                        sinceMs = System.currentTimeMillis(),
+                        sessionId = _ui.value.currentConversationId.takeIf { it != 0L }?.toString(),
+                    ),
+                )
+            }
+        }
+        val overlayOptimizing = !state.streaming
+        if (overlayOptimizing) {
+            runCatching {
+                MiaoServices.overlayFeed.onTaskStarted(
+                    "优化提示词",
+                    cfg.model.takeIf { it.isNotBlank() },
+                    _ui.value.currentConversationId.takeIf { it != 0L }?.toString(),
+                )
+                MiaoServices.overlayController.start()
+            }
+        }
         promptJob?.cancel()
         promptJob = viewModelScope.launch {
             val system = "你是提示词优化助手。请把用户的输入改写成表达清晰、目标明确、便于 AI 直接执行的中文提示词。" +
@@ -1583,6 +1611,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(promptOptimizing = false) }
                 toast("提示词优化失败：${failure ?: "未返回内容"}")
             }
+            if (overlayOptimizing) {
+                runCatching { MiaoServices.overlayFeed.onTaskFinished(result.isNotBlank()) }
+            }
+            if (!_ui.value.streaming) runCatching { MiaoLiveActivity.stop(getApplication()) }
         }
     }
 
@@ -2007,6 +2039,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             MiaoServices.overlayController.start()
         }
 
+        // 系统实时活动（参考 dsh-Go 灵动岛消息显示，独立实现）：任务运行时在状态栏/锁屏/灵动岛显示进度
+        val liveEnabled = _ui.value.features.liveActivity
+        fun publishLive(chip: String, text: String) {
+            if (!liveEnabled) return
+            runCatching {
+                MiaoLiveActivity.update(
+                    getApplication(),
+                    MiaoLiveActivity.Content(
+                        title = newTitle.ifBlank { "沐云杪AI" },
+                        text = text,
+                        chip = chip,
+                        sinceMs = now,
+                        sessionId = convId.toString(),
+                    ),
+                )
+            }
+        }
+        if (liveEnabled) publishLive("思考中", "正在思考…") else runCatching { MiaoLiveActivity.stop(getApplication()) }
+
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
             chatJob = viewModelScope.launch {
                 updateMessage(aiId) {
@@ -2031,6 +2082,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
+            // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
+            val pendingThink = StringBuilder()
+            val pendingReply = StringBuilder()
+            var lastOverlayFlushMs = 0L
+            fun flushOverlay(force: Boolean = false) {
+                val nowMs = System.currentTimeMillis()
+                if (!force && !OverlayPolicy.shouldFlushDelta(nowMs, lastOverlayFlushMs)) return
+                runCatching {
+                    if (pendingThink.isNotEmpty()) {
+                        overlayFeed.onThinking(pendingThink.toString())
+                        pendingThink.setLength(0)
+                    }
+                    if (pendingReply.isNotEmpty()) {
+                        overlayFeed.onReply(pendingReply.toString())
+                        pendingReply.setLength(0)
+                    }
+                }
+                lastOverlayFlushMs = nowMs
+            }
+            var liveStage = "thinking"
             try {
                 while (true) {
                     val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
@@ -2046,11 +2117,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         chunks.collect { chunk ->
                             when (chunk) {
                                 is ChatChunk.Delta -> {
-                                    runCatching { overlayFeed.onReply(chunk.text) }
+                                    pendingReply.append(chunk.text)
+                                    flushOverlay()
+                                    if (liveStage != "reply") {
+                                        liveStage = "reply"
+                                        publishLive("回复中", "正在生成回复…")
+                                    }
                                     updateMessage(currentAiId) { it.copy(content = it.content + chunk.text) }
                                 }
                                 is ChatChunk.Reasoning -> {
-                                    runCatching { overlayFeed.onThinking(chunk.text) }
+                                    pendingThink.append(chunk.text)
+                                    flushOverlay()
+                                    if (liveStage != "think") {
+                                        liveStage = "think"
+                                        publishLive("思考中", "正在思考…")
+                                    }
                                     updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
                                 }
                                 is ChatChunk.Usage -> {
@@ -2090,7 +2171,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (devCall != null) {
                             val stripped = DevSandbox.stripCall(cur?.content.orEmpty()).trim()
                             updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
+                            flushOverlay(force = true)
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
+                            liveStage = "tool"
+                            publishLive("执行中", "正在执行工具…")
                             val result: DevToolResult = executeDevCall(cfg, devCall, convId)
                             val toolMsgId = nextId()
                             val prefix = when {
@@ -2131,6 +2215,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             devRounds++
                             handled = true
+                            liveStage = "think"
+                            publishLive("思考中", "正在思考…")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
@@ -2160,7 +2246,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     ts = System.currentTimeMillis(),
                                 ),
                             )
+                            flushOverlay(force = true)
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
+                            liveStage = "tool"
+                            publishLive("执行中", "正在执行工具…")
                             val outcome = try {
                                 McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
@@ -2186,6 +2275,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             rounds++
                             handled = true
+                            liveStage = "think"
+                            publishLive("思考中", "正在思考…")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
@@ -2212,6 +2303,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 val cancelledRun = !isActive
                 withContext(NonCancellable) {
+                    flushOverlay(force = true)
                     if (!localMode) {
                         val cost = CostEstimator.buildTurnCost(convId, cfg.model, totalInputTok, totalOutputTok)
                         if (!turnFailed) _ui.update { it.copy(lastTurnCost = cost) }
@@ -2228,6 +2320,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching {
                         if (cancelledRun) overlayFeed.onTaskCancelled() else overlayFeed.onTaskFinished(!turnFailed)
                     }
+                    runCatching { MiaoLiveActivity.stop(getApplication()) }
                 }
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
             }
@@ -2482,6 +2575,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _ui.update { it.copy(conversations = updated, streaming = false) }
         if (found) store.saveConversations(updated, _ui.value.currentConversationId)
+        runCatching { MiaoLiveActivity.stop(getApplication()) }
         maybeNotifyTask(aiId)
     }
 
@@ -2509,6 +2603,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         chatJob?.cancel()
         chatJob = null
         runCatching { MiaoServices.overlayFeed.onTaskCancelled() }
+        runCatching { MiaoLiveActivity.stop(getApplication()) }
         val stoppedId = _ui.value.conversations.asSequence()
             .flatMap { it.messages.asSequence() }
             .firstOrNull { it.pending }?.id

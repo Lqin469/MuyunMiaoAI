@@ -1,8 +1,9 @@
 // 余额悬浮气泡 + 大肥鱼桌宠（用户上传原图透明底精灵：画风与原图完全一致）：
-// - 余额胶囊宽度随文字长度自适应，只显示货币符号（¥）不显示「余额」字样；本轮消耗红字并入同一气泡
-// - 桌宠两套素材：pet_whale_idle（休息/走动）、pet_whale_happy（点击说话，张开嘴）
-// - 休息：站在余额后侧轻晃；走动：每 9–16 秒沿余额上沿来回走 4.8 秒；点击：切换开心素材弹跳说话，
-//   嘴巴周围冒出小泡泡/爱心，主台词气泡带尾巴指向嘴巴
+// v0.1.20 余额显示优化：
+// - 整体收紧到 46dp 高的紧凑一行（原先 90dp 且桌宠向上溢出遮住消息文字），不再压住聊天气泡
+// - 余额与「本轮消耗」合并为单行胶囊：¥5.08 · -¥0.0175（去掉「本轮消耗」长文案，窄一半）
+// - 桌宠缩到 32×42 / 40×44，站在胶囊左侧/沿底部走动（不再向上溢出到消息区）
+// - 保留点击互动（换开心素材弹跳说话 + 泡泡/爱心 + 收起本轮消耗红字）
 package com.muyun.miao.ui
 
 import androidx.compose.animation.AnimatedVisibility
@@ -19,7 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -77,12 +78,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 private val WhaleBarWidth = 208.dp
-// v0.1.12：输入框背后的透明容器改矮（112→90dp），桌宠按比例缩小
-private val WhaleBarHeight = 90.dp
-private val PetIdleHeight = 54.dp
-private val PetIdleWidth = 44.dp
-private val PetHappyHeight = 60.dp
-private val PetHappyWidth = 57.dp
+// v0.1.20：整体高度 90dp → 46dp，桌宠与胶囊都落在同一行内，不再向上溢出遮挡对话
+private val WhaleBarHeight = 46.dp
+private val PetIdleHeight = 42.dp
+private val PetIdleWidth = 32.dp
+private val PetHappyHeight = 44.dp
+private val PetHappyWidth = 40.dp
 
 /** 开心原图中嘴巴中心在精灵内的归一化坐标（0–1，经网格核对）。 */
 private const val MouthNormX = 0.49f
@@ -90,7 +91,7 @@ private const val MouthNormY = 0.555f
 
 /**
  * 聊天输入框右上方的余额悬浮条：
- * 气泡内显示「¥金额 + 本轮消耗（红色小字）」，气泡宽度随文字自适应；上方/后侧为可互动的大肥鱼桌宠。
+ * 气泡内单行显示「¥金额 · 本轮消耗（红色小字）」，气泡宽度随文字自适应；左侧为可互动的大肥鱼桌宠。
  */
 @Composable
 fun WhaleBalanceBar(
@@ -107,8 +108,9 @@ fun WhaleBalanceBar(
         state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency)
         else -> "¥ —"
     }
+    // 单行紧凑显示：只保留红色负号金额（去掉「本轮消耗」长文案，避免胶囊过宽遮住消息）
     val costLabel = turnCost?.let {
-        "本轮消耗 -${CostEstimator.formatCost(it.cost, it.currency)}"
+        "-${CostEstimator.formatCost(it.cost, it.currency)}"
     }
     val bubbleLines = when {
         local -> listOf("本地引擎不花钱哦～", "大肥鱼：本地模式启动！", "噗噜～我先在本地陪着你")
@@ -118,7 +120,6 @@ fun WhaleBalanceBar(
 
     Box(
         modifier = modifier.fillMaxWidth(),
-        // 容器只保留余额气泡行高度：桌宠按 90dp 内部坐标系向上溢出绘制，余额气泡贴容器底边
         contentAlignment = Alignment.BottomEnd,
     ) {
         WhaleBalancePet(
@@ -161,22 +162,22 @@ private fun WhaleBalancePet(
     val petHappyH = with(density) { PetHappyHeight.toPx() }
     val petHappyW = with(density) { PetHappyWidth.toPx() }
     val capWpx = if (capSize.width > 0) capSize.width.toFloat() else 92f * dpPx
-    val capHpx = if (capSize.height > 0) capSize.height.toFloat() else 34f * dpPx
+    val capHpx = if (capSize.height > 0) capSize.height.toFloat() else 30f * dpPx
     val capLeft = barWpx - capWpx
     val capTop = barHpx - 2f * dpPx - capHpx
 
-    // 走动/说话/休息的锚点（实际像素）
-    val restLeft = capLeft + 6f * dpPx
-    val restTopBase = capTop - petIdleH + 5f * dpPx
-    val walkSpan = (capWpx - petIdleW - 8f * dpPx).coerceAtLeast(0f)
-    val walkLeftBase = capLeft + 4f * dpPx
-    val walkTopBase = capTop - petIdleH + 3f * dpPx
-    val talkLeft = capLeft + 32f * dpPx - petHappyW / 2f
-    val talkTopBase = capTop - petHappyH + 3f * dpPx
+    // 走动/说话/休息的锚点（实际像素）：全部贴底，不再向上溢出遮挡消息文字
+    val restLeft = (capLeft - petIdleW + 4f * dpPx).coerceIn(2f * dpPx, (barWpx - petIdleW - 2f * dpPx).coerceAtLeast(2f * dpPx))
+    val restTopBase = (barHpx - petIdleH).coerceAtLeast(0f)
+    val walkSpan = (barWpx - petIdleW - 8f * dpPx).coerceAtLeast(0f)
+    val walkLeftBase = 4f * dpPx
+    val walkTopBase = (barHpx - petIdleH).coerceAtLeast(0f)
+    val talkLeft = (capLeft - petHappyW + 14f * dpPx).coerceIn(2f * dpPx, (barWpx - petHappyW - 2f * dpPx).coerceAtLeast(2f * dpPx))
+    val talkTopBase = (barHpx - petHappyH).coerceAtLeast(0f)
 
     fun mouthPosition(): Offset {
         val elapsed = ((frameMs - talkStart) / 1000f).coerceAtLeast(0f)
-        val bounce = if (talking) abs(sin(elapsed * 6f)) * 4f * dpPx else 0f
+        val bounce = if (talking) abs(sin(elapsed * 6f)) * 3f * dpPx else 0f
         return Offset(
             talkLeft + MouthNormX * petHappyW,
             talkTopBase - bounce + MouthNormY * petHappyH,
@@ -188,7 +189,7 @@ private fun WhaleBalancePet(
         val bw = bubbleSize.width.toFloat()
         val bh = bubbleSize.height.toFloat()
         val x = (mouth.x - bw / 2f).coerceIn(0f, (barWpx - bw).coerceAtLeast(0f))
-        val y = mouth.y - bh - 10f * dpPx
+        val y = (mouth.y - bh - 8f * dpPx).coerceAtLeast(-52f * dpPx)
         return IntOffset(x.roundToInt(), y.roundToInt())
     }
 
@@ -198,7 +199,7 @@ private fun WhaleBalancePet(
             withFrameNanos { frameMs = it / 1_000_000L }
         }
     }
-    // 每 9–16 秒沿余额上沿来回走动约 4.8 秒
+    // 每 9–16 秒沿底部来回走动约 4.8 秒
     LaunchedEffect(Unit) {
         while (true) {
             delay(Random.nextLong(9000L, 16000L))
@@ -229,9 +230,9 @@ private fun WhaleBalancePet(
         }
     }
 
-    // 高度由外层 ComposerTopRow 的 Layout 解除限制后完整测量（90dp），桌宠向上溢出绘制
+    // 高度由外层 ComposerTopRow 的 Layout 解除限制后完整测量（46dp），所有元素都落在容器内
     Box(modifier = Modifier.width(WhaleBarWidth).height(WhaleBarHeight)) {
-        // ① 休息：站立原图精灵在余额后侧轻晃（底部压在气泡上沿后面）
+        // ① 休息：站立原图精灵在余额左侧轻晃
         if (!walking && !talking) {
             Image(
                 painter = painterResource(R.drawable.pet_whale_idle),
@@ -242,7 +243,7 @@ private fun WhaleBalancePet(
                         val t = frameMs / 1000f
                         IntOffset(
                             restLeft.roundToInt(),
-                            (restTopBase + sin(t * 1.9f) * 1.3f * dpPx).roundToInt(),
+                            (restTopBase + sin(t * 1.9f) * 1.0f * dpPx).roundToInt().coerceAtLeast(0),
                         )
                     }
                     .size(PetIdleWidth, PetIdleHeight)
@@ -253,7 +254,7 @@ private fun WhaleBalancePet(
             )
         }
 
-        // ② 定时走动：沿余额上沿左右来回、小跳、转向
+        // ② 定时走动：沿底边左右来回、小跳、转向（在胶囊后侧穿过）
         if (walking && !talking) {
             Image(
                 painter = painterResource(R.drawable.pet_whale_idle),
@@ -265,10 +266,10 @@ private fun WhaleBalancePet(
                         val period = 2.4f
                         val phase = (elapsed % (period * 2f)) / period
                         val pos = if (phase <= 1f) phase else 2f - phase
-                        val hop = abs(sin(elapsed * 7.5f)) * 1.8f * dpPx
+                        val hop = abs(sin(elapsed * 7.5f)) * 1.6f * dpPx
                         IntOffset(
                             (walkLeftBase + pos * walkSpan).roundToInt(),
-                            (walkTopBase - hop).roundToInt(),
+                            (walkTopBase - hop).roundToInt().coerceAtLeast(0),
                         )
                     }
                     .size(PetIdleWidth, PetIdleHeight)
@@ -291,8 +292,8 @@ private fun WhaleBalancePet(
                 modifier = Modifier
                     .offset {
                         val elapsed = ((frameMs - talkStart) / 1000f).coerceAtLeast(0f)
-                        val bounce = abs(sin(elapsed * 6f)) * 4f * dpPx
-                        IntOffset(talkLeft.roundToInt(), (talkTopBase - bounce).roundToInt())
+                        val bounce = abs(sin(elapsed * 6f)) * 3f * dpPx
+                        IntOffset(talkLeft.roundToInt(), (talkTopBase - bounce).roundToInt().coerceAtLeast(0))
                     }
                     .size(PetHappyWidth, PetHappyHeight)
                     .pointerInput(Unit) { detectTapGestures(onTap = { interact() }) }
@@ -306,7 +307,7 @@ private fun WhaleBalancePet(
             )
         }
 
-        // ④ 余额气泡：宽度随文字长度自适应，货币符号代替「余额」二字
+        // ④ 余额气泡：单行胶囊（余额 + 本轮消耗红字），宽度随文字长度自适应
         val capsuleShape = RoundedCornerShape(999.dp)
         Box(
             modifier = Modifier
@@ -318,48 +319,45 @@ private fun WhaleBalancePet(
                 .onSizeChanged { capSize = it }
                 .pointerInput(Unit) { detectTapGestures(onTap = { interact() }) }
                 .shadow(
-                    elevation = 4.dp,
+                    elevation = 3.dp,
                     shape = capsuleShape,
                     clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.16f),
+                    ambientColor = palette.primary.copy(alpha = 0.14f),
                     spotColor = palette.primary.copy(alpha = 0.10f),
                 )
                 .clip(capsuleShape)
-                .background(palette.surface.copy(alpha = 0.95f))
+                .background(palette.surface.copy(alpha = 0.94f))
                 .border(1.dp, palette.hairline, capsuleShape)
-                .padding(horizontal = 12.dp, vertical = if (costLabel != null) 5.dp else 6.dp),
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (costLabel == null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
                 Text(
                     text = balanceLabel,
                     color = if (local) palette.success else palette.text,
                     fontSize = 13.sp,
-                    lineHeight = 17.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = balanceLabel,
-                        color = palette.text,
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (costLabel != null) {
+                    Spacer(Modifier.width(5.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(10.dp)
+                            .background(palette.hairline),
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text(
                         text = costLabel,
                         color = palette.danger,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -394,11 +392,11 @@ private fun WhaleBalancePet(
                         val q = lt / 1.2f
                         val dir = if (i % 2 == 0) -1f else 1f
                         val ang = dir * (0.50f + i * 0.10f)
-                        val dist = (4f * u + q * 20f * u)
+                        val dist = (4f * u + q * 18f * u)
                         val bx = mouth.x + sin(ang) * dist
                         val by = mouth.y - cos(ang) * dist * 0.82f
                         val alpha = ((1f - q) * 0.9f).coerceIn(0f, 1f)
-                        val r = (1.7f + q * 2.0f) * u
+                        val r = (1.6f + q * 1.8f) * u
                         if (i == 2) {
                             drawHeart(Offset(bx, by), r * 1.5f, Color(0xFFFF86AC).copy(alpha = alpha))
                         } else {
@@ -427,7 +425,7 @@ private fun WhaleBalancePet(
                 modifier = Modifier
                     .offset { bubbleOffset() }
                     .onSizeChanged { bubbleSize = it }
-                    .widthIn(max = 172.dp)
+                    .widthIn(max = 160.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(palette.surface.copy(alpha = 0.97f))
                     .border(1.dp, palette.primary.copy(alpha = 0.22f), RoundedCornerShape(14.dp))

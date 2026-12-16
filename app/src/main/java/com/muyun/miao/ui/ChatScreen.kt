@@ -35,6 +35,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -287,7 +288,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(top = 58.dp, bottom = 190.dp),
+                    .padding(top = 58.dp, bottom = 150.dp),
             )
         } else {
             LazyColumn(
@@ -296,7 +297,7 @@ fun ChatScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 // 底部留白让最后一条消息可滚到余额/输入框上方（输入框悬浮在消息之上）
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 224.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 178.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
@@ -339,7 +340,7 @@ fun ChatScreen(
                 onStop = { vm.stopGeneration() },
                 onExpand = { fullScreenOpen = true },
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
@@ -643,7 +644,7 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
 }
 
 /**
- * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（44dp）。
+ * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（46dp）。
  * 用自定义 Layout 以 90dp 自然高度测量 WhaleBalanceBar 并底边对齐放置，
  * 桌宠向上溢出绘制到消息区，余额气泡贴容器底边上移 2dp，不再被输入框遮盖。
  */
@@ -654,7 +655,7 @@ private fun ComposerTopRow(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val rowHeight = 44.dp
+    val rowHeight = 46.dp
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
@@ -1166,37 +1167,13 @@ private fun MessageBubble(
                         }
                     }
                 } else {
-                    // dsh-Go 风格：使用技能行 + 思考行在气泡上方，气泡只承载正文
-                    if (message.skillName.isNotBlank()) {
-                        SkillUsedRow(name = message.skillName)
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    if (showReasoning && message.reasoning.isNotBlank()) {
-                        ReasoningRow(
-                            text = message.reasoning,
-                            translateEnabled = translateThinking,
-                            onTranslate = onTranslate,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    val bubbleShape = RoundedCornerShape(13.dp)
-                    GlassCard(
-                        shape = bubbleShape,
-                        elevation = 3.dp,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                    ) {
-                        if (message.content.isBlank() && message.pending) {
-                            TypingDots()
-                        } else {
-                            Text(
-                                text = message.content.ifBlank { "（空响应）" },
-                                color = if (message.error) palette.danger else palette.text,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp,
-                            )
-                        }
-                    }
+                    // 助手消息一体化卡片：思考区（含使用技能）与回复正文同卡、淡色底 + 发丝线区分
+                    AssistantCard(
+                        message = message,
+                        showReasoning = showReasoning,
+                        translateThinking = translateThinking,
+                        onTranslate = onTranslate,
+                    )
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
@@ -1538,9 +1515,83 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
     }
 }
 
-/** dsh-Go 风格「思考 · 摘要」行：默认收起显示摘要，点击展开完整思考过程。 */
+/**
+ * 助手消息一体化卡片（v0.1.20）：同一张玻璃卡里，上方是淡色「思考区」（含使用技能），
+ * 下方是回复正文，中间用底色 + 发丝分隔线区分 —— 思考与对话连成一体，又能一眼分辨层次。
+ */
 @Composable
-private fun ReasoningRow(
+private fun AssistantCard(
+    message: ChatMessage,
+    showReasoning: Boolean,
+    translateThinking: Boolean,
+    onTranslate: (String, (String) -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val cardShape = RoundedCornerShape(16.dp)
+    val hasSkill = message.skillName.isNotBlank()
+    val hasReasoning = showReasoning && message.reasoning.isNotBlank()
+    GlassCard(
+        modifier = modifier.width(IntrinsicSize.Max),
+        shape = cardShape,
+        elevation = 3.dp,
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        if (hasSkill) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 10.dp,
+                        end = 10.dp,
+                        top = 8.dp,
+                        bottom = if (hasReasoning) 2.dp else 0.dp,
+                    ),
+            ) {
+                SkillUsedRow(name = message.skillName)
+            }
+        }
+        if (hasReasoning) {
+            ReasoningStrip(
+                text = message.reasoning,
+                translateEnabled = translateThinking,
+                onTranslate = onTranslate,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (message.content.isNotBlank() || message.pending) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(palette.hairline),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+        ) {
+            if (message.content.isBlank() && message.pending) {
+                TypingDots()
+            } else {
+                Text(
+                    text = message.content.ifBlank { "（空响应）" },
+                    color = if (message.error) palette.danger else palette.text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 思考区（嵌在 [AssistantCard] 顶部）：淡主色底，默认收起显示摘要，点击展开完整思考过程并可选翻译。
+ * 与回复正文同卡但底色/字号/字色不同，形成「一体但可区分」的层次。
+ */
+@Composable
+private fun ReasoningStrip(
     text: String,
     translateEnabled: Boolean = false,
     onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
@@ -1552,30 +1603,28 @@ private fun ReasoningRow(
     var translating by remember { mutableStateOf(false) }
     val clean = text.trim()
     val snippet = clean.replace("\n", " ").take(46)
-    val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .clip(shape)
-            .background(palette.text.copy(alpha = 0.035f))
-            .pressable(onClick = { open = !open }, shape = shape, scaleDown = 0.985f)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .background(palette.primary.copy(alpha = 0.05f))
+            .clickable { open = !open }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(palette.primary.copy(alpha = 0.10f)),
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(palette.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = MiaoIcons.Spark,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(11.dp),
                 )
             }
-            Spacer(Modifier.width(7.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = if (open) "思考" else "思考 · $snippet${if (clean.length > 46) "…" else ""}",
                 color = palette.textSub,
@@ -1583,8 +1632,9 @@ private fun ReasoningRow(
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
             )
+            Spacer(Modifier.width(4.dp))
             val rotation by animateFloatAsState(
                 targetValue = if (open) 180f else 0f,
                 animationSpec = tween(MiaoMotion.QUICK_MS),
@@ -1595,7 +1645,7 @@ private fun ReasoningRow(
                 contentDescription = if (open) "收起思考过程" else "展开思考过程",
                 tint = palette.textFaint,
                 modifier = Modifier
-                    .size(16.dp)
+                    .size(15.dp)
                     .rotate(rotation),
             )
         }
@@ -1606,7 +1656,7 @@ private fun ReasoningRow(
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Column(modifier = Modifier.padding(top = 6.dp, start = 29.dp, end = 2.dp, bottom = 2.dp)) {
+            Column(modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 2.dp, bottom = 2.dp)) {
                 Text(
                     text = clean,
                     color = palette.textSub,
@@ -1707,7 +1757,7 @@ private fun Composer(
     val hasText = input.isNotBlank()
     val showExpand = input.length >= FULLSCREEN_INPUT_THRESHOLD
     val optimizing = state.promptOptimizing
-    val textStyle = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = palette.text)
+    val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = palette.text)
     val shape = RoundedCornerShape(20.dp)
 
     Box(
@@ -1724,7 +1774,7 @@ private fun Composer(
                 .background(palette.surface.copy(alpha = 0.76f))
                 .border(1.dp, palette.hairline, shape)
                 .padding(horizontal = 16.dp)
-                .padding(top = 14.dp, bottom = 10.dp)
+                .padding(top = 9.dp, bottom = 6.dp)
                 // 多行输入/展开键出现时高度平滑过渡（沿用 dsh-Go 动效时长与曲线令牌）
                 .animateContentSize(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
@@ -1772,15 +1822,15 @@ private fun Composer(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 74.dp)
-                            .padding(top = 8.dp),
+                            .heightIn(min = 42.dp)
+                            .padding(top = 4.dp),
                     ) {
                         if (input.isEmpty()) {
                             Text(
                                 text = "输入消息，与 AI 对话…",
                                 color = palette.textSub,
-                                fontSize = 16.sp,
-                                lineHeight = 24.sp,
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
                             )
                         }
                         inner()

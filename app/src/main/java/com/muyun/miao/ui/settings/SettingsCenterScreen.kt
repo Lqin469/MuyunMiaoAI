@@ -127,7 +127,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、金额、每日 AI 与应用使用时间（今天/昨天/本月/上月/全部）", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长"),
             SettingEntry(Icons.Rounded.Delete, "存储空间分析与清理", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 清理 缓存 空间 细粒度"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.19 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.20 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
         )
     }
 
@@ -158,7 +158,7 @@ fun SettingsScreen(
             value = query,
             onValueChange = { if (it.length <= 40) query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "搜索设置项，如：通知 / 手机控制 / 存储 / 酒馆…",
+            placeholder = "搜索设置",
             singleLine = true,
             minHeight = 46.dp,
             shape = RoundedCornerShape(999.dp),
@@ -205,7 +205,7 @@ fun SettingsScreen(
             ) {
                 Text("没有找到匹配「$trimmed」的设置项", color = palette.textSub, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
-                Text("试试搜索：通知、手机控制、存储、酒馆、终端、全部功能", color = palette.textFaint, fontSize = 12.sp)
+                Text("试试：通知、存储、酒馆、终端…", color = palette.textFaint, fontSize = 12.sp)
             }
         } else {
             val grouped = if (trimmed.isBlank()) {

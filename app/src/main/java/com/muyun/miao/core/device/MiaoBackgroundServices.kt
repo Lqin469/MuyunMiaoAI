@@ -29,6 +29,8 @@ object MiaoNotificationCenter {
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        // 实时活动通知渠道（系统灵动岛 / 状态栏进度）
+        runCatching { MiaoLiveActivity.ensureChannel(context) }
         runCatching {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL_SERVICE) == null) {

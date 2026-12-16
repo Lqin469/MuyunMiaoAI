@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <!-- 扩展能力：通知 / 后台运行 / 悬浮球 / 手机控制（应用查询） -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 实时活动：Android 16 QPR1+ 把任务进度通知提升为 Live Update（系统灵动岛 / 状态栏 / 锁屏） -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- 防烧屏服务 / 悬浮窗助手（Aiqyll 移植）使用 dataSync 前台服务类型 -->

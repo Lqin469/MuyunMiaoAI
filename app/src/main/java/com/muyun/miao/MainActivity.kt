@@ -764,14 +764,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 }
             }
 
-            // —— 执行时灵动岛：AI 生成 / 优化提示词时在顶部胶囊显示实时进度 ——
-            // 顶栏页面（首页/对话）显示在顶栏下方，其余页面贴近顶部，避免遮挡顶栏按钮
-            DynamicIsland(
-                state = state,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = if (current.isTop()) 62.dp else 6.dp),
-            )
         }
 
         // —— 侧边抽屉：全屏遮罩独立一层，点击遮罩任意位置关闭 ——
@@ -1091,70 +1083,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 // ============================================================
 // 顶部导航：菜单 + [常规 | AI] 分段 + 右侧 AI 配置/模型/余额
 // ============================================================
-
-/** 执行时灵动岛：顶部深色胶囊 + 呼吸圆点 + 实时进度（字数 / 计时 / 提示词优化），参考 dynamic island 实时活动。 */
-@Composable
-private fun DynamicIsland(
-    state: MiaoUiState,
-    modifier: Modifier = Modifier,
-) {
-    val active = state.features.liveActivity && (state.streaming || state.promptOptimizing)
-    val current = state.currentConversation
-    val chars = current?.messages?.lastOrNull { it.role == "assistant" }?.content?.length ?: 0
-    var seconds by remember { mutableStateOf(0) }
-    LaunchedEffect(active) {
-        seconds = 0
-        if (active) {
-            while (isActive) {
-                delay(1000L)
-                seconds++
-            }
-        }
-    }
-    val transition = rememberInfiniteTransition(label = "islandPulse")
-    val pulse by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "islandDot",
-    )
-    AnimatedVisibility(
-        visible = active,
-        modifier = modifier.padding(top = 4.dp),
-        enter = slideInVertically(tween(280, easing = MiaoMotion.Emphasized)) { -it } + fadeIn(tween(180)),
-        exit = slideOutVertically(tween(220, easing = MiaoMotion.Standard)) { -it } + fadeOut(tween(160)),
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xF20E1320))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF7AA2FF).copy(alpha = pulse)),
-            )
-            Text(
-                text = if (state.promptOptimizing) {
-                    "优化提示词中…"
-                } else {
-                    "AI 执行中 · 已生成 $chars 字 · ${seconds}s"
-                },
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-        }
-    }
-}
 
 /**
  * 顶部透明容器背景：优先用 GraphicsLayer + BlurEffect 实时模糊顶部栏背后的页面内容（API 31+），
