@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T11:12:00+08:00",
+  "updated_at": "2026-12-16T12:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "6871e01",
+    "commit": "f9b6db0",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.14：修复余额被遮盖 + 输入框 Aiqyll 外观/渐变蒙版背底/按钮布局 + 保留 dsh-Go 开合动效，已推送并发布 Release v0.1.14（待实机）",
+  "phase": "v0.1.15：输入框按 Aiqyll 视频重做为通透悬浮卡片（消息穿透可见、无多余容器/渐变蒙版），已推送并发布 Release v0.1.15（待实机）",
   "now": {
-    "task": "按用户 11:05 指令与截图：修复余额气泡被输入框遮盖（余额行容器 44dp 自定义 Layout 底边对齐、桌宠向上溢出）；输入框背后透明容器加 Aiqyll 竖向渐变蒙版（上透明→下 98% surface）；输入框本体 Aiqyll 外观（surface 98%、14dp 圆角、1dp 描边、无投影、文本内边距 16dp）；按钮布局参考 Aiqyll（左侧灯泡优化＋平铺 36dp 图标键，右侧 36dp 发送圆键+44dp 用量弧，全屏键 36dp 对齐）；动效保留 dsh-Go 单进度开合",
+    "task": "按用户 12:02 视频与指令：聊天输入框做成 Aiqyll 视频同款——悬浮半透明圆角卡片（surface 76%、20dp 圆角、1dp 描边、无投影），消息层铺满全屏可滚动到输入框后方直接透出；移除渐变蒙版/背后容器；布局：上排大文本区「输入消息，与 AI 对话…」，下排右侧 [灯泡优化][＋附件][发送素圆键]；全屏展开键保留在发送键正上方同尺寸对齐；高度变化沿用 dsh-Go 动效令牌",
     "started_at": "2026-12-16T07:06:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
@@ -38,7 +38,7 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.14 / versionCode 15；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 b98de36a…0e15；归档 e开发产物/测试版/a沐云杪AI-v0.1.14-20261216测试版.apk；已推送 origin/main（6871e01）并发布 Release v0.1.14（单 APK 资产 MuyunMiaoAI-v0.1.14-test.apk，旧 v0.1.13 Release/tag 已清理）；未实机"
+    "note": "0.15 / versionCode 16；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 9c62cc36…8cfa；归档 e开发产物/测试版/a沐云杪AI-v0.1.15-20261216测试版.apk；已推送 origin/main（f9b6db0）并发布 Release v0.1.15（单 APK 资产 MuyunMiaoAI-v0.1.15-test.apk，旧 v0.1.14 Release/tag 已清理）；未实机"
   },
   "next": [
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag",
@@ -58,7 +58,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T11:12:00+08:00"
+    "last_checked": "2026-12-16T12:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -71,5 +71,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.14"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.15"
 }

@@ -463,3 +463,12 @@
   - 右侧：`SendButton` 44dp 区域，36dp 圆键（发送=success 绿、停止=danger 红、空闲=8% 文字底 + 上箭）+ 外围 44dp 3dp 圆头上下文用量进度弧（Aiqyll tokenProgress 口径，无独立用量环图标）。
   - 全屏展开按钮仍为 36dp，位于发送键正上方并与发送圆右缘对齐（外框 44dp 内 36dp 圆左右各留 4dp，展开键右移 4dp 对齐）。
 - **动效（dsh-Go）**：保留单进度 `open` 0→1、280ms `MiaoMotion.Collapse`；聚焦/换行/≥150 字触发；收起单行 `(优化 ＋) text… (发送)` → 展开 `text… / (优化 ＋) …… (发送)`，`TextMeasurer` 实测换行。
+
+## 二十、v0.1.15：Aiqyll 视频同款聊天输入框（通透悬浮卡片 / 穿透消息 / 无多余容器）
+
+- **层次**：消息层（欢迎页/消息列表）铺满整个页面并延伸到输入框后方；输入层（余额行 + 输入框 + 8dp 底距）悬浮在底部；不再绘制任何渐变蒙版、背后白雾容器或整块底栏。
+- **输入框本体（对照视频）**：外边距水平 16dp；`RoundedCornerShape(20dp)`；背景 `palette.surface.copy(alpha=0.76f)` 半透明，可直接看见背后滚动的消息内容；1dp `hairline` 描边；无投影；内边距水平 16dp / 上 14dp / 下 10dp。
+- **上排文本区**：透明 `BasicTextField`，最小高 74dp、内上边距 8dp、占位「输入消息，与 AI 对话…」16sp `textSub`，最多 6 行。
+- **下排按钮（右对齐，对照视频顺序）**：[提示词优化（灯泡）] → [＋（拍照/相册/文件）] → [发送素圆键]；图标键 Aiqyll `UploadIconButton` 风格 36dp 无底、22dp 图标 `textSub`、按压 0.88；发送键 36dp 圆键（空闲 8% 文字底深色上箭 / 发送 `success` 绿 / 停止 `danger` 红），无外圈用量弧。
+- **全屏展开键**：输入达到 150 字及以上时出现在发送键正上方，同为 36dp、同右缘对齐。
+- **高度过渡**：`animateContentSize` 使用 `MiaoMotion.SETTLE_MS` + `MiaoMotion.Standard` 令牌，多行/展开键出现时平滑变高。

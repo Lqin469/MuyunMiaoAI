@@ -115,9 +115,13 @@
 | 背后容器 Aiqyll 竖向渐变蒙版（上透明→下98%，只到余额位置） | ui | done | `ChatScreen.kt` 底部 Box 渐变 | v0.1.14（未实机） |
 | 输入框按钮布局 Aiqyll（左灯泡/＋平铺36dp，右发送圆键+用量弧） | ui | done | `ChatScreen.kt` `ComposerRoundButton`/`SendButton` | v0.1.14（未实机） |
 
+| 输入框改 Aiqyll 视频同款通透悬浮卡片（surface 76%、20dp 圆角、1dp 描边、无投影） | ui | done | `ChatScreen.kt` `Composer` | v0.1.15（未实机） |
+| 消息层铺满全屏、输入框悬浮其上可透出背后内容；移除渐变蒙版/多余容器 | ui | done | `ChatScreen.kt` 根布局 | v0.1.15（未实机） |
+| 输入框按钮布局对齐视频（右侧 灯泡优化/＋/发送素圆键；全屏键上方对齐） | ui | done | `ChatScreen.kt` `ComposerRoundButton`/`SendButton` | v0.1.15（未实机） |
+
 ## 完成度
 
-- 总计 103 项：done 97 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 106 项：done 100 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
