@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.EnvRecord
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.PillChip
@@ -93,9 +95,12 @@ fun SettingsDataScreen(
     var items by remember { mutableStateOf<List<StorageItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var pendingClean by remember { mutableStateOf<PendingClean?>(null) }
+    var envItems by remember { mutableStateOf<List<EnvRecord>>(emptyList()) }
+    var pendingEnvDelete by remember { mutableStateOf<EnvRecord?>(null) }
 
     LaunchedEffect(refresh) {
         loading = true
+        var loadedEnv: List<EnvRecord> = emptyList()
         val computed = withContext(Dispatchers.IO) {
             val convBytes = state.conversations.sumOf { c ->
                 80L + textBytes(c.title) + c.messages.sumOf { m -> textBytes(m.content) + textBytes(m.reasoning) + 70L }
@@ -121,6 +126,8 @@ fun SettingsDataScreen(
             val (wsRoot, _) = DevWorkspace.resolveRoot(context)
             val wsFiles = DevWorkspace.listFiles(wsRoot)
             val wsBytes = wsFiles.sumOf { it.size }
+            loadedEnv = DevEnvironment.refreshSizes(wsRoot)
+            val envBytes = DevEnvironment.totalBytes(wsRoot)
 
             listOf(
                 StorageItem("chat", "对话记录", "${state.conversations.size} 个会话 · ${state.conversations.sumOf { it.messages.size }} 条消息", convBytes, palette.primary, if (state.conversations.isNotEmpty()) "清空" else ""),
@@ -131,9 +138,11 @@ fun SettingsDataScreen(
                 StorageItem("cache", "应用缓存", "临时文件与 WebView 缓存", cacheBytes, Color(0xFF16A36A), if (cacheBytes > 0) "清理" else ""),
                 StorageItem("other", "其他应用数据", "设置、主题、记忆与本地配置", otherDataBytes, Color(0xFF64748B)),
                 StorageItem("workspace", "沙盒产物 Mychangwu", "${wsFiles.size} 个产物文件 · 在「开发沙盒」中逐个管理", wsBytes, palette.primaryDeep),
+                StorageItem("env", "内置环境与工具", "${loadedEnv.size} 项 · 统一目录 Mychangwu/环境 · 可自定义逐项删除", envBytes, Color(0xFF7C5CE6)),
             )
         }
         items = computed
+        envItems = loadedEnv
         loading = false
     }
 
@@ -325,12 +334,109 @@ fun SettingsDataScreen(
         }
         Spacer(Modifier.height(14.dp))
 
+        // 内置环境与工具：统一目录 环境/ 的逐项自定义删除（v0.1.21）
+        if (envItems.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            SettingsGroupLabel("内置环境与工具（统一目录 · 可自定义删除）")
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                elevation = 5.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                envItems.forEachIndexed { index, record ->
+                    if (index > 0) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${record.name} · ${record.kindLabel}",
+                                color = palette.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "环境 ${record.envKey} · 入口 ${record.entry} · 来源 ${record.source}",
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                            )
+                            Text(
+                                text = DevWorkspace.sizeLabel(record.sizeBytes),
+                                color = palette.textSub,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PillChip(
+                            text = "删除",
+                            selected = false,
+                            onClick = { pendingEnvDelete = record },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "删除某一项只会清理该环境/工具自己的文件，并同步更新环境/manifest.json 与 工具清单.md，不影响其他项；在「设置 → 内置环境」也可管理。",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
         Text(
             text = "清理前会二次确认；对话、笔记与配置均保存在本地 DataStore，清理后不可恢复，请谨慎操作。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+
+    pendingEnvDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingEnvDelete = null },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("删除环境 / 工具", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "确定删除「${target.name}」（${target.kindLabel} · ${DevWorkspace.sizeLabel(target.sizeBytes)}）吗？将清理它的文件并同步更新统一目录清单，删除后不可恢复。",
+                    color = palette.textSub,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingEnvDelete = null
+                    scope.launch {
+                        val msg = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val root = DevWorkspace.resolveRoot(context).first
+                                DevEnvironment.remove(root, target.id).message
+                            }.getOrDefault("删除失败")
+                        }
+                        vm.notify(msg)
+                        refresh++
+                    }
+                }) {
+                    Text("删除", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingEnvDelete = null }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
         )
     }
 

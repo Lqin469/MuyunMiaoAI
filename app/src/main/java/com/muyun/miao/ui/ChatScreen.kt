@@ -278,6 +278,9 @@ fun ChatScreen(
         vm.sendMessage(finalText)
     }
 
+    // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
+    val displayMessages = remember(state.messages) { attachDeliveredFilesToReply(state.messages) }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 消息层占满整个区域（输入框直接悬浮其上，半透明输入框能直接看到背后的消息内容）
         if (state.messages.isEmpty()) {
@@ -288,7 +291,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(top = 58.dp, bottom = 150.dp),
+                    .padding(top = 58.dp, bottom = 160.dp),
             )
         } else {
             LazyColumn(
@@ -297,10 +300,10 @@ fun ChatScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 // 底部留白让最后一条消息可滚到余额/输入框上方（输入框悬浮在消息之上）
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 178.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 192.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(state.messages, key = { it.id }) { message ->
+                items(displayMessages, key = { it.id }) { message ->
                     MessageBubble(
                         message = message,
                         showReasoning = state.showReasoning,
@@ -644,7 +647,7 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
 }
 
 /**
- * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（46dp）。
+ * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（44dp）。
  * 用自定义 Layout 以 90dp 自然高度测量 WhaleBalanceBar 并底边对齐放置，
  * 桌宠向上溢出绘制到消息区，余额气泡贴容器底边上移 2dp，不再被输入框遮盖。
  */
@@ -655,7 +658,7 @@ private fun ComposerTopRow(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val rowHeight = 46.dp
+    val rowHeight = 44.dp
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
@@ -1173,6 +1176,7 @@ private fun MessageBubble(
                         showReasoning = showReasoning,
                         translateThinking = translateThinking,
                         onTranslate = onTranslate,
+                        onOpenFile = onOpenFile,
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -1252,6 +1256,10 @@ private fun DevToolMessage(
         "phone_action" -> "手机操作"
         "phone_shell" -> "Shell"
         "phone_status" -> "手机控制状态"
+        "env_list" -> "环境与工具清单"
+        "env_install" -> "安装环境/工具"
+        "env_call" -> "调用环境工具"
+        "env_remove" -> "移除环境/工具"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -1269,6 +1277,7 @@ private fun DevToolMessage(
         "phone_action" -> Icons.Rounded.Edit
         "phone_shell" -> Icons.Rounded.PlayArrow
         "phone_status" -> MiaoIcons.Spark
+        "env_list", "env_install", "env_call", "env_remove" -> MiaoIcons.Folder
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -1343,9 +1352,6 @@ private fun DevToolMessage(
                     modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 2.dp),
                 )
             }
-        }
-        if (message.files.isNotEmpty()) {
-            DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
         }
     }
 }
@@ -1525,14 +1531,16 @@ private fun AssistantCard(
     showReasoning: Boolean,
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
+    onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val cardShape = RoundedCornerShape(16.dp)
     val hasSkill = message.skillName.isNotBlank()
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
+    Column(modifier = modifier.fillMaxWidth()) {
     GlassCard(
-        modifier = modifier.width(IntrinsicSize.Max),
+        modifier = Modifier.fillMaxWidth(),
         shape = cardShape,
         elevation = 3.dp,
         contentPadding = PaddingValues(0.dp),
@@ -1584,6 +1592,44 @@ private fun AssistantCard(
             }
         }
     }
+    // v0.1.21：交付文件卡片移到 AI 回复正文下方（不再挤在工具调用行前面）
+    if (message.files.isNotEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
+    }
+    }
+}
+
+/** 把工具消息上的交付文件迁移到紧随其后的 AI 回复下方显示（兼容旧会话）。 */
+private fun attachDeliveredFilesToReply(messages: List<ChatMessage>): List<ChatMessage> {
+    if (messages.none { it.role == "tool" && it.files.isNotEmpty() }) return messages
+    val pending = mutableListOf<String>()
+    val out = ArrayList<ChatMessage>(messages.size)
+    fun merge(vararg lists: List<String>): List<String> {
+        val set = LinkedHashSet<String>()
+        lists.forEach { set.addAll(it) }
+        return set.toList()
+    }
+    for (m in messages) {
+        when (m.role) {
+            "tool" -> if (m.files.isNotEmpty()) {
+                pending.addAll(m.files)
+                out.add(m.copy(files = emptyList()))
+            } else out.add(m)
+            "assistant" -> {
+                if (pending.isNotEmpty()) {
+                    out.add(m.copy(files = merge(m.files, pending)))
+                    pending.clear()
+                } else out.add(m)
+            }
+            else -> out.add(m)
+        }
+    }
+    if (pending.isNotEmpty() && out.isNotEmpty()) {
+        val last = out.last()
+        out[out.lastIndex] = last.copy(files = merge(last.files, pending))
+    }
+    return out
 }
 
 /**
@@ -1598,6 +1644,7 @@ private fun ReasoningStrip(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    // 默认收起：只显示「思考 · 首行摘要」这一行，点击才展开完整思考链
     var open by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }

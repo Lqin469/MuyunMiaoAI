@@ -873,6 +873,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 把开发沙盒里的项目源码打包成 zip 直接导出到 Mychangwu/导出/（v0.1.21）。 */
+    fun exportProjectSource() {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (root, _) = DevWorkspace.resolveRoot(app)
+                    val exported = DevWorkspace.exportSourceZip(root)
+                    if (exported != null) {
+                        val rel = DevWorkspace.relPathOf(root, exported.first)
+                        Triple(rel, exported.second, exported.first.length())
+                    } else null
+                }.getOrNull()
+            }
+            if (result != null) {
+                val (rel, count, size) = result
+                toast("已导出项目源码：Mychangwu/$rel（$count 个文件 · ${DevWorkspace.sizeLabel(size)}）")
+            } else {
+                toast("导出失败：Mychangwu 里还没有可导出的项目源码")
+            }
+        }
+    }
+
     /** 清空子代理执行记录（存储分析页清理用）。 */
     fun clearSubAgentRuns() {
         _ui.update { it.copy(subAgentRuns = emptyList()) }
@@ -1961,6 +1984,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS 会在内置 WebView 中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
         sb.append("\n- preview：准备预览，参数 path。")
         sb.append("\n- delete_file：删除文件，参数 path。")
+        sb.append("\n- env_list：查看内置环境与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json 与 工具清单.md 记录，调用前先查避免重复下载）。")
+        sb.append("\n- env_install：安装内置环境 env=android（Android 应用开发）/quick（快速开发工具）/reverse（逆向开发）/compile（编译 APK 与其他内容）/all，或下载/登记工具：name + url（下载到统一目录并记录）或 name + path（把工作区已有文件复制登记），可带 env=目标环境、note。已存在会直接复用，不重复下载。")
+        sb.append("\n- env_call：直接调用已安装的环境/工具，参数 name（环境 key 或工具名）、command（可选参数，如 APK 路径），无需重新下载。")
+        sb.append("\n- env_remove：删除已安装环境/工具并清理记录，释放空间，参数 name。")
+        sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install，所有下载都落在 Mychangwu/环境/ 并写入清单。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复只输出一个调用块；拿到工具结果后再继续下一步；最多连续调用 8 次。")
         // 内置浏览器 / 子代理
@@ -2181,6 +2209,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 devCall.tool.startsWith("phone_") -> "手机控制 · "
                                 devCall.tool == "browse" -> "内置浏览器 · "
                                 devCall.tool == "subagent" -> "子代理 · "
+                                devCall.tool.startsWith("env_") -> "内置环境 · "
                                 else -> "内置沙盒 · "
                             }
                             val content = buildString {
@@ -2198,11 +2227,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     toolName = devCall.tool,
                                     toolDetail = result.detail,
                                     toolOutput = result.output.take(6000),
-                                    files = result.files,
                                     error = !result.ok,
                                 ),
                             )
                             currentAiId = nextId()
+                            // v0.1.21：交付文件挂到紧随其后的 AI 回复消息上，界面显示在对话正文下方
                             appendMessage(
                                 convId,
                                 ChatMessage(
@@ -2211,6 +2240,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     content = "",
                                     ts = System.currentTimeMillis() + 1,
                                     pending = true,
+                                    files = result.files,
                                 ),
                             )
                             devRounds++

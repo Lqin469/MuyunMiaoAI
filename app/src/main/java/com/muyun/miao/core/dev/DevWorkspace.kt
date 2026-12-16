@@ -7,6 +7,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 /**
  * 内置开发沙盒工作区（Mychangwu）：
@@ -235,6 +237,44 @@ object DevWorkspace {
             else -> "binary"
         }
     }
+
+    /**
+     * 导出开发项目源码（v0.1.21）：把 Mychangwu 分类目录下的全部项目源码/产物
+     * 打包为 zip 直接写入 Mychangwu/导出/，返回 (zip 文件, 打包文件数)；没有可导出文件时返回 null。
+     * 不包含 环境/ 统一工具目录与 导出/ 自身，避免把大体积工具链重复打包。
+     */
+    fun exportSourceZip(root: File): Pair<File, Int>? = runCatching {
+        val files = DevCategories.flatMap { cat ->
+            val dir = File(root, cat.dir)
+            if (!dir.isDirectory) emptyList()
+            else dir.walkTopDown()
+                .maxDepth(MAX_SCAN_DEPTH + 2)
+                .onEnter { it.name == dir.name || (!it.name.startsWith(".") && it.name != "__MACOSX") }
+                .filter { it.isFile && !it.name.startsWith(".") }
+                .toList()
+        }
+        if (files.isEmpty()) return@runCatching null
+        val outDir = File(root, "导出").apply { mkdirs() }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        val zipFile = File(outDir, "项目源码_$stamp.zip")
+        var count = 0
+        ZipOutputStream(zipFile.outputStream().buffered()).use { zos ->
+            files.forEach { f ->
+                val rel = relPathOf(root, f)
+                val entryName = rel.takeIf { it.isNotBlank() } ?: f.name
+                runCatching {
+                    zos.putNextEntry(ZipEntry(entryName))
+                    f.inputStream().use { input -> input.copyTo(zos) }
+                    zos.closeEntry()
+                    count++
+                }
+            }
+        }
+        if (count == 0) {
+            zipFile.delete()
+            null
+        } else zipFile to count
+    }.getOrNull()
 
     fun sizeLabel(bytes: Long): String = when {
         bytes >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))

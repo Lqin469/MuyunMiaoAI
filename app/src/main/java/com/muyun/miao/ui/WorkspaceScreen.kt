@@ -141,11 +141,40 @@ fun WorkspaceScreen(
                 subtitle = "/storage/emulated/0/${DevWorkspace.ROOT_NAME}",
                 onBack = onBack,
                 trailing = {
-                    GlassIconButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "刷新产物",
-                        onClick = { refresh++ },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // v0.1.21：直接导出项目源码（zip 到 Mychangwu/导出/）
+                        GlassIconButton(
+                            icon = MiaoIcons.FileDoc,
+                            contentDescription = "导出项目源码",
+                            onClick = {
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val (ws, _) = DevWorkspace.resolveRoot(context)
+                                            val out = DevWorkspace.exportSourceZip(ws)
+                                            if (out != null) {
+                                                val rel = DevWorkspace.relPathOf(ws, out.first)
+                                                Triple(rel, out.second, out.first.length())
+                                            } else null
+                                        }.getOrNull()
+                                    }
+                                    if (res != null) {
+                                        val (rel, count, size) = res
+                                        vm.notify("已导出项目源码：Mychangwu/$rel（$count 个文件 · ${DevWorkspace.sizeLabel(size)}）")
+                                        refresh++
+                                    } else {
+                                        vm.notify("还没有可导出的项目源码")
+                                    }
+                                }
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        GlassIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "刷新产物",
+                            onClick = { refresh++ },
+                        )
+                    }
                 },
             )
         }

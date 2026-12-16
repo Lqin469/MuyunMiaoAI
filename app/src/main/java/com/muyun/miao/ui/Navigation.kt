@@ -12,6 +12,8 @@ sealed interface Screen {
     data object Workspace : Screen
     /** 全部功能（参考 dsh-Go 网格入口页）。 */
     data object AllFeatures : Screen
+    /** 使用手册（参考 Aiqyll 离线手册：分组目录 + 搜索 + 正文阅读）。 */
+    data object Manual : Screen
     /** 内置终端（沙盒 / Root）。 */
     data object Terminal : Screen
     /** 酒馆（角色卡扮演）。 */
@@ -34,6 +36,8 @@ sealed interface Screen {
     data object SettingsAntiBurn : Screen
     /** 悬浮窗助手（Aiqyll 移植：小鲸鱼状态气泡与悬浮球）。 */
     data object SettingsOverlay : Screen
+    /** 内置环境与 AI 统一工具目录（Android / 快速开发 / 逆向 / 编译 APK）。 */
+    data object SettingsEnv : Screen
     data object SettingsLocalModel : Screen
     data object SettingsSkills : Screen
     data class SettingsSkillEdit(val skillId: Long?) : Screen

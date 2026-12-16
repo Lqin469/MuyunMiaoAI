@@ -47,6 +47,10 @@ object DevSandbox {
         "phone_action" to "手机全局动作：back/home/recents/notifications（需无障碍或 Root）",
         "phone_shell" to "以 Root/Shizuku（降级 shell）执行手机 Shell 命令",
         "phone_status" to "查看手机控制权限与能力状态",
+        "env_list" to "列出内置开发环境与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json + 工具清单.md）",
+        "env_install" to "安装内置环境（env=android/quick/reverse/compile）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
+        "env_call" to "直接调用已记录的已安装环境/工具（无需重新下载）：name（环境 key / 工具名/ID）+ command（可选参数）",
+        "env_remove" to "删除已安装环境/工具文件及其记录，释放空间：name 或 id",
     )
 
     /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
@@ -105,6 +109,10 @@ object DevSandbox {
         "phone_action" -> "手机操作"
         "phone_shell" -> "Shell"
         "phone_status" -> "手机控制状态"
+        "env_list" -> "环境与工具清单"
+        "env_install" -> "安装环境/工具"
+        "env_call" -> "调用环境工具"
+        "env_remove" -> "移除环境/工具"
         else -> "工具"
     }
 
@@ -217,6 +225,86 @@ object DevSandbox {
                 DevToolResult(ok, tool, title, rel, if (ok) "已删除 $rel" else "删除失败：$rel")
             }
             "run" -> runInSandbox(root, tool, title, rawPath, project, args)
+            "env_list" -> {
+                val installed = DevEnvironment.refreshSizes(root)
+                val sb = StringBuilder()
+                sb.appendLine("统一目录：${DevEnvironment.envRoot(root).absolutePath}（记录：${DevEnvironment.MANIFEST_NAME} / ${DevEnvironment.INDEX_NAME}）")
+                sb.appendLine("内置环境（未安装可直接 env_install env=<key>）：")
+                DevEnvironment.builtinEnvs.forEach { env ->
+                    val rec = installed.firstOrNull { it.kind == "environment" && it.envKey == env.key }
+                    sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (rec != null) "已安装 ${DevWorkspace.sizeLabel(rec.sizeBytes)}，入口 ${rec.entry}" else "未安装"}")
+                }
+                sb.appendLine("已安装/登记的环境与工具（共 ${installed.size} 项，合计 ${DevWorkspace.sizeLabel(DevEnvironment.totalBytes(root))}）：")
+                if (installed.isEmpty()) {
+                    sb.appendLine("（暂无，可先用 env_install 安装内置环境）")
+                } else {
+                    installed.forEach { r ->
+                        sb.appendLine("- ${r.id}｜${r.name}｜${r.kindLabel}｜envKey=${r.envKey}｜入口=${r.entry}｜来源=${r.source}｜${DevWorkspace.sizeLabel(r.sizeBytes)}")
+                    }
+                }
+                DevToolResult(
+                    ok = true, tool = tool, title = title,
+                    detail = "已装 ${installed.size} 项 · ${DevWorkspace.sizeLabel(DevEnvironment.totalBytes(root))}",
+                    output = sb.toString().trimEnd(),
+                )
+            }
+            "env_install" -> {
+                val envKey = args.optString("env").ifBlank { args.optString("environment") }.trim()
+                val toolName = args.optString("name").ifBlank { args.optString("tool_name") }.trim()
+                val url = args.optString("url").trim()
+                val path = args.optString("path").ifBlank { args.optString("file") }.trim()
+                val note = args.optString("note").trim()
+                val result = when {
+                    toolName.isNotBlank() && url.isNotBlank() ->
+                        DevEnvironment.installFromUrl(root, toolName, url, envKey.ifBlank { "custom" }, note)
+                    toolName.isNotBlank() && path.isNotBlank() ->
+                        DevEnvironment.registerLocal(root, toolName, path, envKey.ifBlank { "custom" }, note)
+                    path.isNotBlank() ->
+                        DevEnvironment.registerLocal(root, envKey.ifBlank { "custom" }, path, envKey.ifBlank { "custom" }, note)
+                    envKey.isNotBlank() -> {
+                        val keys = if (envKey == "all") DevEnvironment.builtinEnvs.map { it.key } else listOf(envKey)
+                        var okAll = true
+                        val msgs = mutableListOf<String>()
+                        var lastRecord: EnvRecord? = null
+                        keys.forEach { k ->
+                            val r = DevEnvironment.installBuiltin(root, k)
+                            if (!r.ok) okAll = false
+                            msgs += r.message
+                            lastRecord = r.record ?: lastRecord
+                        }
+                        EnvOpResult(okAll, msgs.joinToString("\n"), lastRecord)
+                    }
+                    else -> EnvOpResult(
+                        false,
+                        "env_install 参数不足：安装内置环境用 env=android/quick/reverse/compile/all；下载工具用 name + url；登记已有文件用 name + path。",
+                    )
+                }
+                DevToolResult(
+                    ok = result.ok, tool = tool, title = title,
+                    detail = listOf(toolName, envKey, url, path).firstOrNull { it.isNotBlank() }.orEmpty(),
+                    output = result.message,
+                    previewFile = "",
+                )
+            }
+            "env_call" -> {
+                val target = args.optString("name").ifBlank { args.optString("tool") }.ifBlank { args.optString("env") }.ifBlank { args.optString("id") }.trim()
+                val command = args.optString("command").ifBlank { args.optString("args") }.ifBlank { args.optString("arg") }.trim()
+                val result = DevEnvironment.call(root, target, command)
+                DevToolResult(
+                    ok = result.ok, tool = tool, title = title,
+                    detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,
+                    output = result.message,
+                )
+            }
+            "env_remove" -> {
+                val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
+                val result = DevEnvironment.remove(root, target)
+                DevToolResult(
+                    ok = result.ok, tool = tool, title = title,
+                    detail = target,
+                    output = result.message,
+                )
+            }
             else -> DevToolResult(
                 false, tool, title, call.tool,
                 "未知沙盒工具「${call.tool}」。可用工具：" + tools.joinToString("、") { it.first },
