@@ -4,19 +4,37 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.17 内置开发沙盒 Mychangwu + 使用统计每日应用使用时间 + 气泡缩小 + 思考/技能/工具/交付文件 dsh-Go 风格 + 顶部透明磨砂模糊完成；已推送 GitHub，Release v0.1.17（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.17-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.17
-- **GitHub**：main 已推送 `cd14bd3` + 文档提交 `4e82d94`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （资产 `MuyunMiaoAI-v0.1.17-test.apk`，sha256 `ccfd62e5…3f62`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **做到哪了**：内置开发环境/本地沙盒（`core/dev/DevWorkspace.kt` + `DevSandbox.kt`）：启动自动生成 /storage/emulated/0/Mychangwu 及 应用/代码/文档/图片/数据/其他 分类目录（无权限回退应用专属目录并首次启动弹窗 + 开发沙盒页引导授予所有文件访问权限）；AI 通过 `<<<DEV_CALL>>>` 工具调用 write_file/read_file/list_files/make_dir/run/preview/delete_file 在沙盒内写文件、建目录、运行/预览 HTML（WebView 沙盒）；`WorkspaceScreen`（路由 Screen.Workspace，抽屉快捷胶囊 / 更多功能 / 首页入口）展示环境状态与分类产物，点击文件预览（HTML WebView 运行、图片、文本/代码、其它显示信息），支持删除；使用统计新增「每日使用应用时间」（MainActivity 前台计时每 20 秒+退后台落盘，`app_usage_json` 按 yyyy-MM-dd 累计，今天/昨天/本月/上月/全部筛选 + 占比条）；气泡缩小（14sp、13dp 圆角、内边距 12/8，最大宽 78%）；AI 消息新增「使用技能」行、思考行改 dsh-Go「思考 · 摘要」可展开、工具调用行可展开 + 「交付了 N 个文件」卡片；顶部栏叠层 + GraphicsLayer/BlurEffect 实时模糊背后内容 + 渐隐磨砂薄纱，胶囊半透明磨砂
-- **卡在哪**：未实机；Android 11+ 公共目录写入依赖用户授予「所有文件访问权限」（未授权暂存应用专属目录）；沙盒为本地轻量运行时（不支持 Python/Node 等外部解释器，仅 HTML/CSS/JS WebView 与基础命令）；AI 工具调用 JSON 转义稳定性依赖模型；真实取号验证未做
+- **阶段**：v0.1.18 手机控制 / 内置浏览器 / 终端 / 后台运行 / 防烧屏 / 悬浮球 / 通知与通知设置 / 灵动岛 / 子代理 / @引用 / 酒馆 / 全部功能页 / 设置搜索 / 存储空间分析与清理完成；已推送 GitHub，Release v0.1.18（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.18-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.18
+- **GitHub**：main 已推送 `e391da6`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （资产 `MuyunMiaoAI-v0.1.18-test.apk`，sha256 `4a6045a4…5c92`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **做到哪了**：
+  - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
+  - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
+  - 终端 `TerminalScreen`：沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，`DevSandbox.runCommand`）与 Root 模式 su shell（自动识别）。
+  - 通知：`SettingsNotificationsScreen`（允许通知/一轮完成/出错或被停下/等你确认/向你提问/实时活动）；`MiaoNotificationCenter`（POST_NOTIFICATIONS、通知渠道、后台完成/错误/提问/确认通知；前台不打扰）；`MiaoApp.isForeground` 跟踪；`FeatureSettings` 持久化。
+  - 灵动岛：`DynamicIsland` 在生成/优化提示词时显示顶部深色胶囊（呼吸圆点 + 已生成字数 + 计时秒数），顶栏页显示在顶栏下方，其余页面贴顶。
+  - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）、悬浮球 `MiaoFloatingBallService`（OVERLAY 悬浮球可拖动/吸附/点按回应用）、防烧屏 `BurnInProtectionOverlay`（32s 移动像素点 + 3% 压暗），开关在「全部功能」与设置中。
+  - 拉取模型后自动移除无效模型：`SettingsProviderEditScreen` 拉取成功按最新清单清理已保存模型/模型配置并修正当前模型；`SettingsProviderDetailScreen` 测试连接成功调用 `vm.pruneProviderModels`；总开关 `autoPruneModels`。
+  - 子代理：`SubAgents` 4 个预设角色（researcher/coder/reviewer/writer）；AI 工具 subagent 独立调用云端模型并写入 `subAgentRuns`（持久化 subagent_runs_json）；`SubAgentScreen` 展示角色与执行记录；`BackgroundTasksScreen` 展示当前生成状态/最近工具调用/后台开关。
+  - 引用文件和对话：ChatScreen 输入 @（或点输入框 @ 按钮）打开 `ReferencePickerSheet`（Mychangwu 文件 + 最近对话），引用以 chip 显示在输入区上方；发送时拼接 `[引用文件/对话：名称]` 上下文，用户气泡只显示正文 + 引用标签。
+  - 酒馆：`TavernCard`（名称/人设/开场白/场景）+ 默认 2 张角色卡；`TavernScreen` 增删改与开始对话（开场白作为首条消息、会话 tavernCardId 持久化、系统提示注入角色设定）；`Models`/`MiaoStore` 已存储 tavern_cards_json。
+  - 全部功能页 `AllFeaturesScreen`（参考 dsh-Go 网格：当前对话 / 扩展 / 自动化与开关）；设置搜索框 `SettingsCenterScreen`；数据管理重写为「存储空间分析与清理」（8 类占用占比条 + 单项清理确认：对话/附件/缓存/子代理记录）；思考过程翻译（`features.thinkingTranslate` + `vm.translateText` 在思考展开处点翻译）。
+- **卡在哪**：未实机；Shizuku 未接入 binder 依赖（当前仅检测安装并降级为应用 shell）；通知/悬浮窗/无障碍/所有文件访问均需用户在系统设置授权；phone_* 与 browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.17（逐项见 STATE.json next）
-2. 真实云端 Key 验证 `<<<DEV_CALL>>>` 工具调用闭环与长 HTML content 转义；真实 Mychangwu 权限与 WebView 预览
-3. 后续批次：附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频
+1. 实机验收 v0.1.18（逐项见 STATE.json next）
+2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
+3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 14:42 — 手机控制 + 内置浏览器/终端/酒馆/子代理 + 通知/灵动岛/悬浮球/防烧屏/后台运行 + @引用 + 全部功能页 + 设置搜索 + 存储空间分析清理（v0.1.18 / versionCode 19）
+- `core/device/` 新增：`PhoneControl.kt`（权限检测/root-shell/app-shell/共享存储安全路径读写/打开应用/全局动作/手机工具执行）、`MiaoAccessibilityService.kt`（无障碍全局动作与开关检测）、`MiaoBackgroundServices.kt`（通知中心、后台运行服务、悬浮球服务、FeatureServices）。
+- 新增 `core/dev/WebBrowser.kt`（网页抓取/HTML 转纯文本/URL 归一化/搜索）与 `SubAgents.kt`（4 角色）。
+- `Models.kt`：`FeatureSettings` / `TavernCard` / `SubAgentRun` / `Conversation.tavernCardId`；`MiaoStore.kt`：features_json / tavern_cards_json / subagent_runs_json 持久化与编解码；`MiaoViewModel.kt`：features/tavernCards/subAgentRuns/pendingBrowserUrl 状态、updateFeatures、酒馆 CRUD/startTavernChat、exportCurrentConversationLog、pruneProviderModels、clearSubAgentRuns、translateText、executeDevCall（browse/subagent/phone_*/sandbox 分流）、runSubAgentTask、系统提示新增酒馆人设/手机控制/浏览器/子代理说明、finishAssistant/stopGeneration 后台通知。
+- 新增页面：`AllFeaturesScreen.kt`、`TerminalScreen.kt`、`BrowserScreen.kt`、`TavernScreen.kt`、`SubAgentScreen.kt`、`BackgroundTasksScreen.kt`、`SettingsPhoneControlScreen.kt`、`SettingsNotificationsScreen.kt`；重写 `SettingsDataScreen.kt`（存储空间分析与清理 + 占比条 + 单项清理确认）；`SettingsCenterScreen.kt`（搜索框 + 新入口 + 版本 0.1.18）；`SettingsProviderEditScreen`/`SettingsProviderDetailScreen` 自动移除无效模型；`ChatScreen.kt` @ 引用文件和对话（选择层/引用 chip/发送拼接/气泡引用标签）、新工具行映射、思考翻译、Composer @ 按钮；`Navigation.kt`/`MainActivity.kt` 新路由（AllFeatures/Terminal/Tavern/SubAgent/BackgroundTasks/Browser/SettingsPhoneControl/SettingsNotifications）、pendingBrowserUrl 自动跳转、DynamicIsland 灵动岛、BurnInProtectionOverlay 防烧屏、onResume/onPause 前台标志与服务同步、抽屉新增全部功能入口、系统提示/权限（POST_NOTIFICATIONS / FOREGROUND_SERVICE(_SPECIAL_USE) / SYSTEM_ALERT_WINDOW / QUERY_ALL_PACKAGES）+ 无障碍服务声明 + 资源 ic_stat_miao / miao_accessibility_config。
+- 版本 0.1.18 / versionCode 19；`compileDebugKotlin`、`assembleDebug` 通过；APK 15,335,249 字节 sha256 `4a6045a478bd38f961f46d81b9fb8b90878ca0b9fc4c48c1eb7172fa59235c92`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.18-20261216测试版.apk`（旧 v0.1.17 测试包删除）；推送 `origin/main`（e391da6）并发布 Release `v0.1.18`：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （单 APK 资产 `MuyunMiaoAI-v0.1.18-test.apk`）。**未实机**。
 
 ### 2026-12-16 14:25 — 内置开发沙盒 Mychangwu + 每日应用使用时间 + 气泡缩小 + dsh-Go 风格消息 + 顶部透明模糊（v0.1.17 / versionCode 18）
 - 新增 `core/dev/DevWorkspace.kt`（Mychangwu 根目录解析/权限回退/分类规则/路径安全解析/扫描/删除/大小与时间标签）与 `core/dev/DevSandbox.kt`（`<<<DEV_CALL>>>` 解析与 strip、7 个工具 write_file/read_file/list_files/make_dir/run/preview/delete_file、基础 shell mkdir/ls/cat/echo/pwd/rm、HTML/图片预览标记）。

@@ -83,6 +83,13 @@
 | 改聊天消息样式（dsh-Go） | `ChatScreen.kt` `MessageBubble`/`ReasoningRow`/`SkillUsedRow`/`DevToolMessage`/`DeliveredFilesCard`/`ToolResultBubble`、`Models.kt ChatMessage`、`MiaoStore.kt` 消息编解码、`MiaoViewModel.matchSkill` | 工具行/思考行可展开，交付卡片点击预览 |
 | 改顶部透明模糊 | `MainActivity.kt` `TopBarFrostedBackdrop`/MiaoRoot `rememberGraphicsLayer`、`HomeScreen.kt`/`ChatScreen.kt` 顶部留白 | API 31+ BlurEffect，低版本磨砂薄纱 |
 
+| 改手机控制（权限与 AI 工具） | `core/device/PhoneControl.kt`、`MiaoAccessibilityService.kt`、`SettingsPhoneControlScreen.kt`、`MiaoViewModel.executeDevCall`、`MiaoViewModel.buildSystemPrompt` | 权限模式 auto/accessibility/shizuku/root；phone_* 工具 |
+| 改内置浏览器 / 终端 | `core/dev/WebBrowser.kt`、`ui/BrowserScreen.kt`、`ui/TerminalScreen.kt`、`MiaoViewModel.executeDevCall`、`MainActivity` pendingBrowserUrl、`DevSandbox.runCommand` | browse open/read；pendingBrowserUrl 自动跳转；终端沙盒/Root |
+| 改通知 / 灵动岛 / 悬浮球 / 防烧屏 / 后台运行 | `core/device/MiaoBackgroundServices.kt`、`SettingsNotificationsScreen.kt`、`MainActivity.kt` `DynamicIsland`/`BurnInProtectionOverlay`/onResume sync、`Models.kt FeatureSettings`、`MiaoViewModel.maybeNotifyTask/updateFeatures` | 前台不通知；后台发送；服务按开关同步 |
+| 改子代理 / 酒馆 / 引用 | `core/dev/SubAgents.kt`、`MiaoViewModel.runSubAgentTask/saveTavernCard/startTavernChat`、`SubAgentScreen.kt`、`TavernScreen.kt`、`ChatScreen.kt ReferencePickerSheet`、`MiaoStore` tavern/subagent 存储 | subagent 工具；酒馆角色注入；@ 引用上下文 |
+| 改全部功能页 / 设置搜索 / 存储分析 | `ui/AllFeaturesScreen.kt`、`SettingsCenterScreen.kt`、`SettingsDataScreen.kt`、`Navigation.kt`、`MainActivity.kt` 路由/抽屉入口 | 网格入口；搜索过滤；8 类占用与单项清理 |
+| 改无效模型自动移除 | `SettingsProviderEditScreen.kt`、`SettingsProviderDetailScreen.kt`、`MiaoViewModel.pruneProviderModels` | autoPruneModels 开关 |
+
 ## 数据流
 
 Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `CloudChatService.stream`（OkHttp SSE，IO 调度）→ 逐片回写消息；笔记/待办/配置/对话经 `MiaoStore` 写 DataStore（JSON 字符串）。

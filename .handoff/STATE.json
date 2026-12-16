@@ -1,34 +1,48 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T14:25:00+08:00",
+  "updated_at": "2026-12-16T14:42:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "4e82d94",
+    "commit": "e391da6",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.17：内置开发沙盒与 Mychangwu（AI 工具调用写文件/运行 HTML/分类产物/预览）实现；使用统计新增每日应用使用时间；气泡缩小；思考/技能/工具/交付文件 dsh-Go 风格；顶部透明磨砂模糊，已推送并发布 Release v0.1.17（待实机）",
+  "phase": "v0.1.18：手机控制（无障碍/Shizuku/Root+AI 手机工具）、内置浏览器、终端、后台运行、防烧屏、悬浮球、完成通知与通知设置、执行时灵动岛、自动移除无效模型、子代理、@引用文件和对话、酒馆、全部功能页、设置搜索、细粒度存储空间分析与清理完成；已推送并发布 Release v0.1.18（待实机）",
   "now": {
-    "task": "按用户 14:00 指令与 3 张 dsh-Go 截图：使用统计增加每日应用使用时间（前台计时落盘）；对话气泡缩小更紧凑；内置开发环境/本地沙盒，AI 调用工具写文件/建目录/运行 HTML，成品分类存入 /storage/emulated/0/Mychangwu 并在「开发沙盒」页直接显示与预览；思考/技能/工具调用/交付文件参考 dsh-Go 风格；顶部容器透明模糊化",
+    "task": "按用户 14:20 指令与 3 张截图（通知设置 / 全部功能页）：AI 可直接读取和调用手机文件（手机控制：无障碍/Shizuku/Root 权限 + phone_* 工具）；新增终端、后台运行、防烧屏、悬浮球、完成通知、灵动岛进度、拉取模型自动移除无效模型、子代理、@引用文件和对话、酒馆、内置浏览器（AI 可调用）、全部功能网格页；设置搜索框；数据管理改为细粒度存储空间分析与清理",
     "started_at": "2026-12-16T07:06:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoAccessibilityService.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/WebBrowser.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/SubAgents.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
-      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
       "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/BrowserScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/SubAgentScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TavernScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderDetailScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/AndroidManifest.xml",
+      "app/src/main/res/xml/miao_accessibility_config.xml",
+      "app/src/main/res/drawable/ic_stat_miao.xml",
+      "app/src/main/res/values/strings.xml",
       "app/build.gradle.kts",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -36,11 +50,11 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.17 / versionCode 18；compileDebugKotlin、assembleDebug 通过；APK 14,751,505 字节 sha256 ccfd62e5…3f62；归档 e开发产物/测试版/a沐云杪AI-v0.1.17-20261216测试版.apk；已推送 origin/main（cd14bd3）并发布 Release v0.1.17（单 APK 资产 MuyunMiaoAI-v0.1.17-test.apk）；未实机"
+    "note": "0.1.18 / versionCode 19；compileDebugKotlin、assembleDebug 通过；APK 15,335,249 字节 sha256 4a6045a4…5c92；归档 e开发产物/测试版/a沐云杪AI-v0.1.18-20261216测试版.apk；已推送 origin/main（e391da6）并发布 Release v0.1.18（单 APK 资产 MuyunMiaoAI-v0.1.18-test.apk）；未实机"
   },
   "next": [
-    "实机验收 v0.1.17：Mychangwu 自动创建与权限引导（Android 11+ 所有文件访问权限）、AI 写文件/预览 HTML 运行、开发沙盒分类列表与删除；每日应用使用时间统计；气泡缩小；思考/技能/工具/交付文件行与卡片；顶部透明磨砂模糊",
-    "真实云端 Key 验证沙盒工具调用闭环（模型输出 <<<DEV_CALL>>> JSON 的稳定性、长 HTML 内容转义）",
+    "实机验收 v0.1.18：手机控制（所有文件访问/无障碍/Shizuku/Root 检测与 phone_* 工具）；内置浏览器 WebView 与 browse open/read；终端沙盒/Root 命令；通知设置与后台完成通知（POST_NOTIFICATIONS）；灵动岛进度；后台运行保活、悬浮球（悬浮窗权限）、防烧屏；子代理工具与记录；@引用文件/对话上下文发送；酒馆角色卡创建与开场白注入；自动移除无效模型；全部功能页与设置搜索；存储空间分析与清理",
+    "真实云端 Key 验证 browse 读取网页、subagent 子代理、__DEV_CALL__ 含引号/长文本 JSON 转义、酒馆人设注入",
     "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
@@ -56,7 +70,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T14:25:00+08:00"
+    "last_checked": "2026-12-16T14:42:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -69,5 +83,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18"
 }

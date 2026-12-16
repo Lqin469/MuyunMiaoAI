@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.1.17（测试版，versionCode 18）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （单 APK 资产 `MuyunMiaoAI-v0.1.17-test.apk`）
+> 当前版本：**v0.1.18（测试版，versionCode 19）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （单 APK 资产 `MuyunMiaoAI-v0.1.18-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -15,6 +15,9 @@
 - **使用统计**（原用量统计）：Token、金额、AI 使用时间与应用使用时间按 今天 / 昨天 / 本月 / 上月 / 全部 筛选，含每日 AI 使用时间与「每日使用应用时间」（应用前台实际时长 + 占比条）
 - **待办**：添加 / 勾选 / 删除、筛选、进度环、清理已完成
 - **内置开发沙盒（Mychangwu）**：启动自动创建 `/storage/emulated/0/Mychangwu`（应用/代码/文档/图片/数据/其他，无权限时引导授权并暂存应用目录）；AI 在对话中调用内置沙盒工具写文件/建目录/运行 HTML 应用，成品自动分类保存在 Mychangwu，可在「开发沙盒」页与对话交付卡片中直接预览（HTML 在 WebView 运行）
+- **手机控制**：支持无障碍 / Shizuku / Root 权限检测与模式切换；AI 可直接调用 phone_* 工具读取手机共享存储文件、打开应用、执行返回/主页/最近任务/通知栏与 Shell（设置 → 手机控制）
+- **内置浏览器 / 终端 / 酒馆 / 子代理**：WebView 内置浏览器（AI browse 可打开网页、读取正文）；内置终端（沙盒基础命令 + Root shell）；酒馆角色卡扮演；子代理 researcher/coder/reviewer/writer 独立完成任务并交回结果
+- **通知与灵动岛 / 后台运行 / 悬浮球 / 防烧屏**：通知设置页（允许通知、完成/出错/确认/提问提醒、实时活动）；执行时顶部灵动岛显示字数与耗时；后台运行前台保活服务、可拖动悬浮球、防烧屏移动像素；输入框 @ 或 @ 按钮可引用 Mychangwu 文件与历史对话；「全部功能」网格页汇总所有入口；数据管理升级为「存储空间分析与清理」
 - **对话**：多会话历史、流式回复、思考/使用技能/工具调用/交付文件 dsh-Go 风格行与卡片、更紧凑的圆角方形气泡、停止生成；右上方自适应宽度余额气泡（只显示 ¥ 符号，本轮消耗红字并入）+ 原图透明底大肥鱼桌宠（背后透明容器改矮 90dp）；**输入框与 Aiqyll 视频同款通透悬浮卡片**（20dp 圆角、76% 半透明 surface、1dp 描边、无投影，消息从背后直接透出；无渐变蒙版/多余容器）；右侧按钮 [灯泡优化][＋附件][发送素圆键]；输入满 150 字在发送键正上方出现同尺寸对齐的全屏输入按钮；点击云端胶囊可为当前会话选择模型、思考强度与供应商配置/API；顶部栏为透明磨砂 + 实时模糊背景
 - **云端协议**：OpenAI 兼容 / Anthropic Claude / Google Gemini，支持拉取模型列表
 - **外观**：浅色 / 深色 / 跟随系统 + 6 套配色与自定义主色；**自定义背景图**（选图、启用/更换/移除、模糊、缩放、水平/垂直取景、提亮/压暗、自动保证文字清晰，全应用铺底 + 实时预览，参考 dsh-Go 壁纸）
@@ -41,8 +44,8 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 
 - JDK 17（`jbr-17.0.14`）+ Gradle 8.14 + AGP 8.9.2 + Kotlin 2.1.20 + Compose BOM 2026.05.00
 - 临时使用 5.1.0 之外无额外网络依赖；APK 输出 `app/build/outputs/apk/debug/app-debug.apk`
-- 归档：`e开发产物/测试版/a沐云杪AI-v0.1.17-20261216测试版.apk`
-- GitHub Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （测试版预发布，资产 `MuyunMiaoAI-v0.1.17-test.apk`；每次开发完成都须上传 GitHub 并替换旧测试版）
+- 归档：`e开发产物/测试版/a沐云杪AI-v0.1.18-20261216测试版.apk`
+- GitHub Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （测试版预发布，资产 `MuyunMiaoAI-v0.1.18-test.apk`；每次开发完成都须上传 GitHub 并替换旧测试版）
 
 ## 目录
 
