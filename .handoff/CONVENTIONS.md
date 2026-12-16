@@ -32,6 +32,13 @@
 - 提交前必跑 `:app:compileDebugKotlin --offline`；发版再跑 `:app:assembleDebug`
 - 禁止提交 `local.properties`、`build/`、真实 API Key
 
+## 发布（每次开发完成必做）
+
+- **每次开发完成都必须上传 GitHub**：`git push origin main`
+- 发布测试版 Release：`gh release create v<版本> <APK> --target main --prerelease`，标题「沐云杪AI v<版本>（测试版）」，**仅单个 APK 资产** `MuyunMiaoAI-v<版本>-test.apk`
+- 归档时测试版留 1 换新：删除上一测试版 Release 与 tag（`gh release delete <旧tag> --yes --cleanup-tag`），本地测试包同步替换
+- 上传前先复制为纯 ASCII 文件名（如 `/tmp/MuyunMiaoAI-v<版本>-test.apk`），避免中文路径上传后资产名被截断
+
 ## 禁止事项
 
 - [ ] 不要修改 `applicationId`（`com.muyun.miao`）与包名

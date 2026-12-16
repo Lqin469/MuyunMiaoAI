@@ -4,8 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.12 输入框布局回正 + dsh-Go 开合动效 + 全屏按钮对齐 + 背后容器透明改矮完成（本地构建，未推送/未发 Release；GitHub 最新仍为 v0.1.11）
+- **阶段**：v0.1.12 输入框布局回正 + dsh-Go 开合动效 + 全屏按钮对齐 + 背后容器透明改矮完成；已推送 GitHub，Release v0.1.12（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.12-test.apk`）已发布，旧 v0.1.11 Release/tag 已清理
 - **正在做**：待实机验收 v0.1.12
+- **GitHub**：main 已推送 `94827d6`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.12 （资产 `MuyunMiaoAI-v0.1.12-test.apk`，sha256 `82183071…4b48`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **GitHub**：main 已推送 `ff1029b`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.11 （资产 `MuyunMiaoAI-v0.1.11-test.apk`，sha256 `89c0bb5a…be97`）
 - **做到哪了**：笔记与知识库拆成两套独立数据（`notes_json` / `knowledge_json`，路由 `Screen.Notes` / `Screen.Knowledge`，编辑器带 `knowledge` 标志）；侧边抽屉长按会话支持多选/批量删除/移动文件夹（`ChatFolder` 持久化、文件夹筛选）/绑定本地目录（SAF tree uri + 持久授权）；聊天输入框背景透明、去除语音键/爱心/笔/模型胶囊，＋ 与提示词优化移到余额同行左侧，点 ＋ 底部弹出「拍照/相册/文件」附件层，150 字及以上在发送键正上方显示全屏输入按钮与全屏输入弹窗；点击顶栏云端胶囊打开当前会话模型弹层（选供应商配置/模型/思考强度/直通 API 设置），会话级 `providerId/model/reasoningEffort` 持久化并接入三协议请求；MCP 列表卡片去除工具清单，编辑页顶部「配置/工具」双按钮，工具页带搜索框与逐个开关；「插件/skills」页双切换（插件/Skills）＋添加改底部弹层，导入 ZIP/文件夹/多文件合并为一个插件并归类 plugin
 - **卡在哪**：未实机；附件仅实现选择与文本/文件名写入输入框（未做真正多模态上传）；提示词优化/会话模型/思考强度无真实 Key 验证；导入合并与 MCP 工具页无真实文件/服务验证

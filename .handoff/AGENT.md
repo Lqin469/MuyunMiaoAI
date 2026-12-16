@@ -44,3 +44,4 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 3. 更新 `FEATURES.md`：状态迁移带证据路径
 4. 更新 `docs/开发日志.md`、`docs/功能日志.md`、`docs/开发过程恢复.md`
 5. `git commit`
+6. **上传 GitHub（每次开发完成必做）**：`git push origin main` + 发布测试版 Release（单 APK 资产 `MuyunMiaoAI-v<版本>-test.apk`，清理上一测试版 Release/tag）

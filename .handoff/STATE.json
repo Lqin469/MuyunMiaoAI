@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T09:30:00+08:00",
+  "updated_at": "2026-12-16T10:08:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "f3d3624",
+    "commit": "94827d6",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.12：输入框布局回正（＋/提示词入框、玻璃底非透明、dsh-Go 开合动效、全屏按钮与发送键同尺寸同右缘对齐、背后容器改矮 90dp）待实机",
+  "phase": "v0.1.12 已完成并推送 GitHub，Release v0.1.12（测试版，单 APK 资产 MuyunMiaoAI-v0.1.12-test.apk）已发布（待实机）",
   "now": {
     "task": "按用户 09:26 指令与截图：全屏展开按钮与发送键对齐且同尺寸（36dp）；提示词优化和＋都放进聊天输入框内；聊天输入框使用 dsh-Go 单进度开合动效；透明的是输入框背后的容器并改矮（112→90dp），输入框本体恢复玻璃底+阴影；桌面桌宠等比缩小",
     "started_at": "2026-12-16T07:06:00+08:00",
@@ -38,9 +38,10 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.12 / versionCode 13；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 82183071…4b48；未推送、未发 Release（GitHub 最新 Release 仍为 v0.1.11）；未实机"
+    "note": "0.1.12 / versionCode 13；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 82183071…4b48；已推送 origin/main 并发布 Release v0.1.12（资产 MuyunMiaoAI-v0.1.12-test.apk，旧 v0.1.11 Release/tag 已清理）；未实机"
   },
   "next": [
+    "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag",
     "实机验收 v0.1.12：输入框玻璃背景/dsh-Go 开合动效、＋与提示词在输入框内、≥150 字全屏按钮与发送键同尺寸对齐、背后透明容器高度 90dp、桌宠缩放后位置",
     "真实 Markdown/ZIP/文件夹导入验证合并为一个插件；真实 MCP 服务验证配置/工具页搜索与开关；真实云端 Key 验证会话模型覆盖与各协议思考强度参数",
     "后续批次：本地 MNN 接入、附件真正多模态上传、语音、RAG；MCP OAuth/stdio、背景图动图/视频"
@@ -70,5 +71,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.11"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.12"
 }
