@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -118,7 +119,9 @@ fun WhaleBalanceBar(
 
     Box(
         modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterEnd,
+        // 容器已经改矮到余额气泡高度：桌宠用 requiredHeight 保持内部 90dp 计算基准并向上溢出绘制，
+        // 余额气泡贴容器底边（BottomEnd），不再为桌宠预留整块高度
+        contentAlignment = Alignment.BottomEnd,
     ) {
         WhaleBalancePet(
             balanceLabel = balanceLabel,
@@ -228,7 +231,8 @@ private fun WhaleBalancePet(
         }
     }
 
-    Box(modifier = Modifier.width(WhaleBarWidth).height(WhaleBarHeight)) {
+    // requiredHeight：外层容器只保留余额气泡行高度时，桌宠仍按 90dp 内部坐标系布局并向上溢出
+    Box(modifier = Modifier.width(WhaleBarWidth).requiredHeight(WhaleBarHeight)) {
         // ① 休息：站立原图精灵在余额后侧轻晃（底部压在气泡上沿后面）
         if (!walking && !talking) {
             Image(

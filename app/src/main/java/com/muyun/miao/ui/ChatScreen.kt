@@ -351,14 +351,22 @@ private fun usageSummary(state: MiaoUiState): String {
     return "当前对话 $turns 轮 · 约 $tokens tokens · 记忆${if (state.memoryEnabled) "开启" else "关闭"}"
 }
 
-/** 输入框背后的透明容器：只承载余额气泡 + 桌宠，高度已改矮（90dp）。 */
+/**
+ * 输入框背后的透明容器：无背景/无描边，高度改矮到余额气泡位置（仅保留气泡行 42dp，底部留 4dp 间距）。
+ * 桌宠按 90dp 内部坐标系向上溢出绘制（requiredHeight），不再为它预留独立高度。
+ */
 @Composable
 private fun ComposerTopRow(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxWidth().height(90.dp)) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .padding(bottom = 4.dp),
+    ) {
         WhaleBalanceBar(
             state = state,
             onDismissCost = onDismissCost,
