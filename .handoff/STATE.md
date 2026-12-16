@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.22 顶部栏一体化渐隐 / 桌宠与余额缩小 / 输入框项目绑定与会话文件夹 / 项目源码按项目选择导出 / 真实 Alpine Linux（PRoot）内置环境与真实 apk 安装 / Skills 主动引用 / 设置精简（移除防烧屏·悬浮球·内置环境·对话与记忆入口，存储空间改名，全部功能常用排前）完成；已推送 GitHub，Release v0.1.22（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.22-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.22
-- **GitHub**：main 已推送 `c8b2bb6`（v0.1.22 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.22 （资产 `MuyunMiaoAI-v0.1.22-test.apk`，sha256 `8be6c398…d0d9`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.23 修复 AI 开发对话截断与产物不显示 / 视频风格紧凑输出与 Markdown 排版 / 右侧「开发工作台」（信息 Tab + 移植优化 Aiqyll 开发直显 Tab）/ 状态栏与顶栏统一背景 / 更多功能改名并去除设置重复项与对话详情 / 输入时输入框不透明 + 底部弹层收键盘完成；已推送 GitHub，Release v0.1.23（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.23-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.23
+- **GitHub**：main 已推送 `a067f99`（v0.1.23 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.23 （资产 `MuyunMiaoAI-v0.1.23-test.apk`，sha256 `9838792f…880f`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -17,6 +17,7 @@
   - 悬浮球优化：任务开始自动展开气泡、终态停留 2.6s 自动收起（用户点球后手动）；`OverlayPolicy` 120ms 流式合流；优化提示词也上报悬浮球/实时活动/TaskRuntimeState。
   - v0.1.21：余额显示恢复旧排列（`WhaleBalance.kt` 90dp 气泡 + 桌宠）；`ReasoningStrip` 默认收起仅显示「思考 · 摘要」一行；交付文件卡片移到 AI 回复正文下方（`MiaoViewModel` 把 files 挂到 assistant 消息，`attachDeliveredFilesToReply` 兼容旧会话）；全部功能加搜索框并去重（集中悬浮球/防烧屏/后台运行 + 内置环境/使用手册/导出项目源码）；使用手册 `ui/manual/` + 13 篇 `assets/docs/guide/*.md`（`Screen.Manual`）；内置环境 `core/dev/DevEnvironment.kt` 四套（android/quick/reverse/compile）+ AI 统一工具目录 `Mychangwu/环境/`（manifest.json/工具清单.md、`env_list/env_install/env_call/env_remove`、已存在复用不重复下载）+ `SettingsEnvScreen`/`Screen.SettingsEnv`；`SettingsDataScreen` 增占用项与逐项自定义删除；`DevWorkspace.exportSourceZip` + `exportProjectSource` 导出源码 zip 到 `Mychangwu/导出/`。
   - v0.1.22：顶部栏一体化渐隐（`TopBarFrostedBackdrop` `bgTop` 渐变 + `palette.glass` 胶囊）；桌宠缩小（30×36/36×44dp）长待余额左侧并沿输入框上沿全宽走动、余额气泡缩小；`DevWorkspace.listProjects/createProject/exportSourceZip(root, project)` + `MiaoViewModel.bindConversationProject/unbindConversationProject/exportProjectSource(project)` + ChatScreen「项目」胶囊与 `ProjectPickerSheet`（绑定后自动归入侧边栏同名会话文件夹）+ `ExportSourceDialog` 自定义选择导出项目；真实内置环境：`LinuxEnv.kt` + 内置 PRoot（`jniLibs/{arm64-v8a,x86_64}`）与 Alpine rootfs 资产（`assets/container/alpine-rootfs-*.bin`），`DevEnvironment` 四套环境改真实容器 `apk`/SDK 安装（不再脚本），`SettingsEnvScreen`/`TerminalScreen`/`DevSandbox` 接入；Skills 主动引用（ChatScreen 技能按钮/标签/`SkillPickerSheet` + `sendMessage(raw, forcedSkillName)`）；设置中心移除悬浮窗助手/防烧屏/内置环境/对话与记忆入口，存储空间改名「存储空间」，全部功能重排常用在前。
+  - v0.1.23：`DevSandbox` 多调用/流式隐藏/宽松解析/未完成检测；`MiaoViewModel` 请求 maxTokens 下限 8192、多调用顺序执行、截断（缺 END/解析失败/finish_reason=length）自动续写最多 2 次、`turnFiles` 汇总挂到最终回复、空正文回退不再倾倒思考、`planMode/taskStartedAt/lastTaskDurationMs`；`AssistantMarkdown.kt` + `ChatScreen` 视频风格紧凑输出（纯思考中间步骤一行条、正文 13.5sp/20sp、代码块软底等宽、`StreamingStatusPill`）；`ui/workbench/WorkbenchPanel.kt` 右侧滑出「开发工作台」（信息 Tab 统计/设置/计划模式 + 直显 Tab 扫描 HTML/WebView 预览/自动刷新/点选 JS 桥/涂画 Canvas/发送 AI）；`MainActivity` 状态栏纳入顶部渐变模糊 backdrop、顶栏工作台圆钮、页面层 statusBarsPadding；输入框有内容时不透明、打开附件/引用/技能/项目层前隐藏输入法；AllFeatures 改名更多功能并移除使用手册/对话详情。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -34,6 +35,13 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 19:45 — v0.1.23：开发对话修复 / 视频风格输出 / 右侧开发工作台 / 状态栏统一 / 输入体验 / 更多功能（versionCode 24）
+- `DevSandbox`：`parseCalls/stripCalls/stripStreamingCalls/hasUnfinishedCall/repairJson/parseFieldsLoose`，恢复 `normalizeTool`。
+- `MiaoViewModel`：默认 maxTokens 8192（Models/MiaoStore/UI state）+ requestCfg 下限；流式 rawResponse 与可见内容分离；多调用（每轮≤4、总≤12）；自动续写（`continue` 工具行）≤2；`turnFiles` 在 finally 挂到当前 assistant 并 `finishAssistant`；修复空正文回退；计划模式提示与工具拦截；任务计时字段。
+- `AssistantMarkdown.kt` + `ChatScreen`：`AssistantCard` 纯思考中间消息一行条；正文 Markdown；`StreamingStatusPill`；紧凑字号；`hideImeForSheet` 接入 @/附件/引用/技能/项目；`Composer` 有草稿不透明 alpha 1f。
+- `ui/workbench/WorkbenchPanel.kt` + `MainActivity`：右侧滑出工作台（信息/直显）；WebView 预览、JS 点选桥、Canvas 涂画、自动刷新、发送 AI；顶栏网格按钮；状态栏与顶栏共用 `bgTop` 0.99→0.94→0.46→0 渐变 + 模糊，页面层 statusBarsPadding；更多功能改名与去重；手册新增 workbench.md（14 篇）并同步更多功能字样。
+- 版本 0.1.23 / versionCode 24；`compileDebugKotlin`、`assembleDebug` 离线通过；APK 22,990,716 字节 sha256 `9838792f03505710805db36c8616d2b6c789c7fc1794d9ef8c244b5695a1880f`；归档 `a沐云杪AI-v0.1.23-20261216测试版.apk`（旧 v0.1.22 删除）；业务提交 `a067f99`；推送 GitHub + Release v0.1.23（`MuyunMiaoAI-v0.1.23-test.apk`），旧 v0.1.22 Release/tag 清理。**未实机**。
 
 ### 2026-12-16 19:10 — v0.1.22：顶部一体化 / 桌宠缩小 / 项目与会话文件夹 / 按项目导出 / 真实 Alpine Linux 环境 / Skills 主动引用 / 设置精简（versionCode 23）
 - `MainActivity` 顶部栏 `TopBarFrostedBackdrop` 改 `bgTop` 渐变 0.98→0.92→0.46→0 + 模糊；`ModeSwitch`/`CloudLocalSwitch` 用 `palette.glass` 统一。
@@ -220,7 +228,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.22 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 19:09 |
+| 构建 | ✅ 通过（v0.1.23 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 19:38 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

@@ -102,3 +102,12 @@
 |---|---|---|
 | 真实内置 Linux 环境（PRoot + Alpine rootfs 资产） | Aiqyll `app/src/_armJniLibs/arm64-v8a/{libproot.so,libproot-loader.so,libproot-loader32.so,libtalloc.so,libandroid-shmem.so}`、`app/src/_x86JniLibs/x86_64/*`、`app/src/_armAssets/container/arm/alpine-rootfs.bin`、`app/src/_x86Assets/container/x86/alpine-rootfs.bin`（GPL-3.0；本项目同为 GPL-3.0） | **二进制资产原样移植**到 `app/src/main/jniLibs/{arm64-v8a,x86_64}/` 与 `app/src/main/assets/container/alpine-rootfs-{arm64,x86_64}.bin`；启动参数/环境变量思路参考 Aiqyll `LinuxContainerEngine.buildProotInvocation`，`core/dev/LinuxEnv.kt`（rootfs 解压、PRoot 调用、命令执行）为自有 Kotlin 实现；四套环境安装脚本与统一目录记录为自有实现 |
 | 顶部栏一体化渐隐、桌宠缩小/余额缩小、项目绑定与会话文件夹、按项目导出源码、Skills 主动引用、设置精简/全部功能排序 | 自有实现 | 见 `docs/UI设计规范.md` 第二十七节 |
+
+
+## v0.1.23 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 右侧「开发工作台」信息页 + 开发直显 | Aiqyll `feature/livedev/**`（`LiveDevWebView.kt`、`LiveDevModels.kt`、`LiveDevScreen.kt`、`LiveDevViewModel.kt`，GPL-3.0）；截图 2 信息页排版为参考 | **参考交互与思路、自有实现**：`ui/workbench/WorkbenchPanel.kt` 自行实现信息统计/设置行、HTML 文件扫描、WebView 本地预览、文件变化自动刷新、点选元素 JS 桥（CSS 选择器生成逻辑自行编写）、涂画标注 Canvas 与发送给 AI；未直接复制 Aiqyll 源码；新增 `assets/docs/guide/workbench.md` 为自有文案 |
+| 聊天输出视频风格（紧凑步骤行 / 字号 / 底部生成状态条）、开发流式隐藏调用块、多调用/容错解析/自动续写、交付文件汇总 | 自有实现（参考视频交互效果） | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt`、`core/dev/DevSandbox.kt`、`MiaoViewModel.kt`；详见 `docs/UI设计规范.md` 第二十八节 |
+| 更多功能改名/去重、状态栏顶栏统一、输入不透明、底部弹层收键盘 | 自有实现 | 见 `docs/UI设计规范.md` 第二十八节 |

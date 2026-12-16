@@ -171,7 +171,13 @@
 | 真实内置环境（Alpine Linux PRoot）与四套环境真实安装 | core, ui, app | done | `core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`DevSandbox.kt`、`SettingsEnvScreen.kt`、`TerminalScreen.kt`、`jniLibs/*`、`assets/container/*`、`app/build.gradle.kts` | v0.1.22（未实机；内置 arm64/x86_64 PRoot 与 rootfs，apk 真实安装） |
 | Skills 主动引用（输入框技能按钮 + 选择层 + 强制技能） | vm, ui | done | `MiaoViewModel.sendMessage(raw, forcedSkillName)`/`buildSystemPrompt`、`ui/ChatScreen.kt` `SkillPickerSheet`/`SkillRefChip` | v0.1.22（未实机；发送后清除引用） |
 | 设置精简（移除防烧屏/悬浮球/内置环境/对话与记忆入口）+ 存储空间改名 + 全部功能常用排前 | ui | done | `ui/settings/SettingsCenterScreen.kt`、`SettingsDataScreen.kt`、`ui/AllFeaturesScreen.kt` | v0.1.22（未实机） |
-- 总计 151 项：done 145 / doing 0 / todo 4 / deferred 2 / broken 0
+| 修复 AI 开发对话截断/产物不显示（流式隐藏调用块、多调用、宽松解析、自动续写、交付文件汇总） | core, vm | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.kt`、`Models.kt`、`MiaoStore.kt` | v0.1.23（未实机） |
+| 视频风格 AI 输出（紧凑步骤行/字号/代码块/流式状态条） | ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` | v0.1.23（未实机） |
+| 右侧「开发工作台」信息 Tab + 开发直显 Tab（移植优化 Aiqyll 开发直显） | ui, app, vm | done | `ui/workbench/WorkbenchPanel.kt`、`MainActivity.kt`、`assets/docs/guide/workbench.md` | v0.1.23（未实机；WebView/点选/涂画/自动刷新） |
+| 状态栏与顶部导航统一背景 | ui, app | done | `MainActivity.kt` `TopBarFrostedBackdrop`/`AppTopBar`/MiaoRoot | v0.1.23（未实机） |
+| 输入内容时不透明 + 底部弹层出现前收键盘 | ui | done | `ui/ChatScreen.kt` `Composer`/`hideImeForSheet` | v0.1.23（未实机） |
+| 全部功能改名更多功能、去除设置重复项与对话详情 | ui | done | `ui/AllFeaturesScreen.kt`、`MainActivity.kt`、`SettingsCenterScreen.kt`、手册资源 | v0.1.23（未实机） |
+- 总计 157 项：done 151 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
