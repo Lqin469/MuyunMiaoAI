@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -65,6 +66,7 @@ fun HomeScreen(
     onOpenNotes: () -> Unit,
     onOpenTodos: () -> Unit,
     onOpenChat: () -> Unit,
+    onOpenWorkspace: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     var todoInput by remember { mutableStateOf("") }
@@ -77,7 +79,8 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .imePadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp),
+        // 顶部留出悬浮磨砂顶栏高度（内容可滚动到顶栏下方透出模糊效果）
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 64.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // 恢复 Hero 快捷卡（新建笔记 / 问 AI）
@@ -122,6 +125,58 @@ fun HomeScreen(
                     label = "全部笔记",
                     modifier = Modifier.weight(1f),
                     onClick = onOpenNotes,
+                )
+            }
+        }
+
+        // 开发沙盒入口（内置开发环境 · Mychangwu）
+        item {
+            val wsShape = RoundedCornerShape(18.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressable(onClick = onOpenWorkspace, shape = wsShape, scaleDown = 0.97f)
+                    .clip(wsShape)
+                    .background(palette.primary.copy(alpha = 0.08f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.16f), wsShape)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Grid,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "开发沙盒 · Mychangwu",
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "AI 内置开发环境产物分类存放，点击预览 / 运行",
+                        color = palette.textSub,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowRight,
+                    contentDescription = "打开开发沙盒",
+                    tint = palette.textFaint,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }

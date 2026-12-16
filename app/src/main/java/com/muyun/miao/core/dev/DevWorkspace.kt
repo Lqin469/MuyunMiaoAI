@@ -1,0 +1,279 @@
+package com.muyun.miao.core.dev
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 内置开发沙盒工作区（Mychangwu）：
+ * - 安装后首次启动自动在 /storage/emulated/0/Mychangwu 创建根目录与分类子目录；
+ * - 没有「所有文件访问权限」时回退到应用专属外部目录，保证沙盒功能始终可用；
+ * - AI 在沙盒里写入 / 运行的文件按扩展名自动归类存放（应用/代码/文档/图片/数据/其他）。
+ */
+data class DevCategory(
+    val key: String,
+    val dir: String,
+    val label: String,
+    val desc: String,
+)
+
+val DevCategories: List<DevCategory> = listOf(
+    DevCategory("app", "应用", "应用", "可直接运行的 HTML/JS 应用与安装包"),
+    DevCategory("code", "代码", "代码", "源码、脚本与工程文件"),
+    DevCategory("doc", "文档", "文档", "Markdown、文本与说明文档"),
+    DevCategory("image", "图片", "图片", "图片、图表与矢量图"),
+    DevCategory("data", "数据", "数据", "JSON、CSV 等数据文件"),
+    DevCategory("other", "其他", "其他", "其他交付文件"),
+)
+
+/** 工作区内的一个文件（用于「开发沙盒」页面展示与聊天交付卡片）。 */
+data class DevFile(
+    val filePath: String,
+    val name: String,
+    val relPath: String,
+    val category: String,
+    val size: Long,
+    val lastModified: Long,
+) {
+    val ext: String get() = name.substringAfterLast('.', "").lowercase()
+    val categoryLabel: String get() = DevCategories.firstOrNull { it.key == category }?.label ?: "其他"
+}
+
+enum class DevStorageAccess { PUBLIC_OK, NEED_PERMISSION, FALLBACK }
+
+object DevWorkspace {
+    const val ROOT_NAME = "Mychangwu"
+    private const val MAX_SCAN_DEPTH = 3
+
+    /** 公共目录：/storage/emulated/0/Mychangwu */
+    fun publicRoot(): File = File(Environment.getExternalStorageDirectory(), ROOT_NAME)
+
+    /** 回退目录（应用专属外部存储，无需权限）。 */
+    fun fallbackRoot(context: Context): File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, ROOT_NAME)
+
+    fun needsAllFilesAccess(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()
+
+    private fun canWrite(dir: File): Boolean = runCatching {
+        if (!dir.exists() && !dir.mkdirs()) return@runCatching false
+        if (!dir.isDirectory) return@runCatching false
+        val probe = File(dir, ".miao_write_probe")
+        probe.writeText("ok")
+        probe.delete()
+        true
+    }.getOrDefault(false)
+
+    /** 解析工作区根目录：优先公共目录，不能写时回退应用专属目录。 */
+    fun resolveRoot(context: Context): Pair<File, DevStorageAccess> {
+        val pub = publicRoot()
+        if (canWrite(pub)) {
+            ensureCategories(pub)
+            return pub to DevStorageAccess.PUBLIC_OK
+        }
+        val fb = fallbackRoot(context)
+        if (canWrite(fb)) ensureCategories(fb)
+        return fb to if (needsAllFilesAccess(context)) DevStorageAccess.NEED_PERMISSION else DevStorageAccess.FALLBACK
+    }
+
+    /** 只创建目录（不探测写权限）；应用启动时调用确保 Mychangwu 自动生成。 */
+    fun ensureRoot(context: Context): Pair<File, DevStorageAccess> = resolveRoot(context)
+
+    fun ensureCategories(root: File) {
+        DevCategories.forEach { cat ->
+            runCatching { File(root, cat.dir).mkdirs() }
+        }
+    }
+
+    /** 按文件名 / 扩展名判定分类。 */
+    fun categoryKeyFor(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "html", "htm", "apk", "aab", "webmanifest" -> "app"
+            "json", "csv", "tsv", "xls", "xlsx", "sqlite", "db" -> "data"
+            "kt", "kts", "java", "py", "js", "mjs", "cjs", "ts", "jsx", "tsx", "css", "scss",
+            "sh", "bash", "c", "cpp", "h", "hpp", "go", "rs", "rb", "php", "swift", "dart",
+            "xml", "gradle", "yaml", "yml", "toml", "ini", "sql", "vue", "svelte" -> "code"
+            "md", "markdown", "txt", "pdf", "doc", "docx", "rtf", "log", "epub" -> "doc"
+            "png", "jpg", "jpeg", "webp", "gif", "bmp", "svg", "ico", "avif" -> "image"
+            else -> "other"
+        }
+    }
+
+    fun categoryByKey(key: String): DevCategory =
+        DevCategories.firstOrNull { it.key == key } ?: DevCategories.last()
+
+    fun categoryDir(root: File, key: String): File = File(root, categoryByKey(key).dir)
+
+    fun sanitizeSegment(raw: String): String =
+        raw.trim()
+            .replace(Regex("[\\\\:*?\"<>|\\u0000-\\u001f]"), "_")
+            .trim('.', ' ')
+            .ifBlank { "未命名" }
+            .take(80)
+
+    private fun inside(root: File, target: File): File? = runCatching {
+        val rootCanon = root.canonicalFile
+        val fileCanon = target.canonicalFile
+        val rootPath = rootCanon.path.trimEnd(File.separatorChar)
+        if (fileCanon.path == rootPath || fileCanon.path.startsWith(rootPath + File.separator)) fileCanon else null
+    }.getOrNull()
+
+    /**
+     * 解析 AI / 用户给出的文件路径为 Mychangwu 内的安全目标文件：
+     * - path 以分类目录名开头（如「应用/xx.html」）→ 直接使用；
+     * - 否则按扩展名归类，可再套一层项目子目录（project）；
+     * - 任何越界路径（.. / 绝对路径）都拒绝，返回 null。
+     */
+    fun resolveTarget(root: File, rawPath: String, project: String = ""): File? {
+        val raw = rawPath.trim().replace('\\', '/').trimStart('/')
+            .removePrefix("$ROOT_NAME/").removePrefix("storage/emulated/0/$ROOT_NAME/")
+        if (raw.isBlank()) return null
+        val segments = raw.split('/').filter { it.isNotBlank() }
+        if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
+        val catDirs = DevCategories.map { it.dir }
+        val rel: String = if (segments.first() in catDirs) {
+            segments.joinToString("/") { seg ->
+                if (seg == segments.first()) seg else sanitizeSegment(seg)
+            }
+        } else {
+            val category = categoryByKey(categoryKeyFor(segments.last()))
+            val safeName = segments.joinToString("/") { sanitizeSegment(it) }
+            val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
+            if (proj.isNotBlank()) "${category.dir}/$proj/$safeName" else "${category.dir}/$safeName"
+        }
+        return inside(root, File(root, rel))
+    }
+
+    fun relPathOf(root: File, file: File): String = runCatching {
+        file.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/')
+    }.getOrDefault(file.name)
+
+    /** 写入文本文件（自动建目录、按分类归档），返回目标文件；失败返回 null。 */
+    fun writeText(root: File, rawPath: String, content: String, project: String = ""): File? = runCatching {
+        val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
+        target.parentFile?.mkdirs()
+        target.writeText(content, Charsets.UTF_8)
+        target
+    }.getOrNull()
+
+    fun writeBytes(root: File, rawPath: String, bytes: ByteArray, project: String = ""): File? = runCatching {
+        val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
+        target.parentFile?.mkdirs()
+        target.writeBytes(bytes)
+        target
+    }.getOrNull()
+
+    fun mkdir(root: File, rawPath: String, project: String = ""): File? = runCatching {
+        val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
+        target.mkdirs()
+        target
+    }.getOrNull()
+
+    /** 读取文本内容（超过 maxChars 截断）。 */
+    fun readText(file: File, maxChars: Int = 200_000): String = runCatching {
+        val text = file.readText(Charsets.UTF_8)
+        if (text.length > maxChars) text.take(maxChars) + "\n…（已截断，共 ${text.length} 字符）" else text
+    }.getOrDefault("")
+
+    fun isTextLike(ext: String): Boolean = when (ext.lowercase()) {
+        "html", "htm", "txt", "md", "markdown", "json", "csv", "tsv", "xml", "yaml", "yml",
+        "js", "mjs", "cjs", "ts", "jsx", "tsx", "css", "scss", "kt", "kts", "java", "py", "sh",
+        "c", "cpp", "h", "hpp", "go", "rs", "rb", "php", "swift", "dart", "svg", "log", "ini",
+        "toml", "gradle", "sql", "vue", "svelte", "webmanifest" -> true
+        else -> false
+    }
+
+    /** 列出工作区内所有产物文件（按修改时间倒序，最多 300 个）。 */
+    fun listFiles(root: File, categoryKey: String? = null): List<DevFile> {
+        val out = mutableListOf<DevFile>()
+        val cats = if (categoryKey != null) listOf(categoryByKey(categoryKey)) else DevCategories
+        cats.forEach { cat ->
+            val dir = File(root, cat.dir)
+            if (!dir.isDirectory) return@forEach
+            dir.walkTopDown()
+                .maxDepth(MAX_SCAN_DEPTH)
+                .onEnter { it.name == dir.name || !it.name.startsWith(".") }
+                .filter { it.isFile && !it.name.startsWith(".") }
+                .forEach { f ->
+                    if (out.size < 400) {
+                        out.add(
+                            DevFile(
+                                filePath = f.absolutePath,
+                                name = f.name,
+                                relPath = relPathOf(root, f),
+                                category = cat.key,
+                                size = f.length(),
+                                lastModified = f.lastModified(),
+                            ),
+                        )
+                    }
+                }
+        }
+        return out.sortedByDescending { it.lastModified }
+    }
+
+    /** 删除工作区内的文件/空目录（严格限制在 root 内）。 */
+    fun delete(root: File, file: File): Boolean = runCatching {
+        val safe = inside(root, file) ?: return@runCatching false
+        if (safe == root.canonicalFile) return@runCatching false
+        if (safe.isDirectory) safe.deleteRecursively() else safe.delete()
+    }.getOrDefault(false)
+
+    /** 预览能力的简单判定：HTML 用 WebView 运行、图片直接显示、文本显示源码。 */
+    fun previewKind(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when {
+            ext == "html" || ext == "htm" -> "web"
+            ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
+            ext == "svg" -> "svg"
+            isTextLike(ext) -> "text"
+            else -> "binary"
+        }
+    }
+
+    fun sizeLabel(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> String.format(Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+        bytes >= 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+        else -> "$bytes B"
+    }
+
+    fun timeLabel(ms: Long): String {
+        if (ms <= 0L) return ""
+        val now = System.currentTimeMillis()
+        val delta = now - ms
+        return when {
+            delta < 60_000L -> "刚刚"
+            delta < 3_600_000L -> "${delta / 60_000L} 分钟前"
+            delta < 86_400_000L -> "${delta / 3_600_000L} 小时前"
+            else -> SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(ms))
+        }
+    }
+
+    /** 文件类型展示短标签（徽标文字）。 */
+    fun badgeOf(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "html", "htm" -> "WEB"
+            "apk" -> "APK"
+            "png", "jpg", "jpeg", "webp", "gif", "bmp" -> "IMG"
+            "svg" -> "SVG"
+            "md", "markdown" -> "MD"
+            "json" -> "JSON"
+            "csv" -> "CSV"
+            "js" -> "JS"
+            "ts" -> "TS"
+            "kt" -> "KT"
+            "py" -> "PY"
+            "css" -> "CSS"
+            "txt" -> "TXT"
+            "pdf" -> "PDF"
+            "" -> "FILE"
+            else -> ext.take(5).uppercase()
+        }
+    }
+}

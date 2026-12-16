@@ -66,7 +66,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -100,6 +104,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -120,6 +125,8 @@ import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
+import com.muyun.miao.ui.dev.DevFileBadge
+import com.muyun.miao.ui.dev.DevFilePreviewDialog
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -151,6 +158,8 @@ fun ChatScreen(
     var fullScreenOpen by remember { mutableStateOf(false) }
     // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
+    // 交付文件预览（点击工具交付卡片中的文件打开）
+    var previewPath by remember { mutableStateOf<String?>(null) }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -227,7 +236,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(bottom = 190.dp),
+                    .padding(top = 58.dp, bottom = 190.dp),
             )
         } else {
             LazyColumn(
@@ -236,11 +245,16 @@ fun ChatScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 // 底部留白让最后一条消息可滚到余额/输入框上方（输入框悬浮在消息之上）
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 224.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 224.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message = message, showReasoning = state.showReasoning, modifier = Modifier.animateItem())
+                    MessageBubble(
+                        message = message,
+                        showReasoning = state.showReasoning,
+                        onOpenFile = { previewPath = it },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -326,6 +340,11 @@ fun ChatScreen(
                     sendCurrent()
                 },
             )
+        }
+
+        // 交付文件预览（HTML 在 WebView 沙盒运行 / 图片 / 文本）
+        previewPath?.let { path ->
+            DevFilePreviewDialog(relPath = path, onDismiss = { previewPath = null })
         }
     }
 }
@@ -742,10 +761,22 @@ private fun WelcomePane(
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier: Modifier = Modifier) {
+private fun MessageBubble(
+    message: ChatMessage,
+    showReasoning: Boolean,
+    onOpenFile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val palette = MiaoColors.current
     if (message.role == "tool") {
-        ToolResultBubble(message = message, modifier = modifier)
+        val isDevTool = message.toolName.isNotBlank() ||
+            message.files.isNotEmpty() ||
+            message.content.startsWith("内置沙盒")
+        if (isDevTool) {
+            DevToolMessage(message = message, onOpenFile = onOpenFile, modifier = modifier)
+        } else {
+            ToolResultBubble(message = message, modifier = modifier)
+        }
         return
     }
     val isUser = message.role == "user"
@@ -763,47 +794,278 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
                 if (isUser) {
                     Box(
                         modifier = Modifier
-                            // 带圆角的正方形气泡（四角统一 14dp）
-                            .clip(RoundedCornerShape(14.dp))
+                            // 带圆角的正方形气泡（四角统一 13dp，更紧凑小巧）
+                            .clip(RoundedCornerShape(13.dp))
                             .background(palette.primaryBrush())
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Text(
                             text = message.content,
                             color = Color.White,
-                            fontSize = 15.sp,
-                            lineHeight = 22.sp,
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
                         )
                     }
                 } else {
-                    val bubbleShape = RoundedCornerShape(14.dp)
+                    // dsh-Go 风格：使用技能行 + 思考行在气泡上方，气泡只承载正文
+                    if (message.skillName.isNotBlank()) {
+                        SkillUsedRow(name = message.skillName)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (showReasoning && message.reasoning.isNotBlank()) {
+                        ReasoningRow(text = message.reasoning, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    val bubbleShape = RoundedCornerShape(13.dp)
                     GlassCard(
                         shape = bubbleShape,
-                        elevation = 4.dp,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                        elevation = 3.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                     ) {
-                        if (showReasoning && message.reasoning.isNotBlank()) {
-                            ReasoningBlock(text = message.reasoning)
-                            if (message.content.isNotBlank()) Spacer(Modifier.height(8.dp))
-                        }
                         if (message.content.isBlank() && message.pending) {
                             TypingDots()
                         } else {
                             Text(
                                 text = message.content.ifBlank { "（空响应）" },
                                 color = if (message.error) palette.danger else palette.text,
-                                fontSize = 15.sp,
-                                lineHeight = 22.sp,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts)),
                     color = palette.textFaint,
-                    fontSize = 10.sp,
+                    fontSize = 9.5.sp,
                     modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/** dsh-Go 风格「使用技能 · 名称」行。 */
+@Composable
+private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(palette.text.copy(alpha = 0.035f))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(palette.accent.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MiaoIcons.Layers,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = "使用技能 · $name",
+            color = palette.textSub,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 内置沙盒工具调用：dsh-Go 风格可展开工具行 + 交付文件卡片。 */
+@Composable
+private fun DevToolMessage(
+    message: ChatMessage,
+    onOpenFile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    var open by remember(message.id) { mutableStateOf(false) }
+    val tool = message.toolName
+    val title = when (tool) {
+        "write_file" -> "写入文件"
+        "read_file" -> "读取文件"
+        "list_files" -> "列出文件"
+        "make_dir" -> "创建目录"
+        "run" -> "运行"
+        "preview" -> "预览"
+        "delete_file" -> "删除文件"
+        else -> "工具"
+    }
+    val icon = when (tool) {
+        "write_file" -> Icons.Rounded.Edit
+        "read_file", "list_files" -> Icons.Rounded.List
+        "make_dir" -> MiaoIcons.Folder
+        "run" -> Icons.Rounded.PlayArrow
+        "preview" -> MiaoIcons.Image
+        "delete_file" -> Icons.Rounded.Delete
+        else -> MiaoIcons.Grid
+    }
+    val detail = message.toolDetail.ifBlank {
+        message.content.lineSequence().firstOrNull().orEmpty().substringAfter("：").trim()
+    }
+    val output = message.toolOutput.ifBlank {
+        message.content.lineSequence().drop(1).joinToString("\n").trim()
+    }
+    val rowShape = RoundedCornerShape(14.dp)
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(rowShape)
+                .background(palette.surface.copy(alpha = 0.66f))
+                .border(1.dp, palette.hairline, rowShape)
+                .pressable(onClick = { open = !open }, shape = rowShape, scaleDown = 0.985f)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (message.error) palette.danger else palette.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (detail.isNotBlank()) "$title · $detail" else title,
+                    color = palette.text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                val rotation by animateFloatAsState(
+                    targetValue = if (open) 180f else 0f,
+                    animationSpec = tween(MiaoMotion.QUICK_MS),
+                    label = "toolArrow",
+                )
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (open) "收起输出" else "展开输出",
+                    tint = palette.textFaint,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .rotate(rotation),
+                )
+            }
+            AnimatedVisibility(
+                visible = open,
+                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                    animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                ),
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
+            ) {
+                Text(
+                    text = output.ifBlank { "（无输出）" },
+                    color = if (message.error) palette.danger else palette.textSub,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 2.dp),
+                )
+            }
+        }
+        if (message.files.isNotEmpty()) {
+            DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
+        }
+    }
+}
+
+/** dsh-Go 风格「交付了 N 个文件」卡片：文件类型徽标 + 文件名 + 路径，点击直接预览。 */
+@Composable
+private fun DeliveredFilesCard(
+    files: List<String>,
+    onOpenFile: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 3.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.12f),
+                spotColor = palette.primary.copy(alpha = 0.10f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.88f))
+            .border(1.dp, palette.hairline, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = MiaoIcons.Layers,
+                contentDescription = null,
+                tint = palette.textSub,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (files.size == 1) "交付了 1 个文件" else "交付了 ${files.size} 个文件",
+                color = palette.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        files.forEach { rel ->
+            val name = rel.substringAfterLast('/')
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                    .padding(vertical = 5.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DevFileBadge(name = name, size = 34)
+                Spacer(Modifier.width(9.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = name,
+                        color = palette.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = rel,
+                        color = palette.textSub,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "预览 ›",
+                    color = palette.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
@@ -814,7 +1076,7 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
 @Composable
 private fun BoxWithConstraintsCompat(modifier: Modifier = Modifier, content: @Composable (maxBubbleWidth: androidx.compose.ui.unit.Dp) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        content(maxWidth * 0.82f)
+        content(maxWidth * 0.78f)
     }
 }
 
@@ -825,68 +1087,116 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
     val lines = message.content.split("\n", limit = 2)
     val header = lines.firstOrNull().orEmpty().ifBlank { "MCP 工具结果" }
     val body = lines.getOrNull(1).orEmpty()
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
+    var open by remember(message.id) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.66f))
+            .border(1.dp, palette.hairline, shape)
+            .pressable(onClick = { open = !open }, shape = shape, scaleDown = 0.985f)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(0.92f),
-            shape = RoundedCornerShape(14.dp),
-            elevation = 2.dp,
-            color = palette.surface.copy(alpha = 0.72f),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Grid,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = header,
+                color = palette.text,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            val rotation by animateFloatAsState(
+                targetValue = if (open) 180f else 0f,
+                animationSpec = tween(MiaoMotion.QUICK_MS),
+                label = "mcpArrow",
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (open) "收起输出" else "展开输出",
+                tint = palette.textFaint,
+                modifier = Modifier
+                    .size(16.dp)
+                    .rotate(rotation),
+            )
+        }
+        AnimatedVisibility(
+            visible = open && body.isNotBlank(),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            ),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(palette.primary.copy(alpha = 0.75f)),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = header,
-                    color = palette.primary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (body.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = body.trim(),
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    maxLines = 12,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = body.trim(),
+                color = palette.textSub,
+                fontSize = 11.5.sp,
+                lineHeight = 17.sp,
+                maxLines = 14,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 2.dp),
+            )
         }
     }
 }
 
+/** dsh-Go 风格「思考 · 摘要」行：默认收起显示摘要，点击展开完整思考过程。 */
 @Composable
-private fun ReasoningBlock(text: String) {
+private fun ReasoningRow(text: String, modifier: Modifier = Modifier) {
     val palette = MiaoColors.current
     var open by remember { mutableStateOf(false) }
-    Column {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .pressable(onClick = { open = !open }, shape = RoundedCornerShape(10.dp), scaleDown = 0.94f)
-                .padding(vertical = 3.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    val clean = text.trim()
+    val snippet = clean.replace("\n", " ").take(46)
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(palette.text.copy(alpha = 0.035f))
+            .pressable(onClick = { open = !open }, shape = shape, scaleDown = 0.985f)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(palette.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Spark,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
-                text = "思考过程 · ${text.length} 字",
-                color = palette.textFaint,
+                text = if (open) "思考" else "思考 · $snippet${if (clean.length > 46) "…" else ""}",
+                color = palette.textSub,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(4.dp))
             val rotation by animateFloatAsState(
                 targetValue = if (open) 180f else 0f,
                 animationSpec = tween(MiaoMotion.QUICK_MS),
@@ -903,15 +1213,17 @@ private fun ReasoningBlock(text: String) {
         }
         AnimatedVisibility(
             visible = open,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
             Text(
-                text = text,
+                text = clean,
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                modifier = Modifier.padding(top = 6.dp, start = 29.dp, end = 2.dp, bottom = 2.dp),
             )
         }
     }

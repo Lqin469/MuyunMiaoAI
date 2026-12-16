@@ -1,7 +1,13 @@
 package com.muyun.miao
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -84,9 +90,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -100,7 +114,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
@@ -125,6 +141,7 @@ import com.muyun.miao.ui.MemoryScreen
 import com.muyun.miao.ui.NotesScreen
 import com.muyun.miao.ui.Screen
 import com.muyun.miao.ui.TodosScreen
+import com.muyun.miao.ui.WorkspaceScreen
 import com.muyun.miao.ui.relativeTime
 import com.muyun.miao.ui.settings.SettingsAboutScreen
 import com.muyun.miao.ui.settings.SettingsAiScreen
@@ -143,11 +160,44 @@ import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /** 应用入口：持有全局 ViewModel 的默认工厂（不引入 DI 框架）。 */
-class MiaoApp : Application()
+class MiaoApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
+        val app = this
+        Thread { runCatching { DevWorkspace.ensureRoot(app) } }.start()
+    }
+}
 
 class MainActivity : ComponentActivity() {
+    /** 记录前台使用时长用（使用统计 · 每日应用使用时间）。 */
+    private var appVm: MiaoViewModel? = null
+    private var appResumeAt = 0L
+
+    override fun onResume() {
+        super.onResume()
+        appResumeAt = System.currentTimeMillis()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        flushAppUsage()
+    }
+
+    /** 把上次累计点以来的前台时长记入当天应用使用时间。 */
+    private fun flushAppUsage() {
+        val vm = appVm ?: return
+        if (appResumeAt <= 0L) return
+        val now = System.currentTimeMillis()
+        val delta = now - appResumeAt
+        appResumeAt = now
+        if (delta > 0L) vm.addAppUsage(delta)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(
@@ -162,7 +212,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val vm: MiaoViewModel = viewModel()
+            appVm = vm
             val state by vm.ui.collectAsState()
+            // 前台每 20 秒落一次使用时长，避免长时间停留或异常退出丢数据
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                while (isActive) {
+                    delay(20_000L)
+                    flushAppUsage()
+                }
+            }
             MiaoTheme(
                 themeId = state.themeId,
                 themeMode = state.themeMode,
@@ -208,7 +266,7 @@ private fun Screen.isTop(): Boolean = this is Screen.Home || this is Screen.Chat
 
 private fun Screen.depth(): Int = when (this) {
     Screen.Home, Screen.Chat -> 0
-    Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings -> 1
+    Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings, Screen.Workspace -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
@@ -227,6 +285,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.Todos -> "todos"
     Screen.Settings -> "settings"
     Screen.Memory -> "memory"
+    Screen.Workspace -> "workspace"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
@@ -273,6 +332,7 @@ private fun buildInitialStack(state: MiaoUiState): List<Screen> {
         "todos" -> listOf(top, Screen.Todos)
         "settings" -> listOf(top, Screen.Settings)
         "memory" -> listOf(top, Screen.Memory)
+        "workspace" -> listOf(top, Screen.Workspace)
         else -> listOf(Screen.Chat)
     }
 }
@@ -298,6 +358,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     var batchDeleteIds by remember { mutableStateOf<Set<Long>?>(null) }
     // 点击顶栏云端胶囊打开的「当前会话模型」底部弹层
     var modelSheetOpen by remember { mutableStateOf(false) }
+    // 首次启动引导授予「所有文件访问权限」，用于在 /storage/emulated/0/Mychangwu 创建工作区
+    val promptContext = LocalContext.current
+    val promptPrefs = remember { promptContext.getSharedPreferences("miao_ui", Context.MODE_PRIVATE) }
+    var showStoragePrompt by remember {
+        mutableStateOf(
+            !promptPrefs.getBoolean("workspace_storage_prompted", false) &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                !Environment.isExternalStorageManager(),
+        )
+    }
     LaunchedEffect(drawerOpen) {
         if (!drawerOpen) {
             selecting = false
@@ -349,29 +419,20 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
 
     MiaoBackground {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-            if (current.isTop()) {
-                AppTopBar(
-                    state = state,
-                    isAi = current is Screen.Chat,
-                    onMenu = { drawerOpen = true },
-                    onSelectMode = { selectTop(it) },
-                    onAiConfig = { modelSheetOpen = true },
-                    onToggleEngine = {
-                        vm.setEngineMode(
-                            if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
-                        )
-                    },
-                )
-            }
+            // 页面内容层：录制成 GraphicsLayer，顶部栏区域对它做模糊采样（磨砂透明背景）
+            val pageLayer = rememberGraphicsLayer()
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .drawWithContent {
+                        pageLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(pageLayer)
+                    },
             ) {
                 AnimatedContent(
                     targetState = current,
@@ -417,6 +478,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onOpenNotes = { push(Screen.Notes) },
                             onOpenTodos = { push(Screen.Todos) },
                             onOpenChat = { selectTop(Screen.Chat) },
+                            onOpenWorkspace = { push(Screen.Workspace) },
                         )
                         Screen.Chat -> ChatScreen(
                             state = state,
@@ -439,6 +501,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         )
                         Screen.Todos -> TodosScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Memory -> MemoryScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.Workspace -> WorkspaceScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Settings -> SettingsScreen(
                             state = state,
                             vm = vm,
@@ -516,6 +579,34 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             knowledge = screen.knowledge,
                         )
                     }
+                }
+            }
+
+            // —— 顶部容器：透明磨砂 + 对下方页面内容实时模糊（参考 dsh-Go 顶部胶囊） ——
+            if (current.isTop()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth(),
+                ) {
+                    TopBarFrostedBackdrop(
+                        layer = pageLayer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp),
+                    )
+                    AppTopBar(
+                        state = state,
+                        isAi = current is Screen.Chat,
+                        onMenu = { drawerOpen = true },
+                        onSelectMode = { selectTop(it) },
+                        onAiConfig = { modelSheetOpen = true },
+                        onToggleEngine = {
+                            vm.setEngineMode(
+                                if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -776,6 +867,56 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             )
         }
 
+        if (showStoragePrompt) {
+            val p = MiaoColors.current
+            AlertDialog(
+                onDismissRequest = {
+                    showStoragePrompt = false
+                    promptPrefs.edit().putBoolean("workspace_storage_prompted", true).apply()
+                },
+                containerColor = p.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("开启文件访问权限", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Text(
+                        text = "为了自动创建开发工作区 /storage/emulated/0/Mychangwu，并保存 AI 在沙盒中开发的应用、代码、文档等产物，需要授予「所有文件访问权限」。\n\n暂不开启时，产物会先保存在应用专属目录，之后可在「开发沙盒」页再授权。",
+                        color = p.textSub,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showStoragePrompt = false
+                        promptPrefs.edit().putBoolean("workspace_storage_prompted", true).apply()
+                        runCatching {
+                            promptContext.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                    Uri.parse("package:${promptContext.packageName}"),
+                                ),
+                            )
+                        }.onFailure {
+                            runCatching {
+                                promptContext.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                            }
+                            vm.notify("请在系统设置中为沐云杪AI开启文件访问权限")
+                        }
+                    }) {
+                        Text("去开启", color = p.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showStoragePrompt = false
+                        promptPrefs.edit().putBoolean("workspace_storage_prompted", true).apply()
+                    }) {
+                        Text("稍后", color = p.textSub)
+                    }
+                },
+            )
+        }
+
         ToastHost(
             toast = state.toast,
             onConsume = { vm.consumeToast(it) },
@@ -787,6 +928,40 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 // ============================================================
 // 顶部导航：菜单 + [常规 | AI] 分段 + 右侧 AI 配置/模型/余额
 // ============================================================
+
+/**
+ * 顶部透明容器背景：优先用 GraphicsLayer + BlurEffect 实时模糊顶部栏背后的页面内容（API 31+），
+ * 叠加竖向渐隐磨砂薄纱；低版本仅保留半透明薄纱（透明容器效果一致）。
+ */
+@Composable
+private fun TopBarFrostedBackdrop(
+    layer: GraphicsLayer,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    Box(
+        modifier = modifier.drawBehind {
+            if (blurSupported) {
+                runCatching {
+                    layer.renderEffect = BlurEffect(radiusX = 46f, radiusY = 46f, edgeTreatment = TileMode.Clamp)
+                    clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
+                        drawLayer(layer)
+                    }
+                }
+                layer.renderEffect = null
+            }
+            // 透明磨砂薄纱：顶部略厚，底部渐隐融入页面
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to palette.glassSoft.copy(alpha = 0.62f),
+                    0.68f to palette.glassSoft.copy(alpha = 0.44f),
+                    1f to palette.glassSoft.copy(alpha = 0f),
+                ),
+            )
+        },
+    )
+}
 
 @Composable
 private fun AppTopBar(
@@ -845,7 +1020,7 @@ private fun ModeSwitch(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.glass)
+            .background(palette.surface.copy(alpha = 0.62f))
             .border(1.dp, palette.hairline, shape)
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -944,7 +1119,7 @@ private fun CloudLocalSwitch(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.glass)
+            .background(palette.surface.copy(alpha = 0.62f))
             .border(1.dp, palette.hairline, shape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1214,6 +1389,10 @@ private fun DrawerPanel(
                         moreOpen = false
                         onNavigate(Screen.Todos)
                     }
+                    MenuRow(icon = MiaoIcons.Grid, title = "开发沙盒，Mychangwu 产物") {
+                        moreOpen = false
+                        onNavigate(Screen.Workspace)
+                    }
                     MenuDivider()
                     MenuRow(
                         icon = Icons.Rounded.Delete,
@@ -1294,6 +1473,13 @@ private fun DrawerPanel(
                     bg = palette.primary.copy(alpha = 0.11f),
                     fg = palette.primary,
                     onClick = { onNavigate(Screen.Todos) },
+                )
+                SoftChip(
+                    text = "开发沙盒",
+                    icon = MiaoIcons.Grid,
+                    bg = palette.accent.copy(alpha = 0.14f),
+                    fg = palette.primaryDeep,
+                    onClick = { onNavigate(Screen.Workspace) },
                 )
             }
             if (state.folders.isNotEmpty()) {

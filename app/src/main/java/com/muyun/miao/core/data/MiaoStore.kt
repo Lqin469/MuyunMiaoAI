@@ -59,6 +59,8 @@ data class StoredState(
     val mcpServers: List<McpServer> = emptyList(),
     val localModel: LocalModelConfig = LocalModelConfig(),
     val usageRecords: List<UsageRecord> = emptyList(),
+    /** 每日应用使用时长（key = yyyy-MM-dd，value = 毫秒）。 */
+    val appUsage: Map<String, Long> = emptyMap(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -101,6 +103,7 @@ class MiaoStore(private val context: Context) {
         val MCP_SERVERS = stringPreferencesKey("mcp_servers_json")
         val LOCAL_MODEL = stringPreferencesKey("local_model_json")
         val USAGE_RECORDS = stringPreferencesKey("usage_records_json")
+        val APP_USAGE = stringPreferencesKey("app_usage_json")
     }
 
     suspend fun load(): StoredState {
@@ -202,6 +205,7 @@ class MiaoStore(private val context: Context) {
             mcpServers = runCatching { decodeMcpServers(prefs[Keys.MCP_SERVERS].orEmpty()) }.getOrDefault(emptyList()),
             localModel = runCatching { decodeLocalModel(prefs[Keys.LOCAL_MODEL].orEmpty()) }.getOrDefault(LocalModelConfig()),
             usageRecords = runCatching { decodeUsageRecords(prefs[Keys.USAGE_RECORDS].orEmpty()) }.getOrDefault(emptyList()),
+            appUsage = runCatching { decodeAppUsage(prefs[Keys.APP_USAGE].orEmpty()) }.getOrDefault(emptyMap()),
         )
     }
 
@@ -443,6 +447,13 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.USAGE_RECORDS] = arr.toString() }
     }
 
+    /** 保存每日应用使用时长（按日期 key 的毫秒映射）。 */
+    suspend fun saveAppUsage(map: Map<String, Long>) {
+        val obj = JSONObject()
+        map.toSortedMap().forEach { (k, v) -> obj.put(k, v.coerceAtLeast(0L)) }
+        context.miaoDataStore.edit { it[Keys.APP_USAGE] = obj.toString() }
+    }
+
     suspend fun saveMcpServers(servers: List<McpServer>) {
         val arr = JSONArray()
         servers.forEach { s ->
@@ -507,7 +518,12 @@ class MiaoStore(private val context: Context) {
                     .put("content", m.content)
                     .put("reasoning", m.reasoning)
                     .put("ts", m.ts)
-                    .put("error", m.error),
+                    .put("error", m.error)
+                    .put("toolName", m.toolName)
+                    .put("toolDetail", m.toolDetail)
+                    .put("toolOutput", m.toolOutput)
+                    .put("files", JSONArray(m.files))
+                    .put("skillName", m.skillName),
             )
         }
         return arr
@@ -523,6 +539,11 @@ class MiaoStore(private val context: Context) {
                 reasoning = o.optString("reasoning"),
                 ts = o.optLong("ts", System.currentTimeMillis()),
                 error = o.optBoolean("error", false),
+                toolName = o.optString("toolName"),
+                toolDetail = o.optString("toolDetail"),
+                toolOutput = o.optString("toolOutput"),
+                files = o.optJSONArray("files")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList(),
+                skillName = o.optString("skillName"),
             )
         }
 
@@ -704,6 +725,17 @@ class MiaoStore(private val context: Context) {
                 },
             )
         }
+    }
+
+    private fun decodeAppUsage(json: String): Map<String, Long> {
+        if (json.isBlank()) return emptyMap()
+        val obj = JSONObject(json)
+        val out = linkedMapOf<String, Long>()
+        obj.keys().forEach { key ->
+            val v = obj.optLong(key, 0L)
+            if (key.isNotBlank() && v > 0L) out[key] = v
+        }
+        return out
     }
 
     private fun decodeUsageRecords(json: String): List<UsageRecord> {

@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +34,7 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.core.ui.primaryBrush
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -71,10 +73,28 @@ fun SettingsUsageScreen(
     val daily = remember(records, now) {
         records.groupBy { startOfDay(it.ts) }.toSortedMap(compareByDescending { it })
     }
+    // 每日应用使用时间（前台使用时长，按天累计）
+    val appUsage = state.appUsage
+    val rangeKeys = remember(range, now) { rangeDayKeys(range, now) }
+    val appDays = remember(appUsage, rangeKeys) {
+        val entries = if (rangeKeys == null) {
+            appUsage.entries.map { it.key to it.value }
+        } else {
+            rangeKeys.map { key -> key to (appUsage[key] ?: 0L) }
+        }
+        entries.sortedByDescending { it.first }.take(31)
+    }
+    val totalAppMs = remember(appUsage, rangeKeys) {
+        if (rangeKeys == null) appUsage.values.sum() else rangeKeys.sumOf { appUsage[it] ?: 0L }
+    }
+    val maxAppMs = remember(appDays) { appDays.maxOfOrNull { it.second }?.coerceAtLeast(1L) ?: 1L }
+    val aiDurationByDay = remember(daily) {
+        daily.map { (day, list) -> day to list.sumOf { it.durationMs.coerceAtLeast(0L) } }.toMap()
+    }
 
     SettingsPage(
         title = "使用统计",
-        subtitle = "Token · 金额 · 每日使用时间",
+        subtitle = "Token · 金额 · 每日使用时间（AI 与应用）",
         onBack = onBack,
     ) {
         // 时间范围：今天 / 昨天 / 本月 / 上月 / 全部
@@ -105,9 +125,9 @@ fun SettingsUsageScreen(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = if (state.usageRecords.isNotEmpty()) {
-                    "按每次 AI 对话实际 Token / 估算金额 / 使用时长统计"
+                    "按每次 AI 对话实际 Token / 估算金额 / 使用时长，以及应用前台使用时长统计"
                 } else {
-                    "暂无新记录，已按历史对话消息估算 Token 与金额"
+                    "暂无新记录，已按历史对话消息估算 Token 与金额；应用使用时间按实际前台计时"
                 },
                 color = palette.textFaint,
                 fontSize = 12.sp,
@@ -119,7 +139,14 @@ fun SettingsUsageScreen(
             ) {
                 UsageTile(value = formatTokens(totalTokens), label = "Tokens", modifier = Modifier.weight(1f))
                 UsageTile(value = costText, label = "金额", modifier = Modifier.weight(1f))
-                UsageTile(value = formatDuration(totalDurationMs), label = "使用时间", modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                UsageTile(value = formatDuration(totalDurationMs), label = "AI 使用时间", modifier = Modifier.weight(1f))
+                UsageTile(value = formatDuration(totalAppMs), label = "应用使用时间", modifier = Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -192,6 +219,105 @@ fun SettingsUsageScreen(
                         )
                     }
                 }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // 每日使用应用时间
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "每日使用应用时间", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "应用在前台使用的实际时长（$range）· 合计 ${formatDuration(totalAppMs)}",
+                        color = palette.textFaint,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val hasAnyApp = appDays.any { it.second > 0L }
+            if (appDays.isEmpty()) {
+                Text(
+                    text = "${range}还没有使用记录",
+                    color = palette.textFaint,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                appDays.forEachIndexed { index, (key, ms) ->
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .height(1.dp)
+                                .background(palette.hairline),
+                        )
+                    }
+                    val dayStart = parseDayKey(key)
+                    val aiMs = dayStart?.let { aiDurationByDay[it] } ?: 0L
+                    val fraction = (ms.toFloat() / maxAppMs.toFloat()).coerceIn(0f, 1f)
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = dayKeyLabel(key, now),
+                                color = palette.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (ms > 0L) formatDuration(ms) else if (hasAnyApp) "未使用" else "0秒",
+                                color = if (ms > 0L) palette.primary else palette.textFaint,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        // 使用时长占比条
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.primary.copy(alpha = 0.10f)),
+                        ) {
+                            if (fraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(fraction.coerceAtLeast(0.04f))
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.primaryBrush()),
+                                )
+                            }
+                        }
+                        if (aiMs > 0L) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "其中 AI 对话 ${formatDuration(aiMs)}",
+                                color = palette.textSub,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            if (!hasAnyApp) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "打开应用后会自动累计当天前台使用时长（每 20 秒落盘一次，退到后台时补齐）。",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -383,5 +509,65 @@ private fun formatDuration(ms: Long): String {
         h > 0 -> "${h}时${m}分"
         m > 0 -> "${m}分${s}秒"
         else -> "${s}秒"
+    }
+}
+
+private fun dateKeyOf(ts: Long): String =
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ts))
+
+private fun parseDayKey(key: String): Long? = runCatching {
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(key)?.time
+}.getOrNull()
+
+private fun dayKeyLabel(key: String, now: Long): String {
+    val ts = parseDayKey(key) ?: return key
+    val today = startOfDay(now)
+    return when (startOfDay(ts)) {
+        today -> "今天"
+        startOfDay(today - 86_400_000L) -> "昨天"
+        else -> SimpleDateFormat("M月d日 E", Locale.CHINA).format(Date(ts))
+    }
+}
+
+/** 当前范围对应的日期 key 列表（yyyy-MM-dd）；「全部」返回 null 表示不过滤。 */
+private fun rangeDayKeys(range: String, now: Long): List<String>? {
+    fun shiftDay(ts: Long, delta: Int): Long {
+        val c = Calendar.getInstance()
+        c.timeInMillis = ts
+        c.add(Calendar.DAY_OF_YEAR, delta)
+        return c.timeInMillis
+    }
+    return when (range) {
+        "今天" -> listOf(dateKeyOf(now))
+        "昨天" -> listOf(dateKeyOf(shiftDay(now, -1)))
+        "本月" -> {
+            val c = Calendar.getInstance()
+            c.timeInMillis = now
+            c.set(Calendar.DAY_OF_MONTH, 1)
+            val days = c.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val todayDom = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.DAY_OF_MONTH)
+            (1..todayDom.coerceAtMost(days)).map { dom ->
+                val d = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    set(Calendar.DAY_OF_MONTH, dom)
+                }
+                dateKeyOf(d.timeInMillis)
+            }
+        }
+        "上月" -> {
+            val c = Calendar.getInstance()
+            c.timeInMillis = now
+            c.set(Calendar.DAY_OF_MONTH, 1)
+            c.add(Calendar.MONTH, -1)
+            val days = c.getActualMaximum(Calendar.DAY_OF_MONTH)
+            (1..days).map { dom ->
+                val d = Calendar.getInstance().apply {
+                    timeInMillis = c.timeInMillis
+                    set(Calendar.DAY_OF_MONTH, dom)
+                }
+                dateKeyOf(d.timeInMillis)
+            }
+        }
+        else -> null
     }
 }

@@ -15,6 +15,9 @@ import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
+import com.muyun.miao.core.dev.DevSandbox
+import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
@@ -47,7 +50,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 /**
  * 应用级 UI 状态（单 StateFlow，所有页面订阅）。
@@ -85,6 +91,8 @@ data class MiaoUiState(
     val localModel: LocalModelConfig = LocalModelConfig(),
     /** 使用统计记录：每次 AI 对话轮次的 Token、费用与使用时长。 */
     val usageRecords: List<UsageRecord> = emptyList(),
+    /** 每日应用使用时长（key = yyyy-MM-dd，value = 毫秒；使用统计「每日使用应用时间」）。 */
+    val appUsage: Map<String, Long> = emptyMap(),
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
@@ -229,6 +237,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 mcpServers = stored.mcpServers,
                 localModel = stored.localModel,
                 usageRecords = stored.usageRecords,
+                appUsage = stored.appUsage,
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -248,6 +257,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 store.saveSkills(base.skills)
             }
             if (base.config.isConfigured) refreshBalance()
+        }
+        // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { DevWorkspace.ensureRoot(getApplication()) }
         }
     }
 
@@ -1593,12 +1606,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // 插件（原 Skills）：启用的插件注入系统提示（参考 Aiqyll 技能体系：name/description/instructions）
-        val skills = state.skills.filter { it.enabled && it.instructions.isNotBlank() }
-        if (skills.isNotEmpty()) {
-            sb.append("\n\n以下是已启用的插件（Plugins，扩展技能）。当用户需求与某插件匹配时，严格按该插件的指令执行；不匹配时忽略：")
-            skills.forEach { k ->
+        // 插件（plugin）与 Skills（skill）是两类东西：分开注入系统提示（参考 Aiqyll / dsh-Go）
+        val enabledSkills = state.skills.filter { it.enabled && it.instructions.isNotBlank() }
+        val plugins = enabledSkills.filter { it.kind != "skill" }
+        val skillItems = enabledSkills.filter { it.kind == "skill" }
+        if (enabledSkills.isNotEmpty()) {
+            sb.append("\n\n以下是已启用的插件（Plugins）与 Skills（技能），二者是不同的扩展类型：插件用于扩展功能，Skills 是面向任务的操作技能。当用户需求匹配时严格按对应指令执行；不匹配时忽略：")
+            plugins.forEach { k ->
                 sb.append("\n### 插件：").append(k.name)
+                if (k.description.isNotBlank()) sb.append("（适用：").append(k.description).append("）")
+                sb.append("\n").append(k.instructions.trim())
+            }
+            skillItems.forEach { k ->
+                sb.append("\n### 技能：").append(k.name)
                 if (k.description.isNotBlank()) sb.append("（适用：").append(k.description).append("）")
                 sb.append("\n").append(k.instructions.trim())
             }
@@ -1621,7 +1641,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // 内置开发环境（本地沙盒）：AI 可直接调用工具在 Mychangwu 中写文件、建目录、运行 HTML 应用
+        sb.append("\n\n## 内置开发环境（本地沙盒 Mychangwu）")
+        sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
+        sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
+        sb.append("\n可用工具（每次只输出一个调用块，格式为 <<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>）：")
+        sb.append("\n- write_file：写入/创建文件，参数 path（文件名或「分类/路径」）、content（完整文件内容）、project（可选项目名，会在分类目录下建同名子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css 等→代码。")
+        sb.append("\n- read_file：读取文件，参数 path。")
+        sb.append("\n- list_files：列出工作区文件，参数 category（可选：应用/代码/文档/图片/数据/其他）。")
+        sb.append("\n- make_dir：创建目录，参数 path。")
+        sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS 会在内置 WebView 中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
+        sb.append("\n- preview：准备预览，参数 path。")
+        sb.append("\n- delete_file：删除文件，参数 path。")
+        sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复只输出一个调用块；拿到工具结果后再继续下一步；最多连续调用 8 次。")
         return sb.toString()
+    }
+
+    /** 根据用户输入匹配已启用的 Skills（技能名或描述关键词命中），用于消息上的「使用技能」行展示。 */
+    private fun matchSkill(text: String, skills: List<SkillItem>): SkillItem? {
+        val enabled = skills.filter { it.enabled && it.kind == "skill" && it.name.isNotBlank() }
+        if (enabled.isEmpty()) return null
+        val lower = text.lowercase()
+        return enabled.firstOrNull { lower.contains(it.name.lowercase()) }
+            ?: enabled.firstOrNull { s ->
+                val keys = s.description.lowercase()
+                    .split(Regex("[\\s,，、;；:：/|]+"))
+                    .filter { it.length >= 2 }
+                keys.any { lower.contains(it) }
+            }
     }
 
     fun sendMessage(raw: String) {
@@ -1644,7 +1692,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         val userMsg = ChatMessage(id = nextId(), role = "user", content = text, ts = now)
         val aiId = nextId()
-        val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true)
+        val matchedSkill = matchSkill(text, state.skills)?.name.orEmpty()
+        val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true, skillName = matchedSkill)
         val newTitle = if (active.title.isBlank() || active.title == "新对话") {
             text.replace("\n", " ").take(24)
         } else {
@@ -1678,6 +1727,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var totalOutputTok = 0
             var currentAiId = aiId
             var rounds = 0
+            var devRounds = 0
             var turnFailed = false
             try {
                 while (true) {
@@ -1723,9 +1773,68 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (turnFailed) break
 
-                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
                     var handled = false
-                    if (rounds < 2 && !localMode) {
+                    // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 8 次）
+                    if (devRounds < 8 && !localMode) {
+                        val cur = _ui.value.conversations.firstOrNull { it.id == convId }
+                            ?.messages?.firstOrNull { it.id == currentAiId }
+                        val devCall = DevSandbox.parseCall(cur?.content.orEmpty())
+                        if (devCall != null) {
+                            val stripped = DevSandbox.stripCall(cur?.content.orEmpty()).trim()
+                            updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
+                            val result: DevToolResult = try {
+                                withContext(Dispatchers.IO) {
+                                    val root = DevWorkspace.resolveRoot(getApplication()).first
+                                    DevSandbox.execute(root, devCall)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                DevToolResult(
+                                    ok = false,
+                                    tool = devCall.tool,
+                                    title = devCall.tool,
+                                    detail = devCall.args.optString("path").ifBlank { devCall.args.optString("command") },
+                                    output = "执行失败：${e.message ?: "未知错误"}",
+                                )
+                            }
+                            val toolMsgId = nextId()
+                            val content = buildString {
+                                append("内置沙盒 · ").append(result.title)
+                                if (result.detail.isNotBlank()) append("：").append(result.detail)
+                                append("\n").append(result.output)
+                            }.take(6000)
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = toolMsgId,
+                                    role = "tool",
+                                    content = content,
+                                    ts = System.currentTimeMillis(),
+                                    toolName = devCall.tool,
+                                    toolDetail = result.detail,
+                                    toolOutput = result.output.take(6000),
+                                    files = result.files,
+                                    error = !result.ok,
+                                ),
+                            )
+                            currentAiId = nextId()
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = currentAiId,
+                                    role = "assistant",
+                                    content = "",
+                                    ts = System.currentTimeMillis() + 1,
+                                    pending = true,
+                                ),
+                            )
+                            devRounds++
+                            handled = true
+                        }
+                    }
+                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
+                    if (!handled && rounds < 2 && !localMode) {
                         val current = _ui.value.conversations.firstOrNull { it.id == convId }
                             ?.messages?.firstOrNull { it.id == currentAiId }
                         val call = parseMcpCall(current?.content.orEmpty())
@@ -1815,6 +1924,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 记录一段应用前台使用时长（毫秒）到当天（yyyy-MM-dd），供使用统计「每日使用应用时间」。 */
+    fun addAppUsage(deltaMs: Long) {
+        if (deltaMs <= 0L) return
+        val key = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val cur = _ui.value.appUsage
+        // 单次累计上限 6 小时，避免异常时钟导致数据夸张
+        val nextMs = ((cur[key] ?: 0L) + deltaMs).coerceAtMost(6L * 60 * 60 * 1000)
+        if (nextMs == (cur[key] ?: 0L)) return
+        val next = cur + (key to nextMs)
+        _ui.update { it.copy(appUsage = next) }
+        viewModelScope.launch { runCatching { store.saveAppUsage(next) } }
+    }
+
     /** 记录一次 AI 轮次的使用情况（Token / 金额 / 使用时长），供「使用统计」按日聚合。 */
     private fun recordUsage(
         model: String,
@@ -1847,7 +1969,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 m.role == "user" && m.content.isNotBlank() -> ChatTurn("user", m.content)
                 m.role == "assistant" && m.content.isNotBlank() && !m.pending && !m.error ->
                     ChatTurn("assistant", m.content)
-                m.role == "tool" && m.content.isNotBlank() -> ChatTurn("user", "MCP 工具执行结果：\n${m.content}")
+                m.role == "tool" && m.content.isNotBlank() -> ChatTurn("user", "工具执行结果：\n${m.content}")
                 else -> null
             }
         }

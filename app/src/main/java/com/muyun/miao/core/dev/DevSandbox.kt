@@ -1,0 +1,306 @@
+package com.muyun.miao.core.dev
+
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * 内置开发沙盒的 AI 工具调用解析与执行器。
+ * AI 在回复中输出 <<<DEV_CALL>>>{json}<<<END_DEV_CALL>>> 标记块，系统解析后在 Mychangwu 内执行，
+ * 结果作为工具消息回填给模型继续开发（完全本地执行，不依赖外部服务）。
+ */
+data class DevCall(val tool: String, val args: JSONObject)
+
+data class DevToolResult(
+    val ok: Boolean,
+    val tool: String,
+    /** 中文动作名（写入文件 / 运行 / 读取文件 …）。 */
+    val title: String,
+    /** 一行摘要（路径 / 命令），展示在 dsh-Go 风格工具行。 */
+    val detail: String,
+    /** 结果详情（展开查看）。 */
+    val output: String,
+    /** 本次写入 / 交付的文件（相对 Mychangwu 路径）。 */
+    val files: List<String> = emptyList(),
+    /** 可直接预览运行的文件（HTML / 图片 / SVG 等）。 */
+    val previewFile: String = "",
+)
+
+object DevSandbox {
+    const val START_MARKER = "<<<DEV_CALL>>>"
+    const val END_MARKER = "<<<END_DEV_CALL>>>"
+
+    /** 内置沙盒工具清单（同时写入系统提示）。 */
+    val tools: List<Pair<String, String>> = listOf(
+        "write_file" to "在沙盒中写入/创建文件（按类型自动分类到 Mychangwu，可带 project 项目名）",
+        "read_file" to "读取沙盒中已有文件的内容",
+        "list_files" to "列出沙盒中已有产物文件（可带 category 过滤）",
+        "make_dir" to "在沙盒中创建目录",
+        "run" to "运行沙盒能力：command 执行 mkdir/ls/cat/echo/pwd 等基础命令，或 path 运行/预览已有 HTML 应用",
+        "preview" to "标记一个 HTML/图片文件为可预览产物",
+        "delete_file" to "删除沙盒中的文件",
+    )
+
+    /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
+    fun parseCall(content: String): DevCall? {
+        val start = content.indexOf(START_MARKER)
+        if (start < 0) return null
+        val after = start + START_MARKER.length
+        val end = content.indexOf(END_MARKER, after)
+        val raw = (if (end > after) content.substring(after, end) else content.substring(after)).trim()
+        val jsonText = raw
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        return runCatching {
+            val obj = JSONObject(jsonText)
+            val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
+            if (rawTool.isBlank()) return@runCatching null
+            DevCall(normalizeTool(rawTool), obj)
+        }.getOrNull()
+    }
+
+    /** 去掉回复中的工具调用标记，保留其它正文。 */
+    fun stripCall(content: String): String {
+        val start = content.indexOf(START_MARKER)
+        if (start < 0) return content
+        val after = start + START_MARKER.length
+        val end = content.indexOf(END_MARKER, after)
+        val tail = if (end >= 0) content.substring(end + END_MARKER.length) else ""
+        return (content.substring(0, start) + tail).trim()
+    }
+
+    private fun normalizeTool(raw: String): String = when (raw.lowercase()) {
+        "write", "write_file", "create_file", "save_file", "写入", "写文件" -> "write_file"
+        "read", "read_file", "读取" -> "read_file"
+        "list", "ls", "list_files", "列出" -> "list_files"
+        "mkdir", "make_dir", "mkdir_p" -> "make_dir"
+        "run", "exec", "execute", "shell", "运行" -> "run"
+        "preview", "open_preview", "预览" -> "preview"
+        "delete", "delete_file", "rm", "删除" -> "delete_file"
+        else -> raw.lowercase()
+    }
+
+    private fun titleOf(tool: String): String = when (tool) {
+        "write_file" -> "写入文件"
+        "read_file" -> "读取文件"
+        "list_files" -> "列出文件"
+        "make_dir" -> "创建目录"
+        "run" -> "运行"
+        "preview" -> "预览"
+        "delete_file" -> "删除文件"
+        else -> "工具"
+    }
+
+    /** 解析工作区内的已有文件（允许「分类/子目录/文件名」相对路径）。 */
+    private fun findExisting(root: File, rawPath: String): File? {
+        val raw = rawPath.trim().replace('\\', '/').trimStart('/').removePrefix("${DevWorkspace.ROOT_NAME}/")
+        if (raw.isBlank() || raw.split('/').any { it == ".." || it == "." }) return null
+        val direct = File(root, raw)
+        val canonical = runCatching { direct.canonicalFile }.getOrNull() ?: return null
+        val rootPath = runCatching { root.canonicalFile.path }.getOrNull() ?: return null
+        if (!canonical.path.startsWith(rootPath.trimEnd(File.separatorChar) + File.separator)) return null
+        return canonical.takeIf { it.exists() }
+    }
+
+    /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内。 */
+    fun execute(root: File, call: DevCall): DevToolResult {
+        val args = call.args
+        val tool = call.tool
+        val title = titleOf(tool)
+        val rawPath = args.optString("path").ifBlank { args.optString("file") }.ifBlank { args.optString("name") }.trim()
+        val project = args.optString("project").trim()
+        return when (tool) {
+            "write_file", "create_file" -> {
+                val content = args.optString("content")
+                if (rawPath.isBlank()) {
+                    return DevToolResult(false, tool, title, "（缺少 path）", "write_file 需要 path 与 content 参数")
+                }
+                if (!args.has("content")) {
+                    return DevToolResult(false, tool, title, rawPath, "write_file 缺少 content 内容字段")
+                }
+                val target = DevWorkspace.writeText(root, rawPath, content, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
+                val rel = DevWorkspace.relPathOf(root, target)
+                val cat = DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
+                DevToolResult(
+                    ok = true,
+                    tool = tool,
+                    title = title,
+                    detail = rel,
+                    output = "已写入 $rel\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · ${content.length} 字符\n位置：${target.absolutePath}",
+                    files = listOf(rel),
+                    previewFile = rel.takeIf { DevWorkspace.previewKind(target.name) == "web" || DevWorkspace.previewKind(target.name) == "image" || DevWorkspace.previewKind(target.name) == "svg" }.orEmpty(),
+                )
+            }
+            "read_file" -> {
+                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val text = DevWorkspace.readText(file, 12_000)
+                DevToolResult(
+                    ok = true,
+                    tool = tool,
+                    title = title,
+                    detail = DevWorkspace.relPathOf(root, file),
+                    output = text.ifBlank { "（空文件）" },
+                )
+            }
+            "list_files" -> {
+                val filterLabel = args.optString("category").trim()
+                val catKey = when {
+                    filterLabel.isBlank() -> null
+                    else -> DevCategories.firstOrNull { it.key == filterLabel || it.label == filterLabel || it.dir == filterLabel }?.key
+                        ?: when (filterLabel.lowercase()) {
+                            "app", "apps" -> "app"
+                            "code" -> "code"
+                            "doc", "docs" -> "doc"
+                            "image", "images" -> "image"
+                            "data" -> "data"
+                            else -> null
+                        }
+                }
+                val files = DevWorkspace.listFiles(root, catKey).take(80)
+                val out = if (files.isEmpty()) {
+                    "工作区为空（根目录：${root.absolutePath}）"
+                } else {
+                    files.joinToString("\n") { f ->
+                        "${f.relPath} · ${DevWorkspace.sizeLabel(f.size)} · ${DevWorkspace.timeLabel(f.lastModified)}"
+                    }
+                }
+                DevToolResult(
+                    ok = true,
+                    tool = tool,
+                    title = title,
+                    detail = if (filterLabel.isBlank()) root.absolutePath else filterLabel,
+                    output = out,
+                )
+            }
+            "make_dir" -> {
+                if (rawPath.isBlank()) return DevToolResult(false, tool, title, "（缺少 path）", "make_dir 需要 path 参数")
+                val dir = DevWorkspace.mkdir(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "目录路径不合法：$rawPath")
+                val rel = DevWorkspace.relPathOf(root, dir)
+                DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
+            }
+            "preview" -> {
+                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val rel = DevWorkspace.relPathOf(root, file)
+                val kind = DevWorkspace.previewKind(file.name)
+                if (kind == "binary") {
+                    return DevToolResult(false, tool, title, rel, "该文件类型不支持直接预览：$rel")
+                }
+                DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(rel), previewFile = rel)
+            }
+            "delete_file" -> {
+                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val rel = DevWorkspace.relPathOf(root, file)
+                val ok = DevWorkspace.delete(root, file)
+                DevToolResult(ok, tool, title, rel, if (ok) "已删除 $rel" else "删除失败：$rel")
+            }
+            "run" -> runInSandbox(root, tool, title, rawPath, project, args)
+            else -> DevToolResult(
+                false, tool, title, call.tool,
+                "未知沙盒工具「${call.tool}」。可用工具：" + tools.joinToString("、") { it.first },
+            )
+        }
+    }
+
+    private fun runInSandbox(
+        root: File,
+        tool: String,
+        title: String,
+        rawPath: String,
+        project: String,
+        args: JSONObject,
+    ): DevToolResult {
+        // 1) run path：运行/预览已有文件
+        if (rawPath.isNotBlank()) {
+            val file = findExisting(root, rawPath) ?: DevWorkspace.resolveTarget(root, rawPath, project)?.takeIf { it.exists() }
+                ?: return DevToolResult(false, tool, title, rawPath, "要运行的文件不存在：$rawPath")
+            val rel = DevWorkspace.relPathOf(root, file)
+            val kind = DevWorkspace.previewKind(file.name)
+            return when (kind) {
+                "web" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "沙盒已载入 $rel（HTML/CSS/JS 在 WebView 中运行）\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片即可打开预览。",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "image", "svg" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已打开图片预览 $rel\n大小：${DevWorkspace.sizeLabel(file.length())}",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "text" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已读取 $rel（${DevWorkspace.sizeLabel(file.length())}）：\n" + DevWorkspace.readText(file, 1500),
+                )
+                else -> DevToolResult(false, tool, title, rel, "该文件类型不支持在沙盒中运行：$rel")
+            }
+        }
+        // 2) run command：极简内置命令解释器
+        val command = args.optString("command").ifBlank { args.optString("cmd") }.trim()
+        if (command.isBlank()) {
+            return DevToolResult(false, tool, title, "（缺少 path / command）", "run 需要 path（运行已有文件）或 command（mkdir/ls/cat/echo/pwd/rm）")
+        }
+        val detail = command.replace("\n", " ").take(120)
+        val parts = command.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val head = parts.firstOrNull()?.lowercase().orEmpty()
+        val rest = parts.drop(1)
+        return when (head) {
+            "pwd" -> DevToolResult(true, tool, title, detail, root.absolutePath)
+            "ls", "dir" -> {
+                val target = rest.lastOrNull { !it.startsWith("-") }
+                val files = if (target != null) {
+                    val cat = DevCategories.firstOrNull { it.key == target || it.dir == target || it.label == target }
+                    if (cat != null) DevWorkspace.listFiles(root, cat.key)
+                    else (runCatching { File(root, target).listFiles()?.toList() }.getOrNull() ?: emptyList())
+                        .filter { it.isFile }
+                        .map { f ->
+                            DevFile(f.absolutePath, f.name, DevWorkspace.relPathOf(root, f), "other", f.length(), f.lastModified())
+                        }
+                } else {
+                    DevWorkspace.listFiles(root)
+                }
+                DevToolResult(
+                    true, tool, title, detail,
+                    if (files.isEmpty()) "（空）" else files.joinToString("\n") { "${it.relPath} · ${DevWorkspace.sizeLabel(it.size)}" },
+                )
+            }
+            "mkdir" -> {
+                val target = rest.lastOrNull { !it.startsWith("-") }
+                    ?: return DevToolResult(false, tool, title, detail, "mkdir 需要目录路径")
+                val dir = DevWorkspace.mkdir(root, target, project)
+                    ?: return DevToolResult(false, tool, title, detail, "目录路径不合法：$target")
+                val rel = DevWorkspace.relPathOf(root, dir)
+                DevToolResult(true, tool, title, detail, "已创建目录 $rel")
+            }
+            "cat", "type" -> {
+                val target = rest.lastOrNull() ?: return DevToolResult(false, tool, title, detail, "cat 需要文件路径")
+                val file = findExisting(root, target) ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                DevToolResult(true, tool, title, detail, DevWorkspace.readText(file, 6000).ifBlank { "（空文件）" })
+            }
+            "echo" -> {
+                val gt = command.indexOf('>')
+                if (gt < 0) {
+                    DevToolResult(true, tool, title, detail, command.removePrefix("echo").trim().trim('"'))
+                } else {
+                    val text = command.substringAfter("echo").substringBefore('>').trim().trim('"').trim('\'')
+                    val target = command.substring(gt + 1).trim().trim('"')
+                    val file = DevWorkspace.writeText(root, target, text + "\n", project)
+                        ?: return DevToolResult(false, tool, title, detail, "目标路径不合法：$target")
+                    val rel = DevWorkspace.relPathOf(root, file)
+                    DevToolResult(true, tool, title, detail, "已写入 $rel", files = listOf(rel))
+                }
+            }
+            "rm", "del" -> {
+                val target = rest.lastOrNull { !it.startsWith("-") } ?: return DevToolResult(false, tool, title, detail, "rm 需要文件路径")
+                val file = findExisting(root, target) ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                val rel = DevWorkspace.relPathOf(root, file)
+                val ok = DevWorkspace.delete(root, file)
+                DevToolResult(ok, tool, title, detail, if (ok) "已删除 $rel" else "删除失败：$rel")
+            }
+            else -> DevToolResult(
+                ok = false, tool = tool, title = title, detail = detail,
+                output = "沙盒内置运行器仅支持：mkdir / ls / cat / echo / pwd / rm 与 HTML/JS/CSS 的 WebView 预览运行；" +
+                    "当前命令「$head」无法在手机端执行。请改用 write_file 生成文件后用 run path 预览。",
+            )
+        }
+    }
+}

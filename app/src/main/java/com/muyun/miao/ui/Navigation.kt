@@ -8,6 +8,8 @@ sealed interface Screen {
     data object Todos : Screen
     data object Chat : Screen
     data object Memory : Screen
+    /** 开发沙盒（内置开发环境 + Mychangwu 产物浏览/预览）。 */
+    data object Workspace : Screen
     data object Settings : Screen
     data object SettingsAppearance : Screen
     data object SettingsConversation : Screen

@@ -29,6 +29,16 @@ data class ChatMessage(
     val ts: Long = System.currentTimeMillis(),
     val pending: Boolean = false,
     val error: Boolean = false,
+    /** 内置开发沙盒 / MCP 工具名（role = tool 时用于 dsh-Go 风格工具行展示）。 */
+    val toolName: String = "",
+    /** 工具调用摘要（路径 / 命令）。 */
+    val toolDetail: String = "",
+    /** 工具完整输出（展开查看）。 */
+    val toolOutput: String = "",
+    /** 本次工具交付 / 写入的文件（相对 Mychangwu 的路径）。 */
+    val files: List<String> = emptyList(),
+    /** 本条 AI 回复匹配使用的技能名（role = assistant 时展示「使用技能」行）。 */
+    val skillName: String = "",
 )
 
 /** 一次会话（会话历史，参考 Aiqyll / dsh-Go 的多会话结构）。 */
