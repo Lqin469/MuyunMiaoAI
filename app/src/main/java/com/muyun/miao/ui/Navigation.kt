@@ -10,10 +10,26 @@ sealed interface Screen {
     data object Memory : Screen
     /** 开发沙盒（内置开发环境 + Mychangwu 产物浏览/预览）。 */
     data object Workspace : Screen
+    /** 全部功能（参考 dsh-Go 网格入口页）。 */
+    data object AllFeatures : Screen
+    /** 内置终端（沙盒 / Root）。 */
+    data object Terminal : Screen
+    /** 酒馆（角色卡扮演）。 */
+    data object Tavern : Screen
+    /** 子代理（角色与执行记录）。 */
+    data object SubAgent : Screen
+    /** 后台任务（执行状态、子代理、停止）。 */
+    data object BackgroundTasks : Screen
+    /** 内置浏览器（AI 可直接调用，WebView 打开网页）。 */
+    data class Browser(val url: String = "") : Screen
     data object Settings : Screen
     data object SettingsAppearance : Screen
     data object SettingsConversation : Screen
     data object SettingsAi : Screen
+    /** 手机控制（无障碍 / Shizuku / Root 权限与 AI 手机工具）。 */
+    data object SettingsPhoneControl : Screen
+    /** 通知（完成 / 出错 / 确认 / 提问 / 实时活动）。 */
+    data object SettingsNotifications : Screen
     data object SettingsLocalModel : Screen
     data object SettingsSkills : Screen
     data class SettingsSkillEdit(val skillId: Long?) : Screen

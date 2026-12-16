@@ -1,0 +1,247 @@
+package com.muyun.miao.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muyun.miao.MiaoUiState
+import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.ui.GlassCard
+import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.core.ui.ScreenTitle
+
+/**
+ * 后台任务（参考 dsh-Go「后台任务」与运行状态）：
+ * 查看当前生成状态并可停止、查看最近工具调用与子代理记录，以及后台运行/悬浮球快捷开关。
+ */
+@Composable
+fun BackgroundTasksScreen(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    onBack: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val features = state.features
+    val conv = state.currentConversation
+    val lastAi = conv?.messages?.lastOrNull { it.role == "assistant" }
+    val toolMsgs = conv?.messages.orEmpty().filter { it.role == "tool" }.takeLast(6).reversed()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        ScreenTitle(title = "后台任务", subtitle = "执行状态、最近工具调用与后台开关", onBack = onBack)
+        Spacer(Modifier.height(14.dp))
+
+        // 当前任务状态
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (state.streaming) palette.primary else palette.textFaint),
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.streaming) "正在生成回复" else "当前没有运行中的任务",
+                        color = palette.text,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = when {
+                            state.streaming -> "会话「${conv?.title ?: "新对话"}」 · 已生成 ${lastAi?.content?.length ?: 0} 字"
+                            conv?.messages?.isNotEmpty() == true -> "最近回复：${lastAi?.content?.take(40)?.replace("\n", " ") ?: "—"}"
+                            else -> "在 AI 对话发送消息后会在这里显示运行状态"
+                        },
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (state.streaming) {
+                    Spacer(Modifier.width(8.dp))
+                    PillChip(text = "停止生成", selected = false, onClick = { vm.stopGeneration() })
+                }
+            }
+            if (state.promptOptimizing) {
+                Spacer(Modifier.height(8.dp))
+                Text("提示词优化请求进行中…", color = palette.primary, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // 后台开关
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            TaskToggleRow(
+                title = "后台运行",
+                desc = "前台保活服务 + 常驻通知，保持对话与任务在线（需通知权限）",
+                checked = features.backgroundRun,
+                onChange = { on ->
+                    vm.updateFeatures { it.copy(backgroundRun = on) }
+                    vm.notify(if (on) "后台运行已开启" else "后台运行已关闭")
+                },
+            )
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            TaskToggleRow(
+                title = "悬浮球",
+                desc = "显示在其他应用上层；可拖动、点按返回应用（需悬浮窗权限）",
+                checked = features.floatingBall,
+                onChange = { on ->
+                    vm.updateFeatures { it.copy(floatingBall = on) }
+                    vm.notify(if (on) "已请求开启悬浮球（需悬浮窗权限）" else "悬浮球已关闭")
+                },
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // 最近工具调用
+        Text(
+            text = "最近工具调用（${toolMsgs.size}）",
+            color = palette.textSub,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
+        )
+        if (toolMsgs.isEmpty()) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                elevation = 2.dp,
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Text("当前会话还没有工具调用记录。", color = palette.textSub, fontSize = 12.sp)
+            }
+        } else {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                elevation = 3.dp,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                toolMsgs.forEachIndexed { index, m ->
+                    if (index > 0) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                    }
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = toolTitle(m.toolName),
+                                color = if (m.error) palette.danger else palette.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (m.toolDetail.isNotBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = m.toolDetail,
+                                    color = palette.text,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        if (m.toolOutput.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = m.toolOutput.take(120).replace("\n", " "),
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+    }
+}
+
+private fun toolTitle(name: String): String = when (name) {
+    "write_file" -> "写入文件"
+    "read_file" -> "读取文件"
+    "list_files" -> "列出文件"
+    "make_dir" -> "创建目录"
+    "run" -> "运行"
+    "preview" -> "预览"
+    "delete_file" -> "删除文件"
+    "browse" -> "内置浏览器"
+    "subagent" -> "子代理"
+    "phone_list_files" -> "手机文件列表"
+    "phone_read_file" -> "读取手机文件"
+    "phone_open_app" -> "打开应用"
+    "phone_open_url" -> "打开网页"
+    "phone_action" -> "手机操作"
+    "phone_shell" -> "Shell"
+    "phone_status" -> "手机控制状态"
+    else -> "工具"
+}
+
+@Composable
+private fun TaskToggleRow(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(desc, color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+        Spacer(Modifier.width(12.dp))
+        MiaoSwitch(checked = checked, onCheckedChange = onChange)
+    }
+}

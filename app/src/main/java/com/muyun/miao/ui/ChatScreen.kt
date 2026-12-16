@@ -62,6 +62,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -117,7 +118,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.dev.DevFile
+import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.model.ChatMessage
+import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
@@ -127,6 +131,8 @@ import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -160,6 +166,10 @@ fun ChatScreen(
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
     // 交付文件预览（点击工具交付卡片中的文件打开）
     var previewPath by remember { mutableStateOf<String?>(null) }
+    // 引用文件和对话（输入框用 @ 引用）
+    var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
+    var refSheetOpen by remember { mutableStateOf(false) }
+    var refFiles by remember { mutableStateOf<List<DevFile>>(emptyList()) }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -173,6 +183,27 @@ fun ChatScreen(
         state.optimizedPrompt?.let { optimized ->
             input = optimized
             vm.consumeOptimizedPrompt()
+        }
+    }
+
+    LaunchedEffect(refSheetOpen) {
+        if (refSheetOpen) {
+            refFiles = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (root, _) = DevWorkspace.resolveRoot(context)
+                    DevWorkspace.listFiles(root).take(40)
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    /** 输入变化：在输入框键入 @ 时收起 @ 并弹出「引用文件和对话」选择层。 */
+    fun updateInput(next: String) {
+        if (next.length > input.length && next.endsWith("@")) {
+            input = next.dropLast(1)
+            refSheetOpen = true
+        } else {
+            input = next
         }
     }
 
@@ -218,12 +249,32 @@ fun ChatScreen(
     }
 
     fun sendCurrent() {
-        val text = input.trim()
-        if (text.isNotEmpty() && !state.streaming) {
-            input = ""
-            attachments = emptyList()
-            vm.sendMessage(text)
+        val base = input.trim()
+        if (state.streaming) return
+        val refs = references
+        if (base.isEmpty() && refs.isEmpty()) return
+        val finalText = if (refs.isEmpty()) {
+            base
+        } else buildString {
+            if (base.isNotEmpty()) append(base)
+            refs.forEach { ref ->
+                val body = when (ref.kind) {
+                    "file" -> runCatching {
+                        val (root, _) = DevWorkspace.resolveRoot(context)
+                        val file = java.io.File(root, ref.detail)
+                        if (file.exists()) DevWorkspace.readText(file, 2000) else "（文件不存在）"
+                    }.getOrDefault("（读取失败）")
+                    else -> ref.content
+                }
+                if (isNotEmpty()) append("\n\n")
+                append("[引用").append(if (ref.kind == "file") "文件" else "对话").append("：").append(ref.label).append("]\n")
+                append(body.take(2000))
+            }
         }
+        input = ""
+        references = emptyList()
+        attachments = emptyList()
+        vm.sendMessage(finalText)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -252,6 +303,8 @@ fun ChatScreen(
                     MessageBubble(
                         message = message,
                         showReasoning = state.showReasoning,
+                        translateThinking = state.features.thinkingTranslate,
+                        onTranslate = { raw, cb -> vm.translateText(raw, cb) },
                         onOpenFile = { previewPath = it },
                         modifier = Modifier.animateItem(),
                     )
@@ -274,9 +327,12 @@ fun ChatScreen(
             Composer(
                 state = state,
                 input = input,
-                onInputChange = { input = it },
+                onInputChange = { updateInput(it) },
                 attachments = attachments,
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
+                references = references,
+                onRemoveReference = { id -> references = references.filterNot { it.id == id } },
+                onMention = { refSheetOpen = true },
                 onAttach = { attachOpen = true },
                 onOptimize = { vm.optimizePrompt(input) },
                 onSend = { sendCurrent() },
@@ -340,6 +396,61 @@ fun ChatScreen(
                     sendCurrent()
                 },
             )
+        }
+
+        // —— 引用文件和对话底部选择层（输入框 @ 触发） ——
+        if (refSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { refSheetOpen = false },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+            ReferencePickerSheet(
+                files = refFiles,
+                conversations = state.conversations,
+                currentConversationId = state.currentConversationId,
+                onPickFile = { file ->
+                    references = references + ChatReference(
+                        id = System.nanoTime(),
+                        kind = "file",
+                        label = file.name,
+                        detail = file.relPath,
+                        content = "",
+                    )
+                    refSheetOpen = false
+                    vm.notify("已引用文件 ${file.name}")
+                },
+                onPickConversation = { conv ->
+                    val summary = conv.messages.takeLast(6).joinToString("\n") { m ->
+                        val who = when (m.role) {
+                            "user" -> "用户"
+                            "assistant" -> "AI"
+                            else -> "工具"
+                        }
+                        "$who：${m.content.replace("\n", " ").take(300)}"
+                    }.ifBlank { "（该对话还没有消息）" }
+                    references = references + ChatReference(
+                        id = System.nanoTime(),
+                        kind = "conversation",
+                        label = conv.title.ifBlank { "未命名对话" },
+                        detail = "${conv.messages.size} 条消息",
+                        content = summary,
+                    )
+                    refSheetOpen = false
+                    vm.notify("已引用对话「${conv.title.ifBlank { "未命名对话" }}」")
+                },
+                onDismiss = { refSheetOpen = false },
+            )
+            }
         }
 
         // 交付文件预览（HTML 在 WebView 沙盒运行 / 图片 / 文本）
@@ -671,6 +782,228 @@ private fun AttachmentSheetRow(
     }
 }
 
+/** 引用项：文件（Mychangwu 内相对路径）或对话（已拼接摘要内容）。 */
+private data class ChatReference(
+    val id: Long,
+    val kind: String,
+    val label: String,
+    val detail: String,
+    val content: String,
+)
+
+@Composable
+private fun ReferenceChip(ref: ChatReference, onRemove: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.09f))
+            .padding(start = 9.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "@${if (ref.kind == "file") "文件" else "对话"} · ${ref.label}",
+            color = palette.primary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 170.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.84f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "移除引用",
+                tint = palette.primary,
+                modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+/** 「引用文件和对话」选择层：Mychangwu 文件 + 最近对话。 */
+@Composable
+private fun ReferencePickerSheet(
+    files: List<DevFile>,
+    conversations: List<Conversation>,
+    currentConversationId: Long,
+    onPickFile: (DevFile) -> Unit,
+    onPickConversation: (Conversation) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val sortedConvs = remember(conversations, currentConversationId) {
+        conversations.filter { it.messages.isNotEmpty() || it.id != currentConversationId }
+            .sortedByDescending { it.updatedAt }
+            .take(12)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .shadow(
+                elevation = 24.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.24f),
+                spotColor = palette.primary.copy(alpha = 0.18f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.hairline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .padding(horizontal = 18.dp)
+            .padding(top = 10.dp, bottom = 14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 38.dp, height = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.16f)),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("引用文件和对话", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("选中后作为上下文随本条消息一起发送", color = palette.textFaint, fontSize = 11.sp)
+            }
+            Text(
+                text = "关闭",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .pressable(onClick = onDismiss, shape = RoundedCornerShape(10.dp), scaleDown = 0.94f)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 430.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = "文件（Mychangwu 产物）",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+            )
+            if (files.isEmpty()) {
+                Text(
+                    text = "还没有可引用的工作区文件。可以让 AI 在开发沙盒中生成文档、代码或应用。",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            } else {
+                files.forEach { file ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPickFile(file) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DevFileBadge(name = file.name, size = 32)
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = file.name,
+                                color = palette.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = file.relPath,
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "对话",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+            )
+            if (sortedConvs.isEmpty()) {
+                Text(
+                    text = "还没有可引用的历史对话",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            } else {
+                sortedConvs.forEach { conv ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPickConversation(conv) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("话", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = conv.title.ifBlank { "未命名对话" },
+                                color = palette.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${conv.messages.size} 条消息 · ${conv.messages.lastOrNull()?.content?.replace("\n", " ")?.take(30).orEmpty()}",
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun WelcomePane(
     memoryEnabled: Boolean,
@@ -764,6 +1097,8 @@ private fun WelcomePane(
 private fun MessageBubble(
     message: ChatMessage,
     showReasoning: Boolean,
+    translateThinking: Boolean,
+    onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -792,6 +1127,17 @@ private fun MessageBubble(
                 modifier = Modifier.widthIn(max = maxBubbleWidth),
             ) {
                 if (isUser) {
+                    // 引用上下文随消息发送给 AI，气泡内只显示正文 + 引用标签，避免整段引用内容撑爆气泡
+                    val refMarker = message.content.indexOf("\n\n[引用")
+                    val bodyText = if (refMarker >= 0) message.content.substring(0, refMarker).trim() else message.content
+                    val refLabels = if (refMarker >= 0) {
+                        Regex("\\[引用(文件|对话)：([^\\]]+)\\]")
+                            .findAll(message.content.substring(refMarker))
+                            .map { it.groupValues[1] to it.groupValues[2] }
+                            .toList()
+                    } else {
+                        emptyList()
+                    }
                     Box(
                         modifier = Modifier
                             // 带圆角的正方形气泡（四角统一 13dp，更紧凑小巧）
@@ -799,12 +1145,25 @@ private fun MessageBubble(
                             .background(palette.primaryBrush())
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text(
-                            text = message.content,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp,
-                        )
+                        Column {
+                            if (bodyText.isNotEmpty()) {
+                                Text(
+                                    text = bodyText,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                )
+                            }
+                            if (refLabels.isNotEmpty()) {
+                                if (bodyText.isNotEmpty()) Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = refLabels.joinToString("  ") { (kind, label) -> "@$kind · $label" },
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
                     }
                 } else {
                     // dsh-Go 风格：使用技能行 + 思考行在气泡上方，气泡只承载正文
@@ -813,7 +1172,12 @@ private fun MessageBubble(
                         Spacer(Modifier.height(6.dp))
                     }
                     if (showReasoning && message.reasoning.isNotBlank()) {
-                        ReasoningRow(text = message.reasoning, modifier = Modifier.fillMaxWidth())
+                        ReasoningRow(
+                            text = message.reasoning,
+                            translateEnabled = translateThinking,
+                            onTranslate = onTranslate,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         Spacer(Modifier.height(6.dp))
                     }
                     val bubbleShape = RoundedCornerShape(13.dp)
@@ -902,6 +1266,15 @@ private fun DevToolMessage(
         "run" -> "运行"
         "preview" -> "预览"
         "delete_file" -> "删除文件"
+        "browse" -> "内置浏览器"
+        "subagent" -> "子代理"
+        "phone_list_files" -> "手机文件列表"
+        "phone_read_file" -> "读取手机文件"
+        "phone_open_app" -> "打开应用"
+        "phone_open_url" -> "打开网页"
+        "phone_action" -> "手机操作"
+        "phone_shell" -> "Shell"
+        "phone_status" -> "手机控制状态"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -911,6 +1284,14 @@ private fun DevToolMessage(
         "run" -> Icons.Rounded.PlayArrow
         "preview" -> MiaoIcons.Image
         "delete_file" -> Icons.Rounded.Delete
+        "browse" -> MiaoIcons.Layers
+        "subagent" -> MiaoIcons.Spark
+        "phone_list_files", "phone_read_file" -> MiaoIcons.Folder
+        "phone_open_app" -> MiaoIcons.Grid
+        "phone_open_url" -> MiaoIcons.Layers
+        "phone_action" -> Icons.Rounded.Edit
+        "phone_shell" -> Icons.Rounded.PlayArrow
+        "phone_status" -> MiaoIcons.Spark
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -1159,9 +1540,16 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
 
 /** dsh-Go 风格「思考 · 摘要」行：默认收起显示摘要，点击展开完整思考过程。 */
 @Composable
-private fun ReasoningRow(text: String, modifier: Modifier = Modifier) {
+private fun ReasoningRow(
+    text: String,
+    translateEnabled: Boolean = false,
+    onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val palette = MiaoColors.current
     var open by remember { mutableStateOf(false) }
+    var translated by remember(text) { mutableStateOf("") }
+    var translating by remember { mutableStateOf(false) }
     val clean = text.trim()
     val snippet = clean.replace("\n", " ").take(46)
     val shape = RoundedCornerShape(12.dp)
@@ -1218,13 +1606,51 @@ private fun ReasoningRow(text: String, modifier: Modifier = Modifier) {
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Text(
-                text = clean,
-                color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 6.dp, start = 29.dp, end = 2.dp, bottom = 2.dp),
-            )
+            Column(modifier = Modifier.padding(top = 6.dp, start = 29.dp, end = 2.dp, bottom = 2.dp)) {
+                Text(
+                    text = clean,
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+                if (translateEnabled && onTranslate != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = when {
+                            translating -> "翻译中…"
+                            translated.isNotBlank() -> "重新翻译"
+                            else -> "翻译"
+                        },
+                        color = palette.primary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .pressable(
+                                onClick = {
+                                    if (!translating && onTranslate != null) {
+                                        translating = true
+                                        onTranslate(clean) { result ->
+                                            translating = false
+                                            if (result.isNotBlank()) translated = result
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                scaleDown = 0.93f,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                    )
+                    if (translated.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "【译文】$translated",
+                            color = palette.text,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1266,6 +1692,9 @@ private fun Composer(
     input: String,
     attachments: List<PendingAttachment>,
     onRemoveAttachment: (Long) -> Unit,
+    references: List<ChatReference>,
+    onRemoveReference: (Long) -> Unit,
+    onMention: () -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onOptimize: () -> Unit,
@@ -1301,6 +1730,21 @@ private fun Composer(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
                 ),
         ) {
+            // 引用文件和对话（@ 引用）：显示在输入区上方可移除
+            if (references.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    references.forEach { ref ->
+                        ReferenceChip(ref = ref, onRemove = { onRemoveReference(ref.id) })
+                    }
+                }
+            }
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
             if (attachments.isNotEmpty()) {
                 Row(
@@ -1364,6 +1808,7 @@ private fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        ComposerAtButton(onClick = onMention)
                         ComposerRoundButton(
                             icon = MiaoIcons.Bulb,
                             contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
@@ -1387,6 +1832,25 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+/** 输入框 @ 引用按钮：打开「引用文件和对话」选择层（也可直接输入 @ 触发）。 */
+@Composable
+private fun ComposerAtButton(onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "@",
+            color = palette.textSub,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

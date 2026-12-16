@@ -149,6 +149,8 @@ fun SettingsProviderDetailScreen(
             result.onSuccess { list ->
                 testOk = true
                 testResult = "连接成功 · 发现 ${list.size} 个模型"
+                val removed = vm.pruneProviderModels(provider.id, list)
+                if (removed > 0) testResult += " · 已自动移除 $removed 个无效模型"
             }.onFailure { e ->
                 testOk = false
                 testResult = "连接失败：${e.message ?: "未知错误"}"

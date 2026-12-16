@@ -185,7 +185,24 @@ fun SettingsProviderEditScreen(
         scope.launch {
             val result = CloudChatService.fetchModels(cfg)
             fetching = false
-            result.onSuccess { fetched = it }.onFailure { fetchError = it.message ?: "拉取模型失败" }
+            result.onSuccess { list ->
+                fetched = list
+                // 拉取模型后自动移除无效模型（不在最新清单中的已保存模型与模型配置）
+                if (state.features.autoPruneModels) {
+                    val valid = list.toSet()
+                    val removedModels = form.models.filter { it !in valid }
+                    val removedConfigs = form.modelConfigs.filter { it.id !in valid }
+                    if (removedModels.isNotEmpty() || removedConfigs.isNotEmpty()) {
+                        val remain = form.models.filter { it in valid }
+                        form = form.copy(
+                            models = remain,
+                            modelConfigs = form.modelConfigs.filter { it.id in valid },
+                            model = form.model.takeIf { it in valid } ?: remain.firstOrNull().orEmpty(),
+                        )
+                        vm.notify("已自动移除 ${removedModels.size} 个无效模型")
+                    }
+                }
+            }.onFailure { fetchError = it.message ?: "拉取模型失败" }
         }
     }
 

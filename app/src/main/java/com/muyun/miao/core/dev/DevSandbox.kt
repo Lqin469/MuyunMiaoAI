@@ -38,6 +38,15 @@ object DevSandbox {
         "run" to "运行沙盒能力：command 执行 mkdir/ls/cat/echo/pwd 等基础命令，或 path 运行/预览已有 HTML 应用",
         "preview" to "标记一个 HTML/图片文件为可预览产物",
         "delete_file" to "删除沙盒中的文件",
+        "browse" to "内置浏览器：action=open 在应用内浏览器打开网址/搜索；action=read 读取网页正文",
+        "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
+        "phone_list_files" to "列出手机共享存储目录（需所有文件访问权限）",
+        "phone_read_file" to "读取手机共享存储文本文件（需所有文件访问权限）",
+        "phone_open_app" to "按应用名或包名打开手机上的应用",
+        "phone_open_url" to "在内置浏览器中打开网址/搜索",
+        "phone_action" to "手机全局动作：back/home/recents/notifications（需无障碍或 Root）",
+        "phone_shell" to "以 Root/Shizuku（降级 shell）执行手机 Shell 命令",
+        "phone_status" to "查看手机控制权限与能力状态",
     )
 
     /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
@@ -87,6 +96,15 @@ object DevSandbox {
         "run" -> "运行"
         "preview" -> "预览"
         "delete_file" -> "删除文件"
+        "browse" -> "内置浏览器"
+        "subagent" -> "子代理"
+        "phone_list_files" -> "手机文件列表"
+        "phone_read_file" -> "读取手机文件"
+        "phone_open_app" -> "打开应用"
+        "phone_open_url" -> "打开网页"
+        "phone_action" -> "手机操作"
+        "phone_shell" -> "Shell"
+        "phone_status" -> "手机控制状态"
         else -> "工具"
     }
 
@@ -100,6 +118,10 @@ object DevSandbox {
         if (!canonical.path.startsWith(rootPath.trimEnd(File.separatorChar) + File.separator)) return null
         return canonical.takeIf { it.exists() }
     }
+
+    /** 终端用：执行一条沙盒基础命令并返回结果（mkdir/ls/cat/echo/pwd/rm 等）。 */
+    fun runCommand(root: File, command: String): DevToolResult =
+        execute(root, DevCall("run", JSONObject().put("command", command)))
 
     /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内。 */
     fun execute(root: File, call: DevCall): DevToolResult {

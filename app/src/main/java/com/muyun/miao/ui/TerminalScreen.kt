@@ -1,0 +1,239 @@
+package com.muyun.miao.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muyun.miao.MiaoUiState
+import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.dev.DevSandbox
+import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.ui.GlassCard
+import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.core.ui.ScreenTitle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 内置终端（参考 dsh-Go 工作区终端 / Aiqyll 容器命令执行）：
+ * 默认执行内置沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，Mychangwu 工作区）；
+ * 在「手机控制」中启用 Root 时自动切换为 su 执行完整 shell。
+ */
+@Composable
+fun TerminalScreen(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    onBack: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val features = state.features
+    var rootMode by remember { mutableStateOf(false) }
+    var rootChecked by remember { mutableStateOf(false) }
+    var command by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var lines by remember { mutableStateOf(listOf<String>()) }
+    val scroll = rememberScrollState()
+
+    LaunchedEffect(Unit) {
+        val ok = withContext(Dispatchers.IO) { PhoneControl.hasRoot() }
+        rootChecked = true
+        rootMode = (features.phoneMode == "root" || features.phoneMode == "auto") && ok
+        val (root, _) = withContext(Dispatchers.IO) { DevWorkspace.resolveRoot(context) }
+        lines = listOf(
+            "沐云杪AI 内置终端 · ${if (rootMode) "Root shell" else "沙盒基础 shell"}",
+            "工作区：${root.absolutePath}",
+            "输入 help 查看可用命令；沙盒命令：mkdir / ls / cat / echo > 文件 / pwd / rm",
+        )
+    }
+
+    LaunchedEffect(lines.size) {
+        scroll.animateScrollTo(scroll.maxValue)
+    }
+
+    LaunchedEffect(features.phoneMode) {
+        if (rootChecked) {
+            val ok = withContext(Dispatchers.IO) { PhoneControl.hasRoot() }
+            rootMode = (features.phoneMode == "root" || features.phoneMode == "auto") && ok
+        }
+    }
+
+    fun runCommand(raw: String) {
+        val cmd = raw.trim()
+        if (cmd.isEmpty() || running) return
+        command = ""
+        if (cmd == "clear") {
+            lines = emptyList()
+            return
+        }
+        if (cmd == "help") {
+            lines = lines + listOf(
+                "$ $cmd",
+                if (rootMode) "Root 模式：执行完整 sh 命令（ls/cat/mkdir/echo/rm/pwd 等）" else
+                    "沙盒命令：mkdir [-p] 路径 · ls [目录] · cat 文件 · echo 文本 > 文件 · pwd · rm 文件 · clear",
+            )
+            return
+        }
+        lines = lines + "$ $cmd"
+        running = true
+        scope.launch {
+            val output = withContext(Dispatchers.IO) {
+                runCatching {
+                    val useRoot = (features.phoneMode == "root" || (features.phoneMode == "auto" && PhoneControl.hasRoot())) &&
+                        PhoneControl.hasRoot()
+                    if (useRoot) {
+                        val r = PhoneControl.runRootShell(cmd, 20_000L)
+                        if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                    } else {
+                        val (root, _) = DevWorkspace.resolveRoot(context)
+                        val r = DevSandbox.runCommand(root, cmd)
+                        if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                    }
+                }.getOrElse { "执行失败：${it.message ?: "未知错误"}" }
+            }
+            lines = lines + output
+            running = false
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        ScreenTitle(
+            title = "终端",
+            subtitle = if (rootMode) "Root 模式 · su shell" else "沙盒模式 · Mychangwu 工作区",
+            onBack = onBack,
+        )
+        Spacer(Modifier.height(10.dp))
+
+        // 快捷命令
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("help", "pwd", "ls", "ls 应用", "ls 文档", "clear").forEach { label ->
+                PillChip(
+                    text = label,
+                    selected = false,
+                    onClick = { runCommand(label) },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        // 终端输出卡（深色）
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF0E1320))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(20.dp))
+                .verticalScroll(scroll)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            lines.forEach { line ->
+                val isPrompt = line.startsWith("$")
+                val isError = line.startsWith("错误：") || line.startsWith("执行失败")
+                Text(
+                    text = line,
+                    color = when {
+                        isError -> Color(0xFFF87171)
+                        isPrompt -> Color(0xFF7DD3FC)
+                        else -> Color(0xFFD7E2F5)
+                    },
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            if (running) {
+                Text(
+                    text = "… 执行中",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MiaoInput(
+                value = command,
+                onValueChange = { if (it.length <= 500) command = it },
+                modifier = Modifier.weight(1f),
+                placeholder = if (rootMode) "输入 shell 命令，如 ls /sdcard…" else "输入命令，如 ls / cat 应用/xxx.html…",
+                singleLine = true,
+                minHeight = 46.dp,
+                shape = RoundedCornerShape(16.dp),
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontFamily = FontFamily.Monospace,
+                    color = palette.text,
+                ),
+            )
+            Spacer(Modifier.width(8.dp))
+            PillChip(
+                text = if (running) "运行中…" else "运行",
+                selected = true,
+                onClick = { if (!running) runCommand(command) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = when {
+                rootMode -> "Root 已授权：命令以 su 执行，请谨慎操作系统文件。"
+                features.phoneMode == "accessibility" -> "当前为无障碍模式：终端仅执行沙盒基础命令。"
+                else -> "未获取 Root：终端执行 Mychangwu 沙盒基础命令；可在「手机控制」切换 Root/Shizuku 模式。"
+            },
+            color = palette.textFaint,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+    }
+}
+

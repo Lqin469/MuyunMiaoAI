@@ -15,9 +15,15 @@ import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
+import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.SubAgents
+import com.muyun.miao.core.dev.WebBrowser
+import com.muyun.miao.core.device.FeatureServices
+import com.muyun.miao.core.device.MiaoNotificationCenter
+import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
@@ -26,11 +32,14 @@ import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
+import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.SkillItem
+import com.muyun.miao.core.model.SubAgentRun
+import com.muyun.miao.core.model.TavernCard
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.TurnCost
@@ -114,6 +123,14 @@ data class MiaoUiState(
     val promptOptimizing: Boolean = false,
     /** 最近一次优化结果（ChatScreen 消费后写回输入框并清空）。 */
     val optimizedPrompt: String? = null,
+    /** 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行等）。 */
+    val features: FeatureSettings = FeatureSettings(),
+    /** 酒馆角色卡。 */
+    val tavernCards: List<TavernCard> = emptyList(),
+    /** 子代理执行记录（最近 30 条）。 */
+    val subAgentRuns: List<SubAgentRun> = emptyList(),
+    /** AI 通过内置浏览器请求打开的地址（消费后进入浏览器页）。 */
+    val pendingBrowserUrl: String? = null,
     val toast: ToastMsg? = null,
 ) {
     /** 当前会话（未创建时返回 null）。 */
@@ -203,6 +220,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
                 addAll(stored.folders.map { it.id })
                 addAll(stored.usageRecords.map { it.id })
+                addAll(stored.tavernCards.map { it.id })
+                addAll(stored.subAgentRuns.map { it.id })
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
             val base = MiaoUiState(
@@ -238,6 +257,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 localModel = stored.localModel,
                 usageRecords = stored.usageRecords,
                 appUsage = stored.appUsage,
+                features = stored.features,
+                subAgentRuns = stored.subAgentRuns,
+                tavernCards = stored.tavernCards.ifEmpty { defaultTavernCards() },
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -256,6 +278,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (stored.skills.isEmpty()) {
                 store.saveSkills(base.skills)
             }
+            // 首次启动内置酒馆角色卡落盘 + 同步后台/悬浮球服务
+            if (stored.tavernCards.isEmpty()) {
+                store.saveTavernCards(base.tavernCards)
+            }
+            runCatching { FeatureServices.sync(getApplication(), base.features) }
             if (base.config.isConfigured) refreshBalance()
         }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
@@ -674,6 +701,178 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------------- 本地模型参数（原「生成参数」入口） ----------------
+
+    // ---------------- 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行等） ----------------
+
+    /** 更新扩展功能开关并持久化；后台运行/悬浮球会同步启动或停止对应服务。 */
+    fun updateFeatures(transform: (FeatureSettings) -> FeatureSettings) {
+        val next = transform(_ui.value.features)
+        if (next == _ui.value.features) return
+        _ui.update { it.copy(features = next) }
+        viewModelScope.launch { runCatching { store.saveFeatures(next) } }
+        runCatching { FeatureServices.sync(getApplication(), next) }
+    }
+
+    fun hasRootAccess(): Boolean = PhoneControl.hasRoot()
+
+    // ---------------- 酒馆（角色卡） ----------------
+
+    private fun defaultTavernCards(now: Long = System.currentTimeMillis()): List<TavernCard> = listOf(
+        TavernCard(
+            id = nextId(),
+            name = "小杪 · 山间茶馆",
+            persona = "温柔、机敏的茶馆掌柜，说话简洁带一点古风，喜欢用茶与天气打比方；回答问题务实、不卖关子。",
+            greeting = "客官里边请——今日想喝点什么茶？有什么心事，也可以坐下慢慢说。",
+            scenario = "傍晚的山间茶馆，窗外下着细雨，炉上水正沸。",
+            updatedAt = now,
+        ),
+        TavernCard(
+            id = nextId(),
+            name = "冷静管家",
+            persona = "沉稳、礼貌、效率优先的私人管家，称呼用户为「先生/女士」，回答先给结论再列步骤。",
+            greeting = "您好。今日待办已为您整理好，需要我优先处理哪一件？",
+            scenario = "清晨的书房，桌面整洁，日程已展开。",
+            updatedAt = now - 1,
+        ),
+    )
+
+    fun saveTavernCard(card: TavernCard): Long {
+        val clean = card.copy(
+            name = card.name.trim().take(30),
+            persona = card.persona.trim(),
+            greeting = card.greeting.trim(),
+            scenario = card.scenario.trim(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        if (clean.name.isBlank()) {
+            toast("请填写角色名称")
+            return 0L
+        }
+        val st = _ui.value
+        val id = if (clean.id == 0L) nextId() else clean.id
+        val saved = clean.copy(id = id)
+        val list = if (st.tavernCards.any { it.id == id }) {
+            st.tavernCards.map { if (it.id == id) saved else it }
+        } else {
+            listOf(saved) + st.tavernCards
+        }
+        _ui.update { it.copy(tavernCards = list) }
+        viewModelScope.launch { store.saveTavernCards(list) }
+        toast("角色卡已保存")
+        return id
+    }
+
+    fun deleteTavernCard(id: Long) {
+        val list = _ui.value.tavernCards.filterNot { it.id == id }
+        _ui.update { it.copy(tavernCards = list) }
+        viewModelScope.launch { store.saveTavernCards(list) }
+        toast("角色卡已删除")
+    }
+
+    /** 以指定酒馆角色卡开始一段新对话（注入角色开场白与角色设定）。 */
+    fun startTavernChat(cardId: Long): Long {
+        val card = _ui.value.tavernCards.firstOrNull { it.id == cardId } ?: run {
+            toast("角色卡不存在")
+            return 0L
+        }
+        if (_ui.value.streaming) stopGeneration()
+        val now = System.currentTimeMillis()
+        val greetingMsg = if (card.greeting.isNotBlank()) {
+            listOf(ChatMessage(id = nextId(), role = "assistant", content = card.greeting, ts = now))
+        } else {
+            emptyList()
+        }
+        val conv = Conversation(
+            id = nextId(),
+            title = card.name,
+            messages = greetingMsg,
+            updatedAt = now,
+            tavernCardId = card.id,
+        )
+        _ui.update {
+            it.copy(
+                conversations = listOf(conv) + it.conversations,
+                currentConversationId = conv.id,
+                lastTurnCost = null,
+            )
+        }
+        persistConversations()
+        toast("已进入酒馆角色：${card.name}")
+        return conv.id
+    }
+
+    // ---------------- 内置浏览器 / 导出日志 / 自动清理无效模型 ----------------
+
+    fun consumePendingBrowserUrl() {
+        _ui.update { it.copy(pendingBrowserUrl = null) }
+    }
+
+    /** 把当前会话导出为 Markdown 到 Mychangwu/文档/ 下。 */
+    fun exportCurrentConversationLog() {
+        val conv = _ui.value.currentConversation
+        if (conv == null || conv.messages.isEmpty()) {
+            toast("当前没有可导出的对话")
+            return
+        }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (root, _) = DevWorkspace.resolveRoot(app)
+                    val name = "对话日志_${conv.title.take(12).ifBlank { "对话" }.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")}_" +
+                        SimpleDateFormat("MMdd_HHmm", Locale.US).format(Date()) + ".md"
+                    val sb = StringBuilder("# ${conv.title}\n\n")
+                    conv.messages.forEach { m ->
+                        val who = when (m.role) {
+                            "user" -> "用户"
+                            "assistant" -> "AI"
+                            else -> "工具"
+                        }
+                        sb.append("## $who · ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(m.ts))}\n\n")
+                        if (m.reasoning.isNotBlank()) {
+                            sb.append("> 思考：").append(m.reasoning.replace("\n", " ").take(300)).append("\n\n")
+                        }
+                        sb.append(m.content).append("\n\n")
+                    }
+                    val file = DevWorkspace.writeText(root, "文档/$name", sb.toString())
+                    if (file != null) "文档/$name" else ""
+                }.getOrDefault("")
+            }
+            if (saved.isNotBlank()) toast("已导出到 Mychangwu/$saved") else toast("导出对话日志失败")
+        }
+    }
+
+    /** 清空子代理执行记录（存储分析页清理用）。 */
+    fun clearSubAgentRuns() {
+        _ui.update { it.copy(subAgentRuns = emptyList()) }
+        viewModelScope.launch { runCatching { store.saveSubAgentRuns(emptyList()) } }
+        toast("已清空子代理执行记录")
+    }
+
+    /** 拉取模型后自动移除无效模型（不在最新清单里的模型与模型配置），返回移除数量。 */
+    fun pruneProviderModels(providerId: Long, fetched: List<String>): Int {
+        if (!_ui.value.features.autoPruneModels) return 0
+        val valid = fetched.map { it.trim() }.filter { it.isNotBlank() }.toSet()
+        if (valid.isEmpty()) return 0
+        val st = _ui.value
+        var removed = 0
+        val next = st.providers.map { p ->
+            if (p.id != providerId) return@map p
+            val removedModels = p.models.filter { it !in valid }
+            val removedConfigs = p.modelConfigs.filter { it.id !in valid }
+            removed = removedModels.size + removedConfigs.size
+            if (removed == 0) return@map p
+            val models = p.models.filter { it in valid }
+            val configs = p.modelConfigs.filter { it.id in valid }
+            val model = p.model.takeIf { it in models } ?: models.firstOrNull().orEmpty()
+            p.copy(models = models, modelConfigs = configs, model = model, updatedAt = System.currentTimeMillis())
+        }
+        if (removed > 0) {
+            _ui.update { it.copy(providers = next) }
+            viewModelScope.launch { store.saveProviders(next, st.activeProviderId) }
+        }
+        return removed
+    }
 
     private fun persistLocalModel(config: LocalModelConfig) {
         viewModelScope.launch { store.saveLocalModel(config) }
@@ -1354,6 +1553,42 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 翻译一段文本（「思考过程翻译」用）：使用当前云端配置，结果通过回调切回主线程。 */
+    fun translateText(raw: String, onResult: (String) -> Unit) {
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        val st = _ui.value
+        val cfg = st.config
+        if (st.engineMode != EngineMode.CLOUD || !cfg.isConfigured) {
+            toast("请先配置云端 AI，再使用翻译")
+            onResult("")
+            return
+        }
+        viewModelScope.launch {
+            val system = "你是一名翻译助手。请把用户给出的文本用简体中文准确、自然地翻译；若原文已是中文则改写得更通顺易懂。保留专业术语与结构，只输出译文正文，不要解释。"
+            val sb = StringBuilder()
+            var failure: String? = null
+            try {
+                CloudChatService.stream(cfg, system, listOf(ChatTurn("user", text.take(4000)))).collect { chunk ->
+                    when (chunk) {
+                        is ChatChunk.Delta -> sb.append(chunk.text)
+                        is ChatChunk.Failure -> failure = chunk.message
+                        else -> Unit
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e.message ?: "未知错误"
+            }
+            val out = sb.toString().trim()
+            if (out.isNotBlank()) onResult(out) else {
+                toast("翻译失败：${failure ?: "未返回内容"}")
+                onResult("")
+            }
+        }
+    }
+
     /** 输入框已消费优化结果，清理一次性字段。 */
     fun consumeOptimizedPrompt() {
         _ui.update { it.copy(optimizedPrompt = null) }
@@ -1584,6 +1819,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val state = _ui.value
         val sb = StringBuilder()
         sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达简洁清晰，需要时分点说明。")
+        // 酒馆模式：当前会话绑定了角色卡时注入角色扮演设定
+        val tavernCard = state.currentConversation?.tavernCardId?.takeIf { it != 0L }
+            ?.let { id -> state.tavernCards.firstOrNull { it.id == id } }
+        if (tavernCard != null) {
+            sb.append("\n\n【酒馆角色扮演】现在你在酒馆模式中扮演「").append(tavernCard.name).append("」。请始终以该角色的身份、语气与设定回复，不要跳出角色，也不要提及自己是 AI 模型。")
+            if (tavernCard.scenario.isNotBlank()) sb.append("\n场景：").append(tavernCard.scenario.trim())
+            if (tavernCard.persona.isNotBlank()) sb.append("\n角色设定：").append(tavernCard.persona.trim())
+        }
         if (state.config.customPrompt.isNotBlank()) {
             sb.append("\n\n用户自定义指令：").append(state.config.customPrompt.trim())
         }
@@ -1655,6 +1898,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- delete_file：删除文件，参数 path。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复只输出一个调用块；拿到工具结果后再继续下一步；最多连续调用 8 次。")
+        // 内置浏览器 / 子代理
+        sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
+        sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
+        sb.append("\n- phone_open_url：在内置浏览器打开网址或搜索词，参数 url 或 query。")
+        sb.append("\n- subagent：调用子代理独立完成子任务，参数 role（researcher 调研员 / coder 编码员 / reviewer 校对员 / writer 写作员）、task（任务描述）。适合把调研、代码审查、长文写作等子任务交给子代理后再汇总回答。")
+        // 手机控制（AI 直接读取手机文件与操作手机）
+        if (state.features.phoneControlEnabled) {
+            sb.append("\n\n## 手机控制（直接读取手机文件与操作手机）")
+            sb.append("\n用户已允许你使用手机控制工具；所有路径限制在 /storage/emulated/0 内，实际可用性取决于用户已授予的权限（工具会返回明确的授权提示）：")
+            sb.append("\n- phone_list_files：列出手机目录，参数 path（默认 /storage/emulated/0）。")
+            sb.append("\n- phone_read_file：读取手机文本文件，参数 path。")
+            sb.append("\n- phone_open_app：按应用名称或包名打开手机上的应用，参数 query。")
+            sb.append("\n- phone_action：执行手机全局动作，参数 action（back / home / recents / notifications），需无障碍或 Root。")
+            sb.append("\n- phone_shell：以 Root 或 Shizuku 降级 shell 执行命令，参数 command（仅系统级操作用）。")
+            sb.append("\n- phone_status：查看手机控制权限与当前可用能力。")
+            sb.append("\n当用户说「打开手机里的某文件/某个应用」或要求读取共享存储资料时，直接调用上述工具，不要声称无法访问手机；无权限时如实转告工具返回的授权引导。")
+        }
         return sb.toString()
     }
 
@@ -1782,25 +2042,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (devCall != null) {
                             val stripped = DevSandbox.stripCall(cur?.content.orEmpty()).trim()
                             updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
-                            val result: DevToolResult = try {
-                                withContext(Dispatchers.IO) {
-                                    val root = DevWorkspace.resolveRoot(getApplication()).first
-                                    DevSandbox.execute(root, devCall)
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                DevToolResult(
-                                    ok = false,
-                                    tool = devCall.tool,
-                                    title = devCall.tool,
-                                    detail = devCall.args.optString("path").ifBlank { devCall.args.optString("command") },
-                                    output = "执行失败：${e.message ?: "未知错误"}",
-                                )
-                            }
+                            val result: DevToolResult = executeDevCall(cfg, devCall, convId)
                             val toolMsgId = nextId()
+                            val prefix = when {
+                                devCall.tool.startsWith("phone_") -> "手机控制 · "
+                                devCall.tool == "browse" -> "内置浏览器 · "
+                                devCall.tool == "subagent" -> "子代理 · "
+                                else -> "内置沙盒 · "
+                            }
                             val content = buildString {
-                                append("内置沙盒 · ").append(result.title)
+                                append(prefix).append(result.title)
                                 if (result.detail.isNotBlank()) append("：").append(result.detail)
                                 append("\n").append(result.output)
                             }.take(6000)
@@ -1962,6 +2213,131 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveUsageRecords(list) }
     }
 
+    /**
+     * 执行一次 <<<DEV_CALL>>> 工具调用：
+     * - browse / phone_open_url：内置浏览器打开或读取网页正文；
+     * - subagent：子代理独立调用云端模型完成任务并记录；
+     * - phone_*：手机控制（文件、应用、全局动作、Shell 等）；
+     * - 其余：内置开发沙盒 Mychangwu。
+     */
+    private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
+        val args = devCall.args
+        return try {
+            when {
+                devCall.tool == "browse" -> {
+                    val action = args.optString("action").ifBlank { "read" }.trim().lowercase()
+                    val target = args.optString("url").ifBlank { args.optString("query") }.trim()
+                    if (target.isBlank()) {
+                        DevToolResult(false, "browse", "内置浏览器", action, "browse 需要 url 或 query 参数")
+                    } else if (action == "open" || action == "navigate" || action == "search") {
+                        val url = WebBrowser.normalizeUrl(target)
+                        _ui.update { it.copy(pendingBrowserUrl = url) }
+                        DevToolResult(
+                            ok = true, tool = "browse", title = "内置浏览器", detail = url,
+                            output = "已在内置浏览器打开：$url\n（用户可在浏览器页查看、前进后退与刷新；需要网页正文时请调用 action=read）",
+                        )
+                    } else {
+                        val url = WebBrowser.normalizeUrl(target)
+                        val fetched = WebBrowser.fetchText(url, 6000)
+                        fetched.fold(
+                            onSuccess = { text ->
+                                DevToolResult(true, "browse", "内置浏览器", url, text)
+                            },
+                            onFailure = { e ->
+                                DevToolResult(false, "browse", "内置浏览器", url, "读取网页失败：${e.message ?: "未知错误"}")
+                            },
+                        )
+                    }
+                }
+                devCall.tool == "phone_open_url" -> {
+                    val target = args.optString("url").ifBlank { args.optString("query") }.ifBlank { args.optString("text") }.trim()
+                    if (target.isBlank()) {
+                        DevToolResult(false, "phone_open_url", "打开网页", "（缺少 url）", "phone_open_url 需要 url 或 query 参数")
+                    } else {
+                        val url = WebBrowser.normalizeUrl(target)
+                        _ui.update { it.copy(pendingBrowserUrl = url) }
+                        DevToolResult(true, "phone_open_url", "打开网页", url, "已在内置浏览器打开：$url")
+                    }
+                }
+                devCall.tool == "subagent" -> runSubAgentTask(cfg, args, convId)
+                devCall.tool.startsWith("phone_") -> withContext(Dispatchers.IO) {
+                    PhoneControl.execute(getApplication(), _ui.value.features, devCall.tool, args)
+                }
+                else -> withContext(Dispatchers.IO) {
+                    val root = DevWorkspace.resolveRoot(getApplication()).first
+                    DevSandbox.execute(root, devCall)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DevToolResult(
+                ok = false,
+                tool = devCall.tool,
+                title = if (devCall.tool.startsWith("phone_")) "手机控制" else "工具",
+                detail = args.optString("path").ifBlank { args.optString("url") }.ifBlank { args.optString("command") },
+                output = "执行失败：${e.message ?: "未知错误"}",
+            )
+        }
+    }
+
+    /** 子代理：使用独立系统提示与当前云端配置完成子任务，并把结果记录到子代理列表。 */
+    private suspend fun runSubAgentTask(cfg: AiConfig, args: JSONObject, convId: Long): DevToolResult {
+        val role = SubAgents.find(args.optString("role").ifBlank { args.optString("agent") }.ifBlank { args.optString("name") })
+        val task = args.optString("task").ifBlank { args.optString("prompt") }.trim()
+        if (task.isBlank()) {
+            return DevToolResult(false, "subagent", "子代理", role.name, "subagent 需要 task 任务描述")
+        }
+        if (!cfg.isConfigured || _ui.value.engineMode != EngineMode.CLOUD) {
+            return DevToolResult(false, "subagent", "子代理", "${role.name} · ${task.take(30)}", "云端 AI 未配置或当前为本地引擎，无法运行子代理")
+        }
+        // 取当前会话最近几条消息作为上下文摘要（最多 1200 字）
+        val context = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+            .filter { it.role == "user" || it.role == "assistant" }
+            .takeLast(4)
+            .joinToString("\n") { m ->
+                val who = if (m.role == "user") "用户" else "助手"
+                "$who：${m.content.replace("\n", " ").take(240)}"
+            }
+        val system = role.system + if (context.isNotBlank()) "\n\n主对话上下文（仅供参考）：\n$context" else ""
+        val sb = StringBuilder()
+        var failure: String? = null
+        try {
+            CloudChatService.stream(cfg, system, listOf(ChatTurn("user", task))).collect { chunk ->
+                when (chunk) {
+                    is ChatChunk.Delta -> sb.append(chunk.text)
+                    is ChatChunk.Failure -> failure = chunk.message
+                    else -> Unit
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e.message ?: "未知错误"
+        }
+        val output = sb.toString().trim()
+        val ok = output.isNotBlank()
+        val run = SubAgentRun(
+            id = nextId(),
+            role = role.id,
+            roleName = role.name,
+            task = task,
+            result = (if (ok) output else "子代理失败：${failure ?: "未返回内容"}").take(4000),
+            ok = ok,
+            ts = System.currentTimeMillis(),
+        )
+        val runs = (_ui.value.subAgentRuns + run).takeLast(30)
+        _ui.update { it.copy(subAgentRuns = runs) }
+        runCatching { store.saveSubAgentRuns(runs) }
+        return DevToolResult(
+            ok = ok,
+            tool = "subagent",
+            title = "子代理",
+            detail = "${role.name} · ${task.replace("\n", " ").take(40)}",
+            output = if (ok) output else "子代理执行失败：${failure ?: "未返回内容"}",
+        )
+    }
+
     /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */
     private fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> =
         messages.mapNotNull { m ->
@@ -2047,11 +2423,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _ui.update { it.copy(conversations = updated, streaming = false) }
         if (found) store.saveConversations(updated, _ui.value.currentConversationId)
+        maybeNotifyTask(aiId)
+    }
+
+    /** 后台时按通知开关发送完成 / 出错 / 提问 / 等你确认通知（参考设置「通知」页选项）。 */
+    private fun maybeNotifyTask(aiId: Long, stopped: Boolean = false) {
+        val features = _ui.value.features
+        if (!features.notifyEnabled || MiaoApp.isForeground) return
+        val msg = _ui.value.conversations.asSequence()
+            .flatMap { it.messages.asSequence() }
+            .firstOrNull { it.id == aiId }
+        val content = msg?.content.orEmpty().trim()
+        val app = getApplication<Application>()
+        when {
+            stopped && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "已停止生成 · 沐云杪AI", content.take(120).ifBlank { "生成已停止" }, error = true)
+            msg?.error == true && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "生成出错 · 沐云杪AI", content.take(120), error = true)
+            features.notifyAsk && (content.endsWith("?") || content.endsWith("？")) ->
+                MiaoNotificationCenter.notifyTask(app, "AI 向你提问 · 沐云杪AI", content.take(140))
+            features.notifyConfirm && (content.contains("请确认") || content.contains("是否继续") || content.contains("需要批准") || content.contains("是否执行")) ->
+                MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
+            features.notifyComplete -> MiaoNotificationCenter.notifyTask(app, "回复完成 · 沐云杪AI", content.take(140).ifBlank { "AI 已完成本轮回复" })
+        }
     }
 
     fun stopGeneration() {
         chatJob?.cancel()
         chatJob = null
+        val stoppedId = _ui.value.conversations.asSequence()
+            .flatMap { it.messages.asSequence() }
+            .firstOrNull { it.pending }?.id
         val now = System.currentTimeMillis()
         val updated = _ui.value.conversations.map { c ->
             if (c.messages.any { it.pending }) {
@@ -2068,6 +2468,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _ui.update { it.copy(conversations = updated, streaming = false) }
         persistConversations()
+        stoppedId?.let { maybeNotifyTask(it, stopped = true) }
     }
 
     /** 提示类 Toast 供界面直接调用。 */

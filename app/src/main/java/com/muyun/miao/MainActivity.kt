@@ -19,6 +19,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,6 +36,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -117,6 +124,8 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.device.FeatureServices
+import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.ToastMsg
@@ -133,10 +142,16 @@ import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.pressableLong
 import com.muyun.miao.core.ui.primaryBrush
+import com.muyun.miao.ui.AllFeaturesScreen
+import com.muyun.miao.ui.BackgroundTasksScreen
+import com.muyun.miao.ui.BrowserScreen
 import com.muyun.miao.ui.ChatScreen
 import com.muyun.miao.ui.ConversationModelSheet
 import com.muyun.miao.ui.EditorScreen
 import com.muyun.miao.ui.HomeScreen
+import com.muyun.miao.ui.SubAgentScreen
+import com.muyun.miao.ui.TavernScreen
+import com.muyun.miao.ui.TerminalScreen
 import com.muyun.miao.ui.MemoryScreen
 import com.muyun.miao.ui.NotesScreen
 import com.muyun.miao.ui.Screen
@@ -154,6 +169,8 @@ import com.muyun.miao.ui.settings.SettingsMcpScreen
 import com.muyun.miao.ui.settings.SettingsModelEditScreen
 import com.muyun.miao.ui.settings.SettingsSkillEditScreen
 import com.muyun.miao.ui.settings.SettingsSkillsScreen
+import com.muyun.miao.ui.settings.SettingsNotificationsScreen
+import com.muyun.miao.ui.settings.SettingsPhoneControlScreen
 import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
@@ -167,9 +184,17 @@ import kotlinx.coroutines.launch
 class MiaoApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // 通知渠道（完成 / 错误 / 实时活动 / 后台服务）
+        runCatching { MiaoNotificationCenter.ensureChannels(this) }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         val app = this
         Thread { runCatching { DevWorkspace.ensureRoot(app) } }.start()
+    }
+
+    companion object {
+        /** App 是否在前台（通知只在后台时发送，前台由灵动岛/应用内展示）。 */
+        @Volatile
+        var isForeground: Boolean = false
     }
 }
 
@@ -180,11 +205,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        MiaoApp.isForeground = true
         appResumeAt = System.currentTimeMillis()
+        // 回到应用时同步后台运行 / 悬浮球服务（授权后自动生效）
+        runCatching {
+            appVm?.let { vm -> FeatureServices.sync(this, vm.ui.value.features) }
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        MiaoApp.isForeground = false
         flushAppUsage()
     }
 
@@ -266,8 +297,11 @@ private fun Screen.isTop(): Boolean = this is Screen.Home || this is Screen.Chat
 
 private fun Screen.depth(): Int = when (this) {
     Screen.Home, Screen.Chat -> 0
-    Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings, Screen.Workspace -> 1
+    Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings, Screen.Workspace,
+    Screen.AllFeatures, Screen.Terminal, Screen.Tavern, Screen.SubAgent, Screen.BackgroundTasks -> 1
+    is Screen.Browser -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+    Screen.SettingsPhoneControl, Screen.SettingsNotifications,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
@@ -286,6 +320,14 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.Settings -> "settings"
     Screen.Memory -> "memory"
     Screen.Workspace -> "workspace"
+    Screen.AllFeatures -> "all_features"
+    Screen.Terminal -> "terminal"
+    Screen.Tavern -> "tavern"
+    Screen.SubAgent -> "subagent"
+    Screen.BackgroundTasks -> "background_tasks"
+    is Screen.Browser -> "browser"
+    Screen.SettingsPhoneControl -> "settings_phone_control"
+    Screen.SettingsNotifications -> "settings_notifications"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
@@ -308,6 +350,8 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_appearance" -> Screen.SettingsAppearance
     "settings_conversation" -> Screen.SettingsConversation
     "settings_ai" -> Screen.SettingsAi
+    "settings_phone_control" -> Screen.SettingsPhoneControl
+    "settings_notifications" -> Screen.SettingsNotifications
     "settings_generation", "settings_local_model" -> Screen.SettingsLocalModel
     "settings_skills" -> Screen.SettingsSkills
     "settings_mcp" -> Screen.SettingsMcp
@@ -333,6 +377,14 @@ private fun buildInitialStack(state: MiaoUiState): List<Screen> {
         "settings" -> listOf(top, Screen.Settings)
         "memory" -> listOf(top, Screen.Memory)
         "workspace" -> listOf(top, Screen.Workspace)
+        "all_features" -> listOf(top, Screen.AllFeatures)
+        "terminal" -> listOf(top, Screen.Terminal)
+        "tavern" -> listOf(top, Screen.Tavern)
+        "subagent" -> listOf(top, Screen.SubAgent)
+        "background_tasks" -> listOf(top, Screen.BackgroundTasks)
+        "browser" -> listOf(top, Screen.Browser(""))
+        "settings_phone_control" -> listOf(top, Screen.Settings, Screen.SettingsPhoneControl)
+        "settings_notifications" -> listOf(top, Screen.Settings, Screen.SettingsNotifications)
         else -> listOf(Screen.Chat)
     }
 }
@@ -395,6 +447,15 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         when (target) {
             Screen.Home, Screen.Chat -> selectTop(target)
             else -> push(target)
+        }
+    }
+
+    // AI 通过 browse / phone_open_url 请求打开网页：消费 pendingBrowserUrl 并跳转内置浏览器
+    LaunchedEffect(state.pendingBrowserUrl) {
+        val url = state.pendingBrowserUrl
+        if (url != null) {
+            if (stack.last() != Screen.Browser(url)) push(Screen.Browser(url))
+            vm.consumePendingBrowserUrl()
         }
     }
 
@@ -502,6 +563,28 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.Todos -> TodosScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Memory -> MemoryScreen(state = state, vm = vm, onBack = { back() })
                         Screen.Workspace -> WorkspaceScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.AllFeatures -> AllFeaturesScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onOpen = { push(it) },
+                            onOpenChat = { selectTop(Screen.Chat) },
+                        )
+                        Screen.Terminal -> TerminalScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.Tavern -> TavernScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onOpenChat = { selectTop(Screen.Chat) },
+                        )
+                        Screen.SubAgent -> SubAgentScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.BackgroundTasks -> BackgroundTasksScreen(state = state, vm = vm, onBack = { back() })
+                        is Screen.Browser -> BrowserScreen(
+                            state = state,
+                            vm = vm,
+                            initialUrl = screen.url,
+                            onBack = { back() },
+                        )
                         Screen.Settings -> SettingsScreen(
                             state = state,
                             vm = vm,
@@ -569,6 +652,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onBack = { back() },
                         )
                         Screen.SettingsUsage -> SettingsUsageScreen(state, vm, onBack = { back() })
+                        Screen.SettingsPhoneControl -> SettingsPhoneControlScreen(state, vm, onBack = { back() })
+                        Screen.SettingsNotifications -> SettingsNotificationsScreen(state, vm, onBack = { back() })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
                         is Screen.Editor -> EditorScreen(
@@ -608,6 +693,20 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         },
                     )
                 }
+            }
+
+            // —— 执行时灵动岛：AI 生成 / 优化提示词时在顶部胶囊显示实时进度 ——
+            // 顶栏页面（首页/对话）显示在顶栏下方，其余页面贴近顶部，避免遮挡顶栏按钮
+            DynamicIsland(
+                state = state,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (current.isTop()) 62.dp else 6.dp),
+            )
+
+            // —— 防烧屏：极轻压暗 + 缓慢移动的像素点，保护 AMOLED 屏幕 ——
+            if (state.features.burnInProtection) {
+                BurnInProtectionOverlay(modifier = Modifier.fillMaxSize())
             }
         }
 
@@ -928,6 +1027,95 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 // ============================================================
 // 顶部导航：菜单 + [常规 | AI] 分段 + 右侧 AI 配置/模型/余额
 // ============================================================
+
+/** 执行时灵动岛：顶部深色胶囊 + 呼吸圆点 + 实时进度（字数 / 计时 / 提示词优化），参考 dynamic island 实时活动。 */
+@Composable
+private fun DynamicIsland(
+    state: MiaoUiState,
+    modifier: Modifier = Modifier,
+) {
+    val active = state.features.liveActivity && (state.streaming || state.promptOptimizing)
+    val current = state.currentConversation
+    val chars = current?.messages?.lastOrNull { it.role == "assistant" }?.content?.length ?: 0
+    var seconds by remember { mutableStateOf(0) }
+    LaunchedEffect(active) {
+        seconds = 0
+        if (active) {
+            while (isActive) {
+                delay(1000L)
+                seconds++
+            }
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "islandPulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "islandDot",
+    )
+    AnimatedVisibility(
+        visible = active,
+        modifier = modifier.padding(top = 4.dp),
+        enter = slideInVertically(tween(280, easing = MiaoMotion.Emphasized)) { -it } + fadeIn(tween(180)),
+        exit = slideOutVertically(tween(220, easing = MiaoMotion.Standard)) { -it } + fadeOut(tween(160)),
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xF20E1320))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF7AA2FF).copy(alpha = pulse)),
+            )
+            Text(
+                text = if (state.promptOptimizing) {
+                    "优化提示词中…"
+                } else {
+                    "AI 执行中 · 已生成 $chars 字 · ${seconds}s"
+                },
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 防烧屏：屏幕极轻压暗 + 两个缓慢移动的小像素点（AMOLED 防残影），不拦截触摸。 */
+@Composable
+private fun BurnInProtectionOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "burnIn")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(32_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "burnInProgress",
+    )
+    Canvas(modifier = modifier) {
+        drawRect(color = Color.Black.copy(alpha = 0.03f))
+        val r = 5.dp.toPx()
+        val x1 = size.width * (0.06f + 0.88f * progress)
+        val y1 = size.height * (0.16f + 0.10f * kotlin.math.sin(progress * Math.PI * 2).toFloat())
+        val x2 = size.width * (0.94f - 0.88f * progress)
+        val y2 = size.height * (0.86f + 0.08f * kotlin.math.cos(progress * Math.PI * 2).toFloat())
+        drawCircle(color = Color.Black.copy(alpha = 0.16f), radius = r, center = Offset(x1, y1))
+        drawCircle(color = Color.Black.copy(alpha = 0.16f), radius = r, center = Offset(x2, y2))
+    }
+}
 
 /**
  * 顶部透明容器背景：优先用 GraphicsLayer + BlurEffect 实时模糊顶部栏背后的页面内容（API 31+），
@@ -1393,6 +1581,10 @@ private fun DrawerPanel(
                         moreOpen = false
                         onNavigate(Screen.Workspace)
                     }
+                    MenuRow(icon = MiaoIcons.Layers, title = "全部功能，终端 / 浏览器 / 酒馆 / 子代理") {
+                        moreOpen = false
+                        onNavigate(Screen.AllFeatures)
+                    }
                     MenuDivider()
                     MenuRow(
                         icon = Icons.Rounded.Delete,
@@ -1480,6 +1672,13 @@ private fun DrawerPanel(
                     bg = palette.accent.copy(alpha = 0.14f),
                     fg = palette.primaryDeep,
                     onClick = { onNavigate(Screen.Workspace) },
+                )
+                SoftChip(
+                    text = "全部功能",
+                    icon = MiaoIcons.Layers,
+                    bg = palette.primary.copy(alpha = 0.11f),
+                    fg = palette.primary,
+                    onClick = { onNavigate(Screen.AllFeatures) },
                 )
             }
             if (state.folders.isNotEmpty()) {

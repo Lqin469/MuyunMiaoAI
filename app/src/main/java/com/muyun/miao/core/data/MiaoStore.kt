@@ -14,12 +14,15 @@ import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
+import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.SkillItem
+import com.muyun.miao.core.model.SubAgentRun
+import com.muyun.miao.core.model.TavernCard
 import com.muyun.miao.core.model.UsageRecord
 import com.muyun.miao.core.model.UserMemory
 import com.muyun.miao.core.model.WallpaperConfig
@@ -61,6 +64,9 @@ data class StoredState(
     val usageRecords: List<UsageRecord> = emptyList(),
     /** 每日应用使用时长（key = yyyy-MM-dd，value = 毫秒）。 */
     val appUsage: Map<String, Long> = emptyMap(),
+    val features: FeatureSettings = FeatureSettings(),
+    val tavernCards: List<TavernCard> = emptyList(),
+    val subAgentRuns: List<SubAgentRun> = emptyList(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -104,6 +110,9 @@ class MiaoStore(private val context: Context) {
         val LOCAL_MODEL = stringPreferencesKey("local_model_json")
         val USAGE_RECORDS = stringPreferencesKey("usage_records_json")
         val APP_USAGE = stringPreferencesKey("app_usage_json")
+        val FEATURES = stringPreferencesKey("features_json")
+        val TAVERN_CARDS = stringPreferencesKey("tavern_cards_json")
+        val SUBAGENT_RUNS = stringPreferencesKey("subagent_runs_json")
     }
 
     suspend fun load(): StoredState {
@@ -206,6 +215,9 @@ class MiaoStore(private val context: Context) {
             localModel = runCatching { decodeLocalModel(prefs[Keys.LOCAL_MODEL].orEmpty()) }.getOrDefault(LocalModelConfig()),
             usageRecords = runCatching { decodeUsageRecords(prefs[Keys.USAGE_RECORDS].orEmpty()) }.getOrDefault(emptyList()),
             appUsage = runCatching { decodeAppUsage(prefs[Keys.APP_USAGE].orEmpty()) }.getOrDefault(emptyMap()),
+            features = runCatching { decodeFeatures(prefs[Keys.FEATURES].orEmpty()) }.getOrDefault(FeatureSettings()),
+            tavernCards = runCatching { decodeTavernCards(prefs[Keys.TAVERN_CARDS].orEmpty()) }.getOrDefault(emptyList()),
+            subAgentRuns = runCatching { decodeSubAgentRuns(prefs[Keys.SUBAGENT_RUNS].orEmpty()) }.getOrDefault(emptyList()),
         )
     }
 
@@ -269,6 +281,7 @@ class MiaoStore(private val context: Context) {
                 .put("providerId", c.providerId)
                 .put("model", c.model)
                 .put("reasoningEffort", c.reasoningEffort)
+                .put("tavernCardId", c.tavernCardId)
                 .put("messages", encodeMessages(c.messages))
             arr.put(obj)
         }
@@ -454,6 +467,58 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.APP_USAGE] = obj.toString() }
     }
 
+    /** 保存扩展功能开关。 */
+    suspend fun saveFeatures(features: FeatureSettings) {
+        val obj = JSONObject()
+            .put("notifyEnabled", features.notifyEnabled)
+            .put("notifyComplete", features.notifyComplete)
+            .put("notifyError", features.notifyError)
+            .put("notifyConfirm", features.notifyConfirm)
+            .put("notifyAsk", features.notifyAsk)
+            .put("liveActivity", features.liveActivity)
+            .put("phoneControlEnabled", features.phoneControlEnabled)
+            .put("phoneMode", features.phoneMode)
+            .put("burnInProtection", features.burnInProtection)
+            .put("floatingBall", features.floatingBall)
+            .put("backgroundRun", features.backgroundRun)
+            .put("autoPruneModels", features.autoPruneModels)
+            .put("thinkingTranslate", features.thinkingTranslate)
+        context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
+    }
+
+    suspend fun saveTavernCards(cards: List<TavernCard>) {
+        val arr = JSONArray()
+        cards.forEach { c ->
+            arr.put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("name", c.name)
+                    .put("persona", c.persona)
+                    .put("greeting", c.greeting)
+                    .put("scenario", c.scenario)
+                    .put("updatedAt", c.updatedAt),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.TAVERN_CARDS] = arr.toString() }
+    }
+
+    suspend fun saveSubAgentRuns(runs: List<SubAgentRun>) {
+        val arr = JSONArray()
+        runs.forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("role", r.role)
+                    .put("roleName", r.roleName)
+                    .put("task", r.task)
+                    .put("result", r.result)
+                    .put("ok", r.ok)
+                    .put("ts", r.ts),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.SUBAGENT_RUNS] = arr.toString() }
+    }
+
     suspend fun saveMcpServers(servers: List<McpServer>) {
         val arr = JSONArray()
         servers.forEach { s ->
@@ -565,6 +630,7 @@ class MiaoStore(private val context: Context) {
                 providerId = o.optLong("providerId", 0L),
                 model = o.optString("model"),
                 reasoningEffort = o.optString("reasoningEffort"),
+                tavernCardId = o.optLong("tavernCardId", 0L),
             )
         }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
     }
@@ -725,6 +791,61 @@ class MiaoStore(private val context: Context) {
                 },
             )
         }
+    }
+
+    private fun decodeFeatures(json: String): FeatureSettings {
+        if (json.isBlank()) return FeatureSettings()
+        val o = JSONObject(json)
+        return FeatureSettings(
+            notifyEnabled = o.optBoolean("notifyEnabled", true),
+            notifyComplete = o.optBoolean("notifyComplete", true),
+            notifyError = o.optBoolean("notifyError", true),
+            notifyConfirm = o.optBoolean("notifyConfirm", true),
+            notifyAsk = o.optBoolean("notifyAsk", true),
+            liveActivity = o.optBoolean("liveActivity", true),
+            phoneControlEnabled = o.optBoolean("phoneControlEnabled", true),
+            phoneMode = o.optString("phoneMode", "auto").ifBlank { "auto" },
+            burnInProtection = o.optBoolean("burnInProtection", false),
+            floatingBall = o.optBoolean("floatingBall", false),
+            backgroundRun = o.optBoolean("backgroundRun", false),
+            autoPruneModels = o.optBoolean("autoPruneModels", true),
+            thinkingTranslate = o.optBoolean("thinkingTranslate", false),
+        )
+    }
+
+    private fun decodeTavernCards(json: String): List<TavernCard> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("name").trim()
+            if (name.isBlank()) return@mapNotNull null
+            TavernCard(
+                id = o.optLong("id"),
+                name = name,
+                persona = o.optString("persona"),
+                greeting = o.optString("greeting"),
+                scenario = o.optString("scenario"),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            )
+        }.sortedByDescending { it.updatedAt }
+    }
+
+    private fun decodeSubAgentRuns(json: String): List<SubAgentRun> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            SubAgentRun(
+                id = o.optLong("id"),
+                role = o.optString("role", "researcher"),
+                roleName = o.optString("roleName"),
+                task = o.optString("task"),
+                result = o.optString("result"),
+                ok = o.optBoolean("ok", true),
+                ts = o.optLong("ts", System.currentTimeMillis()),
+            )
+        }.sortedByDescending { it.ts }
     }
 
     private fun decodeAppUsage(json: String): Map<String, Long> {

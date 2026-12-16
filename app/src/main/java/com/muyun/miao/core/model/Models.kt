@@ -61,6 +61,8 @@ data class Conversation(
     val model: String = "",
     /** 思考强度（空 = 默认；none/minimal/low/medium/high/xhigh/max）。 */
     val reasoningEffort: String = "",
+    /** 酒馆角色卡 id（0 = 普通对话；非 0 时系统提示注入角色扮演设定）。 */
+    val tavernCardId: Long = 0L,
 )
 
 /** 会话文件夹（侧边栏「移动文件夹」目标）。 */
@@ -320,6 +322,57 @@ data class LocalModelConfig(
 ) {
     val isConfigured: Boolean get() = path.isNotBlank()
 }
+
+/** 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行 / 自动清理无效模型等），整体持久化。 */
+data class FeatureSettings(
+    /** 允许系统通知与顶部横幅。 */
+    val notifyEnabled: Boolean = true,
+    /** 一轮完成提醒。 */
+    val notifyComplete: Boolean = true,
+    /** 出错或被停下提醒。 */
+    val notifyError: Boolean = true,
+    /** 等你确认（工具调用/需要批准）提醒。 */
+    val notifyConfirm: Boolean = true,
+    /** 向你提问（AI 需要你回答）提醒。 */
+    val notifyAsk: Boolean = true,
+    /** 实时活动（状态栏/锁屏/灵动岛进度，Android 16 Live Updates 优先，其余回退应用内灵动岛）。 */
+    val liveActivity: Boolean = true,
+    /** 启用手机控制（AI 可读取手机文件、打开应用、执行手机操作）。 */
+    val phoneControlEnabled: Boolean = true,
+    /** 控制权限模式：auto / accessibility / shizuku / root。 */
+    val phoneMode: String = "auto",
+    /** 防烧屏（移动像素点 + 轻微压暗，AMOLED 保护）。 */
+    val burnInProtection: Boolean = false,
+    /** 悬浮球（需要悬浮窗权限）。 */
+    val floatingBall: Boolean = false,
+    /** 后台运行（前台保活服务）。 */
+    val backgroundRun: Boolean = false,
+    /** 拉取模型后自动移除无效模型。 */
+    val autoPruneModels: Boolean = true,
+    /** 思考过程翻译（切换思考行显示为中文提示 / 原文）。 */
+    val thinkingTranslate: Boolean = false,
+)
+
+/** 酒馆角色卡（SillyTavern 风格：名称、人设、开场白、场景）。 */
+data class TavernCard(
+    val id: Long = 0L,
+    val name: String = "",
+    val persona: String = "",
+    val greeting: String = "",
+    val scenario: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** 一次子代理执行记录。 */
+data class SubAgentRun(
+    val id: Long = 0L,
+    val role: String = "researcher",
+    val roleName: String = "",
+    val task: String = "",
+    val result: String = "",
+    val ok: Boolean = true,
+    val ts: Long = System.currentTimeMillis(),
+)
 
 /** 一次性 Toast 消息（id 便于同文案重复触发）。 */
 data class ToastMsg(val id: Long, val text: String)
