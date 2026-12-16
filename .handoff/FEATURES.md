@@ -110,9 +110,14 @@
 
 | 输入框背后透明容器改矮到余额气泡位置，桌宠向上溢出绘制 | ui | done | `ChatScreen.kt` `ComposerTopRow`、`WhaleBalance.kt` `requiredHeight`/`BottomEnd` | v0.1.13（未实机） |
 
+| 修复余额气泡被输入框遮盖（余额行 44dp 自定义 Layout 底边对齐、桌宠溢出） | ui | done | `ChatScreen.kt` `ComposerTopRow`、`WhaleBalance.kt` | v0.1.14（未实机） |
+| 输入框 Aiqyll 外观（14dp 圆角/surface98%/1dp 描边/无投影/文本内边距16dp） | ui | done | `ChatScreen.kt` `Composer` | v0.1.14（未实机） |
+| 背后容器 Aiqyll 竖向渐变蒙版（上透明→下98%，只到余额位置） | ui | done | `ChatScreen.kt` 底部 Box 渐变 | v0.1.14（未实机） |
+| 输入框按钮布局 Aiqyll（左灯泡/＋平铺36dp，右发送圆键+用量弧） | ui | done | `ChatScreen.kt` `ComposerRoundButton`/`SendButton` | v0.1.14（未实机） |
+
 ## 完成度
 
-- 总计 99 项：done 93 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 103 项：done 97 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

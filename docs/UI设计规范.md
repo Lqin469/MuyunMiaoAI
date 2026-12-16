@@ -452,3 +452,14 @@
 - `ComposerTopRow`（输入框背后透明容器）高度 90→42dp，底部留 4dp 间距；只覆盖「余额气泡」一行高度，无背景/无描边。
 - 桌宠 `WhaleBalancePet` 根 Box 使用 `requiredHeight(90dp)` 保留内部坐标系，在 38dp 内容高度内向上溢出绘制到消息区上方；`WhaleBalanceBar` 内容对齐 `BottomEnd`，余额气泡贴容器底边。
 - 效果：余额气泡 + 输入框整体上移约 48dp，聊天内容区获得更多高度，桌宠悬浮在消息下方/输入框上方。
+
+## 十九、v0.1.14：修复余额遮盖 + 输入框 Aiqyll 外观/背底蒙版/按钮布局 + dsh-Go 动效
+
+- **余额不再被遮盖**：余额行容器改自定义 `Layout`，固定 44dp 高度、以不受限高度测量 `WhaleBalanceBar`（90dp 坐标系）后按底边对齐放置：余额气泡完整位于输入框上方 2dp，桌宠超出部分向上溢出到消息区。
+- **背后容器（Aiqyll 渐变蒙版）**：底部区域外层 `Box` 透明底，叠加竖向渐变 `palette.surface 0f → 0.98f`；高度随余额行+输入框收紧，只到余额位置。
+- **输入框显示效果（Aiqyll）**：`surface` 98% 底、1dp `hairline` 描边、圆角 16dp（收起）→ 14dp（展开，等于 Aiqyll `Radius.lg`）、无投影；内部 padding 水平 8dp / 垂直 4dp；文本区透明 `contentPadding` 水平 16dp/垂直 10dp、高度 44–140dp。
+- **按钮布局（Aiqyll）**：
+  - 左侧按钮组：提示词优化（灯泡）在前、＋（附件）在后，均为 Aiqyll `UploadIconButton` 风格 36dp 无实体底、20dp 图标、`textSub` 色、按压 0.88 缩放；优化中显示 18dp 主色进度圈。
+  - 右侧：`SendButton` 44dp 区域，36dp 圆键（发送=success 绿、停止=danger 红、空闲=8% 文字底 + 上箭）+ 外围 44dp 3dp 圆头上下文用量进度弧（Aiqyll tokenProgress 口径，无独立用量环图标）。
+  - 全屏展开按钮仍为 36dp，位于发送键正上方并与发送圆右缘对齐（外框 44dp 内 36dp 圆左右各留 4dp，展开键右移 4dp 对齐）。
+- **动效（dsh-Go）**：保留单进度 `open` 0→1、280ms `MiaoMotion.Collapse`；聚焦/换行/≥150 字触发；收起单行 `(优化 ＋) text… (发送)` → 展开 `text… / (优化 ＋) …… (发送)`，`TextMeasurer` 实测换行。
