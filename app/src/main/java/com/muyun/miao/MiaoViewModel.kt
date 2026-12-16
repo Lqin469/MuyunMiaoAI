@@ -873,14 +873,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 把开发沙盒里的项目源码打包成 zip 直接导出到 Mychangwu/导出/（v0.1.21）。 */
-    fun exportProjectSource() {
+    /** 把开发沙盒里的项目源码打包成 zip 直接导出到 Mychangwu/导出/；project 为空导出全部项目。 */
+    fun exportProjectSource(project: String? = null) {
+        val target = project?.trim().orEmpty()
         viewModelScope.launch {
             val app = getApplication<Application>()
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val (root, _) = DevWorkspace.resolveRoot(app)
-                    val exported = DevWorkspace.exportSourceZip(root)
+                    val exported = DevWorkspace.exportSourceZip(root, target.takeIf { it.isNotBlank() })
                     if (exported != null) {
                         val rel = DevWorkspace.relPathOf(root, exported.first)
                         Triple(rel, exported.second, exported.first.length())
@@ -889,9 +890,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (result != null) {
                 val (rel, count, size) = result
-                toast("已导出项目源码：Mychangwu/$rel（$count 个文件 · ${DevWorkspace.sizeLabel(size)}）")
+                val label = if (target.isBlank()) "全部项目源码" else "项目「$target」源码"
+                toast("已导出$label：Mychangwu/$rel（$count 个文件 · ${DevWorkspace.sizeLabel(size)}）")
             } else {
-                toast("导出失败：Mychangwu 里还没有可导出的项目源码")
+                toast(if (target.isBlank()) "导出失败：Mychangwu 里还没有可导出的项目源码" else "导出失败：项目「$target」里还没有文件")
             }
         }
     }
@@ -1746,6 +1748,47 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast(if (uri.isBlank()) "已解除目录绑定" else "已绑定目录「${displayName.ifBlank { target.title }}」")
     }
 
+    /** 绑定开发主项目：设置会话项目目录并把会话归入侧边栏同名会话文件夹（不存在则自动创建）。 */
+    fun bindConversationProject(id: Long, projectKey: String, displayName: String) {
+        val key = projectKey.trim()
+        val name = displayName.trim().ifBlank { key }.take(20)
+        if (key.isBlank() || name.isBlank()) return
+        val st = _ui.value
+        val existing = st.conversations.firstOrNull { it.id == id }
+        val now = System.currentTimeMillis()
+        val conv = existing ?: Conversation(
+            id = if (id != 0L) id else nextId(),
+            title = "新对话",
+            messages = emptyList(),
+            updatedAt = now,
+        )
+        var folders = st.folders
+        val folder = folders.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: ChatFolder(id = nextId(), name = name).also { folders = folders + it }
+        val bound = conv.copy(boundDir = key, boundDirName = name, folderId = folder.id)
+        val convs = if (existing == null) {
+            listOf(bound) + st.conversations
+        } else {
+            st.conversations.map { if (it.id == bound.id) bound else it }
+        }
+        _ui.update { it.copy(conversations = convs, folders = folders, currentConversationId = bound.id) }
+        persistConversations()
+        persistFolders()
+        toast("已绑定开发主项目「$name」，会话归入「${folder.name}」文件夹")
+    }
+
+    /** 解除开发主项目绑定并移出会话文件夹。 */
+    fun unbindConversationProject(id: Long) {
+        val st = _ui.value
+        if (st.conversations.none { it.id == id }) return
+        val updated = st.conversations.map {
+            if (it.id == id) it.copy(boundDir = "", boundDirName = "", folderId = 0L) else it
+        }
+        _ui.update { it.copy(conversations = updated) }
+        persistConversations()
+        toast("已解除项目绑定并移出会话文件夹")
+    }
+
     /** 批量删除会话（多选删除）；当前会话被删则切到剩余第一条。 */
     fun deleteConversations(ids: Set<Long>) {
         if (ids.isEmpty()) return
@@ -1903,10 +1946,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 对话发送 ----------------
 
-    private fun buildSystemPrompt(): String {
+    private fun buildSystemPrompt(forcedSkill: String? = null): String {
         val state = _ui.value
         val sb = StringBuilder()
         sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达简洁清晰，需要时分点说明。")
+        // 会话绑定的开发主项目（项目功能）：开发/写入文件时围绕该项目目录
+        val boundProject = state.currentConversation?.boundDirName.orEmpty()
+        if (boundProject.isNotBlank()) {
+            sb.append("\n\n【开发主项目】当前会话已绑定开发主项目「").append(boundProject).append("」（对应 Mychangwu 下各类目中的「").append(boundProject).append("」子目录）。用户要求开发、修改、补充项目内容时，写入文件请把 project 参数设为 \"").append(boundProject).append("\"，优先读取和修改该项目目录里的文件，保持与已有项目文件一致。")
+        }
         // 酒馆模式：当前会话绑定了角色卡时注入角色扮演设定
         val tavernCard = state.currentConversation?.tavernCardId?.takeIf { it != 0L }
             ?.let { id -> state.tavernCards.firstOrNull { it.id == id } }
@@ -1984,11 +2032,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS 会在内置 WebView 中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
         sb.append("\n- preview：准备预览，参数 path。")
         sb.append("\n- delete_file：删除文件，参数 path。")
-        sb.append("\n- env_list：查看内置环境与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json 与 工具清单.md 记录，调用前先查避免重复下载）。")
-        sb.append("\n- env_install：安装内置环境 env=android（Android 应用开发）/quick（快速开发工具）/reverse（逆向开发）/compile（编译 APK 与其他内容）/all，或下载/登记工具：name + url（下载到统一目录并记录）或 name + path（把工作区已有文件复制登记），可带 env=目标环境、note。已存在会直接复用，不重复下载。")
-        sb.append("\n- env_call：直接调用已安装的环境/工具，参数 name（环境 key 或工具名）、command（可选参数，如 APK 路径），无需重新下载。")
-        sb.append("\n- env_remove：删除已安装环境/工具并清理记录，释放空间，参数 name。")
-        sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install，所有下载都落在 Mychangwu/环境/ 并写入清单。")
+        sb.append("\n- env_list：查看真实内置 Linux 开发环境（Alpine PRoot）状态与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json 与 工具清单.md 记录，调用前先查避免重复下载/安装）。")
+        sb.append("\n- env_install：在真实 Alpine Linux 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（OpenJDK 17 编译）/reverse（apktool/jadx 逆向）/android（JDK+Android SDK 36+build-tools）/all，或下载/登记工具：name + url（下载到统一目录并记录）或 name + path（把工作区已有文件复制登记），可带 env=目标环境、note。已存在会直接复用，不重复下载。")
+        sb.append("\n- env_call：直接在真实 Linux 容器内调用已安装环境/工具，参数 name（环境 key 或工具名）、command（可选：例如 command=\"node -v\" 或 \"javac Hello.java\"，会真实执行），无需重新下载/安装。")
+        sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
+        sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 Mychangwu/环境/。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复只输出一个调用块；拿到工具结果后再继续下一步；最多连续调用 8 次。")
         // 内置浏览器 / 子代理
@@ -2008,6 +2056,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             sb.append("\n- phone_status：查看手机控制权限与当前可用能力。")
             sb.append("\n当用户说「打开手机里的某文件/某个应用」或要求读取共享存储资料时，直接调用上述工具，不要声称无法访问手机；无权限时如实转告工具返回的授权引导。")
         }
+        if (!forcedSkill.isNullOrBlank()) {
+            sb.append("\n\n【用户主动引用的技能：").append(forcedSkill).append("】本次回复必须严格遵循上文该技能的完整指令流程执行；如该技能不在上文已启用列表中，请提示用户到「设置 → 插件/skills」启用。")
+        }
         return sb.toString()
     }
 
@@ -2025,7 +2076,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
-    fun sendMessage(raw: String) {
+    fun sendMessage(raw: String, forcedSkillName: String? = null) {
         val text = raw.trim()
         if (text.isEmpty() || _ui.value.streaming) return
         val state = _ui.value
@@ -2045,7 +2096,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         val userMsg = ChatMessage(id = nextId(), role = "user", content = text, ts = now)
         val aiId = nextId()
-        val matchedSkill = matchSkill(text, state.skills)?.name.orEmpty()
+        val matchedSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() } ?: matchSkill(text, state.skills)?.name.orEmpty()
         val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true, skillName = matchedSkill)
         val newTitle = if (active.title.isBlank() || active.title == "新对话") {
             text.replace("\n", " ").take(24)
@@ -2102,8 +2153,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         val localMode = state.engineMode == EngineMode.LOCAL
         val turnStartMs = System.currentTimeMillis()
+        val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         chatJob = viewModelScope.launch {
-            val system = buildSystemPrompt()
+            val system = buildSystemPrompt(explicitSkill)
             var totalInputTok = 0
             var totalOutputTok = 0
             var currentAiId = aiId
@@ -2447,7 +2499,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 else -> withContext(Dispatchers.IO) {
                     val root = DevWorkspace.resolveRoot(getApplication()).first
-                    DevSandbox.execute(root, devCall)
+                    DevSandbox.execute(root, devCall, getApplication())
                 }
             }
         } catch (e: CancellationException) {

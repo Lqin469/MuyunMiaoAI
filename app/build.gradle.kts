@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.1.21"
+        versionCode = 23
+        versionName = "0.1.22"
     }
 
     buildTypes {
@@ -28,6 +28,13 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    // PRoot 二进制需解压到 nativeLibraryDir 才能被 exec（真实 Linux 环境基础）
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 
     compileOptions {

@@ -89,6 +89,7 @@ fun AllFeaturesScreen(
     val palette = MiaoColors.current
     val features = state.features
     var showDetail by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val conv = state.currentConversation
     val messageCount = conv?.messages?.size ?: 0
@@ -108,12 +109,12 @@ fun AllFeaturesScreen(
 
     val groups = listOf(
         FeatureGroup(
-            title = "当前对话",
+            title = "常用",
             cells = listOf(
                 FeatureCell(
-                    key = "detail", icon = MiaoIcons.Grid, title = "对话详情", subtitle = "轨迹、改动与进度",
-                    keywords = "详情 轨迹 进度 消息 上下文 token 模型",
-                    tint = palette.primary, onClick = { showDetail = true },
+                    key = "terminal", icon = Icons.Rounded.PlayArrow, title = "终端", subtitle = "真实 Linux 环境与沙盒 shell",
+                    keywords = "终端 命令行 shell linux 命令 开发",
+                    tint = Color(0xFF0F766E), onClick = { onOpen(Screen.Terminal) },
                 ),
                 FeatureCell(
                     key = "output", icon = MiaoIcons.Folder, title = "产出的文件", subtitle = "Mychangwu 产物浏览、预览、删除",
@@ -121,34 +122,14 @@ fun AllFeaturesScreen(
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.Workspace) },
                 ),
                 FeatureCell(
-                    key = "exportSource", icon = MiaoIcons.FileDoc, title = "导出项目源码", subtitle = "打包为 zip 到 Mychangwu/导出",
-                    keywords = "导出 源码 zip 项目 打包 下载 备份",
-                    tint = Color(0xFFD97706), onClick = { vm.exportProjectSource() },
-                ),
-                FeatureCell(
-                    key = "export", icon = Icons.Rounded.Edit, title = "导出对话日志", subtitle = "保存为 Markdown 到 Mychangwu",
-                    keywords = "导出 对话 日志 markdown 记录",
-                    tint = Color(0xFF0F766E), onClick = { vm.exportCurrentConversationLog() },
-                ),
-                FeatureCell(
-                    key = "terminal", icon = Icons.Rounded.PlayArrow, title = "终端", subtitle = "工作区里的基础 shell",
-                    keywords = "终端 命令行 shell 命令",
-                    tint = Color(0xFF0F766E), onClick = { onOpen(Screen.Terminal) },
-                ),
-                FeatureCell(
-                    key = "tasks", icon = Icons.Rounded.List, title = "后台任务", subtitle = "查看输出、子代理与停止",
-                    keywords = "后台 任务 子代理 输出 停止",
-                    tint = palette.primaryDeep, onClick = { onOpen(Screen.BackgroundTasks) },
-                ),
-            ),
-        ),
-        FeatureGroup(
-            title = "扩展功能",
-            cells = listOf(
-                FeatureCell(
-                    key = "env", icon = MiaoIcons.Layers, title = "内置环境", subtitle = "Android / 快速开发 / 逆向 / 编译 APK",
-                    keywords = "内置环境 android 开发 逆向 编译 apk 工具 统一目录 下载 ai 环境管理",
+                    key = "env", icon = MiaoIcons.Layers, title = "内置环境", subtitle = "真实 Alpine Linux · Android / 快速开发 / 逆向 / 编译",
+                    keywords = "内置环境 android 开发 逆向 编译 apk 工具 统一目录 linux 下载 ai 环境",
                     tint = palette.primary, onClick = { onOpen(Screen.SettingsEnv) },
+                ),
+                FeatureCell(
+                    key = "exportSource", icon = MiaoIcons.FileDoc, title = "导出项目源码", subtitle = "选择项目打包为 zip 到 Mychangwu/导出",
+                    keywords = "导出 源码 zip 项目 打包 下载 备份",
+                    tint = Color(0xFFD97706), onClick = { showExportDialog = true },
                 ),
                 FeatureCell(
                     key = "manual", icon = MiaoIcons.FileDoc, title = "使用手册", subtitle = "离线图文手册与搜索",
@@ -160,21 +141,6 @@ fun AllFeaturesScreen(
                     keywords = "浏览器 网页 搜索 网址 browse",
                     tint = Color(0xFF2563EB), onClick = { onOpen(Screen.Browser("")) },
                 ),
-                FeatureCell(
-                    key = "tavern", icon = Icons.Rounded.Favorite, title = "酒馆", subtitle = "角色卡扮演对话",
-                    keywords = "酒馆 角色卡 扮演 角色",
-                    tint = Color(0xFFBE123C), onClick = { onOpen(Screen.Tavern) },
-                ),
-                FeatureCell(
-                    key = "subagent", icon = MiaoIcons.Grid, title = "子代理", subtitle = "谱系与状态，点开接着聊",
-                    keywords = "子代理 任务 调研 编码 审查 写作",
-                    tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SubAgent) },
-                ),
-            ),
-        ),
-        FeatureGroup(
-            title = "自动化与开关",
-            cells = listOf(
                 FeatureCell(
                     key = "ball", icon = MiaoIcons.CircleOutline, title = "悬浮球",
                     subtitle = if (overlayEnabled) "已开启 · 任务时显示小鲸鱼状态气泡" else "已关闭 · 点此进入悬浮窗助手",
@@ -195,6 +161,36 @@ fun AllFeaturesScreen(
                     keywords = "后台 运行 保活 前台 服务 常驻",
                     tint = palette.primaryDeep, toggle = true, toggleOn = features.backgroundRun,
                     onClick = { vm.updateFeatures { it.copy(backgroundRun = !it.backgroundRun) } },
+                ),
+            ),
+        ),
+        FeatureGroup(
+            title = "更多",
+            cells = listOf(
+                FeatureCell(
+                    key = "tavern", icon = Icons.Rounded.Favorite, title = "酒馆", subtitle = "角色卡扮演对话",
+                    keywords = "酒馆 角色卡 扮演 角色",
+                    tint = Color(0xFFBE123C), onClick = { onOpen(Screen.Tavern) },
+                ),
+                FeatureCell(
+                    key = "subagent", icon = MiaoIcons.Grid, title = "子代理", subtitle = "谱系与状态，点开接着聊",
+                    keywords = "子代理 任务 调研 编码 审查 写作",
+                    tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SubAgent) },
+                ),
+                FeatureCell(
+                    key = "detail", icon = MiaoIcons.Grid, title = "对话详情", subtitle = "轨迹、改动与进度",
+                    keywords = "详情 轨迹 进度 消息 上下文 token 模型",
+                    tint = palette.primary, onClick = { showDetail = true },
+                ),
+                FeatureCell(
+                    key = "export", icon = Icons.Rounded.Edit, title = "导出对话日志", subtitle = "保存为 Markdown 到 Mychangwu",
+                    keywords = "导出 对话 日志 markdown 记录",
+                    tint = Color(0xFF0F766E), onClick = { vm.exportCurrentConversationLog() },
+                ),
+                FeatureCell(
+                    key = "tasks", icon = Icons.Rounded.List, title = "后台任务", subtitle = "查看输出、子代理与停止",
+                    keywords = "后台 任务 子代理 输出 停止",
+                    tint = palette.primaryDeep, onClick = { onOpen(Screen.BackgroundTasks) },
                 ),
             ),
         ),
@@ -283,6 +279,12 @@ fun AllFeaturesScreen(
             }
         }
     }
+
+    ExportSourceDialog(
+        show = showExportDialog,
+        onDismiss = { showExportDialog = false },
+        onExport = { project -> vm.exportProjectSource(project) },
+    )
 
     if (showDetail) {
         AlertDialog(

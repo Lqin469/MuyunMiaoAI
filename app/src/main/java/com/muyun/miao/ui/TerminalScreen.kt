@@ -38,6 +38,7 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
@@ -68,17 +69,26 @@ fun TerminalScreen(
     var command by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf(listOf<String>()) }
+    var linuxReady by remember { mutableStateOf(false) }
+    var linuxMode by remember { mutableStateOf(true) }
     val scroll = rememberScrollState()
 
     LaunchedEffect(Unit) {
         val ok = withContext(Dispatchers.IO) { PhoneControl.hasRoot() }
         rootChecked = true
         rootMode = (features.phoneMode == "root" || features.phoneMode == "auto") && ok
+        val ready = withContext(Dispatchers.IO) { LinuxEnv.isInstalled(context) }
+        linuxReady = ready
+        linuxMode = ready
         val (root, _) = withContext(Dispatchers.IO) { DevWorkspace.resolveRoot(context) }
         lines = listOf(
-            "沐云杪AI 内置终端 · ${if (rootMode) "Root shell" else "沙盒基础 shell"}",
-            "工作区：${root.absolutePath}",
-            "输入 help 查看可用命令；沙盒命令：mkdir / ls / cat / echo > 文件 / pwd / rm",
+            "沐云杪AI 内置终端 · ${when {
+                rootMode -> "Root shell"
+                ready -> "真实 Alpine Linux 环境（PRoot）"
+                else -> "沙盒基础 shell"
+            }}",
+            "工作区：${root.absolutePath}${if (ready && !rootMode) "（容器内 /root/workspace）" else ""}",
+            if (ready) "输入 help 查看命令；真实 Linux 命令如 apk add / node / python3 / java 可直接执行，Mychangwu 挂载在 /root/workspace" else "输入 help 查看可用命令；沙盒命令：mkdir / ls / cat / echo > 文件 / pwd / rm",
         )
     }
 
@@ -104,9 +114,17 @@ fun TerminalScreen(
         if (cmd == "help") {
             lines = lines + listOf(
                 "$ $cmd",
-                if (rootMode) "Root 模式：执行完整 sh 命令（ls/cat/mkdir/echo/rm/pwd 等）" else
-                    "沙盒命令：mkdir [-p] 路径 · ls [目录] · cat 文件 · echo 文本 > 文件 · pwd · rm 文件 · clear",
+                when {
+                    rootMode -> "Root 模式：执行完整 sh 命令（ls/cat/mkdir/echo/rm/pwd 等）"
+                    linuxReady && linuxMode -> "真实 Alpine Linux 环境：可执行任意 Linux 命令（apk add / node -v / python3 --version / java -version / ls /root/workspace 等），工作区挂载在 /root/workspace；输入「模式」可切回沙盒命令"
+                    else -> "沙盒命令：mkdir [-p] 路径 · ls [目录] · cat 文件 · echo 文本 > 文件 · pwd · rm 文件 · clear；初始化内置环境后可在真实 Linux 环境运行完整命令"
+                },
             )
+            return
+        }
+        if (cmd == "模式" && linuxReady) {
+            linuxMode = !linuxMode
+            lines = lines + listOf("$ $cmd", if (linuxMode) "已切换到真实 Alpine Linux 环境" else "已切换到沙盒基础命令模式")
             return
         }
         lines = lines + "$ $cmd"
@@ -121,8 +139,13 @@ fun TerminalScreen(
                         if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
                     } else {
                         val (root, _) = DevWorkspace.resolveRoot(context)
-                        val r = DevSandbox.runCommand(root, cmd)
-                        if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                        if (linuxReady && linuxMode && LinuxEnv.isInstalled(context)) {
+                            val r = LinuxEnv.run(context, root, cmd, timeoutSec = 60L)
+                            if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                        } else {
+                            val r = DevSandbox.runCommand(root, cmd)
+                            if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                        }
                     }
                 }.getOrElse { "执行失败：${it.message ?: "未知错误"}" }
             }
@@ -139,7 +162,11 @@ fun TerminalScreen(
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
             title = "终端",
-            subtitle = if (rootMode) "Root 模式 · su shell" else "沙盒模式 · Mychangwu 工作区",
+            subtitle = when {
+                rootMode -> "Root 模式 · su shell"
+                linuxReady && linuxMode -> "真实 Alpine Linux 环境 · 工作区 /root/workspace"
+                else -> "沙盒模式 · Mychangwu 工作区"
+            },
             onBack = onBack,
         )
         Spacer(Modifier.height(10.dp))
@@ -151,7 +178,17 @@ fun TerminalScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("help", "pwd", "ls", "ls 应用", "ls 文档", "clear").forEach { label ->
+            if (linuxReady) {
+                PillChip(
+                    text = if (linuxMode) "Linux 环境" else "沙盒命令",
+                    selected = linuxMode,
+                    onClick = {
+                        linuxMode = !linuxMode
+                        lines = lines + if (linuxMode) "已切换到真实 Alpine Linux 环境" else "已切换到沙盒基础命令模式"
+                    },
+                )
+            }
+            listOf("help", "pwd", "ls", "ls /root/workspace", "uname -a", "clear").forEach { label ->
                 PillChip(
                     text = label,
                     selected = false,
@@ -226,7 +263,8 @@ fun TerminalScreen(
         Text(
             text = when {
                 rootMode -> "Root 已授权：命令以 su 执行，请谨慎操作系统文件。"
-                features.phoneMode == "accessibility" -> "当前为无障碍模式：终端仅执行沙盒基础命令。"
+                linuxReady && linuxMode -> "当前终端在真实 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；输入「模式」可切回沙盒命令。"
+                features.phoneMode == "accessibility" -> "当前为无障碍模式：终端执行 Mychangwu 沙盒基础命令。"
                 else -> "未获取 Root：终端执行 Mychangwu 沙盒基础命令；可在「手机控制」切换 Root/Shizuku 模式。"
             },
             color = palette.textFaint,

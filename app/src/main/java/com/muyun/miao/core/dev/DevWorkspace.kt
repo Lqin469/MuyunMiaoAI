@@ -45,6 +45,15 @@ data class DevFile(
     val categoryLabel: String get() = DevCategories.firstOrNull { it.key == category }?.label ?: "其他"
 }
 
+/** 开发项目：Mychangwu 各分类目录下的同名项目子目录（如 应用/待办、代码/待办 合并为一个项目）。 */
+data class DevProject(
+    val name: String,
+    /** 该项目在各类目下的相对目录（如 应用/待办、代码/待办）。 */
+    val relPaths: List<String>,
+    val sizeBytes: Long,
+    val lastModified: Long,
+)
+
 enum class DevStorageAccess { PUBLIC_OK, NEED_PERMISSION, FALLBACK }
 
 object DevWorkspace {
@@ -219,6 +228,49 @@ object DevWorkspace {
         return out.sortedByDescending { it.lastModified }
     }
 
+    /**
+     * 列出开发项目（v0.1.22）：扫描各分类目录下第一层子目录，按项目名合并
+     * （AI 用 project 参数写入时会在 应用/代码/文档 等分类下生成同名子目录）。
+     */
+    fun listProjects(root: File): List<DevProject> {
+        val map = LinkedHashMap<String, MutableList<Pair<String, File>>>()
+        DevCategories.forEach { cat ->
+            val dir = File(root, cat.dir)
+            if (!dir.isDirectory) return@forEach
+            dir.listFiles()?.forEach { child ->
+                if (child.isDirectory && !child.name.startsWith(".")) {
+                    map.getOrPut(child.name) { mutableListOf() } += "${cat.dir}/${child.name}" to child
+                }
+            }
+        }
+        return map.map { (name, entries) ->
+            val size = entries.sumOf { (_, dir) -> dirSizeRecursive(dir) }
+            val latest = entries.maxOfOrNull { (_, dir) -> lastModifiedRecursive(dir) } ?: 0L
+            DevProject(name = name, relPaths = entries.map { it.first }, sizeBytes = size, lastModified = latest)
+        }.sortedByDescending { it.lastModified }
+    }
+
+    private fun dirSizeRecursive(dir: File): Long = runCatching {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.length()
+        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    private fun lastModifiedRecursive(dir: File): Long = runCatching {
+        if (!dir.exists()) return 0L
+        if (dir.isFile) return dir.lastModified()
+        dir.walkTopDown().filter { it.isFile }.maxOfOrNull { it.lastModified() } ?: dir.lastModified()
+    }.getOrDefault(0L)
+
+    /** 新建项目目录（创建 代码/<name>/，后续 AI 以 project=name 写入各分类）：返回项目名或 null。 */
+    fun createProject(root: File, rawName: String): String? = runCatching {
+        val name = sanitizeSegment(rawName)
+        if (name.isBlank() || name == "未命名") return@runCatching null
+        val dir = File(root, "代码/$name")
+        if (!dir.exists() && !dir.mkdirs()) return@runCatching null
+        name
+    }.getOrNull()
+
     /** 删除工作区内的文件/空目录（严格限制在 root 内）。 */
     fun delete(root: File, file: File): Boolean = runCatching {
         val safe = inside(root, file) ?: return@runCatching false
@@ -239,12 +291,11 @@ object DevWorkspace {
     }
 
     /**
-     * 导出开发项目源码（v0.1.21）：把 Mychangwu 分类目录下的全部项目源码/产物
-     * 打包为 zip 直接写入 Mychangwu/导出/，返回 (zip 文件, 打包文件数)；没有可导出文件时返回 null。
-     * 不包含 环境/ 统一工具目录与 导出/ 自身，避免把大体积工具链重复打包。
+     * 导出开发项目源码（v0.1.22）：按项目名筛选（project = null 导出全部），
+     * 打包到 Mychangwu/导出/项目源码_<项目>_yyyyMMdd_HHmmss.zip；不包含 环境/ 与 导出/ 自身。
      */
-    fun exportSourceZip(root: File): Pair<File, Int>? = runCatching {
-        val files = DevCategories.flatMap { cat ->
+    fun exportSourceZip(root: File, project: String? = null): Pair<File, Int>? = runCatching {
+        val allFiles = DevCategories.flatMap { cat ->
             val dir = File(root, cat.dir)
             if (!dir.isDirectory) emptyList()
             else dir.walkTopDown()
@@ -253,10 +304,16 @@ object DevWorkspace {
                 .filter { it.isFile && !it.name.startsWith(".") }
                 .toList()
         }
+        val wanted = project?.trim().orEmpty()
+        val files = if (wanted.isEmpty()) allFiles else allFiles.filter { f ->
+            val parts = relPathOf(root, f).split('/')
+            parts.size >= 3 && parts[1] == wanted
+        }
         if (files.isEmpty()) return@runCatching null
         val outDir = File(root, "导出").apply { mkdirs() }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-        val zipFile = File(outDir, "项目源码_$stamp.zip")
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val prefix = if (wanted.isEmpty()) "全部项目源码" else "项目源码_${sanitizeSegment(wanted)}"
+        val zipFile = File(outDir, "${prefix}_$stamp.zip")
         var count = 0
         ZipOutputStream(zipFile.outputStream().buffered()).use { zos ->
             files.forEach { f ->

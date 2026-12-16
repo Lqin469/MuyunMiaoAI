@@ -1115,12 +1115,13 @@ private fun TopBarFrostedBackdrop(
                 }
                 layer.renderEffect = null
             }
-            // 透明磨砂薄纱：顶部略厚，底部渐隐融入页面
+            // v0.1.22：顶部栏容器一体化页面底色（与页面背景同色系），向下平滑过渡到透明模糊背景内容
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to palette.glassSoft.copy(alpha = 0.62f),
-                    0.68f to palette.glassSoft.copy(alpha = 0.44f),
-                    1f to palette.glassSoft.copy(alpha = 0f),
+                    0f to palette.bgTop.copy(alpha = 0.98f),
+                    0.48f to palette.bgTop.copy(alpha = 0.92f),
+                    0.78f to palette.bgTop.copy(alpha = 0.46f),
+                    1f to palette.bgTop.copy(alpha = 0f),
                 ),
             )
         },
@@ -1184,7 +1185,7 @@ private fun ModeSwitch(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.surface.copy(alpha = 0.62f))
+            .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1283,7 +1284,7 @@ private fun CloudLocalSwitch(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.surface.copy(alpha = 0.62f))
+            .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

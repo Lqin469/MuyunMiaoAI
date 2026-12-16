@@ -1,5 +1,6 @@
 package com.muyun.miao.core.dev
 
+import android.content.Context
 import org.json.JSONObject
 import java.io.File
 
@@ -47,10 +48,10 @@ object DevSandbox {
         "phone_action" to "手机全局动作：back/home/recents/notifications（需无障碍或 Root）",
         "phone_shell" to "以 Root/Shizuku（降级 shell）执行手机 Shell 命令",
         "phone_status" to "查看手机控制权限与能力状态",
-        "env_list" to "列出内置开发环境与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json + 工具清单.md）",
-        "env_install" to "安装内置环境（env=android/quick/reverse/compile）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
-        "env_call" to "直接调用已记录的已安装环境/工具（无需重新下载）：name（环境 key / 工具名/ID）+ command（可选参数）",
-        "env_remove" to "删除已安装环境/工具文件及其记录，释放空间：name 或 id",
+        "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json + 工具清单.md）",
+        "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
+        "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
+        "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
     )
 
     /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
@@ -131,8 +132,8 @@ object DevSandbox {
     fun runCommand(root: File, command: String): DevToolResult =
         execute(root, DevCall("run", JSONObject().put("command", command)))
 
-    /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内。 */
-    fun execute(root: File, call: DevCall): DevToolResult {
+    /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。 */
+    fun execute(root: File, call: DevCall, context: Context? = null): DevToolResult {
         val args = call.args
         val tool = call.tool
         val title = titleOf(tool)
@@ -226,15 +227,18 @@ object DevSandbox {
             }
             "run" -> runInSandbox(root, tool, title, rawPath, project, args)
             "env_list" -> {
-                val installed = DevEnvironment.refreshSizes(root)
+                val installed = DevEnvironment.refreshSizes(context, root)
                 val sb = StringBuilder()
-                sb.appendLine("统一目录：${DevEnvironment.envRoot(root).absolutePath}（记录：${DevEnvironment.MANIFEST_NAME} / ${DevEnvironment.INDEX_NAME}）")
-                sb.appendLine("内置环境（未安装可直接 env_install env=<key>）：")
-                DevEnvironment.builtinEnvs.forEach { env ->
-                    val rec = installed.firstOrNull { it.kind == "environment" && it.envKey == env.key }
-                    sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (rec != null) "已安装 ${DevWorkspace.sizeLabel(rec.sizeBytes)}，入口 ${rec.entry}" else "未安装"}")
+                if (context != null) {
+                    sb.appendLine("真实 Linux 基础环境：${if (LinuxEnv.isInstalled(context)) "已就绪（Alpine Linux 3.21 / PRoot，rootfs=${LinuxEnv.rootfsDir(context).absolutePath}）" else "未初始化（首次 env_install 会自动从 APK 内置资产释放，无需联网）"}")
                 }
-                sb.appendLine("已安装/登记的环境与工具（共 ${installed.size} 项，合计 ${DevWorkspace.sizeLabel(DevEnvironment.totalBytes(root))}）：")
+                sb.appendLine("统一目录：${DevEnvironment.envRoot(root).absolutePath}（记录：${DevEnvironment.MANIFEST_NAME} / ${DevEnvironment.INDEX_NAME}）")
+                sb.appendLine("内置环境（在真实 Alpine Linux 容器内安装；未安装可直接 env_install env=<key>）：")
+                DevEnvironment.builtinEnvs.forEach { env ->
+                    val ready = context != null && DevEnvironment.isBuiltinReady(context, env.key)
+                    sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (ready) "已安装（可直接 env_call name=${env.key}）" else "未安装"}｜${env.approxSize}")
+                }
+                sb.appendLine("已安装/登记记录（共 ${installed.size} 项）：")
                 if (installed.isEmpty()) {
                     sb.appendLine("（暂无，可先用 env_install 安装内置环境）")
                 } else {
@@ -244,7 +248,7 @@ object DevSandbox {
                 }
                 DevToolResult(
                     ok = true, tool = tool, title = title,
-                    detail = "已装 ${installed.size} 项 · ${DevWorkspace.sizeLabel(DevEnvironment.totalBytes(root))}",
+                    detail = "已记录 ${installed.size} 项 · Linux ${if (context != null && LinuxEnv.isInstalled(context)) "就绪" else "未初始化"}",
                     output = sb.toString().trimEnd(),
                 )
             }
@@ -256,23 +260,27 @@ object DevSandbox {
                 val note = args.optString("note").trim()
                 val result = when {
                     toolName.isNotBlank() && url.isNotBlank() ->
-                        DevEnvironment.installFromUrl(root, toolName, url, envKey.ifBlank { "custom" }, note)
+                        DevEnvironment.installFromUrl(context, root, toolName, url, envKey.ifBlank { "custom" }, note)
                     toolName.isNotBlank() && path.isNotBlank() ->
-                        DevEnvironment.registerLocal(root, toolName, path, envKey.ifBlank { "custom" }, note)
+                        DevEnvironment.registerLocal(context, root, toolName, path, envKey.ifBlank { "custom" }, note)
                     path.isNotBlank() ->
-                        DevEnvironment.registerLocal(root, envKey.ifBlank { "custom" }, path, envKey.ifBlank { "custom" }, note)
+                        DevEnvironment.registerLocal(context, root, envKey.ifBlank { "custom" }, path, envKey.ifBlank { "custom" }, note)
                     envKey.isNotBlank() -> {
-                        val keys = if (envKey == "all") DevEnvironment.builtinEnvs.map { it.key } else listOf(envKey)
-                        var okAll = true
-                        val msgs = mutableListOf<String>()
-                        var lastRecord: EnvRecord? = null
-                        keys.forEach { k ->
-                            val r = DevEnvironment.installBuiltin(root, k)
-                            if (!r.ok) okAll = false
-                            msgs += r.message
-                            lastRecord = r.record ?: lastRecord
+                        if (context == null) {
+                            EnvOpResult(false, "当前环境无法调用内置 Linux 容器（缺少 context）")
+                        } else {
+                            val keys = if (envKey == "all") DevEnvironment.builtinEnvs.map { it.key } else listOf(envKey)
+                            var okAll = true
+                            val msgs = mutableListOf<String>()
+                            var lastRecord: EnvRecord? = null
+                            keys.forEach { k ->
+                                val r = DevEnvironment.installBuiltin(context, root, k)
+                                if (!r.ok) okAll = false
+                                msgs += r.message
+                                lastRecord = r.record ?: lastRecord
+                            }
+                            EnvOpResult(okAll, msgs.joinToString("\n"), lastRecord)
                         }
-                        EnvOpResult(okAll, msgs.joinToString("\n"), lastRecord)
                     }
                     else -> EnvOpResult(
                         false,
@@ -289,16 +297,20 @@ object DevSandbox {
             "env_call" -> {
                 val target = args.optString("name").ifBlank { args.optString("tool") }.ifBlank { args.optString("env") }.ifBlank { args.optString("id") }.trim()
                 val command = args.optString("command").ifBlank { args.optString("args") }.ifBlank { args.optString("arg") }.trim()
-                val result = DevEnvironment.call(root, target, command)
-                DevToolResult(
-                    ok = result.ok, tool = tool, title = title,
-                    detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,
-                    output = result.message,
-                )
+                if (context == null) {
+                    DevToolResult(false, tool, title, target, "当前环境无法调用内置 Linux 容器（缺少 context）")
+                } else {
+                    val result = DevEnvironment.call(context, root, target, command)
+                    DevToolResult(
+                        ok = result.ok, tool = tool, title = title,
+                        detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,
+                        output = result.message,
+                    )
+                }
             }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
-                val result = DevEnvironment.remove(root, target)
+                val result = DevEnvironment.remove(context, root, target)
                 DevToolResult(
                     ok = result.ok, tool = tool, title = title,
                     detail = target,

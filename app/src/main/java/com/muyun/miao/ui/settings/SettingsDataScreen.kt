@@ -37,6 +37,7 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.EnvRecord
+import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.PillChip
@@ -126,8 +127,8 @@ fun SettingsDataScreen(
             val (wsRoot, _) = DevWorkspace.resolveRoot(context)
             val wsFiles = DevWorkspace.listFiles(wsRoot)
             val wsBytes = wsFiles.sumOf { it.size }
-            loadedEnv = DevEnvironment.refreshSizes(wsRoot)
-            val envBytes = DevEnvironment.totalBytes(wsRoot)
+            loadedEnv = DevEnvironment.refreshSizes(context, wsRoot)
+            val envBytes = DevEnvironment.totalBytes(wsRoot) + DevEnvironment.dirSize(LinuxEnv.rootfsDir(context))
 
             listOf(
                 StorageItem("chat", "对话记录", "${state.conversations.size} 个会话 · ${state.conversations.sumOf { it.messages.size }} 条消息", convBytes, palette.primary, if (state.conversations.isNotEmpty()) "清空" else ""),
@@ -138,7 +139,7 @@ fun SettingsDataScreen(
                 StorageItem("cache", "应用缓存", "临时文件与 WebView 缓存", cacheBytes, Color(0xFF16A36A), if (cacheBytes > 0) "清理" else ""),
                 StorageItem("other", "其他应用数据", "设置、主题、记忆与本地配置", otherDataBytes, Color(0xFF64748B)),
                 StorageItem("workspace", "沙盒产物 Mychangwu", "${wsFiles.size} 个产物文件 · 在「开发沙盒」中逐个管理", wsBytes, palette.primaryDeep),
-                StorageItem("env", "内置环境与工具", "${loadedEnv.size} 项 · 统一目录 Mychangwu/环境 · 可自定义逐项删除", envBytes, Color(0xFF7C5CE6)),
+                StorageItem("env", "内置环境与工具", "${loadedEnv.size} 项 · Mychangwu/环境 + 真实 Linux rootfs · 可自定义逐项删除", envBytes, Color(0xFF7C5CE6)),
             )
         }
         items = computed
@@ -149,7 +150,7 @@ fun SettingsDataScreen(
     val total = items.sumOf { it.bytes }.coerceAtLeast(1L)
 
     SettingsPage(
-        title = "存储空间分析与清理",
+        title = "存储空间",
         subtitle = "细粒度查看占用并逐项清理",
         onBack = onBack,
     ) {
@@ -337,7 +338,7 @@ fun SettingsDataScreen(
         // 内置环境与工具：统一目录 环境/ 的逐项自定义删除（v0.1.21）
         if (envItems.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            SettingsGroupLabel("内置环境与工具（统一目录 · 可自定义删除）")
+            SettingsGroupLabel("内置环境与工具（真实 Linux 环境 · 可自定义删除）")
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -422,7 +423,7 @@ fun SettingsDataScreen(
                         val msg = withContext(Dispatchers.IO) {
                             runCatching {
                                 val root = DevWorkspace.resolveRoot(context).first
-                                DevEnvironment.remove(root, target.id).message
+                                DevEnvironment.remove(context, root, target.id).message
                             }.getOrDefault("删除失败")
                         }
                         vm.notify(msg)

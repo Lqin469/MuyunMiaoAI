@@ -97,6 +97,7 @@ fun WorkspaceScreen(
     var category by remember { mutableStateOf("all") }
     var previewPath by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<DevFile?>(null) }
+    var showExportDialog by remember { mutableStateOf(false) }
 
     val writePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -142,31 +143,11 @@ fun WorkspaceScreen(
                 onBack = onBack,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // v0.1.21：直接导出项目源码（zip 到 Mychangwu/导出/）
+                        // v0.1.22：打开项目选择弹窗，自定义选择导出哪个项目的源码
                         GlassIconButton(
                             icon = MiaoIcons.FileDoc,
                             contentDescription = "导出项目源码",
-                            onClick = {
-                                scope.launch {
-                                    val res = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            val (ws, _) = DevWorkspace.resolveRoot(context)
-                                            val out = DevWorkspace.exportSourceZip(ws)
-                                            if (out != null) {
-                                                val rel = DevWorkspace.relPathOf(ws, out.first)
-                                                Triple(rel, out.second, out.first.length())
-                                            } else null
-                                        }.getOrNull()
-                                    }
-                                    if (res != null) {
-                                        val (rel, count, size) = res
-                                        vm.notify("已导出项目源码：Mychangwu/$rel（$count 个文件 · ${DevWorkspace.sizeLabel(size)}）")
-                                        refresh++
-                                    } else {
-                                        vm.notify("还没有可导出的项目源码")
-                                    }
-                                }
-                            },
+                            onClick = { showExportDialog = true },
                         )
                         Spacer(Modifier.width(8.dp))
                         GlassIconButton(
@@ -382,6 +363,12 @@ fun WorkspaceScreen(
             )
         }
     }
+
+    ExportSourceDialog(
+        show = showExportDialog,
+        onDismiss = { showExportDialog = false },
+        onExport = { project -> vm.exportProjectSource(project) },
+    )
 
     previewPath?.let { path ->
         DevFilePreviewDialog(relPath = path, onDismiss = { previewPath = null })

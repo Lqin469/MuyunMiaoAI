@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +38,7 @@ import com.muyun.miao.core.dev.BuiltinEnv
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.EnvRecord
+import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
@@ -49,10 +51,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 内置环境与 AI 统一工具目录（v0.1.21）：
- * - 四套内置环境：Android 应用开发 / 快速开发工具 / 逆向开发 / 编译 APK 与其他内容；
- * - 所有 AI 下载或登记的环境与工具统一存放在 Mychangwu/环境/，并记录到 manifest.json 与 工具清单.md；
- * - 支持一键初始化内置环境、查看工具组成、运行自检脚本、逐项自定义删除。
+ * 内置真实开发环境（v0.1.22）：
+ * - 底层是 APK 内置的 Alpine Linux 3.21（PRoot，离线释放），可运行真实 apk / shell / java / node / python；
+ * - 四套环境（Android 应用开发 / 快速开发工具 / 逆向开发 / 编译 APK 与其他内容）在真实 Linux 容器内安装；
+ * - 统一目录 Mychangwu/环境 记录 manifest.json 与 工具清单.md，支持逐项自定义删除。
  */
 @Composable
 fun SettingsEnvScreen(
@@ -67,7 +69,11 @@ fun SettingsEnvScreen(
     var items by remember { mutableStateOf<List<EnvRecord>>(emptyList()) }
     var envRootPath by remember { mutableStateOf("") }
     var totalBytes by remember { mutableStateOf(0L) }
+    var linuxReady by remember { mutableStateOf(false) }
+    var linuxBusy by remember { mutableStateOf(false) }
     var busyKey by remember { mutableStateOf<String?>(null) }
+    var busyLabel by remember { mutableStateOf("") }
+    var lastOutput by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<EnvRecord?>(null) }
     var detailEnv by remember { mutableStateOf<BuiltinEnv?>(null) }
 
@@ -76,55 +82,91 @@ fun SettingsEnvScreen(
         val computed = withContext(Dispatchers.IO) {
             runCatching {
                 val ws = DevWorkspace.resolveRoot(context).first
-                val list = DevEnvironment.refreshSizes(ws)
+                val list = DevEnvironment.refreshSizes(context, ws)
                 Triple(list, DevEnvironment.envRoot(ws).absolutePath, DevEnvironment.totalBytes(ws))
             }.getOrDefault(Triple(emptyList(), "", 0L))
         }
         items = computed.first
         envRootPath = computed.second
         totalBytes = computed.third
+        linuxReady = withContext(Dispatchers.IO) { LinuxEnv.isInstalled(context) }
         loading = false
     }
 
-    fun installBuiltin(key: String) {
-        if (busyKey != null) return
-        busyKey = key
+    fun initLinux() {
+        if (linuxBusy) return
+        linuxBusy = true
+        lastOutput = ""
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { LinuxEnv.ensureInstalled(context) }.getOrNull()
+            }
+            linuxBusy = false
+            lastOutput = result?.output ?: "初始化失败"
+            vm.notify(result?.output?.lineSequence()?.firstOrNull() ?: "Linux 环境初始化失败")
+            refresh++
+        }
+    }
+
+    fun testLinux() {
+        if (linuxBusy || busyKey != null) return
+        busyKey = "__linux__"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val ws = DevWorkspace.resolveRoot(context).first
-                    DevEnvironment.installBuiltin(ws, key)
+                    LinuxEnv.run(context, ws, "uname -a; echo ---; cat /etc/alpine-release", timeoutSec = 30L)
                 }.getOrNull()
             }
             busyKey = null
-            vm.notify(result?.message ?: "安装失败：无法访问工作区")
+            lastOutput = result?.output ?: "运行失败"
+        }
+    }
+
+    fun installBuiltin(key: String) {
+        if (busyKey != null || linuxBusy) return
+        busyKey = key
+        busyLabel = "正在真实 Linux 容器内安装（联网下载软件包，可能需数分钟）…"
+        lastOutput = ""
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ws = DevWorkspace.resolveRoot(context).first
+                    DevEnvironment.installBuiltin(context, ws, key)
+                }.getOrNull()
+            }
+            busyKey = null
+            busyLabel = ""
+            lastOutput = result?.message ?: "安装失败"
+            vm.notify(result?.message?.lineSequence()?.firstOrNull()?.take(80) ?: "安装失败")
             refresh++
         }
     }
 
     fun callRecord(record: EnvRecord) {
-        if (busyKey != null) return
+        if (busyKey != null || linuxBusy) return
         busyKey = record.id
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val ws = DevWorkspace.resolveRoot(context).first
-                    DevEnvironment.call(ws, record.name)
+                    val target = if (record.kind == "environment") record.envKey else record.name
+                    DevEnvironment.call(context, ws, target)
                 }.getOrNull()
             }
             busyKey = null
-            val msg = result?.message?.lineSequence()?.take(2)?.joinToString(" ") ?: "调用失败"
-            vm.notify(msg.take(120))
+            lastOutput = result?.message ?: "调用失败"
+            vm.notify(result?.message?.lineSequence()?.take(2)?.joinToString(" ")?.take(100) ?: "调用失败")
             refresh++
         }
     }
 
     SettingsPage(
         title = "内置环境",
-        subtitle = "Android 开发 · 快速开发 · 逆向 · 编译 APK",
+        subtitle = "真实 Alpine Linux · Android 开发 · 快速开发 · 逆向 · 编译 APK",
         onBack = onBack,
     ) {
-        // 统一目录说明卡
+        // 真实 Linux 基础环境卡
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -148,9 +190,9 @@ fun SettingsEnvScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("统一环境与工具目录", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("真实 Linux 基础环境 · Alpine 3.21（PRoot）", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "AI 下载的环境/工具都存到这里并记录，调用前先查记录，已装不重复下载",
+                        "APK 内置 rootfs 离线释放，可真实运行 apk / sh / java / node / python 命令，Mychangwu 挂载到 /root/workspace",
                         color = palette.textFaint,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
@@ -159,39 +201,70 @@ fun SettingsEnvScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "目录：${envRootPath.ifBlank { "Mychangwu/环境" }}",
+                text = "环境记录目录：${envRootPath.ifBlank { "Mychangwu/环境" }}（manifest.json + 工具清单.md）",
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
             )
-            Text(
-                text = "记录：manifest.json（机器清单） · 工具清单.md（人工可读）",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillChip(text = if (loading) "统计中…" else "已装 ${items.size} 项", selected = true, onClick = { refresh++ })
-                PillChip(text = if (loading) "占用 …" else "占用 ${DevWorkspace.sizeLabel(totalBytes)}", selected = false, onClick = { refresh++ })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillChip(text = if (linuxReady) "Linux 已就绪" else "Linux 未初始化", selected = linuxReady, onClick = { refresh++ })
+                PillChip(text = if (loading) "占用 …" else "记录 ${items.size} 项 · ${DevWorkspace.sizeLabel(totalBytes)}", selected = false, onClick = { refresh++ })
             }
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = "AI 调用：env_list 查记录 → env_install 安装内置环境或下载/登记工具（已存在直接复用）→ env_call 直接调用 → env_remove 删除。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillChip(
+                    text = when {
+                        linuxBusy -> "初始化中…"
+                        linuxReady -> "重新释放 rootfs"
+                        else -> "初始化 Linux 环境"
+                    },
+                    selected = true,
+                    onClick = { initLinux() },
+                )
+                if (linuxReady) {
+                    PillChip(
+                        text = if (busyKey == "__linux__") "运行中…" else "测试运行 uname -a",
+                        selected = false,
+                        onClick = { testLinux() },
+                    )
+                }
+            }
+            if (busyKey != null && busyKey != "__linux__" && busyLabel.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(busyLabel, color = palette.primary, fontSize = 11.5.sp, lineHeight = 16.sp)
+            }
+            if (lastOutput.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.text.copy(alpha = 0.05f))
+                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = lastOutput.take(1600),
+                        color = palette.textSub,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(18.dp))
 
-        SettingsGroupLabel("内置环境")
+        SettingsGroupLabel("内置环境（真实 Alpine Linux 内安装）")
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DevEnvironment.builtinEnvs.forEach { env ->
+                val ready = LinuxEnv.isEnvInstalled(context, env.key)
                 val record = items.firstOrNull { it.kind == "environment" && it.envKey == env.key }
                 BuiltinEnvCard(
                     env = env,
                     record = record,
+                    ready = ready && linuxReady,
                     busy = busyKey == env.key,
                     onInstall = { installBuiltin(env.key) },
                     onDetail = { detailEnv = env },
@@ -209,7 +282,7 @@ fun SettingsEnvScreen(
                 contentPadding = PaddingValues(16.dp),
             ) {
                 Text(
-                    text = if (loading) "读取中…" else "还没有安装任何环境或工具。点上方「安装」初始化内置环境，或让 AI 在对话中下载工具到统一目录。",
+                    text = if (loading) "读取中…" else "还没有安装任何环境或工具。先初始化真实 Linux 环境，再安装上方内置环境，或让 AI 在对话中通过 env_install 下载/登记工具到统一目录。",
                     color = palette.textSub,
                     fontSize = 12.5.sp,
                     lineHeight = 19.sp,
@@ -237,7 +310,7 @@ fun SettingsEnvScreen(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "删除某项环境/工具时只清理它自己的目录与记录，不影响其他项；也可在「存储空间分析与清理」中逐项自定义删除。",
+            text = "内置环境安装在共享 Alpine Linux 基础环境中，安装记录与下载工具记录统一保存在 Mychangwu/环境；删除某项只清理它自己的文件/标记与记录，也可在「存储空间」中逐项自定义删除。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,
@@ -260,9 +333,9 @@ fun SettingsEnvScreen(
                     env.tools.forEach { t ->
                         Text("• $t", color = palette.textSub, fontSize = 12.sp, lineHeight = 18.sp)
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
-                        "安装位置：Mychangwu/环境/${env.key}/（自检脚本 bin/${env.mainScript}）\nAI 调用：env_call name=${env.key}",
+                        "安装位置：真实 Alpine Linux 容器内（${if (env.approxSize.isNotBlank()) env.approxSize else "联网安装"}）\nAI 调用：env_call name=${env.key}（可带 command 在容器内执行真实命令）",
                         color = palette.textFaint,
                         fontSize = 11.5.sp,
                         lineHeight = 17.sp,
@@ -285,7 +358,11 @@ fun SettingsEnvScreen(
             title = { Text("删除环境 / 工具", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "确定删除「${target.name}」（${target.kindLabel} · ${target.envKey} · ${DevWorkspace.sizeLabel(target.sizeBytes)}）吗？\n将删除它的文件并同步更新 manifest.json 与 工具清单.md，删除后不可恢复。",
+                    text = if (target.kind == "environment") {
+                        "确定移除内置环境「${target.name}」的安装记录吗？\n共享的真实 Alpine Linux 基础环境会保留，之后可重新安装；同时更新 manifest.json 与 工具清单.md。"
+                    } else {
+                        "确定删除「${target.name}」（${target.kindLabel} · ${DevWorkspace.sizeLabel(target.sizeBytes)}）吗？\n将删除它的文件并同步更新 manifest.json 与 工具清单.md，删除后不可恢复。"
+                    },
                     color = palette.textSub,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
@@ -298,7 +375,7 @@ fun SettingsEnvScreen(
                         val result = withContext(Dispatchers.IO) {
                             runCatching {
                                 val ws = DevWorkspace.resolveRoot(context).first
-                                DevEnvironment.remove(ws, target.id)
+                                DevEnvironment.remove(context, ws, target.id)
                             }.getOrNull()
                         }
                         vm.notify(result?.message ?: "删除失败")
@@ -321,19 +398,19 @@ fun SettingsEnvScreen(
 private fun BuiltinEnvCard(
     env: BuiltinEnv,
     record: EnvRecord?,
+    ready: Boolean,
     busy: Boolean,
     onInstall: () -> Unit,
     onDetail: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val installed = record != null
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.78f))
-            .border(1.dp, if (installed) palette.primary.copy(alpha = 0.30f) else palette.hairline, shape)
+            .border(1.dp, if (ready) palette.primary.copy(alpha = 0.30f) else palette.hairline, shape)
             .padding(horizontal = 14.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -359,12 +436,12 @@ private fun BuiltinEnvCard(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background((if (installed) palette.success else palette.text).copy(alpha = if (installed) 0.12f else 0.06f))
+                    .background((if (ready) palette.success else palette.text).copy(alpha = if (ready) 0.12f else 0.06f))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             ) {
                 Text(
-                    text = if (installed) "已安装" else "未安装",
-                    color = if (installed) palette.success else palette.textFaint,
+                    text = if (ready) "已安装" else "未安装",
+                    color = if (ready) palette.success else palette.textFaint,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -372,10 +449,14 @@ private fun BuiltinEnvCard(
         }
         Spacer(Modifier.height(8.dp))
         Text(env.desc, color = palette.textSub, fontSize = 12.sp, lineHeight = 18.sp)
-        if (installed && record != null) {
-            Spacer(Modifier.height(6.dp))
+        if (env.approxSize.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text("体积：${env.approxSize}", color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+        if (ready && record != null) {
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = "占用 ${DevWorkspace.sizeLabel(record.sizeBytes)} · 入口 环境/${record.entry}",
+                text = "真实 Linux 容器内就绪 · 记录大小 ${DevWorkspace.sizeLabel(record.sizeBytes)}",
                 color = palette.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -386,9 +467,9 @@ private fun BuiltinEnvCard(
             PillChip(text = "查看说明", selected = false, onClick = onDetail)
             PillChip(
                 text = when {
-                    busy -> "处理中…"
-                    installed -> "重新生成脚本"
-                    else -> "安装"
+                    busy -> "安装中…"
+                    ready -> "重新安装"
+                    else -> "安装到 Linux 环境"
                 },
                 selected = true,
                 onClick = onInstall,
@@ -427,7 +508,7 @@ private fun EnvRecordRow(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "环境 ${record.envKey} · 入口 环境/${record.entry}",
+                    text = if (record.kind == "environment") "环境 ${record.envKey} · 真实 Alpine Linux 内" else "环境 ${record.envKey} · 入口 环境/${record.entry}",
                     color = palette.textSub,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -442,7 +523,7 @@ private fun EnvRecordRow(
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillChip(text = if (busy) "调用中…" else "调用自检", selected = true, onClick = onRun)
+            PillChip(text = if (busy) "运行中…" else "调用", selected = true, onClick = onRun)
             PillChip(text = "删除", selected = false, onClick = onDelete)
         }
     }

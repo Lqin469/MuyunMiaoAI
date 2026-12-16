@@ -67,6 +67,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -81,6 +82,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,19 +122,24 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.dev.DevFile
+import com.muyun.miao.core.dev.DevProject
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
+import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
+import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -171,6 +178,16 @@ fun ChatScreen(
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
     var refFiles by remember { mutableStateOf<List<DevFile>>(emptyList()) }
+    // v0.1.22：输入框左下角项目绑定（开发主项目 → 自动归入侧边栏会话文件夹）
+    var projectSheetOpen by remember { mutableStateOf(false) }
+    var projects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
+    var projectsLoading by remember { mutableStateOf(false) }
+    var projectBusy by remember { mutableStateOf(false) }
+    // v0.1.22：输入框主动引用 Skills
+    var skillSheetOpen by remember { mutableStateOf(false) }
+    var activeSkill by remember { mutableStateOf<SkillItem?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(state.currentConversationId) { activeSkill = null }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -196,6 +213,23 @@ fun ChatScreen(
                 }.getOrDefault(emptyList())
             }
         }
+    }
+
+    // 项目选择层打开时实时扫描 Mychangwu 项目目录
+    fun reloadProjects() {
+        scope.launch {
+            projectsLoading = true
+            projects = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (root, _) = DevWorkspace.resolveRoot(context)
+                    DevWorkspace.listProjects(root)
+                }.getOrDefault(emptyList())
+            }
+            projectsLoading = false
+        }
+    }
+    LaunchedEffect(projectSheetOpen) {
+        if (projectSheetOpen) reloadProjects()
     }
 
     /** 输入变化：在输入框键入 @ 时收起 @ 并弹出「引用文件和对话」选择层。 */
@@ -272,10 +306,12 @@ fun ChatScreen(
                 append(body.take(2000))
             }
         }
+        val chosenSkill = activeSkill?.name
         input = ""
         references = emptyList()
         attachments = emptyList()
-        vm.sendMessage(finalText)
+        activeSkill = null
+        vm.sendMessage(finalText, chosenSkill)
     }
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
@@ -291,7 +327,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                    .padding(top = 58.dp, bottom = 160.dp),
+                    .padding(top = 58.dp, bottom = 150.dp),
             )
         } else {
             LazyColumn(
@@ -300,7 +336,7 @@ fun ChatScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 // 底部留白让最后一条消息可滚到余额/输入框上方（输入框悬浮在消息之上）
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 192.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 184.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(displayMessages, key = { it.id }) { message ->
@@ -336,6 +372,11 @@ fun ChatScreen(
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
+                projectName = state.currentConversation?.boundDirName.orEmpty(),
+                activeSkillName = activeSkill?.name,
+                onProject = { projectSheetOpen = true },
+                onSkill = { skillSheetOpen = true },
+                onRemoveSkill = { activeSkill = null },
                 onMention = { refSheetOpen = true },
                 onAttach = { attachOpen = true },
                 onOptimize = { vm.optimizePrompt(input) },
@@ -454,6 +495,92 @@ fun ChatScreen(
                 },
                 onDismiss = { refSheetOpen = false },
             )
+            }
+        }
+
+        // —— 开发主项目选择层（输入框左下角「项目」触发） ——
+        if (projectSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { projectSheetOpen = false },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                ProjectPickerSheet(
+                    projects = projects,
+                    loading = projectsLoading,
+                    currentProject = state.currentConversation?.boundDirName.orEmpty(),
+                    busy = projectBusy,
+                    onPick = { project ->
+                        vm.bindConversationProject(state.currentConversationId, project.name, project.name)
+                        projectSheetOpen = false
+                    },
+                    onCreate = { rawName ->
+                        if (!projectBusy) {
+                            projectBusy = true
+                            scope.launch {
+                                val created = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                        DevWorkspace.createProject(root, rawName)
+                                    }.getOrNull()
+                                }
+                                projectBusy = false
+                                if (created != null) {
+                                    vm.bindConversationProject(state.currentConversationId, created, created)
+                                    projectSheetOpen = false
+                                } else {
+                                    vm.notify("项目名称无效或创建失败")
+                                }
+                            }
+                        }
+                    },
+                    onUnbind = {
+                        vm.unbindConversationProject(state.currentConversationId)
+                        projectSheetOpen = false
+                    },
+                    onDismiss = { projectSheetOpen = false },
+                )
+            }
+        }
+
+        // —— Skills 主动引用选择层（输入框技能按钮触发） ——
+        if (skillSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { skillSheetOpen = false },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                SkillPickerSheet(
+                    skills = state.skills.filter { it.enabled && it.kind == "skill" && it.instructions.isNotBlank() },
+                    activeName = activeSkill?.name.orEmpty(),
+                    onPick = { skill ->
+                        activeSkill = skill
+                        skillSheetOpen = false
+                    },
+                    onClear = {
+                        activeSkill = null
+                        skillSheetOpen = false
+                    },
+                    onDismiss = { skillSheetOpen = false },
+                )
             }
         }
 
@@ -647,9 +774,9 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
 }
 
 /**
- * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡位置（44dp）。
- * 用自定义 Layout 以 90dp 自然高度测量 WhaleBalanceBar 并底边对齐放置，
- * 桌宠向上溢出绘制到消息区，余额气泡贴容器底边上移 2dp，不再被输入框遮盖。
+ * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡与缩小桌宠所在位置（40dp）。
+ * 用自定义 Layout 解除高度限制测量 WhaleBalanceBar 并底边对齐放置，
+ * 桌宠站在输入框上沿，说话气泡可向上越过条形区域绘制。
  */
 @Composable
 private fun ComposerTopRow(
@@ -658,7 +785,7 @@ private fun ComposerTopRow(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val rowHeight = 44.dp
+    val rowHeight = 40.dp
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
@@ -673,7 +800,7 @@ private fun ComposerTopRow(
     ) { measurables, constraints ->
         val width = constraints.maxWidth
         val heightPx = with(density) { rowHeight.roundToPx() }
-        // 解除父级高度限制，让余额/桌宠按自身 90dp 坐标系完整测量
+        // 解除父级高度限制，让余额/桌宠按自身高度完整测量
         val placeable = measurables.first().measure(
             Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
         )
@@ -1791,6 +1918,11 @@ private fun Composer(
     onRemoveAttachment: (Long) -> Unit,
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
+    projectName: String,
+    activeSkillName: String?,
+    onProject: () -> Unit,
+    onSkill: () -> Unit,
+    onRemoveSkill: () -> Unit,
     onMention: () -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
@@ -1827,6 +1959,17 @@ private fun Composer(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
                 ),
         ) {
+            // 主动引用的技能（Skills）：显示在输入区上方可移除
+            if (!activeSkillName.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkillRefChip(name = activeSkillName, onRemove = onRemoveSkill)
+                }
+            }
             // 引用文件和对话（@ 引用）：显示在输入区上方可移除
             if (references.isNotEmpty()) {
                 Row(
@@ -1884,11 +2027,13 @@ private fun Composer(
                     }
                 },
             )
-            // 下排：按钮组右对齐，顺序与视频一致 [提示词优化（灯泡）] [＋（拍照/相册/文件）] [发送]
-            Box(
+            // 下排：左下角「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.BottomEnd,
+                verticalAlignment = Alignment.Bottom,
             ) {
+                ComposerProjectChip(name = projectName, onClick = onProject)
+                Spacer(Modifier.weight(1f))
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1905,6 +2050,12 @@ private fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        ComposerRoundButton(
+                            icon = MiaoIcons.Spark,
+                            contentDescription = if (activeSkillName.isNullOrBlank()) "引用技能（Skills）" else "已引用技能 $activeSkillName",
+                            onClick = onSkill,
+                            tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
+                        )
                         ComposerAtButton(onClick = onMention)
                         ComposerRoundButton(
                             icon = MiaoIcons.Bulb,
@@ -1926,6 +2077,340 @@ private fun Composer(
                             onStop = onStop,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** 输入框左下角「项目」入口：绑定开发主项目（绑定后会话自动归入侧边栏同名会话文件夹）。 */
+@Composable
+private fun ComposerProjectChip(name: String, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val bound = name.isNotBlank()
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .clip(shape)
+            .background(if (bound) palette.primary.copy(alpha = 0.10f) else palette.text.copy(alpha = 0.03f))
+            .border(1.dp, if (bound) palette.primary.copy(alpha = 0.28f) else palette.hairline, shape)
+            .padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Folder,
+            contentDescription = "选择开发主项目",
+            tint = if (bound) palette.primary else palette.textSub,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = if (bound) name.take(10) else "项目",
+            color = if (bound) palette.primary else palette.textSub,
+            fontSize = 11.5.sp,
+            fontWeight = if (bound) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 96.dp),
+        )
+    }
+}
+
+/** 已主动引用的技能标签（显示在输入区上方，可移除）。 */
+@Composable
+private fun SkillRefChip(name: String, onRemove: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.10f))
+            .padding(start = 8.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Spark,
+            contentDescription = null,
+            tint = palette.primary,
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = "技能 · $name",
+            color = palette.primary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 180.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.84f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "取消引用技能",
+                tint = palette.primary,
+                modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+/** 开发主项目选择层：列出 Mychangwu 项目目录，支持新建项目并自动绑定、解除绑定。 */
+@Composable
+private fun ProjectPickerSheet(
+    projects: List<DevProject>,
+    loading: Boolean,
+    currentProject: String,
+    busy: Boolean,
+    onPick: (DevProject) -> Unit,
+    onCreate: (String) -> Unit,
+    onUnbind: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    var newName by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .shadow(
+                elevation = 24.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.24f),
+                spotColor = palette.primary.copy(alpha = 0.18f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.hairline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 38.dp, height = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.16f)),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("开发主项目", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = if (currentProject.isBlank()) "尚未绑定项目；绑定后本会话自动归入侧边栏同名会话文件夹，新会话选择同一项目也会归入该文件夹" else "当前项目：$currentProject · 会话已归入侧边栏对应会话文件夹",
+            color = palette.textSub,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MiaoInput(
+                value = newName,
+                onValueChange = { if (it.length <= 20) newName = it },
+                modifier = Modifier.weight(1f),
+                placeholder = "新建项目名称",
+                singleLine = true,
+                minHeight = 42.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.glassSoft,
+            )
+            PillChip(
+                text = if (busy) "处理中…" else "新建并绑定",
+                selected = true,
+                onClick = { if (!busy && newName.isNotBlank()) onCreate(newName.trim()) },
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (loading) {
+                Text("正在扫描 Mychangwu 项目目录…", color = palette.textFaint, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
+            } else if (projects.isEmpty()) {
+                Text(
+                    "还没有项目目录。输入名称新建项目，或让 AI 在对话里用项目名开发后（product/project 子目录）会自动出现。",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            } else {
+                projects.forEach { project ->
+                    val active = project.name == currentProject
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPick(project) }, shape = rowShape, scaleDown = 0.985f)
+                            .background(if (active) palette.primary.copy(alpha = 0.08f) else palette.text.copy(alpha = 0.025f), rowShape)
+                            .border(1.dp, if (active) palette.primary.copy(alpha = 0.28f) else palette.hairline, rowShape)
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = MiaoIcons.Folder,
+                            contentDescription = null,
+                            tint = if (active) palette.primary else palette.textSub,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(project.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = project.relPaths.joinToString(" · ").ifBlank { "Mychangwu 项目" },
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(DevWorkspace.sizeLabel(project.sizeBytes), color = palette.textSub, fontSize = 11.sp)
+                    }
+                }
+            }
+            if (currentProject.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = onUnbind, shape = RoundedCornerShape(14.dp), scaleDown = 0.985f)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = palette.danger, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("解除项目绑定（并移出会话文件夹）", color = palette.danger, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+/** Skills 主动引用选择层：列出已启用的 Skills，点击即引用到下一次消息。 */
+@Composable
+private fun SkillPickerSheet(
+    skills: List<SkillItem>,
+    activeName: String,
+    onPick: (SkillItem) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .shadow(
+                elevation = 24.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.24f),
+                spotColor = palette.primary.copy(alpha = 0.18f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.hairline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 38.dp, height = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.16f)),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("引用技能（Skills）", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "主动选择一个技能用于本次消息，AI 会严格按该技能指令执行；发送后自动清除引用。",
+            color = palette.textSub,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 280.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (skills.isEmpty()) {
+                Text(
+                    "还没有启用的 Skills。可在「设置 → 插件/skills」中启用内置技能或导入新技能。",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                skills.forEach { skill ->
+                    val active = skill.name == activeName
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPick(skill) }, shape = rowShape, scaleDown = 0.985f)
+                            .background(if (active) palette.primary.copy(alpha = 0.09f) else palette.text.copy(alpha = 0.025f), rowShape)
+                            .border(1.dp, if (active) palette.primary.copy(alpha = 0.30f) else palette.hairline, rowShape)
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MiaoIcons.Spark, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(skill.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (skill.description.isNotBlank()) {
+                                Text(skill.description, color = palette.textFaint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        if (active) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.CheckCircle, contentDescription = "已引用", tint = palette.primary, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+            }
+            if (activeName.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = onClear, shape = RoundedCornerShape(14.dp), scaleDown = 0.985f)
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, tint = palette.textSub, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("不使用技能", color = palette.textSub, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

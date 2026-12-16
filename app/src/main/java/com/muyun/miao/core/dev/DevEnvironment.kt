@@ -1,5 +1,6 @@
 package com.muyun.miao.core.dev
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -12,22 +13,26 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * 内置开发环境 + AI 统一工具目录（v0.1.21，自有实现）：
- * - 所有 AI 下载/登记的环境与工具统一存放在 Mychangwu/环境/ 下，按环境分目录；
- * - 每次安装/下载/登记/调用/删除都会同步写入 环境/manifest.json 与 环境/工具清单.md；
- * - AI 调用前先 env_list 查记录，已安装直接 env_call 复用，避免重复下载；
- * - 空间管理与「内置环境」页可查看占用并自定义逐项删除。
+ * 内置真实开发环境 + AI 统一工具目录（v0.1.22）：
+ * - 基础是内置的 Alpine Linux（PRoot，见 [LinuxEnv]），离线释放、可运行真实 apk / shell / java / node / python 命令；
+ * - 四套环境（android / quick / reverse / compile）的安装 = 在真实 Linux 容器内执行 apk add 与工具下载，
+ *   安装状态以容器内标记文件为准，不再生成宿主机自检脚本；
+ * - 所有 AI 下载/登记的工具仍统一存放在 Mychangwu/环境/ 并记录到 manifest.json 与 工具清单.md，
+ *   已存在直接复用不重复下载；空间管理与开发环境页可逐项自定义删除。
  */
 data class BuiltinEnv(
     val key: String,
     val name: String,
     val subtitle: String,
     val desc: String,
-    /** 该环境包含的工具清单（说明 / 自检脚本会逐项探测）。 */
     val tools: List<String>,
-    val mainScript: String,
-    val scriptBody: String,
-    val readme: String,
+    /** 在真实 Alpine Linux 容器内执行的安装命令（apk add / 下载 SDK 等）。 */
+    val installCommand: String,
+    /** env_call 不传 command 时在容器内执行的默认命令。 */
+    val defaultCommand: String,
+    /** 调用环境前的 PATH/环境变量前缀。 */
+    val prelude: String = "",
+    val approxSize: String = "",
 )
 
 data class EnvRecord(
@@ -37,9 +42,9 @@ data class EnvRecord(
     /** environment = 内置环境本体；tool = 登记 / 下载的工具。 */
     val kind: String,
     val version: String = "1.0",
-    /** 相对 环境/ 目录的入口文件（脚本 / 工具 / 文档）。 */
+    /** 环境为 linux:alpine；工具为相对 环境/ 目录的入口文件。 */
     val entry: String,
-    /** built-in / download:<url> / workspace:<相对路径> / custom。 */
+    /** built-in-linux / download:<url> / workspace:<相对路径> / custom。 */
     val source: String,
     val sizeBytes: Long = 0L,
     val installedAt: Long = System.currentTimeMillis(),
@@ -62,128 +67,143 @@ object DevEnvironment {
     const val INDEX_NAME = "工具清单.md"
 
     private const val MAX_DOWNLOAD_BYTES = 150L * 1024 * 1024
-    private const val CALL_TIMEOUT_SECONDS = 30L
 
-    private const val ANDROID_SCRIPT = """#!/system/bin/sh
-# 沐云杪AI 内置环境 · Android 应用开发（JDK 17 + Android SDK 36 + build-tools）
-echo "[Android 应用开发环境] 工具链自检"
-echo "工作区: ${'$'}WORKSPACE"
-echo "环境目录: ${'$'}ENV_ROOT/android"
-echo "建议组成: JDK 17（javac/kotlinc）、Android SDK platform 36、build-tools、platform-tools、Gradle"
-ok=0
-for t in java javac kotlinc gradle adb aapt2 d8 apksigner zipalign; do
-  if command -v "${'$'}t" >/dev/null 2>&1; then
-    echo "  [OK] ${'$'}t -> ${'$'}(command -v "${'$'}t")"
-    ok=${'$'}((ok+1))
-  else
-    echo "  [缺少] ${'$'}t（安装 JDK/Android SDK，或用 env_install 把工具下载登记到统一目录）"
-  fi
-done
-echo "检测完成：可用 ${'$'}ok 项 / 9 项"
-if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
-"""
+    private fun sh(template: String): String = template.replace("§", "\$")
 
-    private const val QUICK_SCRIPT = """#!/system/bin/sh
-# 沐云杪AI 内置环境 · 快速开发工具（Node.js / Python / Git / curl + 项目脚手架）
-echo "[快速开发工具环境] 工具链自检"
-echo "工作区: ${'$'}WORKSPACE"
-echo "建议组成: node/npm、python3/pip、git、curl、unzip；配合 Mychangwu 沙盒直接写文件/预览"
-ok=0
-for t in node npm python3 pip3 git curl unzip; do
-  if command -v "${'$'}t" >/dev/null 2>&1; then
-    echo "  [OK] ${'$'}t -> ${'$'}(command -v "${'$'}t")"
-    ok=${'$'}((ok+1))
-  else
-    echo "  [缺少] ${'$'}t（可用 env_install 下载登记，或直接用 Mychangwu 沙盒内置能力）"
-  fi
-done
-echo "检测完成：可用 ${'$'}ok 项 / 7 项"
-if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
-"""
-
-    private const val REVERSE_SCRIPT = """#!/system/bin/sh
-# 沐云杪AI 内置环境 · 逆向开发（APK 分析：apktool / jadx / baksmali / smali / dex2jar）
-echo "[逆向开发环境] 工具链自检"
-echo "工作区: ${'$'}WORKSPACE"
-echo "建议组成: apktool、jadx、baksmali/smali、dex2jar、unzip、aapt2"
-ok=0
-for t in apktool jadx baksmali smali d2j-dex2jar unzip aapt2; do
-  if command -v "${'$'}t" >/dev/null 2>&1; then
-    echo "  [OK] ${'$'}t -> ${'$'}(command -v "${'$'}t")"
-    ok=${'$'}((ok+1))
-  else
-    echo "  [缺少] ${'$'}t（可用 env_install 下载并登记到 环境/reverse/）"
-  fi
-done
-echo "检测完成：可用 ${'$'}ok 项 / 7 项"
-if [ -n "${'$'}1" ] && [ -f "${'$'}1" ]; then
-  echo "分析目标: ${'$'}1"
-  if command -v unzip >/dev/null 2>&1; then
-    echo "--- APK 内容（前 40 条）---"
-    unzip -l "${'$'}1" | head -n 40
-  fi
-fi
-"""
-
-    private const val COMPILE_SCRIPT = """#!/system/bin/sh
-# 沐云杪AI 内置环境 · 编译 APK 与其他内容（aapt2 / javac / d8 / zipalign / apksigner）
-echo "[编译 APK 与内容环境] 工具链自检"
-echo "工作区: ${'$'}WORKSPACE"
-echo "标准流程: aapt2 compile/link -> javac -> d8 -> zipalign -> apksigner sign"
-ok=0
-for t in aapt2 javac d8 zipalign apksigner bundletool gradle; do
-  if command -v "${'$'}t" >/dev/null 2>&1; then
-    echo "  [OK] ${'$'}t -> ${'$'}(command -v "${'$'}t")"
-    ok=${'$'}((ok+1))
-  else
-    echo "  [缺少] ${'$'}t（可用 env_install 下载并登记到 环境/compile/）"
-  fi
-done
-echo "检测完成：可用 ${'$'}ok 项 / 7 项"
-if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
-"""
-
-    /** 四套内置环境：Android 应用开发、快速开发工具、逆向开发、编译 APK 与其他内容。 */
+    /** 四套内置环境：在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
     val builtinEnvs: List<BuiltinEnv> = listOf(
-        BuiltinEnv(
-            key = "android",
-            name = "Android 应用开发环境",
-            subtitle = "JDK 17 · Android SDK 36 · build-tools · Gradle",
-            desc = "用于开发 Android 应用：目录内置环境说明与工具链自检脚本，检测 java/javac/kotlinc/gradle/adb/aapt2/d8/apksigner/zipalign，缺失工具可让 AI 用 env_install 下载登记到统一目录。",
-            tools = listOf("JDK 17（java/javac）", "Kotlin（kotlinc）", "Android SDK platform 36", "build-tools", "platform-tools（adb）", "Gradle", "aapt2 / d8 / apksigner / zipalign"),
-            mainScript = "check_android.sh",
-            scriptBody = ANDROID_SCRIPT,
-            readme = "Android 应用开发环境：统一目录 环境/android/。运行 env_call name=android 可自检本机工具链；缺失工具用 env_install 下载登记后即可复用，无需重复下载。",
-        ),
         BuiltinEnv(
             key = "quick",
             name = "快速开发工具环境",
-            subtitle = "Node.js · Python 3 · Git · curl · 脚手架",
-            desc = "用于快速开发网页/脚本/小工具：检测 node/npm/python3/git/curl/unzip，并能与 Mychangwu 沙盒的 write_file / run 预览配合，直接生成可运行项目。",
-            tools = listOf("Node.js / npm", "Python 3 / pip3", "Git", "curl", "unzip", "沙盒 HTML/JS 预览"),
-            mainScript = "check_quick.sh",
-            scriptBody = QUICK_SCRIPT,
-            readme = "快速开发工具环境：统一目录 环境/quick/。运行 env_call name=quick 自检；配合沙盒 write_file 写入 应用/ 目录即可直接预览。",
-        ),
-        BuiltinEnv(
-            key = "reverse",
-            name = "逆向开发环境",
-            subtitle = "apktool · jadx · baksmali / smali · dex2jar",
-            desc = "用于 APK 分析与逆向：检测 apktool/jadx/baksmali/smali/dex2jar/unzip/aapt2；env_call name=reverse command=<apk 路径> 时会列出 APK 内容，便于进一步反编译与检查。",
-            tools = listOf("apktool", "jadx", "baksmali / smali", "dex2jar", "unzip", "aapt2 dump"),
-            mainScript = "check_reverse.sh",
-            scriptBody = REVERSE_SCRIPT,
-            readme = "逆向开发环境：统一目录 环境/reverse/。运行 env_call name=reverse command=应用/xxx.apk 可自检并列包内容；反编译工具用 env_install 下载登记到本目录。",
+            subtitle = "Node.js · npm · Python 3 · Git · curl",
+            desc = "在 Alpine Linux 容器内真实安装 Node.js / npm / Python 3 / pip / Git / curl / zip，可直接运行 node、python3、git、npm 等真实命令，用于快速开发网页、脚本与工具。",
+            tools = listOf("Node.js / npm", "Python 3 / pip", "Git", "curl", "unzip / zip", "bash"),
+            installCommand = sh(
+                """set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "== apk add bash nodejs npm python3 py3-pip git curl unzip zip =="
+apk add --no-cache bash nodejs npm python3 py3-pip git curl unzip zip
+echo "--- 已安装的真实运行环境 ---"
+node -v
+npm -v
+python3 --version
+git --version
+curl --version | head -n 1
+""",
+            ),
+            defaultCommand = "node -v; npm -v; python3 --version; git --version",
+            approxSize = "约 80–120 MB",
         ),
         BuiltinEnv(
             key = "compile",
             name = "编译 APK 与其他内容环境",
-            subtitle = "aapt2 · javac · d8 · zipalign · apksigner",
-            desc = "用于把源码/资源编译为 APK 或其他产物：提供标准编译链自检（aapt2 compile/link → javac → d8 → zipalign → apksigner）与 Gradle/bundletool 探测。",
-            tools = listOf("aapt2", "javac", "d8", "zipalign", "apksigner", "bundletool", "Gradle"),
-            mainScript = "check_compile.sh",
-            scriptBody = COMPILE_SCRIPT,
-            readme = "编译 APK 与其他内容环境：统一目录 环境/compile/。运行 env_call name=compile 自检编译链；所有下载的编译工具都登记在同一清单，可被 AI 直接调用。",
+            subtitle = "OpenJDK 17 · javac · zip / unzip · shell",
+            desc = "在 Alpine Linux 容器内真实安装 OpenJDK 17（java / javac / jar）与 zip/unzip/bash，可编译 Java/Kotlin 等源码、打包内容；配合 Android 环境可完成 APK 编译链。",
+            tools = listOf("OpenJDK 17（java / javac / jar）", "bash", "zip / unzip", "curl"),
+            installCommand = sh(
+                """set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "== apk add bash openjdk17 curl unzip zip =="
+apk add --no-cache bash openjdk17 curl unzip zip
+javac -version
+java -version 2>&1 | head -n 2
+""",
+            ),
+            defaultCommand = "javac -version; java -version 2>&1 | head -n 1; command -v zip unzip jar",
+            prelude = "export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:\$PATH\"; ",
+            approxSize = "约 180–260 MB",
+        ),
+        BuiltinEnv(
+            key = "reverse",
+            name = "逆向开发环境",
+            subtitle = "apktool · jadx · OpenJDK · Python · unzip",
+            desc = "在 Alpine Linux 容器内真实安装 OpenJDK / Python / unzip，并下载 apktool 与 jadx；可用 apktool d、jadx、unzip、python3 分析 APK。下载失败时会保留已装依赖并在输出中提示，可重试。",
+            tools = listOf("apktool（jar + 可执行包装）", "jadx", "OpenJDK 17 JRE", "Python 3", "unzip / curl"),
+            installCommand = sh(
+                """set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "== apk add bash openjdk17-jre-headless python3 curl unzip =="
+apk add --no-cache bash openjdk17-jre-headless python3 curl unzip
+if [ ! -s /opt/apktool.jar ]; then
+  echo "== 下载 apktool 2.11.1 =="
+  curl -fL --retry 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar || true
+fi
+if [ -s /opt/apktool.jar ]; then
+  printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "§@"\n' > /usr/local/bin/apktool
+  chmod +x /usr/local/bin/apktool
+else
+  echo "提示：apktool 下载失败，可稍后重新安装或手动放入 /opt/apktool.jar"
+fi
+if [ ! -x /opt/jadx/bin/jadx ]; then
+  echo "== 下载 jadx 1.5.1 =="
+  curl -fL --retry 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip || true
+  if [ -s /tmp/jadx.zip ]; then
+    rm -rf /opt/jadx && mkdir -p /opt/jadx
+    unzip -q -o /tmp/jadx.zip -d /opt/jadx || true
+    chmod +x /opt/jadx/bin/* 2>/dev/null || true
+  fi
+fi
+if [ -x /opt/jadx/bin/jadx ]; then ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx; fi
+echo "--- 安装结果 ---"
+echo "apktool: §(command -v apktool || echo 未安装)"
+echo "jadx: §(command -v jadx || echo 未安装)"
+python3 --version
+java -version 2>&1 | head -n 1
+""",
+            ),
+            defaultCommand = "echo apktool: \$(command -v apktool || echo 未安装); echo jadx: \$(command -v jadx || echo 未安装); java -version 2>&1 | head -n 1; python3 --version",
+            prelude = "export PATH=\"/opt/jadx/bin:\$PATH\"; ",
+            approxSize = "约 120–180 MB（另加 apktool / jadx 下载）",
+        ),
+        BuiltinEnv(
+            key = "android",
+            name = "Android 应用开发环境",
+            subtitle = "OpenJDK 17 · Android SDK 36 · build-tools · adb",
+            desc = "在 Alpine Linux 容器内安装 OpenJDK 17，并从腾讯云镜像下载 Android commandline-tools，用 sdkmanager 真实安装 platform-tools、platforms;android-36 与 build-tools;35.0.0（arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具）。体积较大，首次安装需要较长时间。",
+            tools = listOf("OpenJDK 17", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36", "build-tools;35.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle（可在容器内用 sdkmanager/gradle 安装）"),
+            installCommand = sh(
+                """set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "== apk add bash openjdk17 curl unzip =="
+apk add --no-cache bash openjdk17 curl unzip
+SDK=/root/android/sdk
+mkdir -p "§SDK/cmdline-tools"
+if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+  echo "== 下载 Android cmdline-tools =="
+  curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip
+  rm -rf /tmp/clt && mkdir -p /tmp/clt
+  unzip -q -o /tmp/clt.zip -d /tmp/clt
+  mkdir -p "§SDK/cmdline-tools/latest"
+  mv /tmp/clt/cmdline-tools/* "§SDK/cmdline-tools/latest/"
+  rm -rf /tmp/clt /tmp/clt.zip
+fi
+export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
+export PATH="§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
+echo "== sdkmanager 安装 platform-tools / platforms;android-36 / build-tools;35.0.0 =="
+(yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
+(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "build-tools;35.0.0" || echo "提示：sdkmanager 部分组件安装失败，可再次安装本环境重试"
+if [ "§(uname -m)" = "aarch64" ]; then
+  echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
+  curl -fL --retry 2 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
+  if [ -s /tmp/armtools.zip ]; then
+    rm -rf /tmp/armtools && mkdir -p /tmp/armtools
+    unzip -q -o /tmp/armtools.zip -d /tmp/armtools || true
+    for f in aapt2 zipalign apksigner d8; do
+      found="§(find /tmp/armtools -name "§f" -type f 2>/dev/null | head -n 1)"
+      if [ -n "§found" ]; then cp -f "§found" "§SDK/build-tools/35.0.0/§f" 2>/dev/null || true; fi
+    done
+    chmod +x "§SDK/build-tools/35.0.0/"* 2>/dev/null || true
+  fi
+fi
+echo "--- 安装结果 ---"
+ls "§SDK"
+command -v sdkmanager adb java || true
+java -version 2>&1 | head -n 1
+""",
+            ),
+            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb java; java -version 2>&1 | head -n 1",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:\$PATH\"; ",
+            approxSize = "约 600 MB–1 GB（首次安装较慢）",
         ),
     )
 
@@ -202,7 +222,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
             .ifBlank { "item" }
             .take(60)
 
-    private fun dirSize(dir: File): Long = runCatching {
+    fun dirSize(dir: File): Long = runCatching {
         if (!dir.exists()) return 0L
         if (dir.isFile) return dir.length()
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
@@ -252,19 +272,23 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
         }
     }.getOrDefault(emptyList()).sortedByDescending { it.installedAt }
 
-    /** 重新计算目录占用后写入 manifest.json 与 工具清单.md；返回 items。 */
-    fun refreshSizes(workspaceRoot: File): List<EnvRecord> {
+    /** 重新计算占用并写入 manifest.json 与 工具清单.md；返回 items。 */
+    fun refreshSizes(context: Context?, workspaceRoot: File): List<EnvRecord> {
         val root = envRoot(workspaceRoot)
+        val rootfsBytes = context?.let { dirSize(LinuxEnv.rootfsDir(it)) } ?: 0L
         val updated = list(workspaceRoot).map { rec ->
-            val entryFile = File(root, rec.entry)
-            val bytes = if (rec.kind == "environment") dirSize(File(root, rec.envKey)) else maxOf(dirSize(entryFile), 0L)
+            val bytes = if (rec.kind == "environment") {
+                rootfsBytes
+            } else {
+                maxOf(dirSize(File(root, rec.entry)), 0L)
+            }
             rec.copy(sizeBytes = bytes)
         }
-        save(workspaceRoot, updated)
+        save(context, workspaceRoot, updated)
         return updated
     }
 
-    private fun save(workspaceRoot: File, items: List<EnvRecord>) {
+    private fun save(context: Context?, workspaceRoot: File, items: List<EnvRecord>) {
         runCatching {
             val root = envRoot(workspaceRoot).apply { mkdirs() }
             val arr = JSONArray()
@@ -288,6 +312,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
             val json = JSONObject()
                 .put("schema", 1)
                 .put("root", "Mychangwu/$ENV_DIR_NAME")
+                .put("realEnvironment", "Alpine Linux (PRoot) @ ${context?.let { LinuxEnv.rootfsDir(it).absolutePath } ?: "filesDir/linux/rootfs"}")
                 .put("updatedAt", System.currentTimeMillis())
                 .put("items", arr)
             val tmp = File(root, "$MANIFEST_NAME.tmp")
@@ -297,17 +322,20 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
                 target.writeText(json.toString(2), Charsets.UTF_8)
                 tmp.delete()
             }
-            indexFile(workspaceRoot).writeText(buildIndexMarkdown(workspaceRoot, items), Charsets.UTF_8)
+            indexFile(workspaceRoot).writeText(buildIndexMarkdown(context, workspaceRoot, items), Charsets.UTF_8)
         }
     }
 
-    private fun buildIndexMarkdown(workspaceRoot: File, items: List<EnvRecord>): String = buildString {
+    private fun buildIndexMarkdown(context: Context?, workspaceRoot: File, items: List<EnvRecord>): String = buildString {
         appendLine("# 内置环境与工具清单（AI 统一目录）")
         appendLine()
         appendLine("- 统一目录：`${envRoot(workspaceRoot).absolutePath}`（即 `Mychangwu/$ENV_DIR_NAME`）")
+        if (context != null) {
+            appendLine("- 真实 Linux 基础环境：内置 Alpine Linux（PRoot），rootfs：`${LinuxEnv.rootfsDir(context).absolutePath}`，状态：${if (LinuxEnv.isInstalled(context)) "已就绪" else "未初始化"}")
+        }
         appendLine("- 记录文件：`$MANIFEST_NAME`（JSON，机器读取）与 `$INDEX_NAME`（本文件，人工查看）")
         appendLine("- 更新时间：${nowLabel()}")
-        appendLine("- AI 约定：先用 `env_list` 查记录；已安装直接用 `env_call` 调用，无需重复下载；未安装用 `env_install`。")
+        appendLine("- AI 约定：先用 `env_list` 查记录；内置环境直接 `env_call` 在真实 Linux 容器内执行；工具已存在则复用，不重复下载。")
         appendLine()
         if (items.isEmpty()) {
             appendLine("（尚未安装任何环境或工具）")
@@ -322,74 +350,63 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
             }
         }
         appendLine()
-        appendLine("## 内置环境")
+        appendLine("## 内置环境（真实 Alpine Linux 内安装）")
         builtinEnvs.forEach { e ->
             val rec = items.firstOrNull { it.kind == "environment" && it.envKey == e.key }
             appendLine("- **${e.name}**（`${e.key}`）· ${e.subtitle} · ${if (rec != null) "已安装" else "未安装"}：${e.desc}")
         }
     }
 
-    private fun upsert(workspaceRoot: File, record: EnvRecord) {
+    private fun upsert(context: Context?, workspaceRoot: File, record: EnvRecord) {
         val items = list(workspaceRoot).filterNot { it.id == record.id } + record
-        save(workspaceRoot, items)
+        save(context, workspaceRoot, items)
     }
 
     // ---------------- 安装 / 下载 / 登记 ----------------
 
-    /** 安装（本地初始化）一个内置环境：写脚本与说明到 环境/<key>/ 并登记清单，无需联网。 */
-    fun installBuiltin(workspaceRoot: File, key: String): EnvOpResult {
-        val env = builtin(key) ?: return EnvOpResult(false, "未知内置环境：$key（可用：${builtinEnvs.joinToString("/") { it.key }}）")
-        val root = envRoot(workspaceRoot)
-        val dir = File(root, env.key)
-        val binDir = File(dir, "bin").apply { mkdirs() }
-        val script = File(binDir, env.mainScript)
-        val readme = File(dir, "README.md")
-        runCatching {
-            script.writeText(env.scriptBody, Charsets.UTF_8)
-            script.setExecutable(true, false)
-            readme.writeText(buildString {
-                appendLine("# ${env.name}")
-                appendLine()
-                appendLine(env.desc)
-                appendLine()
-                appendLine("## 工具组成")
-                env.tools.forEach { appendLine("- $it") }
-                appendLine()
-                appendLine("## 调用方式")
-                appendLine("- AI：`env_call` 参数 `name=${env.key}`，可选 `command` 作为脚本参数；")
-                appendLine("- 自检脚本：`环境/${env.key}/bin/${env.mainScript}`（`sh` 执行）；")
-                appendLine("- 新增工具：`env_install` 传 `env=${env.key}`、`name`、`url` 或 `path`，下载/文件会存入本目录并登记清单，后续直接 `env_call` 复用。")
-            }, Charsets.UTF_8)
-        }.onFailure { return EnvOpResult(false, "写入内置环境失败：${it.message ?: "未知错误"}") }
+    /** 检查内置环境是否已在真实 Linux 容器中安装完成。 */
+    fun isBuiltinReady(context: Context, key: String): Boolean = LinuxEnv.isEnvInstalled(context, key)
 
+    /**
+     * 在真实 Alpine Linux 容器内安装内置环境（env=quick/compile/reverse/android）。
+     * 会自动先释放内置 Alpine rootfs；安装过程可能联网下载软件包，耗时较长。
+     */
+    fun installBuiltin(context: Context, workspaceRoot: File, key: String): EnvOpResult {
+        val env = builtin(key) ?: return EnvOpResult(false, "未知内置环境：$key（可用：${builtinEnvs.joinToString("/") { it.key }}）")
+        val base = LinuxEnv.ensureInstalled(context)
+        if (!base.ok) return EnvOpResult(false, base.output)
+        val result = LinuxEnv.run(context, workspaceRoot, env.installCommand, timeoutSec = 900L)
+        if (!result.ok) {
+            return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")
+        }
+        LinuxEnv.markEnvInstalled(context, env.key)
+        // 清理 v0.1.21 旧版宿主机自检脚本目录（如果存在），真实环境不再使用
+        runCatching { File(envRoot(workspaceRoot), env.key).deleteRecursively() }
         val existing = list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key }
         val record = EnvRecord(
             id = existing?.id ?: "env-${env.key}",
             name = env.name,
             envKey = env.key,
             kind = "environment",
-            version = existing?.version ?: "1.0",
-            entry = "${env.key}/bin/${env.mainScript}",
-            source = "built-in",
-            sizeBytes = dirSize(dir),
+            version = "linux-alpine-3.21",
+            entry = "linux:alpine",
+            source = "built-in-linux",
+            sizeBytes = dirSize(LinuxEnv.rootfsDir(context)),
             installedAt = existing?.installedAt ?: System.currentTimeMillis(),
             lastUsedAt = existing?.lastUsedAt ?: 0L,
             note = env.tools.joinToString("、"),
         )
-        upsert(workspaceRoot, record)
+        upsert(context, workspaceRoot, record)
         return EnvOpResult(
             ok = true,
-            message = if (existing != null) {
-                "${env.name} 已就绪（复用本地脚本，无需重复下载）；入口：环境/${record.entry}"
-            } else {
-                "已安装内置环境「${env.name}」到 环境/${env.key}/ 并记录到 $MANIFEST_NAME；入口：环境/${record.entry}"
-            },
+            message = "已在真实 Alpine Linux 容器中安装「${env.name}」并记录到清单（后续 env_call name=${env.key} 直接调用，无需重新安装）。\n${result.output.takeLast(800)}",
             record = record,
         )
     }
 
     /** 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用。 */
     fun installFromUrl(
+        context: Context?,
         workspaceRoot: File,
         name: String,
         url: String,
@@ -426,7 +443,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.21")
+                    setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.22")
                 }
                 val code = c.responseCode
                 if (code in 300..399 && redirects < 5) {
@@ -488,7 +505,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
                 note = note.ifBlank { "AI 下载工具，统一存放于 环境/$key/" },
                 sha256 = digest.take(16),
             )
-            upsert(workspaceRoot, record)
+            upsert(context, workspaceRoot, record)
             return EnvOpResult(
                 ok = true,
                 message = "已下载「$cleanName」到 环境/${record.entry}（${DevWorkspace.sizeLabel(record.sizeBytes)}，sha256 ${digest.take(12)}…）并写入清单；后续 env_call name=$cleanName 直接调用，无需重复下载",
@@ -504,6 +521,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
 
     /** 把工作区内已有文件/目录复制进统一目录并登记为工具（避免重复下载）。 */
     fun registerLocal(
+        context: Context?,
         workspaceRoot: File,
         name: String,
         relPath: String,
@@ -558,7 +576,7 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
             note = note.ifBlank { "来自工作区 $raw 的工具文件，统一存放于 环境/$key/" },
             sha256 = if (dest.isFile) sha256(dest).take(16) else "",
         )
-        upsert(workspaceRoot, record)
+        upsert(context, workspaceRoot, record)
         return EnvOpResult(
             ok = true,
             message = "已将 $raw 复制到 环境/${record.entry} 并登记清单；后续 env_call name=$cleanName 直接调用，无需重复准备",
@@ -583,29 +601,48 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
         val record: EnvRecord? = null,
     )
 
-    /** 直接调用已记录的环境 / 工具脚本（不重新下载）；command 作为脚本参数传入。 */
-    fun call(workspaceRoot: File, nameOrId: String, command: String = ""): CallResult {
-        val items = list(workspaceRoot)
+    /** 直接调用已安装的内置环境（真实 Linux 容器）或已登记工具，不重新下载/安装。 */
+    fun call(context: Context, workspaceRoot: File, nameOrId: String, command: String = ""): CallResult {
         val q = nameOrId.trim().lowercase()
         if (q.isBlank()) {
-            val avail = items.joinToString("、") { it.name }
-            return CallResult(false, "env_call 需要 name（工具/环境名）。已安装：${avail.ifBlank { "无，请先 env_install" }}")
+            val avail = builtinEnvs.filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name } +
+                list(workspaceRoot).let { items ->
+                    val tools = items.filter { it.kind == "tool" }.map { it.name }
+                    if (tools.isEmpty()) "" else "、${tools.joinToString("、")}"
+                }
+            return CallResult(false, "env_call 需要 name（环境 key 或工具名）。可用：${avail.ifBlank { "无，请先 env_install 安装/登记" }}")
         }
-        val record = items.firstOrNull { it.id.equals(q, ignoreCase = true) || it.envKey.equals(q, ignoreCase = true) }
-            ?: items.firstOrNull { it.name.equals(q, ignoreCase = true) }
-            ?: items.firstOrNull { it.name.lowercase().contains(q) || it.id.lowercase().contains(q) }
+        // 1) 内置环境
+        val builtin = builtinEnvs.firstOrNull { it.key.equals(q, true) || it.name.lowercase() == q || it.key.contains(q) || it.name.lowercase().contains(q) }
+        if (builtin != null) {
+            val base = LinuxEnv.ensureInstalled(context)
+            if (!base.ok) return CallResult(false, base.output)
+            if (!LinuxEnv.isEnvInstalled(context, builtin.key)) {
+                return CallResult(false, "内置环境「${builtin.name}」尚未安装：请先调用 env_install env=${builtin.key}（会在真实 Alpine Linux 容器中安装）")
+            }
+            val cmd = if (command.isBlank()) builtin.defaultCommand else builtin.prelude + command
+            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 180L)
+            // 更新最近调用时间
+            list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == builtin.key }?.let {
+                upsert(context, workspaceRoot, it.copy(lastUsedAt = System.currentTimeMillis()))
+            }
+            return CallResult(res.ok, res.output, recordOrNull(workspaceRoot, builtin.key))
+        }
+        // 2) 自定义登记 / 下载的工具
+        val items = list(workspaceRoot)
+        val record = items.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
+            ?: items.firstOrNull { it.kind == "tool" && (it.name.lowercase().contains(q) || it.id.lowercase().contains(q)) }
             ?: return CallResult(
                 false,
-                "未找到「$nameOrId」的记录。已安装：${items.joinToString("、") { it.name }.ifBlank { "无" }}。请先 env_install 安装/登记。",
+                "未找到「$nameOrId」的记录。已安装内置环境：${builtinEnvs.filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name }.ifBlank { "无" }}；请先 env_install 安装/登记。",
             )
         val root = envRoot(workspaceRoot)
         val entryFile = File(root, record.entry)
         if (!entryFile.exists()) {
             return CallResult(false, "记录存在但入口文件缺失：环境/${record.entry}。可 env_remove 后重新 env_install。", record)
         }
-        // 更新最近调用时间
         val touched = record.copy(lastUsedAt = System.currentTimeMillis())
-        upsert(workspaceRoot, touched)
+        upsert(context, workspaceRoot, touched)
 
         val ext = entryFile.name.substringAfterLast('.', "").lowercase()
         val isScript = ext in setOf("sh", "bash", "ash") || runCatching {
@@ -618,39 +655,37 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
             }
             return CallResult(
                 false,
-                "「${touched.name}」已登记为文件入口（环境/${touched.entry}），无脚本入口；若是二进制工具请在 Root/终端环境通过完整路径调用，或 env_install 时提供 .sh 包装脚本。",
+                "「${touched.name}」已登记为文件入口（环境/${touched.entry}），无脚本入口；若是二进制工具请在 Linux 终端 / env_call 中按完整路径调用。",
                 touched,
             )
         }
+        // 优先在真实 Linux 容器中执行（统一目录绑定到 /root/workspace/环境）
+        if (LinuxEnv.isInstalled(context)) {
+            val guestPath = "/root/workspace/环境/${touched.entry}"
+            val cmd = "sh \"$guestPath\" ${command}"
+            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L)
+            return CallResult(res.ok, res.output, touched)
+        }
+        // 未初始化 Linux 时回退宿主 sh（仅运行脚本本身）
         val outFile = runCatching { File.createTempFile("env_call_", ".out", root) }.getOrNull()
             ?: return CallResult(false, "无法创建临时输出文件")
         return try {
             val args = mutableListOf("sh", entryFile.absolutePath)
-            if (command.isNotBlank()) {
-                // 简单按空白拆分参数；带引号的内容整体作为一个参数
-                args += splitArgs(command)
-            }
+            if (command.isNotBlank()) args += splitArgs(command)
             val pb = ProcessBuilder(args)
             pb.directory(root)
             pb.redirectErrorStream(true)
             pb.redirectOutput(outFile)
             pb.environment()["ENV_ROOT"] = root.absolutePath
             pb.environment()["WORKSPACE"] = workspaceRoot.absolutePath
-            pb.environment()["MIAO_ENV_NAME"] = touched.name
             val process = pb.start()
-            val finished = process.waitFor(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            val finished = process.waitFor(60, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
-                val partial = runCatching { outFile.readText(Charsets.UTF_8).take(4000) }.getOrDefault("")
-                CallResult(false, "调用「${touched.name}」超时（${CALL_TIMEOUT_SECONDS}s）已终止\n$partial", touched)
+                CallResult(false, "调用「${touched.name}」超时（60s）已终止", touched)
             } else {
                 val output = runCatching { outFile.readText(Charsets.UTF_8).take(12000) }.getOrDefault("")
-                val code = process.exitValue()
-                CallResult(
-                    ok = code == 0,
-                    message = (if (output.isBlank()) "（无输出）" else output.trimEnd()) + if (code != 0) "\n（退出码 $code）" else "",
-                    record = touched,
-                )
+                CallResult(process.exitValue() == 0, output.ifBlank { "（无输出）" }.trimEnd(), touched)
             }
         } catch (e: Exception) {
             CallResult(false, "调用「${touched.name}」失败：${e.message ?: "未知错误"}", touched)
@@ -659,13 +694,14 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
         }
     }
 
+    private fun recordOrNull(workspaceRoot: File, envKey: String): EnvRecord? =
+        list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == envKey }
+
     private fun splitArgs(raw: String): List<String> {
         val out = mutableListOf<String>()
         val sb = StringBuilder()
         var quote: Char? = null
-        var i = 0
-        while (i < raw.length) {
-            val c = raw[i]
+        for (c in raw) {
             when {
                 quote != null && c == quote -> quote = null
                 quote != null -> sb.append(c)
@@ -676,7 +712,6 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
                 }
                 else -> sb.append(c)
             }
-            i++
         }
         if (sb.isNotEmpty()) out += sb.toString()
         return out
@@ -684,38 +719,46 @@ if [ -n "${'$'}1" ]; then echo "附加参数: ${'$'}*"; fi
 
     // ---------------- 删除 ----------------
 
-    /** 删除一个已安装环境或工具（同时清理文件与记录），返回释放的空间说明。 */
-    fun remove(workspaceRoot: File, idOrName: String): EnvOpResult {
+    /** 删除一个已安装环境或工具（同时清理文件/标记与记录），返回释放的空间说明。 */
+    fun remove(context: Context?, workspaceRoot: File, idOrName: String): EnvOpResult {
         val q = idOrName.trim().lowercase()
         val items = list(workspaceRoot)
         val record = items.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
             ?: items.firstOrNull { it.name.lowercase().contains(q) || it.id.lowercase().contains(q) }
-            ?: return EnvOpResult(false, "未找到要删除的环境/工具：$idOrName")
+            ?: run {
+                val env = builtin(q) ?: return EnvOpResult(false, "未找到要删除的环境/工具：$idOrName")
+                if (context != null) LinuxEnv.envMarker(context, env.key).delete()
+                return EnvOpResult(true, "已移除内置环境「${env.name}」的安装标记（共享 Linux 基础环境保留）")
+            }
         val root = envRoot(workspaceRoot)
         var freed = 0L
+        if (record.kind == "environment") {
+            if (context != null) LinuxEnv.envMarker(context, record.envKey).delete()
+            // 清理旧版遗留的宿主机脚本目录（如有）
+            val legacyDir = File(root, record.envKey)
+            if (legacyDir.isDirectory) {
+                freed = dirSize(legacyDir)
+                runCatching { legacyDir.deleteRecursively() }
+            }
+            save(context, workspaceRoot, items.filterNot { it.id == record.id })
+            return EnvOpResult(true, "已移除内置环境「${record.name}」的安装记录（共享 Linux 基础环境保留；重装可再次安装；释放 ${DevWorkspace.sizeLabel(freed)}）", record)
+        }
         runCatching {
-            if (record.kind == "environment") {
-                val dir = File(root, record.envKey)
-                freed = dirSize(dir)
-                if (dir.exists()) dir.deleteRecursively()
-            } else {
-                val file = File(root, record.entry)
-                freed = dirSize(file)
-                if (file.exists()) {
-                    if (file.isDirectory) file.deleteRecursively() else file.delete()
-                }
-                // 清理可能变空的子目录（不删统一根目录）
-                var parent = file.parentFile
-                while (parent != null && parent.path.length > root.path.length && parent.list()?.isEmpty() == true) {
-                    parent.delete()
-                    parent = parent.parentFile
-                }
+            val file = File(root, record.entry)
+            freed = dirSize(file)
+            if (file.exists()) {
+                if (file.isDirectory) file.deleteRecursively() else file.delete()
+            }
+            var parent = file.parentFile
+            while (parent != null && parent.path.length > root.path.length && parent.list()?.isEmpty() == true) {
+                parent.delete()
+                parent = parent.parentFile
             }
         }
-        save(workspaceRoot, items.filterNot { it.id == record.id })
+        save(context, workspaceRoot, items.filterNot { it.id == record.id })
         return EnvOpResult(true, "已删除「${record.name}」并移除记录，释放 ${DevWorkspace.sizeLabel(freed)}", record)
     }
 
-    /** 统一环境目录总占用。 */
+    /** 统一环境目录（不含共享 Linux rootfs）总占用。 */
     fun totalBytes(workspaceRoot: File): Long = dirSize(envRoot(workspaceRoot))
 }
