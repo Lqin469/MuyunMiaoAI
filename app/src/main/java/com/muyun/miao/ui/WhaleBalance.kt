@@ -77,11 +77,12 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 private val WhaleBarWidth = 208.dp
-private val WhaleBarHeight = 112.dp
-private val PetIdleHeight = 64.dp
-private val PetIdleWidth = 52.dp
-private val PetHappyHeight = 70.dp
-private val PetHappyWidth = 67.dp
+// v0.1.12：输入框背后的透明容器改矮（112→90dp），桌宠按比例缩小
+private val WhaleBarHeight = 90.dp
+private val PetIdleHeight = 54.dp
+private val PetIdleWidth = 44.dp
+private val PetHappyHeight = 60.dp
+private val PetHappyWidth = 57.dp
 
 /** 开心原图中嘴巴中心在精灵内的归一化坐标（0–1，经网格核对）。 */
 private const val MouthNormX = 0.49f
