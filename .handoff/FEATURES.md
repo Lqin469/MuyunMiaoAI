@@ -104,9 +104,13 @@
 | 插件改名「插件/skills」+ 插件/Skills 双切换 + 底部弹层添加 | ui, vm, data | done | `SettingsSkillsScreen.kt`、`SkillItem.kind`、`MiaoStore.kt`、`PluginAddBottomSheet` | v0.1.11（未实机） |
 | 导入 skills 合并为一个插件（ZIP/文件夹/多文件） | core, vm | done | `core/skill/SkillImport.kt` `mergePlugins`、`MiaoViewModel.importSkills` | v0.1.11（未实机；无真实文件验证） |
 
+| 输入框布局回正：＋/提示词移回输入框内、玻璃底非透明、背后容器透明改矮 90dp | ui | done | `ChatScreen.kt` `Composer`/`ComposerTopRow`、`WhaleBalance.kt` 常量 | v0.1.12（未实机） |
+| 聊天输入框 dsh-Go 单进度开合动效（圆角/宽度/高度/底行排布） | ui | done | `ChatScreen.kt` `Composer` `Layout`、`Motion.kt` `COLLAPSE_MS/Collapse` | v0.1.12（未实机） |
+| ≥150 字全屏展开按钮与发送键同尺寸 36dp 且右缘对齐 | ui | done | `ChatScreen.kt` `Composer`/`ComposerRoundButton` | v0.1.12（未实机） |
+
 ## 完成度
 
-- 总计 95 项：done 89 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 98 项：done 92 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

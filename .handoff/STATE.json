@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T07:20:00+08:00",
+  "updated_at": "2026-12-16T09:30:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "ff1029b",
+    "commit": "f3d3624",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.11 已完成并推送 GitHub，Release v0.1.11（测试版，单 APK 资产 MuyunMiaoAI-v0.1.11-test.apk）已发布（待实机）",
+  "phase": "v0.1.12：输入框布局回正（＋/提示词入框、玻璃底非透明、dsh-Go 开合动效、全屏按钮与发送键同尺寸同右缘对齐、背后容器改矮 90dp）待实机",
   "now": {
-    "task": "按用户 07:06 指令参考 Aiqyll / dsh-Go：笔记与知识库彻底分离；侧边栏长按会话多选/移动文件夹/绑定目录；聊天输入框改透明，左上加号移至余额同行并打开拍照/相册/文件底部弹层，加号旁加提示词优化，去除语音/爱心/笔/模型胶囊，150 字以上在发送键上方显示全屏输入按钮；点击云端胶囊选择当前会话模型/思考强度/配置 API；MCP 工具迁移到编辑页（配置/工具双标签+搜索+单独开关）；添加插件改底部弹层，改名插件/skills 并双切换，导入 skills 合并为一个插件",
+    "task": "按用户 09:26 指令与截图：全屏展开按钮与发送键对齐且同尺寸（36dp）；提示词优化和＋都放进聊天输入框内；聊天输入框使用 dsh-Go 单进度开合动效；透明的是输入框背后的容器并改矮（112→90dp），输入框本体恢复玻璃底+阴影；桌面桌宠等比缩小",
     "started_at": "2026-12-16T07:06:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
@@ -38,10 +38,10 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.11 / versionCode 12；compileDebugKotlin、assembleDebug 通过；APK 14,547,704 字节 sha256 89c0bb5a…be97；已推送 origin/main 并发布 Release v0.1.11（资产 MuyunMiaoAI-v0.1.11-test.apk，旧 v0.1.10 Release/tag 已清理）；未实机"
+    "note": "0.1.12 / versionCode 13；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 82183071…4b48；未推送、未发 Release（GitHub 最新 Release 仍为 v0.1.11）；未实机"
   },
   "next": [
-    "实机验收 v0.1.11：笔记/知识库分离路由与存储、抽屉长按多选/移动文件夹/绑定目录、输入框透明与加号附件弹层、提示词优化、150 字全屏输入、云端胶囊会话模型/思考强度、MCP 配置/工具双标签与工具搜索、插件/skills 双切换/底部添加/导入合并",
+    "实机验收 v0.1.12：输入框玻璃背景/dsh-Go 开合动效、＋与提示词在输入框内、≥150 字全屏按钮与发送键同尺寸对齐、背后透明容器高度 90dp、桌宠缩放后位置",
     "真实 Markdown/ZIP/文件夹导入验证合并为一个插件；真实 MCP 服务验证配置/工具页搜索与开关；真实云端 Key 验证会话模型覆盖与各协议思考强度参数",
     "后续批次：本地 MNN 接入、附件真正多模态上传、语音、RAG；MCP OAuth/stdio、背景图动图/视频"
   ],
@@ -57,7 +57,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T07:20:00+08:00"
+    "last_checked": "2026-12-16T09:30:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

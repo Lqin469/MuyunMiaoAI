@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.11 已完成并推送 GitHub，Release v0.1.11（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.11-test.apk`）已发布，旧 v0.1.10 Release/tag 已清理
-- **正在做**：待实机验收 v0.1.11
+- **阶段**：v0.1.12 输入框布局回正 + dsh-Go 开合动效 + 全屏按钮对齐 + 背后容器透明改矮完成（本地构建，未推送/未发 Release；GitHub 最新仍为 v0.1.11）
+- **正在做**：待实机验收 v0.1.12
 - **GitHub**：main 已推送 `ff1029b`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.11 （资产 `MuyunMiaoAI-v0.1.11-test.apk`，sha256 `89c0bb5a…be97`）
 - **做到哪了**：笔记与知识库拆成两套独立数据（`notes_json` / `knowledge_json`，路由 `Screen.Notes` / `Screen.Knowledge`，编辑器带 `knowledge` 标志）；侧边抽屉长按会话支持多选/批量删除/移动文件夹（`ChatFolder` 持久化、文件夹筛选）/绑定本地目录（SAF tree uri + 持久授权）；聊天输入框背景透明、去除语音键/爱心/笔/模型胶囊，＋ 与提示词优化移到余额同行左侧，点 ＋ 底部弹出「拍照/相册/文件」附件层，150 字及以上在发送键正上方显示全屏输入按钮与全屏输入弹窗；点击顶栏云端胶囊打开当前会话模型弹层（选供应商配置/模型/思考强度/直通 API 设置），会话级 `providerId/model/reasoningEffort` 持久化并接入三协议请求；MCP 列表卡片去除工具清单，编辑页顶部「配置/工具」双按钮，工具页带搜索框与逐个开关；「插件/skills」页双切换（插件/Skills）＋添加改底部弹层，导入 ZIP/文件夹/多文件合并为一个插件并归类 plugin
 - **卡在哪**：未实机；附件仅实现选择与文本/文件名写入输入框（未做真正多模态上传）；提示词优化/会话模型/思考强度无真实 Key 验证；导入合并与 MCP 工具页无真实文件/服务验证
+- **v0.1.12 变更**：聊天输入框恢复玻璃底（非透明）+ 阴影；外层容器保持透明并改矮（ComposerTopRow 112→90dp、底部留白 14→8dp、桌宠常量等比缩小）；＋ 与提示词优化移回输入框内部左侧（收起单行左前导 / 展开底行左前导）；恢复 dsh-Go 单进度 `open` 0→1 开合动效（圆角28→22、字段宽度/位置/高度、底行排布）；≥150 字全屏展开按钮改 36dp 并与发送键右缘对齐（同尺寸）
 
 ## 2. 下一步（按优先级）
 
@@ -17,6 +18,11 @@
 3. 后续批次：附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 09:30 — 输入框布局回正 + dsh-Go 开合动效 + 全屏按钮对齐 + 背后容器改矮（v0.1.12 / versionCode 13）
+- `ChatScreen.kt`：`ComposerTopRow` 仅保留 `WhaleBalanceBar`，高度 112→90dp（透明容器）；底部 Spacer 14→8dp；`Composer` 重写为 dsh-Go 式单进度开合布局（`BoxWithConstraints` + `TextMeasurer` 换行探测 + `Layout` 3 子项：前导 ＋/提示词、文本框、尾部展开+用量环+发送），打开进度 `MiaoMotion.COLLAPSE_MS` + `MiaoMotion.Collapse`；输入框本体 `.background(palette.surface.copy(alpha=0.92f))` + 阴影 + 细描边（非透明）；＋ 与提示词优化进入输入框内部左侧 36dp 圆形按钮；≥150 字全屏展开按钮改为 36dp、在尾部列右缘对齐发送键（同尺寸同右缘）；移除旧 `TopActionButton`。
+- `WhaleBalance.kt`：桌宠常量等比缩小（`WhaleBarHeight` 112→90dp、idle 52×64→44×54、happy 67×70→57×60）。
+- 版本 0.1.12 / versionCode 13；`compileDebugKotlin`、`assembleDebug` 通过；APK 14,290,860 字节 sha256 `8218307170140ff5bc390c1353e20bf33a55d4c49dc661c91794713d8ed34b48`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.12-20261216测试版.apk`（旧 v0.1.11 测试包删除）；**未推送、未发布 Release**；未实机。
 
 ### 2026-12-16 07:20 — 笔记/知识库分离 + 会话多选/文件夹/绑定目录 + 输入框重构/附件/优化/全屏 + 云端胶囊会话模型 + MCP 双标签 + 插件/skills（v0.1.11 / versionCode 12）
 - `Models.kt`/`MiaoStore.kt`：`Note` 两套存储键 `notes_json`/`knowledge_json`；`ChatFolder` + `chat_folders_json`；`Conversation` 新增 `folderId/boundDir/boundDirName/providerId/model/reasoningEffort`；`SkillItem.kind`（plugin/skill）；`AiConfig.reasoningEffort`；`ReasoningEffortOptions`。
