@@ -7,6 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -97,6 +100,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.Locale
 
@@ -672,7 +676,6 @@ private fun WorkbenchQuickAction(icon: ImageVector, label: String, onClick: () -
 // 直显 Tab（移植 Aiqyll 开发直显并优化）
 // ============================================================
 
-@SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 @Composable
 private fun WorkbenchLiveTab(
     state: MiaoUiState,
@@ -681,11 +684,11 @@ private fun WorkbenchLiveTab(
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val handler = remember { Handler(Looper.getMainLooper()) }
 
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var scanError by remember { mutableStateOf("") }
+    var rootAbs by remember { mutableStateOf("") }
     var selectedRel by remember { mutableStateOf<String?>(null) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -696,49 +699,60 @@ private fun WorkbenchLiveTab(
     var strokes by remember { mutableStateOf<List<List<Offset>>>(emptyList()) }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var requestText by remember { mutableStateOf("") }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var rootAbs by remember { mutableStateOf("") }
+    var pageLoading by remember { mutableStateOf(false) }
+    var pageError by remember { mutableStateOf("") }
 
     val currentAutoReload by rememberUpdatedState(autoReload)
     val currentMode by rememberUpdatedState(mode)
-    val pickModeRef = remember { mutableStateOf(false) }
+    val currentVm by rememberUpdatedState(vm)
+    val pickMode = mode == LiveMode.PICK
 
-    // 扫描工作区 HTML 项目文件（优先当前绑定项目）
+    // 扫描工作区里可直显的 HTML 页面：优先当前绑定项目，其次全部；index.html 排第一
     LaunchedEffect(refreshNonce, state.currentConversationId, state.messages.size, state.streaming) {
         loading = files.isEmpty()
+        val bound = state.currentConversation?.boundDirName.orEmpty()
         val res = withContext(Dispatchers.IO) {
             runCatching {
                 val (root, _) = DevWorkspace.resolveRoot(context)
-                val all = DevWorkspace.listFiles(root).filter { it.ext == "html" || it.ext == "htm" }
-                val bound = state.currentConversation?.boundDirName.orEmpty()
+                val all = DevWorkspace.listFiles(root)
+                    .filter { it.ext == "html" || it.ext == "htm" }
+                    .sortedWith(
+                        compareByDescending<DevFile> { it.name.equals("index.html", true) }
+                            .thenByDescending { it.lastModified },
+                    )
                 val projectFiles = if (bound.isNotBlank()) {
                     all.filter { it.relPath.split('/').contains(bound) }
                 } else emptyList()
                 val use = if (projectFiles.isNotEmpty()) projectFiles else all
-                Triple(root.absolutePath, use, use.firstOrNull { it.name.equals("index.html", true) }?.relPath ?: use.firstOrNull()?.relPath)
-            }.getOrNull()
+                val entry = use.firstOrNull { it.name.equals("index.html", true) } ?: use.firstOrNull()
+                Triple(root.absolutePath, use, entry?.relPath)
+            }
         }
         loading = false
-        if (res != null) {
-            rootAbs = res.first
-            files = res.second
-            val current = selectedRel?.takeIf { rel -> res.second.any { it.relPath == rel } }
-            val target = current ?: res.third
-            if (target != selectedRel) {
-                selectedRel = target
+        res.onSuccess { triple ->
+            scanError = ""
+            rootAbs = triple.first
+            files = triple.second
+            val current = selectedRel?.takeIf { rel -> triple.second.any { it.relPath == rel } }
+            if (current == null) {
+                selectedRel = triple.third
                 pickInfo = null
                 strokes = emptyList()
+                pageError = ""
             }
+        }.onFailure { e ->
+            scanError = "扫描 HTML 页面失败：${e.message ?: "未知错误"}"
+            files = emptyList()
         }
     }
 
     val selectedFile = files.firstOrNull { it.relPath == selectedRel }
-    val htmlPath = if (rootAbs.isNotBlank() && selectedRel != null) File(rootAbs, selectedRel!!).absolutePath else ""
-    val htmlFile = if (htmlPath.isNotBlank()) File(htmlPath) else null
+    val htmlFile = if (rootAbs.isNotBlank() && selectedFile != null) File(rootAbs, selectedFile.relPath) else null
+    val hasPage = htmlFile != null && htmlFile.isFile
 
     val bridge = remember {
         WorkbenchPickBridge { payload ->
-            handler.post {
+            Handler(Looper.getMainLooper()).post {
                 val obj = runCatching { JSONObject(payload) }.getOrNull()
                 pickInfo = PickedElement(
                     selector = obj?.optString("selector").orEmpty(),
@@ -746,18 +760,17 @@ private fun WorkbenchLiveTab(
                     text = obj?.optString("text").orEmpty(),
                 )
                 mode = LiveMode.INTERACT
-                pickModeRef.value = false
-                vm.notify("已选中元素，可在下方输入修改要求")
+                currentVm.notify("已选中元素，可在下方输入修改要求")
             }
         }
     }
 
     // 文件变化自动刷新（仅当页面文件或其目录资源变化）
-    LaunchedEffect(htmlPath) {
+    LaunchedEffect(htmlFile?.absolutePath) {
+        val target = htmlFile ?: return@LaunchedEffect
         var fp = ""
-        while (htmlPath.isNotBlank()) {
-            val file = File(htmlPath)
-            val next = withContext(Dispatchers.IO) { computeLiveFingerprint(file) }
+        while (true) {
+            val next = withContext(Dispatchers.IO) { computeLiveFingerprint(target) }
             if (fp.isEmpty()) {
                 fp = next
             } else if (next != fp) {
@@ -769,26 +782,11 @@ private fun WorkbenchLiveTab(
             delay(1400L)
         }
     }
+    // 涂画模式下暂缓自动刷新，退出涂画时兑现
     LaunchedEffect(mode) {
-        pickModeRef.value = mode == LiveMode.PICK
-        webView?.evaluateJavascript(if (mode == LiveMode.PICK) PICKER_INSTALL_JS else PICKER_UNINSTALL_JS, null)
         if (mode != LiveMode.DRAW && pendingReload) {
             pendingReload = false
             reloadKey++
-        }
-    }
-    LaunchedEffect(htmlPath, reloadKey, webView) {
-        val wv = webView ?: return@LaunchedEffect
-        if (htmlPath.isBlank()) return@LaunchedEffect
-        wv.loadUrl(Uri.fromFile(File(htmlPath)).toString())
-    }
-    DisposableEffect(webView) {
-        onDispose {
-            runCatching {
-                webView?.removeJavascriptInterface(BRIDGE_NAME)
-                webView?.stopLoading()
-                webView?.destroy()
-            }
         }
     }
 
@@ -807,7 +805,7 @@ private fun WorkbenchLiveTab(
                 Text(
                     text = when {
                         loading -> "正在扫描 HTML 页面…"
-                        selectedRel != null -> "直显：$selectedRel"
+                        selectedFile != null -> "直显：${selectedFile.relPath}"
                         else -> "暂无 HTML 页面"
                     },
                     color = palette.textFaint,
@@ -852,10 +850,13 @@ private fun WorkbenchLiveTab(
                         text = f.relPath,
                         selected = f.relPath == selectedRel,
                         onClick = {
-                            selectedRel = f.relPath
-                            pickInfo = null
-                            strokes = emptyList()
-                            mode = LiveMode.INTERACT
+                            if (selectedRel != f.relPath) {
+                                selectedRel = f.relPath
+                                pickInfo = null
+                                strokes = emptyList()
+                                pageError = ""
+                                mode = LiveMode.INTERACT
+                            }
                         },
                     )
                 }
@@ -863,7 +864,7 @@ private fun WorkbenchLiveTab(
         }
         Spacer(Modifier.height(8.dp))
 
-        if (htmlFile == null || !htmlFile.exists()) {
+        if (!hasPage) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 shape = RoundedCornerShape(20.dp),
@@ -877,21 +878,40 @@ private fun WorkbenchLiveTab(
                 ) {
                     Icon(MiaoIcons.FileDoc, contentDescription = null, tint = palette.textFaint, modifier = Modifier.size(34.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("还没有可直显的页面", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (scanError.isNotBlank()) "直显页面读取失败" else "还没有可直显的页面",
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        text = if (loading) "正在扫描 Mychangwu…" else "让 AI 先开发一个网页应用（如 应用/xxx.html）后，这里会实时预览并支持点选元素、涂画标注发给 AI。",
+                        text = when {
+                            scanError.isNotBlank() -> scanError
+                            loading -> "正在扫描 Mychangwu…"
+                            else -> "让 AI 先开发一个网页应用（如在 Mychangwu/应用 下写入 .html）后，这里会实时预览页面并支持点选元素、涂画标注发给 AI。"
+                        },
                         color = palette.textSub,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                         textAlign = TextAlign.Center,
                     )
+                    if (rootAbs.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "工作区：$rootAbs",
+                            color = palette.textFaint,
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     PillChip(text = "重新扫描", selected = true, onClick = { refreshNonce++ })
                 }
             }
         } else {
-            // 预览框（WebView + 涂画层）
+            // 预览框（本地虚拟源 WebView + 加载/错误态 + 涂画层）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -900,38 +920,45 @@ private fun WorkbenchLiveTab(
                     .background(Color.White)
                     .border(1.dp, palette.hairline, RoundedCornerShape(18.dp)),
             ) {
-                AndroidView(
-                    factory = { ctx: Context ->
-                        WebView(ctx).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = true
-                            settings.allowContentAccess = true
-                            @Suppress("DEPRECATION")
-                            settings.allowFileAccessFromFileURLs = true
-                            @Suppress("DEPRECATION")
-                            settings.allowUniversalAccessFromFileURLs = true
-                            settings.loadWithOverviewMode = false
-                            settings.useWideViewPort = false
-                            settings.builtInZoomControls = false
-                            settings.displayZoomControls = false
-                            setBackgroundColor(android.graphics.Color.WHITE)
-                            overScrollMode = View.OVER_SCROLL_NEVER
-                            webViewClient = object : WebViewClient() {
-                                override fun onPageFinished(view: WebView, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    view.evaluateJavascript(
-                                        if (pickModeRef.value) PICKER_INSTALL_JS else PICKER_UNINSTALL_JS,
-                                        null,
-                                    )
-                                }
-                            }
-                            addJavascriptInterface(bridge, BRIDGE_NAME)
-                            webView = this
-                        }
+                MiaoLocalWebPreview(
+                    rootDir = rootAbs,
+                    relPath = selectedFile?.relPath.orEmpty(),
+                    reloadKey = reloadKey,
+                    pickMode = pickMode,
+                    bridge = bridge,
+                    onPageState = { loadingNow, error ->
+                        pageLoading = loadingNow
+                        if (error != null) pageError = error
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (pageLoading || pageError.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = 0.86f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (pageError.isNotBlank()) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("页面加载失败", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = pageError,
+                                    color = palette.textSub,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 17.sp,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                PillChip(text = "重试", selected = true, onClick = { pageError = ""; reloadKey++ })
+                            }
+                        } else {
+                            Text("正在加载页面…", color = palette.textSub, fontSize = 12.sp)
+                        }
+                    }
+                }
                 if (mode == LiveMode.DRAW) {
                     Canvas(
                         modifier = Modifier
@@ -1080,4 +1107,200 @@ private fun WorkbenchLiveTab(
             Spacer(Modifier.height(10.dp))
         }
     }
+}
+
+// ============================================================
+// 本地页面预览（参考 Aiqyll LiveDevWebView 的生命周期与导航拦截，改用虚拟 https 源 + 拦截请求）
+// ============================================================
+
+private const val PREVIEW_HOST = "muyun.local"
+
+/** 把 Mychangwu 内的相对路径编码成虚拟 https 地址（相对 css/js/图片也解析到同一虚拟源）。 */
+private fun previewUrlFor(relPath: String): String {
+    val encoded = relPath.replace('\\', '/').split('/')
+        .filter { it.isNotBlank() }
+        .joinToString("/") { Uri.encode(it) }
+    return "https://$PREVIEW_HOST/$encoded"
+}
+
+private fun previewMimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+    "html", "htm" -> "text/html"
+    "css" -> "text/css"
+    "js", "mjs" -> "application/javascript"
+    "json", "webmanifest" -> "application/json"
+    "svg" -> "image/svg+xml"
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    "ico" -> "image/x-icon"
+    "woff" -> "font/woff"
+    "woff2" -> "font/woff2"
+    "ttf" -> "font/ttf"
+    "otf" -> "font/otf"
+    "mp3" -> "audio/mpeg"
+    "mp4" -> "video/mp4"
+    "webm" -> "video/webm"
+    "wasm" -> "application/wasm"
+    "xml" -> "application/xml"
+    "txt", "md" -> "text/plain"
+    else -> "application/octet-stream"
+}
+
+/**
+ * 拦截虚拟源 https://muyun.local/ 下的全部请求并从 Mychangwu 目录读取真实文件。
+ * 不依赖 file:// 访问（Android 11+ 的 WebView 对公共存储 / 中文路径的 file:// 经常直接白屏），
+ * 相对路径的 CSS / JS / 图片 / 字体同样走这里；外部域名返回 null 交给 WebView 正常联网加载。
+ */
+private fun localAssetResponse(rootDir: String, uri: Uri): WebResourceResponse? {
+    if (!uri.host.equals(PREVIEW_HOST, ignoreCase = true)) return null
+    fun notFound(msg: String) = WebResourceResponse(
+        "text/plain",
+        "utf-8",
+        404,
+        "Not Found",
+        mapOf("Cache-Control" to "no-store"),
+        ByteArrayInputStream(msg.toByteArray()),
+    )
+    val encodedPath = uri.encodedPath.orEmpty().trimStart('/')
+    val rel = runCatching { Uri.decode(encodedPath) }.getOrDefault(encodedPath)
+    val root = runCatching { File(rootDir).canonicalFile }.getOrNull() ?: return notFound("工作区不存在")
+    val target = if (rel.isNotBlank()) runCatching { File(root, rel).canonicalFile }.getOrNull() else null
+    val inside = target != null && (target.path == root.path || target.path.startsWith(root.path + File.separator))
+    if (!inside || target == null || !target.isFile) return notFound("文件不存在：$rel")
+    val mime = previewMimeOf(target.name)
+    val encoding = if (
+        mime.startsWith("text/") || mime.contains("javascript") || mime.contains("json") ||
+        mime.contains("svg") || mime.contains("xml")
+    ) "utf-8" else null
+    return runCatching {
+        WebResourceResponse(
+            mime,
+            encoding,
+            200,
+            "OK",
+            mapOf("Cache-Control" to "no-store"),
+            target.inputStream().buffered(),
+        )
+    }.getOrNull()
+}
+
+@SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+@Composable
+private fun MiaoLocalWebPreview(
+    rootDir: String,
+    relPath: String,
+    reloadKey: Int,
+    pickMode: Boolean,
+    bridge: WorkbenchPickBridge,
+    onPageState: (loading: Boolean, error: String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    val currentPickMode by rememberUpdatedState(pickMode)
+    val currentOnPageState by rememberUpdatedState(onPageState)
+    val currentRootDir by rememberUpdatedState(rootDir)
+    val url = remember(relPath) { previewUrlFor(relPath) }
+    var carryScrollY by remember { mutableIntStateOf(0) }
+    var carryScrollValid by remember { mutableStateOf(false) }
+
+    val webView = remember {
+        WebView(context).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.loadWithOverviewMode = false
+            settings.useWideViewPort = false
+            settings.builtInZoomControls = false
+            settings.displayZoomControls = false
+            settings.setSupportZoom(false)
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(android.graphics.Color.WHITE)
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                    localAssetResponse(currentRootDir, request.url)
+
+                private fun allowNav(uri: Uri?): Boolean {
+                    if (uri == null) return false
+                    val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+                    return uri.host.equals(PREVIEW_HOST, ignoreCase = true) || scheme == "about" || scheme == "javascript" || scheme == "data" || scheme == "blob"
+                }
+
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                    !allowNav(request.url)
+
+                @Deprecated("Deprecated in Java")
+                override fun shouldOverrideUrlLoading(view: WebView, target: String?): Boolean =
+                    !allowNav(target?.let { runCatching { Uri.parse(it) }.getOrNull() })
+
+                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    handler.post { currentOnPageState(true, null) }
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    super.onPageFinished(view, url)
+                    view.evaluateJavascript(
+                        if (currentPickMode) PICKER_INSTALL_JS else PICKER_UNINSTALL_JS,
+                        null,
+                    )
+                    if (carryScrollValid && carryScrollY > 0) {
+                        val y = carryScrollY
+                        carryScrollValid = false
+                        view.evaluateJavascript("(function(){try{window.scrollTo(0,$y);}catch(e){}})();", null)
+                    }
+                    handler.post { currentOnPageState(false, null) }
+                }
+
+                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                    super.onReceivedError(view, request, error)
+                    if (request.isForMainFrame) {
+                        handler.post { currentOnPageState(false, "页面加载失败：${error.description}") }
+                    }
+                }
+
+                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                    super.onReceivedHttpError(view, request, errorResponse)
+                    if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                        handler.post { currentOnPageState(false, "无法打开页面文件（${errorResponse.statusCode}）") }
+                    }
+                }
+            }
+            addJavascriptInterface(bridge, BRIDGE_NAME)
+        }
+    }
+
+    LaunchedEffect(url, reloadKey) {
+        currentOnPageState(true, null)
+        val hadPage = !webView.url.isNullOrBlank() && !webView.url.orEmpty().startsWith("about")
+        if (hadPage) {
+            // 先读旧页滚动位置再加载：AI 写盘后的自动刷新不把用户顶回页首
+            webView.evaluateJavascript("(function(){return String(window.scrollY||0);})();") { raw ->
+                carryScrollY = raw?.trim()?.trim('"')?.toFloatOrNull()?.toInt() ?: 0
+                carryScrollValid = true
+                webView.loadUrl(url)
+            }
+        } else {
+            webView.loadUrl(url)
+        }
+    }
+    LaunchedEffect(pickMode) {
+        webView.evaluateJavascript(if (pickMode) PICKER_INSTALL_JS else PICKER_UNINSTALL_JS, null)
+    }
+    DisposableEffect(webView) {
+        onDispose {
+            runCatching {
+                webView.removeJavascriptInterface(BRIDGE_NAME)
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+                webView.destroy()
+            }
+        }
+    }
+    AndroidView(factory = { webView }, modifier = modifier)
 }

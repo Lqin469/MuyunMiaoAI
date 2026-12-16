@@ -14,6 +14,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -81,16 +82,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -103,6 +107,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,6 +150,7 @@ import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -331,54 +337,57 @@ fun ChatScreen(
     val displayMessages = remember(state.messages) { attachDeliveredFilesToReply(state.messages) }
     val bottomAnchorIndex = displayMessages.size
 
-    // —— 贴底跟随（修复流式输出抽搐） ——
-    // 旧实现：每个 token 都重启 animateScrollToItem，动画被反复取消/重播，且长消息会被滚到消息顶部，
-    // 导致输出过程中内容来回抽动。现在：
-    // 1) 用户上滑查看历史时暂停自动跟随，回到底部后恢复；
-    // 2) 流式增量直接 scrollToItem 对齐底部锚点（无动画、不抖动）；
-    // 3) 只有整条新消息出现且不在流式时，才播一次平滑滚动。
-    var stickBottom by remember { mutableStateOf(true) }
+    // —— 贴底跟随（v0.1.25，移植 Aiqyll AIChatPanel 的锚点式逐帧校准） ——
+    // 旧实现每个 token 触发一次 scrollToItem：思考/正文成块到达时整段一跳一跳（视频里的「思考抽搐」）。
+    // 现在跟随中且正在输出时每帧把列表校准到可滚最底部（scrollToItem(lastIndex, Int.MAX_VALUE) 被
+    // clamp 到 maxScroll），内容长多少就跟多少；用户上滑暂停跟随，回到底部自动恢复。
+    var followBottom by remember { mutableStateOf(true) }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) {
-        if (dragged && listState.canScrollForward) stickBottom = false
+        // 只要用户开始拖拽就停止跟随（不能等 canScrollForward：刚起手时列表还在底部，
+        // 该值仍为 false，会漏判导致自动回弹与手指抢滚动）
+        if (dragged) followBottom = false
     }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+        snapshotFlow { !listState.isScrollInProgress && !listState.canScrollForward }
             .distinctUntilChanged()
-            .collect { (scrolling, canForward) ->
-                if (!scrolling && !canForward) stickBottom = true
+            .collect { atBottom -> if (atBottom) followBottom = true }
+    }
+    val followState = rememberUpdatedState(followBottom)
+    val streamingState = rememberUpdatedState(state.streaming || state.promptOptimizing)
+    LaunchedEffect(listState) {
+        snapshotFlow { followState.value && (streamingState.value || listState.isScrollInProgress) }
+            .collectLatest { active ->
+                if (!active) return@collectLatest
+                while (true) {
+                    withFrameNanos { }
+                    if (followState.value && listState.canScrollForward) {
+                        val lastIndex = listState.layoutInfo.totalItemsCount - 1
+                        if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
+                    }
+                }
             }
     }
+    // 内容变化信号旁路：思考/正文长度变化的同一帧立即校准一次，弥补无动画帧间隙
     val lastMessage = displayMessages.lastOrNull()
-    val scrollTick = Triple(
+    val streamTick = Triple(
         displayMessages.size,
         lastMessage?.let { it.content.length + it.reasoning.length + it.files.size } ?: 0,
         lastMessage?.pending == true,
     )
-    var lastMessageCount by remember { mutableStateOf(displayMessages.size) }
-    LaunchedEffect(scrollTick) {
-        if (displayMessages.isEmpty()) {
-            lastMessageCount = 0
-            return@LaunchedEffect
-        }
-        val countChanged = displayMessages.size != lastMessageCount
-        lastMessageCount = displayMessages.size
-        if (!stickBottom) return@LaunchedEffect
-        if (countChanged && !state.streaming) {
-            listState.animateScrollToItem(bottomAnchorIndex)
-        } else {
-            listState.scrollToItem(bottomAnchorIndex)
-        }
+    LaunchedEffect(streamTick) {
+        if (!followBottom || !listState.canScrollForward) return@LaunchedEffect
+        val lastIndex = listState.layoutInfo.totalItemsCount - 1
+        if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
     }
     // 切换会话时回到最新位置
     LaunchedEffect(state.currentConversationId) {
-        stickBottom = true
+        followBottom = true
         if (displayMessages.isNotEmpty()) {
             withFrameNanos { }
-            listState.scrollToItem(bottomAnchorIndex)
+            listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
         }
     }
-
     Box(modifier = Modifier.fillMaxSize()) {
         // 消息层占满整个区域（输入框直接悬浮其上，半透明输入框能直接看到背后的消息内容）
         if (state.messages.isEmpty()) {
@@ -1344,9 +1353,11 @@ private fun MessageBubble(
             verticalAlignment = Alignment.Top,
         ) {
             // 已移除 AI 方头像
+            // v0.1.25（参考 dsh-Go 助手消息全宽排版）：AI 输出左右铺满整行；用户气泡仍限宽靠右
+            val bubbleMax = if (isUser) maxBubbleWidth * 0.82f else maxBubbleWidth
             Column(
                 horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-                modifier = Modifier.widthIn(max = maxBubbleWidth),
+                modifier = Modifier.widthIn(max = bubbleMax),
             ) {
                 if (isUser) {
                     // 引用上下文随消息发送给 AI，气泡内只显示正文 + 引用标签，避免整段引用内容撑爆气泡
@@ -1662,7 +1673,7 @@ private fun DeliveredFilesCard(
 @Composable
 private fun BoxWithConstraintsCompat(modifier: Modifier = Modifier, content: @Composable (maxBubbleWidth: androidx.compose.ui.unit.Dp) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        content(maxWidth * 0.78f)
+        content(maxWidth)
     }
 }
 
@@ -1768,10 +1779,14 @@ private fun AssistantCard(
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
     if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !message.pending && !message.error) return
 
-    // 纯思考中间步骤（工具调用前）：按视频风格只显示一行紧凑思考条
+    // 思考是否仍在流式进行（还没开始输出正文）
+    val thinkingActive = message.pending && message.content.isBlank()
+
+    // 纯思考中间步骤（工具调用前）：只显示一行紧凑思考条
     if (!hasContent && !hasFiles && !message.pending && !message.error && hasReasoning) {
         ReasoningStrip(
             text = message.reasoning,
+            active = false,
             translateEnabled = translateThinking,
             onTranslate = onTranslate,
             modifier = modifier
@@ -1781,7 +1796,9 @@ private fun AssistantCard(
         return
     }
 
-    val showBody = hasContent || message.pending || message.error
+    // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
+    val showTyping = message.pending && message.content.isBlank() && !hasReasoning
+    val showBody = hasContent || showTyping || message.error
     Column(modifier = modifier.fillMaxWidth()) {
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -1806,6 +1823,7 @@ private fun AssistantCard(
             if (hasReasoning) {
                 ReasoningStrip(
                     text = message.reasoning,
+                    active = thinkingActive,
                     translateEnabled = translateThinking,
                     onTranslate = onTranslate,
                     modifier = Modifier.fillMaxWidth(),
@@ -1826,7 +1844,7 @@ private fun AssistantCard(
                         .padding(horizontal = 11.dp, vertical = 8.dp),
                 ) {
                     when {
-                        message.content.isBlank() && message.pending -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        showTyping -> Row(verticalAlignment = Alignment.CenterVertically) {
                             TypingDots()
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -1898,20 +1916,97 @@ private fun attachDeliveredFilesToReply(messages: List<ChatMessage>): List<ChatM
  * 思考区（嵌在 [AssistantCard] 顶部）：淡主色底，默认收起显示摘要，点击展开完整思考过程并可选翻译。
  * 与回复正文同卡但底色/字号/字色不同，形成「一体但可区分」的层次。
  */
+/** 流式思考实时窗口行数（参考 dsh-Go ThinkingTicker：恒高三行，文字从底部走进、写满一行平滑上滑一行）。 */
+private const val REASONING_WINDOW_LINES = 3
+
+/** 实时窗口只排尾部这么多字，思考再长也不会拖慢每帧排版。 */
+private const val REASONING_TAIL_CHARS = 1200
+
+private val REASONING_BLANK_RUN = Regex("\\n{3,}")
+
+/** 实时窗口文字：掐掉首尾与加粗标记、压掉多余空行，并把截断点对齐到换行，避免每来一个字整段重新折行。 */
+private fun reasoningTickerTail(text: String): String {
+    var tail = text.trimEnd()
+    if (tail.length > REASONING_TAIL_CHARS) {
+        val cut = tail.length - REASONING_TAIL_CHARS
+        val nl = tail.indexOf('\n', cut)
+        tail = tail.substring(if (nl in cut until (cut + 200).coerceAtMost(tail.length)) nl + 1 else cut)
+    }
+    return tail.replace("**", "").replace(REASONING_BLANK_RUN, "\n\n").trimStart()
+}
+
+/**
+ * 流式思考的实时窗口（移植 dsh-Go ThinkingTicker 的防抖设计，自有 Compose 实现）：
+ * 窗口恒高三行，文字比窗口长时用 translationY 匀速向上平移露出最后三行；
+ * 高度从头到尾不变 —— 流式期间列表不会被一行一行顶得上下抖，也不会出现整段跳动。
+ */
+@Composable
+private fun ReasoningTickerWindow(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val density = LocalDensity.current
+    val fontSize = 11.5.sp
+    val lineHeight = 17.sp
+    val windowPx = with(density) { (lineHeight.value * REASONING_WINDOW_LINES).sp.roundToPx() }
+    val shown = remember(text) { reasoningTickerTail(text) }
+    var textHeightPx by remember { mutableIntStateOf(0) }
+    val shift by animateFloatAsState(
+        targetValue = (textHeightPx - windowPx).coerceAtLeast(0).toFloat(),
+        animationSpec = tween(durationMillis = 160, easing = LinearEasing),
+        label = "reasoningTickerShift",
+    )
+    // 自定义 Layout：窗口高度固定三行，但文本按无界高度完整排版（Box 会把子项高度也限制在三行，
+    // 导致 onTextLayout 拿不到真实内容高度、无法计算上滑距离）；平移放在 graphicsLayer 的绘制阶段，
+    // 每帧只更新图层偏移，不触发文本重排。
+    Layout(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(with(density) { windowPx.toDp() })
+            .clipToBounds(),
+        content = {
+            Text(
+                text = shown,
+                color = palette.textSub,
+                fontSize = fontSize,
+                lineHeight = lineHeight,
+                onTextLayout = { result ->
+                    val h = result.size.height
+                    if (h != textHeightPx) textHeightPx = h
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = -shift },
+            )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val placeable = measurables.first().measure(
+            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
+        )
+        layout(width, windowPx) {
+            placeable.place(0, 0)
+        }
+    }
+}
+
 @Composable
 private fun ReasoningStrip(
     text: String,
+    active: Boolean = false,
     translateEnabled: Boolean = false,
     onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    // 默认收起：只显示「思考 · 首行摘要」这一行，点击才展开完整思考链
+    // 默认收起：只显示「思考 · 首行摘要」一行，点击才展开
     var open by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
     val clean = text.trim()
-    val snippet = clean.replace("\n", " ").take(40)
+    val firstLine = clean.lineSequence().firstOrNull().orEmpty().replace("**", "").trim()
+    val snippet = firstLine.take(40)
     Column(
         modifier = modifier
             .background(palette.primary.copy(alpha = 0.05f))
@@ -1934,8 +2029,12 @@ private fun ReasoningStrip(
                 )
             }
             Spacer(Modifier.width(6.dp))
+            val label = when {
+                open -> if (active) "思考中" else "思考"
+                else -> (if (active) "思考中 · " else "思考 · ") + snippet + if (firstLine.length > 40) "…" else ""
+            }
             Text(
-                text = if (open) "思考" else "思考 · $snippet${if (clean.length > 40) "…" else ""}",
+                text = label,
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
@@ -1967,12 +2066,17 @@ private fun ReasoningStrip(
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
             Column(modifier = Modifier.padding(top = 5.dp, start = 22.dp, end = 2.dp, bottom = 2.dp)) {
-                Text(
-                    text = clean,
-                    color = palette.textSub,
-                    fontSize = 11.5.sp,
-                    lineHeight = 17.sp,
-                )
+                if (active) {
+                    // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
+                    ReasoningTickerWindow(text = text)
+                } else {
+                    Text(
+                        text = clean,
+                        color = palette.textSub,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
                 if (translateEnabled && onTranslate != null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
