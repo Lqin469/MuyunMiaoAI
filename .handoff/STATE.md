@@ -4,12 +4,13 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.15 输入框按 Aiqyll 视频重做为通透悬浮卡片（消息可穿透、无渐变蒙版/多余容器）完成；已推送 GitHub，Release v0.1.15（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.15-test.apk`）已发布，旧 v0.1.14 Release/tag 已清理
-- **正在做**：待实机验收 v0.1.15
-- **GitHub**：main 已推送 `f9b6db0`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.15 （资产 `MuyunMiaoAI-v0.1.15-test.apk`，sha256 `9c62cc36…8cfa`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.16 气泡/头像/附件预览/使用统计/本地模型与声明清理/插件与 Skills 分类修复完成；已推送 GitHub，Release v0.1.16（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.16-test.apk`）已发布，旧 v0.1.15 Release/tag 已清理
+- **正在做**：待实机验收 v0.1.16
+- **GitHub**：main 已推送 `2ac4572`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.16 （资产 `MuyunMiaoAI-v0.1.16-test.apk`，sha256 `e9a4a200…a440`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **GitHub**：main 已推送 `ff1029b`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.11 （资产 `MuyunMiaoAI-v0.1.11-test.apk`，sha256 `89c0bb5a…be97`）
 - **做到哪了**：笔记与知识库拆成两套独立数据（`notes_json` / `knowledge_json`，路由 `Screen.Notes` / `Screen.Knowledge`，编辑器带 `knowledge` 标志）；侧边抽屉长按会话支持多选/批量删除/移动文件夹（`ChatFolder` 持久化、文件夹筛选）/绑定本地目录（SAF tree uri + 持久授权）；聊天输入框背景透明、去除语音键/爱心/笔/模型胶囊，＋ 与提示词优化移到余额同行左侧，点 ＋ 底部弹出「拍照/相册/文件」附件层，150 字及以上在发送键正上方显示全屏输入按钮与全屏输入弹窗；点击顶栏云端胶囊打开当前会话模型弹层（选供应商配置/模型/思考强度/直通 API 设置），会话级 `providerId/model/reasoningEffort` 持久化并接入三协议请求；MCP 列表卡片去除工具清单，编辑页顶部「配置/工具」双按钮，工具页带搜索框与逐个开关；「插件/skills」页双切换（插件/Skills）＋添加改底部弹层，导入 ZIP/文件夹/多文件合并为一个插件并归类 plugin
 - **卡在哪**：未实机；附件仅实现选择与文本/文件名写入输入框（未做真正多模态上传）；提示词优化/会话模型/思考强度无真实 Key 验证；导入合并与 MCP 工具页无真实文件/服务验证
+- **v0.1.16 变更**：气泡四角统一 14dp 圆角、去除 AI 头像（`ChatScreen.MessageBubble`）；附件新增 `PendingAttachment` 预览（图片缩略图无文字：相册 `loadThumbnail`/拍照 bitmap/`Image`；文件 格式徽标+文件名+移除），发送清空；`UsageRecord` + `usage_records_json` 记录每次 AI 轮次 tokens/费用/时长，`SettingsUsageScreen` 重写「使用统计」：今天/昨天/本月/上月/全部 + Tokens/金额/使用时间 + 每日使用时间列表（无记录时按历史消息兜底估算）；抽屉移除底部版本声明；`SettingsAiScreen` 移除本地模型入口与 onOpenLocalModel 参数；`importSkills`/`SkillImport` 导入归类 `kind="skill"`、新建为 `plugin`，`MiaoStore` 按导入特征迁移旧数据；`SettingsCenterScreen` 用量统计→使用统计
 - **v0.1.15 变更**：`ChatScreen.kt` 消息层铺满整屏（`LazyColumn fillMaxSize + contentPadding bottom 224dp`，键盘/nav inset），悬浮输入层 `align(BottomCenter)` 叠在消息之上；移除底部透明容器里的渐变蒙版（无任何额外背景/遮挡）；`Composer` 改 Aiqyll 视频同款两排卡片（圆角20dp、surface 76% 半透明、1dp 细描边、无投影、padding 水平16 上14 下10；上排文本区 min 74dp、占位「输入消息，与 AI 对话…」16sp；下排右侧 `提示词优化 灯泡 → ＋附件 → 发送 36dp 素圆键`，按视频顺序右对齐；全屏展开键 36dp 显示在发送键正上方右缘对齐；高度变化 `animateContentSize` dsh-Go 令牌）；`SendKey` 改 `SendButton` 素圆键（无外圈用量弧）；移除 focus/open 折叠布局，`ComposerTopRow` 44dp 自定义 Layout 继续修复余额不遮盖
 - **v0.1.14 变更**：`ComposerTopRow` 改自定义 `Layout`（44dp 高、解除高度限制按 90dp 测量并底边对齐），余额气泡完整落在输入框上方不再被遮盖；底部区域包一层 `Box` 加 Aiqyll 竖向渐变蒙版（surface 0→0.98，高度只到余额位置）；输入框改 Aiqyll 外观（14dp 圆角、surface 98%、1dp 描边、无阴影、文本内边距 16dp、44–140dp 高）；按钮布局 Aiqyll（左：灯泡优化＋平铺 36dp 无底图标键 20dp icon，顺序优化在＋前；右：36dp 发送圆键+44dp 上下文用量弧，发/停色 success/danger，全屏键 36dp 靠右对齐发送圆）；dsh-Go 单进度开合 280ms 保留
 - **v0.1.13 变更**：`ComposerTopRow` 高度 90→42dp（底部留 4dp），无背景/描边（透明）；`WhaleBalanceBar` 内容对齐 `BottomEnd`，`WhaleBalancePet` 根 Box 改 `requiredHeight(90dp)` 按原坐标系向上溢出绘制；余额气泡贴容器底边，输入框随之上移约 48dp，聊天内容区变高
@@ -22,6 +23,14 @@
 3. 后续批次：附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 13:32 — 气泡/头像/附件预览/使用统计/清理入口/修复插件与 Skills 分类（v0.1.16 / versionCode 17）
+- `ChatScreen.kt`：用户与 AI 气泡改四角统一 14dp 圆角；删除 AI 头像；新增 `PendingAttachment` 预览（相册/拍照显示图片缩略图无任何文字，文件显示格式徽标（扩展名/MIME）+ 文件名 + 移除键）；输入不再插入文字标记；发送清空附件。
+- `Models.kt` / `MiaoStore.kt` / `MiaoViewModel.kt`：新增 `UsageRecord` 与 `usage_records_json`（id/ts/model/inputTokens/outputTokens/cost/currency/durationMs），每次云端轮次记录 `recordUsage`（失败计 0 金额保留时长，最多 2000 条）；初始化 id 防撞。
+- `SettingsUsageScreen.kt` 重写：标题改「使用统计」，时间范围 今天/昨天/本月/上月/全部；汇总 Tokens、金额（按币种合并）、使用时间；每日使用时间按天分组列出时长/Token/金额/轮次；无记录时用历史对话兜底估算；保留云端余额卡。`SettingsCenterScreen` 入口改名并更新副标题。
+- `SettingsAiScreen.kt` 移除「本地模型」分组与入口（参数 `onOpenLocalModel` 删除）；`MainActivity` 抽屉移除版本声明。
+- 插件/Skills 分类：`importSkills`/`SkillImport` 导入归类 `kind="skill"`（合并为一个），手动新建保持 `plugin`；`MiaoStore.decodeSkills` 对旧版误存的导入 Skills 按特征迁移回 `skill`；文案同步。
+- 版本 0.1.16 / versionCode 17；`compileDebugKotlin`、`assembleDebug` 通过；APK 14,323,628 字节 sha256 `e9a4a2003af9d66838ef4b2cc154e2c76e45cca13e8c83d5ef2555ca17f4a440`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.16-20261216测试版.apk`（旧 v0.1.15 删除）；推送 `origin/main`（`2ac4572`）并发布 Release `v0.1.16`：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.16 （单 APK 资产 `MuyunMiaoAI-v0.1.16-test.apk`，旧 v0.1.15 Release/tag 已清理）。**未实机**。
 
 ### 2026-12-16 12:10 — 输入框按 Aiqyll 视频重做：通透悬浮卡片 + 消息穿透 + 无多余容器（v0.1.15 / versionCode 16）
 - `ChatScreen.kt`：消息/欢迎页铺满整屏（`fillMaxSize` + 键盘/导航 inset；LazyColumn bottom padding 224dp 保证最后一条可滚到输入框上方），输入层 `align(BottomCenter)` 悬浮于消息层之上；删除底部透明容器中的 Aiqyll 竖向渐变蒙版（避免遮挡/白雾），背后消息直接透过半透明输入框可见。

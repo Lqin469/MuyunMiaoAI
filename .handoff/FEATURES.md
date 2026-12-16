@@ -119,9 +119,15 @@
 | 消息层铺满全屏、输入框悬浮其上可透出背后内容；移除渐变蒙版/多余容器 | ui | done | `ChatScreen.kt` 根布局 | v0.1.15（未实机） |
 | 输入框按钮布局对齐视频（右侧 灯泡优化/＋/发送素圆键；全屏键上方对齐） | ui | done | `ChatScreen.kt` `ComposerRoundButton`/`SendButton` | v0.1.15（未实机） |
 
+| 对话气泡统一 14dp 圆角方形 + 去除 AI 方头像 | ui | done | `ChatScreen.kt` `MessageBubble` | v0.1.16（未实机） |
+| 图片附件直接显示缩略图（无文字）；文件显示格式徽标+文件名，可移除 | ui | done | `ChatScreen.kt` `PendingAttachment`/`AttachmentChip` | v0.1.16（未实机） |
+| 使用统计（原用量统计）：Token/金额/使用时间 + 今天/昨天/本月/上月/全部 + 每日使用时间 | ui, vm, data | done | `SettingsUsageScreen.kt`、`UsageRecord`、`usage_records_json`、`MiaoViewModel.recordUsage` | v0.1.16（未实机） |
+| 抽屉移除设置下方声明；AI 设置移除本地模型入口 | ui | done | `MainActivity.kt` `DrawerPanel`、`SettingsAiScreen.kt` | v0.1.16（未实机） |
+| 插件/Skills 分类修复（新建→插件，导入合并→Skills，旧数据迁移） | vm, data, core | done | `MiaoViewModel.importSkills`、`SkillImport.kt`、`MiaoStore.kt` `decodeSkills` | v0.1.16（未实机） |
+
 ## 完成度
 
-- 总计 106 项：done 100 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 111 项：done 105 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
