@@ -78,6 +78,11 @@
 | 改 MCP 配置/工具页 | `ui/settings/SettingsMcpScreen.kt` `SettingsMcpEditScreen`/`McpToolsTab`、`SettingsMcpScreen` 列表卡片 | 工具清单与开关在编辑页「工具」标签，带搜索 |
 | 改插件/skills 页与导入合并 | `ui/settings/SettingsSkillsScreen.kt` `PluginAddBottomSheet`、`core/skill/SkillImport.kt` `mergePlugins`、`SkillItem.kind`、`MiaoViewModel.importSkills`、`MiaoStore.kt` skills kind | 标题「插件/skills」；ZIP/文件夹多技能合并为一个插件 |
 
+| 改内置开发沙盒 / Mychangwu | `core/dev/DevWorkspace.kt`（根目录解析/分类/安全路径/扫描/删除）、`core/dev/DevSandbox.kt`（`<<<DEV_CALL>>>` 解析与工具执行）、`MiaoViewModel.buildSystemPrompt/sendMessage`、`ui/WorkspaceScreen.kt`、`ui/dev/DevPreview.kt`、`Navigation.kt Screen.Workspace` | AI 工具调用写文件/运行 HTML；Workspace 页预览与删除 |
+| 改每日应用使用时间 | `MainActivity.kt` onResume/onPause/`flushAppUsage`、`MiaoViewModel.addAppUsage`、`MiaoStore.kt` `app_usage_json`、`SettingsUsageScreen.kt` `rangeDayKeys/dayKeyLabel` | 前台每 20 秒 + 退后台累计到当天 |
+| 改聊天消息样式（dsh-Go） | `ChatScreen.kt` `MessageBubble`/`ReasoningRow`/`SkillUsedRow`/`DevToolMessage`/`DeliveredFilesCard`/`ToolResultBubble`、`Models.kt ChatMessage`、`MiaoStore.kt` 消息编解码、`MiaoViewModel.matchSkill` | 工具行/思考行可展开，交付卡片点击预览 |
+| 改顶部透明模糊 | `MainActivity.kt` `TopBarFrostedBackdrop`/MiaoRoot `rememberGraphicsLayer`、`HomeScreen.kt`/`ChatScreen.kt` 顶部留白 | API 31+ BlurEffect，低版本磨砂薄纱 |
+
 ## 数据流
 
 Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `CloudChatService.stream`（OkHttp SSE，IO 调度）→ 逐片回写消息；笔记/待办/配置/对话经 `MiaoStore` 写 DataStore（JSON 字符串）。

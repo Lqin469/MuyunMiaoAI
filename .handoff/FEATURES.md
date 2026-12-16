@@ -125,9 +125,17 @@
 | 抽屉移除设置下方声明；AI 设置移除本地模型入口 | ui | done | `MainActivity.kt` `DrawerPanel`、`SettingsAiScreen.kt` | v0.1.16（未实机） |
 | 插件/Skills 分类修复（新建→插件，导入合并→Skills，旧数据迁移） | vm, data, core | done | `MiaoViewModel.importSkills`、`SkillImport.kt`、`MiaoStore.kt` `decodeSkills` | v0.1.16（未实机） |
 
+| 内置开发沙盒 Mychangwu：自动创建 /storage/emulated/0/Mychangwu 与 6 类目录，无权限回退+引导授权 | core, app | done | `core/dev/DevWorkspace.kt`、`MiaoApp.kt`、`MainActivity.kt` 首次授权弹窗、`AndroidManifest.xml` | v0.1.17（未实机；Android 11+ 需所有文件访问权限） |
+| AI 内置开发工具调用（write_file/read_file/list_files/make_dir/run/preview/delete_file） | vm, core, ai | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.buildSystemPrompt/sendMessage`、`ChatMessage.toolName/toolDetail/toolOutput/files` | v0.1.17（未实机；依赖模型 JSON 转义） |
+| 开发沙盒页面：环境状态、分类筛选、产物列表、点击预览（HTML WebView 运行/图片/文本）、删除 | ui | done | `ui/WorkspaceScreen.kt`、`ui/dev/DevPreview.kt`、`Navigation.kt Screen.Workspace`、`HomeScreen`/`DrawerPanel` 入口 | v0.1.17（未实机） |
+| 使用统计「每日使用应用时间」：前台计时按天落盘、范围筛选、占比条 | app, ui, data, vm | done | `MainActivity.kt` onResume/onPause+20s ticker `flushAppUsage`、`MiaoViewModel.addAppUsage`、`MiaoStore.kt app_usage_json`、`SettingsUsageScreen.kt` | v0.1.17（未实机） |
+| 对话气泡缩小更紧凑（14sp / 13dp 圆角 / 最大宽 78%） | ui | done | `ChatScreen.kt` `MessageBubble`、`BoxWithConstraintsCompat` | v0.1.17（未实机） |
+| 消息 dsh-Go 风格：思考摘要行、使用技能行、可展开工具行、交付文件卡片 | ui, vm, data | done | `ChatScreen.kt` `ReasoningRow`/`SkillUsedRow`/`DevToolMessage`/`DeliveredFilesCard`、`MiaoStore.kt` 消息字段、`MiaoViewModel.matchSkill` | v0.1.17（未实机） |
+| 顶部容器透明模糊化：页面层 GraphicsLayer + BlurEffect 实时模糊 + 渐隐磨砂薄纱 + 胶囊半透明 | ui | done | `MainActivity.kt` `TopBarFrostedBackdrop`、MiaoRoot 重构、`HomeScreen`/`ChatScreen` 顶部留白 | v0.1.17（未实机；API 31+ 真实模糊，低版本半透明薄纱） |
+
 ## 完成度
 
-- 总计 111 项：done 105 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 118 项：done 112 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

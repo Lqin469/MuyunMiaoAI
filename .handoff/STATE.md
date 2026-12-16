@@ -4,25 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.16 气泡/头像/附件预览/使用统计/本地模型与声明清理/插件与 Skills 分类修复完成；已推送 GitHub，Release v0.1.16（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.16-test.apk`）已发布，旧 v0.1.15 Release/tag 已清理
-- **正在做**：待实机验收 v0.1.16
-- **GitHub**：main 已推送 `2ac4572`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.16 （资产 `MuyunMiaoAI-v0.1.16-test.apk`，sha256 `e9a4a200…a440`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **GitHub**：main 已推送 `ff1029b`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.11 （资产 `MuyunMiaoAI-v0.1.11-test.apk`，sha256 `89c0bb5a…be97`）
-- **做到哪了**：笔记与知识库拆成两套独立数据（`notes_json` / `knowledge_json`，路由 `Screen.Notes` / `Screen.Knowledge`，编辑器带 `knowledge` 标志）；侧边抽屉长按会话支持多选/批量删除/移动文件夹（`ChatFolder` 持久化、文件夹筛选）/绑定本地目录（SAF tree uri + 持久授权）；聊天输入框背景透明、去除语音键/爱心/笔/模型胶囊，＋ 与提示词优化移到余额同行左侧，点 ＋ 底部弹出「拍照/相册/文件」附件层，150 字及以上在发送键正上方显示全屏输入按钮与全屏输入弹窗；点击顶栏云端胶囊打开当前会话模型弹层（选供应商配置/模型/思考强度/直通 API 设置），会话级 `providerId/model/reasoningEffort` 持久化并接入三协议请求；MCP 列表卡片去除工具清单，编辑页顶部「配置/工具」双按钮，工具页带搜索框与逐个开关；「插件/skills」页双切换（插件/Skills）＋添加改底部弹层，导入 ZIP/文件夹/多文件合并为一个插件并归类 plugin
-- **卡在哪**：未实机；附件仅实现选择与文本/文件名写入输入框（未做真正多模态上传）；提示词优化/会话模型/思考强度无真实 Key 验证；导入合并与 MCP 工具页无真实文件/服务验证
-- **v0.1.16 变更**：气泡四角统一 14dp 圆角、去除 AI 头像（`ChatScreen.MessageBubble`）；附件新增 `PendingAttachment` 预览（图片缩略图无文字：相册 `loadThumbnail`/拍照 bitmap/`Image`；文件 格式徽标+文件名+移除），发送清空；`UsageRecord` + `usage_records_json` 记录每次 AI 轮次 tokens/费用/时长，`SettingsUsageScreen` 重写「使用统计」：今天/昨天/本月/上月/全部 + Tokens/金额/使用时间 + 每日使用时间列表（无记录时按历史消息兜底估算）；抽屉移除底部版本声明；`SettingsAiScreen` 移除本地模型入口与 onOpenLocalModel 参数；`importSkills`/`SkillImport` 导入归类 `kind="skill"`、新建为 `plugin`，`MiaoStore` 按导入特征迁移旧数据；`SettingsCenterScreen` 用量统计→使用统计
-- **v0.1.15 变更**：`ChatScreen.kt` 消息层铺满整屏（`LazyColumn fillMaxSize + contentPadding bottom 224dp`，键盘/nav inset），悬浮输入层 `align(BottomCenter)` 叠在消息之上；移除底部透明容器里的渐变蒙版（无任何额外背景/遮挡）；`Composer` 改 Aiqyll 视频同款两排卡片（圆角20dp、surface 76% 半透明、1dp 细描边、无投影、padding 水平16 上14 下10；上排文本区 min 74dp、占位「输入消息，与 AI 对话…」16sp；下排右侧 `提示词优化 灯泡 → ＋附件 → 发送 36dp 素圆键`，按视频顺序右对齐；全屏展开键 36dp 显示在发送键正上方右缘对齐；高度变化 `animateContentSize` dsh-Go 令牌）；`SendKey` 改 `SendButton` 素圆键（无外圈用量弧）；移除 focus/open 折叠布局，`ComposerTopRow` 44dp 自定义 Layout 继续修复余额不遮盖
-- **v0.1.14 变更**：`ComposerTopRow` 改自定义 `Layout`（44dp 高、解除高度限制按 90dp 测量并底边对齐），余额气泡完整落在输入框上方不再被遮盖；底部区域包一层 `Box` 加 Aiqyll 竖向渐变蒙版（surface 0→0.98，高度只到余额位置）；输入框改 Aiqyll 外观（14dp 圆角、surface 98%、1dp 描边、无阴影、文本内边距 16dp、44–140dp 高）；按钮布局 Aiqyll（左：灯泡优化＋平铺 36dp 无底图标键 20dp icon，顺序优化在＋前；右：36dp 发送圆键+44dp 上下文用量弧，发/停色 success/danger，全屏键 36dp 靠右对齐发送圆）；dsh-Go 单进度开合 280ms 保留
-- **v0.1.13 变更**：`ComposerTopRow` 高度 90→42dp（底部留 4dp），无背景/描边（透明）；`WhaleBalanceBar` 内容对齐 `BottomEnd`，`WhaleBalancePet` 根 Box 改 `requiredHeight(90dp)` 按原坐标系向上溢出绘制；余额气泡贴容器底边，输入框随之上移约 48dp，聊天内容区变高
-- **v0.1.12 变更**：聊天输入框恢复玻璃底（非透明）+ 阴影；外层容器保持透明并改矮（ComposerTopRow 112→90dp、底部留白 14→8dp、桌宠常量等比缩小）；＋ 与提示词优化移回输入框内部左侧（收起单行左前导 / 展开底行左前导）；恢复 dsh-Go 单进度 `open` 0→1 开合动效（圆角28→22、字段宽度/位置/高度、底行排布）；≥150 字全屏展开按钮改 36dp 并与发送键右缘对齐（同尺寸）
+- **阶段**：v0.1.17 内置开发沙盒 Mychangwu + 使用统计每日应用使用时间 + 气泡缩小 + 思考/技能/工具/交付文件 dsh-Go 风格 + 顶部透明磨砂模糊完成；已推送 GitHub，Release v0.1.17（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.17-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.17
+- **GitHub**：main 已推送 `cd14bd3`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （资产 `MuyunMiaoAI-v0.1.17-test.apk`，sha256 `ccfd62e5…3f62`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **做到哪了**：内置开发环境/本地沙盒（`core/dev/DevWorkspace.kt` + `DevSandbox.kt`）：启动自动生成 /storage/emulated/0/Mychangwu 及 应用/代码/文档/图片/数据/其他 分类目录（无权限回退应用专属目录并首次启动弹窗 + 开发沙盒页引导授予所有文件访问权限）；AI 通过 `<<<DEV_CALL>>>` 工具调用 write_file/read_file/list_files/make_dir/run/preview/delete_file 在沙盒内写文件、建目录、运行/预览 HTML（WebView 沙盒）；`WorkspaceScreen`（路由 Screen.Workspace，抽屉快捷胶囊 / 更多功能 / 首页入口）展示环境状态与分类产物，点击文件预览（HTML WebView 运行、图片、文本/代码、其它显示信息），支持删除；使用统计新增「每日使用应用时间」（MainActivity 前台计时每 20 秒+退后台落盘，`app_usage_json` 按 yyyy-MM-dd 累计，今天/昨天/本月/上月/全部筛选 + 占比条）；气泡缩小（14sp、13dp 圆角、内边距 12/8，最大宽 78%）；AI 消息新增「使用技能」行、思考行改 dsh-Go「思考 · 摘要」可展开、工具调用行可展开 + 「交付了 N 个文件」卡片；顶部栏叠层 + GraphicsLayer/BlurEffect 实时模糊背后内容 + 渐隐磨砂薄纱，胶囊半透明磨砂
+- **卡在哪**：未实机；Android 11+ 公共目录写入依赖用户授予「所有文件访问权限」（未授权暂存应用专属目录）；沙盒为本地轻量运行时（不支持 Python/Node 等外部解释器，仅 HTML/CSS/JS WebView 与基础命令）；AI 工具调用 JSON 转义稳定性依赖模型；真实取号验证未做
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.11（逐项见 STATE.json next）
-2. 真实云端 Key 验证会话模型/思考强度请求字段、提示词优化；真实 SKILL.md/ZIP 验证合并导入；真实 MCP 服务验证工具搜索/开关
+1. 实机验收 v0.1.17（逐项见 STATE.json next）
+2. 真实云端 Key 验证 `<<<DEV_CALL>>>` 工具调用闭环与长 HTML content 转义；真实 Mychangwu 权限与 WebView 预览
 3. 后续批次：附件多模态上传、本地 MNN 接入、语音、RAG；MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 14:25 — 内置开发沙盒 Mychangwu + 每日应用使用时间 + 气泡缩小 + dsh-Go 风格消息 + 顶部透明模糊（v0.1.17 / versionCode 18）
+- 新增 `core/dev/DevWorkspace.kt`（Mychangwu 根目录解析/权限回退/分类规则/路径安全解析/扫描/删除/大小与时间标签）与 `core/dev/DevSandbox.kt`（`<<<DEV_CALL>>>` 解析与 strip、7 个工具 write_file/read_file/list_files/make_dir/run/preview/delete_file、基础 shell mkdir/ls/cat/echo/pwd/rm、HTML/图片预览标记）。
+- 新增 `ui/dev/DevPreview.kt`（`DevFilePreviewDialog`：HTML WebView 沙盒运行、图片、文本/代码、其它信息；`DevFileBadge`）与 `ui/WorkspaceScreen.kt`（环境状态卡、权限引导按钮、分类胶囊、产物列表、点击预览、删除确认）。
+- `Models.kt` ChatMessage 增 `toolName/toolDetail/toolOutput/files/skillName`；`MiaoStore.kt` 消息编解码扩展 + `app_usage_json` 存储；`MiaoViewModel.kt` `appUsage` 状态与 `addAppUsage`、启动后台创建 Mychangwu、系统提示加入沙盒工具说明与插件/Skills 分开注入、发送时匹配技能名、工具调用循环（最多 8 次，Dispatchers.IO 执行）、`matchSkill`、`buildTurns` 工具结果前缀。
+- 使用统计：`SettingsUsageScreen.kt` 增加「每日使用应用时间」卡（应用时长合计、每天时长/占比条、AI 对话时长）、统计块改 2×2（Tokens/金额/AI 使用时间/应用使用时间）、`rangeDayKeys/dayKeyLabel`；`MainActivity.kt` 前台计时（onResume/onPause + 20 秒 ticker，`flushAppUsage`）；`SettingsCenterScreen` 副标题更新。
+- 消息与聊天：`ChatScreen.kt` 气泡 14sp/13dp/12×8 内边距/最大宽 78%；助手消息独立 `SkillUsedRow` + `ReasoningRow`（思考 · 摘要可展开）+ 紧凑气泡；`DevToolMessage`（可展开工具行 + `DeliveredFilesCard` 交付文件卡片点击预览）；`ToolResultBubble` 改为可展开工具行；顶部/底部留白适配悬浮顶栏；`previewPath` 预览弹窗。
+- 顶部容器透明模糊：`MainActivity.kt` MiaoRoot 重构为 `Box(statusBarsPadding)`，页面内容层用 `rememberGraphicsLayer` 录制，`TopBarFrostedBackdrop` 在 API 31+ 用 `BlurEffect(46f)` + `clipRect` + `drawLayer` 实时模糊背后内容，叠加竖向渐隐 `glassSoft` 薄纱；胶囊背景改 `surface 62%`；`HomeScreen`/`ChatScreen` 顶部内容留白 64/68dp 使内容可滚到顶栏下方；`HomeScreen` 新增「开发沙盒 · Mychangwu」入口；`DrawerPanel` 快捷胶囊与更多功能新增开发沙盒入口。
+- 权限：`AndroidManifest.xml` 增加 MANAGE_EXTERNAL_STORAGE / READ_EXTERNAL_STORAGE(≤32) / WRITE_EXTERNAL_STORAGE(≤29) + requestLegacyExternalStorage；`MiaoApp.onCreate` 后台创建 Mychangwu；首次启动弹窗引导授权。
+- 版本 0.1.17 / versionCode 18；`compileDebugKotlin`、`assembleDebug` 通过；APK 14,751,505 字节 sha256 `ccfd62e52211d0778311e0ca5480cb9090cae0220790b79975b4650b46273f62`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.17-20261216测试版.apk`（旧 v0.1.16 测试包删除）；推送 `origin/main`（`cd14bd3`）并发布 Release `v0.1.17`：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （单 APK 资产 `MuyunMiaoAI-v0.1.17-test.apk`）。**未实机**。
 
 ### 2026-12-16 13:32 — 气泡/头像/附件预览/使用统计/清理入口/修复插件与 Skills 分类（v0.1.16 / versionCode 17）
 - `ChatScreen.kt`：用户与 AI 气泡改四角统一 14dp 圆角；删除 AI 头像；新增 `PendingAttachment` 预览（相册/拍照显示图片缩略图无任何文字，文件显示格式徽标（扩展名/MIME）+ 文件名 + 移除键）；输入不再插入文字标记；发送清空附件。
