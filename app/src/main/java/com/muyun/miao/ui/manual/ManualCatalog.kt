@@ -23,7 +23,7 @@ object ManualCatalog {
             title = "入门",
             entries = listOf(
                 ManualEntry("quick-start", "快速上手", "第一次 开始 配置 模型 入口 三步"),
-                ManualEntry("overview", "功能总览", "索引 全部功能 地图 能力"),
+                ManualEntry("overview", "功能总览", "索引 更多功能 地图 能力"),
                 ManualEntry("chat", "聊天与输入", "输入框 附件 引用 余额 桌面宠物 消息 气泡 对话 项目 开发主项目 会话文件夹 skills 技能"),
                 ManualEntry("thinking-delivery", "思考过程与交付文件", "思考链 折叠 默认 收起 交付 文件 位置 回复下方 翻译"),
                 ManualEntry("export-source", "导出项目源码", "导出 源码 zip 打包 项目 备份"),
@@ -34,6 +34,7 @@ object ManualCatalog {
             entries = listOf(
                 ManualEntry("dev-sandbox", "开发沙盒与终端", "Mychangwu 沙盒 产物 终端 shell 权限"),
                 ManualEntry("builtin-env", "内置环境与统一工具目录", "Alpine Linux PRoot 真实环境 Android 开发 快速开发 逆向 编译 apk 环境 工具 统一目录 下载 记录 manifest env_list env_install env_call env_remove"),
+                ManualEntry("workbench", "开发工作台与开发直显", "工作台 信息 直显 预览 WebView 点选 涂画 自动刷新 计划模式 上下文 步骤 tokens 用时 改动文件"),
                 ManualEntry("extension", "扩展玩法：浏览器 · 酒馆 · 子代理", "浏览器 酒馆 角色卡 子代理 手机控制 shizuku root"),
             ),
         ),

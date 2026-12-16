@@ -10,7 +10,7 @@ sealed interface Screen {
     data object Memory : Screen
     /** 开发沙盒（内置开发环境 + Mychangwu 产物浏览/预览）。 */
     data object Workspace : Screen
-    /** 全部功能（参考 dsh-Go 网格入口页）。 */
+    /** 更多功能（原全部功能；设置之外的功能网格入口页）。 */
     data object AllFeatures : Screen
     /** 使用手册（参考 Aiqyll 离线手册：分组目录 + 搜索 + 正文阅读）。 */
     data object Manual : Screen

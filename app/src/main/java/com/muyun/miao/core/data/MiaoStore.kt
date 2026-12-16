@@ -48,7 +48,7 @@ data class StoredState(
     val themeMode: String = "light",
     val customThemeColor: Long = 0xFF4F6BEDL.toLong(),
     val temperature: Float = 0.7f,
-    val maxTokens: Int = 2048,
+    val maxTokens: Int = 8192,
     val customPrompt: String = "",
     val themeId: String = "mist",
     val memoryEnabled: Boolean = true,
@@ -753,7 +753,7 @@ class MiaoStore(private val context: Context) {
             apiKey = o.optString("apiKey"),
             model = o.optString("model", CloudProvider.OPENAI.defaultModel),
             temperature = o.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
-            maxTokens = o.optInt("maxTokens", 2048).coerceIn(1, 200_000),
+            maxTokens = o.optInt("maxTokens", 8192).coerceIn(1, 200_000),
             customPrompt = o.optString("customPrompt", ""),
         )
     }

@@ -84,7 +84,7 @@ data class AiConfig(
     /** 采样温度（0~2，越低越稳，越高越发散）。 */
     val temperature: Float = 0.7f,
     /** 单次回复最大输出 tokens。 */
-    val maxTokens: Int = 2048,
+    val maxTokens: Int = 8192,
     /** 用户自定义系统提示词（追加在内置人设之后）。 */
     val customPrompt: String = "",
     /** Base URL 即完整请求地址，不再拼接默认协议路径。 */

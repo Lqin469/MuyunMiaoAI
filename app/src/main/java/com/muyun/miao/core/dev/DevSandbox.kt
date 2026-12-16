@@ -54,33 +54,266 @@ object DevSandbox {
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
     )
 
-    /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
-    fun parseCall(content: String): DevCall? {
-        val start = content.indexOf(START_MARKER)
-        if (start < 0) return null
-        val after = start + START_MARKER.length
-        val end = content.indexOf(END_MARKER, after)
-        val raw = (if (end > after) content.substring(after, end) else content.substring(after)).trim()
-        val jsonText = raw
-            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
-            .removeSuffix("```").trim()
-        return runCatching {
-            val obj = JSONObject(jsonText)
-            val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
-            if (rawTool.isBlank()) return@runCatching null
-            DevCall(normalizeTool(rawTool), obj)
-        }.getOrNull()
+    /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
+    fun parseCalls(content: String): List<DevCall> {
+        val out = mutableListOf<DevCall>()
+        var from = 0
+        while (true) {
+            val start = content.indexOf(START_MARKER, from)
+            if (start < 0) break
+            val after = start + START_MARKER.length
+            val end = content.indexOf(END_MARKER, after)
+            val raw = (if (end >= 0) content.substring(after, end) else content.substring(after)).trim()
+            parseCallJson(raw)?.let { out += it }
+            if (end < 0) break
+            from = end + END_MARKER.length
+        }
+        return out
     }
 
-    /** 去掉回复中的工具调用标记，保留其它正文。 */
-    fun stripCall(content: String): String {
+    /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
+    fun parseCall(content: String): DevCall? = parseCalls(content).firstOrNull()
+
+    /** 去掉回复中的全部工具调用标记块，保留其它正文；未闭合的调用块从标记处截断。 */
+    fun stripCalls(content: String): String {
+        var s = content
+        while (true) {
+            val start = s.indexOf(START_MARKER)
+            if (start < 0) break
+            val after = start + START_MARKER.length
+            val end = s.indexOf(END_MARKER, after)
+            s = if (end >= 0) s.removeRange(start, end + END_MARKER.length) else s.substring(0, start)
+        }
+        while (true) {
+            val start = s.indexOf(MCP_START_MARKER)
+            if (start < 0) break
+            val after = start + MCP_START_MARKER.length
+            val end = s.indexOf(MCP_END_MARKER, after)
+            s = if (end >= 0) s.removeRange(start, end + MCP_END_MARKER.length) else s.substring(0, start)
+        }
+        return s.trim()
+    }
+
+    fun stripCall(content: String): String = stripCalls(content)
+
+    /** 流式输出期间隐藏 DEV_CALL / MCP_CALL 调用块（包括仅输出了一半的起始标记），避免原始 JSON 刷在气泡里。 */
+    fun stripStreamingCalls(content: String): String {
+        val stripped = stripCalls(content)
+        if (stripped == content.trim()) {
+            // 没有调用块：仍要屏蔽末尾可能刚好是标记前缀的半截文本
+        }
+        var s = if (stripped.isNotEmpty() || content.contains(START_MARKER) || content.contains(MCP_START_MARKER)) {
+            // stripCalls 已处理未闭合块（截断到标记前），这里再处理「标记只出现前半段」的情况
+            stripped
+        } else content.trimEnd()
+        val markers = listOf(START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER)
+        var changed = true
+        while (changed) {
+            changed = false
+            for (m in markers) {
+                for (len in minOf(m.length - 1, s.length) downTo 3) {
+                    if (s.endsWith(m.substring(0, len))) {
+                        s = s.dropLast(len).trimEnd()
+                        changed = true
+                        break
+                    }
+                }
+                if (changed) break
+            }
+        }
+        return s.trimEnd()
+    }
+
+    /** 是否存在被截断/无法解析的 DEV_CALL（用于自动续写，避免把半截 JSON/代码当正文显示）。 */
+    fun hasUnfinishedCall(content: String): Boolean {
         val start = content.indexOf(START_MARKER)
-        if (start < 0) return content
+        if (start < 0) return false
         val after = start + START_MARKER.length
         val end = content.indexOf(END_MARKER, after)
-        val tail = if (end >= 0) content.substring(end + END_MARKER.length) else ""
-        return (content.substring(0, start) + tail).trim()
+        if (end < 0) return true
+        // 已闭合但 JSON 全解析失败，也按未完成处理，让模型重发
+        return parseCalls(content.substring(start)).isEmpty()
     }
+
+    private fun parseCallJson(raw: String): DevCall? {
+        val cleaned = raw
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        val candidate = if (firstBrace >= 0 && lastBrace > firstBrace) {
+            cleaned.substring(firstBrace, lastBrace + 1)
+        } else cleaned
+        val obj = runCatching { JSONObject(candidate) }.getOrNull()
+            ?: runCatching { JSONObject(repairJson(candidate)) }.getOrNull()
+            ?: parseFieldsLoose(candidate)
+            ?: return null
+        val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
+        if (rawTool.isBlank()) return null
+        return DevCall(normalizeTool(rawTool), obj)
+    }
+
+    /** 修复模型常见非法 JSON：字符串内未转义的换行/制表符/控制字符，以及尾部多余逗号。 */
+    private fun repairJson(raw: String): String {
+        val sb = StringBuilder(raw.length + 32)
+        var inString = false
+        var escaped = false
+        for (c in raw) {
+            if (inString) {
+                when {
+                    escaped -> {
+                        sb.append(c)
+                        escaped = false
+                    }
+                    c == '\\' -> {
+                        sb.append(c)
+                        escaped = true
+                    }
+                    c == '"' -> {
+                        sb.append(c)
+                        inString = false
+                    }
+                    c == '\n' -> sb.append("\\n")
+                    c == '\r' -> Unit
+                    c == '\t' -> sb.append("\\t")
+                    c.code < 0x20 -> sb.append("\\u%04x".format(c.code))
+                    else -> sb.append(c)
+                }
+            } else {
+                if (c == '"') inString = true
+                sb.append(c)
+            }
+        }
+        return sb.toString().replace(Regex(",\\s*([}\\]])"), "$1")
+    }
+
+    /**
+     * 宽松字段提取：即使模型写出未转义引号/换行等非法 JSON，也尽量恢复出工具名与各字段
+     * （尤其 write_file 的 content 取内容字段首引号到最后一个引号之间的全部文本）。
+     */
+    private fun parseFieldsLoose(raw: String): JSONObject? {
+        val toolIdx = raw.indexOf("\"tool\"")
+        val nameIdx = if (toolIdx < 0) raw.indexOf("\"name\"") else -1
+        val keyIdx = if (toolIdx >= 0) toolIdx else nameIdx
+        if (keyIdx < 0) return null
+
+        fun readStringField(key: String): String? {
+            val idx = raw.indexOf("\"$key\"")
+            if (idx < 0) return null
+            val colon = raw.indexOf(':', idx + key.length + 2)
+            if (colon < 0) return null
+            var i = colon + 1
+            while (i < raw.length && raw[i].isWhitespace()) i++
+            if (i >= raw.length || raw[i] != '"') return null
+            i++
+            val sb = StringBuilder()
+            var escaped = false
+            while (i < raw.length) {
+                val c = raw[i]
+                if (escaped) {
+                    when (c) {
+                        'n' -> sb.append('\n')
+                        'r' -> sb.append('\r')
+                        't' -> sb.append('\t')
+                        '"' -> sb.append('"')
+                        '\\' -> sb.append('\\')
+                        '/' -> sb.append('/')
+                        'u' -> {
+                            if (i + 4 < raw.length) {
+                                val code = raw.substring(i + 1, i + 5).toIntOrNull(16)
+                                if (code != null) {
+                                    sb.append(code.toChar())
+                                    i += 4
+                                } else sb.append("\\u")
+                            }
+                        }
+                        else -> sb.append(c)
+                    }
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == '"') {
+                    // 判断是否为字段结尾：下一个非空白字符是 , } ] 或结束；否则视为内容中的引号
+                    var j = i + 1
+                    while (j < raw.length && raw[j].isWhitespace()) j++
+                    if (j >= raw.length || raw[j] == ',' || raw[j] == '}' || raw[j] == ']') {
+                        i++
+                        break
+                    }
+                    sb.append('"')
+                } else {
+                    sb.append(c)
+                }
+                i++
+            }
+            return sb.toString()
+        }
+
+        fun unescapeLoose(text: String): String {
+            val sb = StringBuilder(text.length)
+            var i = 0
+            while (i < text.length) {
+                val c = text[i]
+                if (c == '\\' && i + 1 < text.length) {
+                    when (val n = text[i + 1]) {
+                        'n' -> { sb.append('\n'); i += 2 }
+                        'r' -> { sb.append('\r'); i += 2 }
+                        't' -> { sb.append('\t'); i += 2 }
+                        '"' -> { sb.append('"'); i += 2 }
+                        '\\' -> { sb.append('\\'); i += 2 }
+                        '/' -> { sb.append('/'); i += 2 }
+                        'u' -> {
+                            val hex = if (i + 5 < text.length) text.substring(i + 2, i + 6) else ""
+                            val code = hex.toIntOrNull(16)
+                            if (code != null) { sb.append(code.toChar()); i += 6 } else { sb.append(n); i += 2 }
+                        }
+                        else -> { sb.append(n); i += 2 }
+                    }
+                } else {
+                    sb.append(c)
+                    i++
+                }
+            }
+            return sb.toString()
+        }
+
+        val toolRaw = readStringField(if (toolIdx >= 0) "tool" else "name") ?: return null
+        val obj = JSONObject()
+        obj.put("tool", normalizeTool(toolRaw))
+        // content 特殊处理：首引号到最后一个引号，容纳内部未转义引号（HTML/CSS 常见）
+        val contentKey = raw.indexOf("\"content\"")
+        if (contentKey >= 0) {
+            val colon = raw.indexOf(':', contentKey + 9)
+            if (colon > 0) {
+                var startQ = colon + 1
+                while (startQ < raw.length && raw[startQ].isWhitespace()) startQ++
+                if (startQ < raw.length && raw[startQ] == '"') {
+                    val endQ = raw.lastIndexOf('"')
+                    if (endQ > startQ) {
+                        obj.put("content", unescapeLoose(raw.substring(startQ + 1, endQ)))
+                    }
+                }
+            }
+        }
+        listOf(
+            "path", "file", "project", "command", "cmd", "category", "role", "task", "prompt",
+            "url", "action", "query", "env", "environment", "note", "args", "arg", "id", "name",
+        ).forEach { key ->
+            if (key == "name" && toolIdx >= 0) {
+                readStringField("name")?.takeIf { it.isNotBlank() }?.let { obj.put(key, it) }
+                return@forEach
+            }
+            if (key == "file" && obj.has("path")) return@forEach
+            readStringField(key)?.let { v ->
+                if (!obj.has(key) || key == "path") obj.put(key, v)
+            }
+        }
+        // 若通过 name 识别为工具，name 字段可能是工具名本身；保留 path/file 等即可
+        return obj
+    }
+
+    private const val MCP_START_MARKER = "<<<MCP_CALL>>>"
+    private const val MCP_END_MARKER = "<<<END_MCP_CALL>>>"
 
     private fun normalizeTool(raw: String): String = when (raw.lowercase()) {
         "write", "write_file", "create_file", "save_file", "写入", "写文件" -> "write_file"

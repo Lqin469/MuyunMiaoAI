@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -59,6 +60,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -183,6 +185,7 @@ import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
+import com.muyun.miao.ui.workbench.WorkbenchPanel
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -456,6 +459,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
     val current = stack.last()
     var drawerOpen by remember { mutableStateOf(false) }
+    var workbenchOpen by remember { mutableStateOf(false) }
     // 会话长按菜单 / 重命名 / 删除确认（参考 Aiqyll 抽屉会话操作）
     var actionConv by remember { mutableStateOf<Conversation?>(null) }
     var lastActionConv by remember { mutableStateOf<Conversation?>(null) }
@@ -536,8 +540,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
     BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
     BackHandler(enabled = actionConv != null) { actionConv = null }
-    // 最后注册优先：模型弹层打开时返回键先收起弹层，不退出页面
+    // 最后注册优先：模型弹层/开发工作台打开时返回键先收起，不退出页面
     BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
+    BackHandler(enabled = workbenchOpen) { workbenchOpen = false }
 
     // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
     LaunchedEffect(current) {
@@ -552,14 +557,14 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     MiaoBackground {
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
+                .fillMaxSize(),
         ) {
             // 页面内容层：录制成 GraphicsLayer，顶部栏区域对它做模糊采样（磨砂透明背景）
             val pageLayer = rememberGraphicsLayer()
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
                     .drawWithContent {
                         pageLayer.record { this@drawWithContent.drawContent() }
                         drawLayer(pageLayer)
@@ -747,16 +752,19 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 
             // —— 顶部容器：透明磨砂 + 对下方页面内容实时模糊（参考 dsh-Go 顶部胶囊） ——
             if (current.isTop()) {
+                val statusTop = androidx.compose.foundation.layout.WindowInsets.statusBars
+                    .asPaddingValues().calculateTopPadding()
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth(),
                 ) {
+                    // 顶部栏与状态栏共用同一块一体化渐变+实时模糊背景，颜色完全统一
                     TopBarFrostedBackdrop(
                         layer = pageLayer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(64.dp),
+                            .height(64.dp + statusTop),
                     )
                     AppTopBar(
                         state = state,
@@ -764,6 +772,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         onMenu = { drawerOpen = true },
                         onSelectMode = { selectTop(it) },
                         onAiConfig = { modelSheetOpen = true },
+                        onWorkbench = { workbenchOpen = true },
                         onToggleEngine = {
                             vm.setEngineMode(
                                 if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
@@ -1081,6 +1090,56 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             )
         }
 
+        // —— 右侧「开发工作台」侧边栏（信息 / 直显） ——
+        AnimatedVisibility(
+            visible = workbenchOpen,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { workbenchOpen = false },
+            )
+        }
+        AnimatedVisibility(
+            visible = workbenchOpen,
+            modifier = Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(
+                animationSpec = tween(300, easing = MiaoMotion.Emphasized),
+            ) { it } + fadeIn(tween(180)),
+            exit = slideOutHorizontally(
+                animationSpec = tween(250, easing = MiaoMotion.Standard),
+            ) { it } + fadeOut(tween(160)),
+        ) {
+            WorkbenchPanel(
+                state = state,
+                vm = vm,
+                onClose = { workbenchOpen = false },
+                onOpenChat = {
+                    workbenchOpen = false
+                    selectTop(Screen.Chat)
+                },
+                onOpenFiles = {
+                    workbenchOpen = false
+                    push(Screen.Workspace)
+                },
+                onOpenSettings = {
+                    workbenchOpen = false
+                    push(Screen.Settings)
+                },
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.88f)
+                    .widthIn(max = 390.dp),
+            )
+        }
+
         ToastHost(
             toast = state.toast,
             onConsume = { vm.consumeToast(it) },
@@ -1118,9 +1177,9 @@ private fun TopBarFrostedBackdrop(
             // v0.1.22：顶部栏容器一体化页面底色（与页面背景同色系），向下平滑过渡到透明模糊背景内容
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to palette.bgTop.copy(alpha = 0.98f),
-                    0.48f to palette.bgTop.copy(alpha = 0.92f),
-                    0.78f to palette.bgTop.copy(alpha = 0.46f),
+                    0f to palette.bgTop.copy(alpha = 0.99f),
+                    0.60f to palette.bgTop.copy(alpha = 0.94f),
+                    0.84f to palette.bgTop.copy(alpha = 0.46f),
                     1f to palette.bgTop.copy(alpha = 0f),
                 ),
             )
@@ -1135,12 +1194,14 @@ private fun AppTopBar(
     onMenu: () -> Unit,
     onSelectMode: (Screen) -> Unit,
     onAiConfig: () -> Unit,
+    onWorkbench: () -> Unit,
     onToggleEngine: () -> Unit,
 ) {
-    // 顶部：菜单 + [常规 | AI·N] + 弹性空白 + 云端/本地胶囊（右上角，已移除旁边的新增会话按钮）
+    // 顶部：菜单 + [常规 | AI·N] + 弹性空白 + 开发工作台按钮 + 云端/本地胶囊（右上角）
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1157,7 +1218,14 @@ private fun AppTopBar(
             onSelect = onSelectMode,
         )
         Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(10.dp))
+        // 右侧「开发工作台」入口：打开右侧滑出的开发直显/工作台信息侧边栏
+        GlassIconButton(
+            icon = MiaoIcons.Grid,
+            contentDescription = "打开开发工作台",
+            onClick = onWorkbench,
+            size = 42.dp,
+        )
+        Spacer(Modifier.width(8.dp))
         CloudLocalSwitch(
             engineMode = state.engineMode,
             onOpenConfig = onAiConfig,
@@ -1558,7 +1626,7 @@ private fun DrawerPanel(
                         moreOpen = false
                         onNavigate(Screen.Workspace)
                     }
-                    MenuRow(icon = MiaoIcons.Layers, title = "全部功能，终端 / 浏览器 / 酒馆 / 子代理") {
+                    MenuRow(icon = MiaoIcons.Layers, title = "更多功能，终端 / 内置环境 / 导出源码等") {
                         moreOpen = false
                         onNavigate(Screen.AllFeatures)
                     }
@@ -1651,7 +1719,7 @@ private fun DrawerPanel(
                     onClick = { onNavigate(Screen.Workspace) },
                 )
                 SoftChip(
-                    text = "全部功能",
+                    text = "更多功能",
                     icon = MiaoIcons.Layers,
                     bg = palette.primary.copy(alpha = 0.11f),
                     fg = palette.primary,

@@ -132,7 +132,7 @@ fun SettingsNotificationsScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "接收远程主机提醒，需保持 App 运行且在线（设置 → 全部功能 → 后台运行）",
+            text = "接收远程主机提醒，需保持 App 运行且在线（设置 → 更多功能 → 后台运行）",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

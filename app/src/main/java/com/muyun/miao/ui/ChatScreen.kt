@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +107,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -139,6 +141,7 @@ import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -187,7 +190,19 @@ fun ChatScreen(
     var skillSheetOpen by remember { mutableStateOf(false) }
     var activeSkill by remember { mutableStateOf<SkillItem?>(null) }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(state.currentConversationId) { activeSkill = null }
+
+    /** 底部弹层（附件/引用/技能/项目）出现前先收起输入法，避免被键盘遮挡。 */
+    fun hideImeForSheet() {
+        runCatching { focusManager.clearFocus(force = true) }
+        runCatching {
+            val activity = context as? android.app.Activity
+            val token = activity?.currentFocus?.windowToken ?: activity?.window?.decorView?.windowToken
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            if (token != null) imm?.hideSoftInputFromWindow(token, 0)
+        }
+    }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -236,6 +251,7 @@ fun ChatScreen(
     fun updateInput(next: String) {
         if (next.length > input.length && next.endsWith("@")) {
             input = next.dropLast(1)
+            hideImeForSheet()
             refSheetOpen = true
         } else {
             input = next
@@ -336,7 +352,12 @@ fun ChatScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 // 底部留白让最后一条消息可滚到余额/输入框上方（输入框悬浮在消息之上）
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 68.dp, bottom = 184.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 68.dp,
+                    bottom = if (state.streaming) 222.dp else 184.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(displayMessages, key = { it.id }) { message ->
@@ -364,6 +385,15 @@ fun ChatScreen(
                 onDismissCost = { vm.dismissTurnCost() },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp),
             )
+            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话
+            if (state.streaming) {
+                StreamingStatusPill(
+                    state = state,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 4.dp),
+                )
+            }
             Composer(
                 state = state,
                 input = input,
@@ -374,11 +404,23 @@ fun ChatScreen(
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 projectName = state.currentConversation?.boundDirName.orEmpty(),
                 activeSkillName = activeSkill?.name,
-                onProject = { projectSheetOpen = true },
-                onSkill = { skillSheetOpen = true },
+                onProject = {
+                    hideImeForSheet()
+                    projectSheetOpen = true
+                },
+                onSkill = {
+                    hideImeForSheet()
+                    skillSheetOpen = true
+                },
                 onRemoveSkill = { activeSkill = null },
-                onMention = { refSheetOpen = true },
-                onAttach = { attachOpen = true },
+                onMention = {
+                    hideImeForSheet()
+                    refSheetOpen = true
+                },
+                onAttach = {
+                    hideImeForSheet()
+                    attachOpen = true
+                },
                 onOptimize = { vm.optimizePrompt(input) },
                 onSend = { sendCurrent() },
                 onStop = { vm.stopGeneration() },
@@ -1281,8 +1323,8 @@ private fun MessageBubble(
                                 Text(
                                     text = bodyText,
                                     color = Color.White,
-                                    fontSize = 14.sp,
-                                    lineHeight = 20.sp,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 19.5.sp,
                                 )
                             }
                             if (refLabels.isNotEmpty()) {
@@ -1327,12 +1369,12 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(shape)
             .background(palette.text.copy(alpha = 0.035f))
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(22.dp)
+                .size(21.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(palette.accent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
@@ -1341,7 +1383,7 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
                 imageVector = MiaoIcons.Layers,
                 contentDescription = null,
                 tint = palette.primary,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(12.dp),
             )
         }
         Spacer(Modifier.width(7.dp))
@@ -1349,6 +1391,7 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
             text = "使用技能 · $name",
             color = palette.textSub,
             fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1387,6 +1430,7 @@ private fun DevToolMessage(
         "env_install" -> "安装环境/工具"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
+        "continue" -> "自动续写"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -1405,6 +1449,7 @@ private fun DevToolMessage(
         "phone_shell" -> Icons.Rounded.PlayArrow
         "phone_status" -> MiaoIcons.Spark
         "env_list", "env_install", "env_call", "env_remove" -> MiaoIcons.Folder
+        "continue" -> MiaoIcons.Spark
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -1422,7 +1467,7 @@ private fun DevToolMessage(
                 .background(palette.surface.copy(alpha = 0.66f))
                 .border(1.dp, palette.hairline, rowShape)
                 .pressable(onClick = { open = !open }, shape = rowShape, scaleDown = 0.985f)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 7.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -1444,6 +1489,7 @@ private fun DevToolMessage(
                     text = if (detail.isNotBlank()) "$title · $detail" else title,
                     color = palette.text,
                     fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1505,40 +1551,40 @@ private fun DeliveredFilesCard(
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.88f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 11.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = MiaoIcons.Layers,
                 contentDescription = null,
                 tint = palette.textSub,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (files.size == 1) "交付了 1 个文件" else "交付了 ${files.size} 个文件",
                 color = palette.text,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         files.forEach { rel ->
             val name = rel.substringAfterLast('/')
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
-                    .padding(vertical = 5.dp, horizontal = 2.dp),
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DevFileBadge(name = name, size = 34)
-                Spacer(Modifier.width(9.dp))
+                DevFileBadge(name = name, size = 30)
+                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = name,
                         color = palette.text,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1546,7 +1592,7 @@ private fun DeliveredFilesCard(
                     Text(
                         text = rel,
                         color = palette.textSub,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1555,7 +1601,7 @@ private fun DeliveredFilesCard(
                 Text(
                     text = "预览 ›",
                     color = palette.primary,
-                    fontSize = 11.sp,
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -1649,8 +1695,10 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
 }
 
 /**
- * 助手消息一体化卡片（v0.1.20）：同一张玻璃卡里，上方是淡色「思考区」（含使用技能），
- * 下方是回复正文，中间用底色 + 发丝分隔线区分 —— 思考与对话连成一体，又能一眼分辨层次。
+ * 助手消息一体化卡片（v0.1.23，参考视频的紧凑输出效果）：
+ * - 合法正文用轻量 Markdown 排版（13.5sp/20sp），代码块独立软底等宽展示，开发内容完整可读；
+ * - 纯思考/工具步骤的中间消息只显示一行紧凑「思考 · 摘要」条，不再出现空卡片或「（空响应）」；
+ * - 思考区默认收起仅一行，点击展开完整思考链与翻译；交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
 @Composable
 private fun AssistantCard(
@@ -1665,65 +1713,103 @@ private fun AssistantCard(
     val cardShape = RoundedCornerShape(16.dp)
     val hasSkill = message.skillName.isNotBlank()
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
+    val hasContent = message.content.isNotBlank()
+    val hasFiles = message.files.isNotEmpty()
+
+    // 完全没有可显示内容的中间占位消息：不渲染空卡片
+    if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !message.pending && !message.error) return
+
+    // 纯思考中间步骤（工具调用前）：按视频风格只显示一行紧凑思考条
+    if (!hasContent && !hasFiles && !message.pending && !message.error && hasReasoning) {
+        ReasoningStrip(
+            text = message.reasoning,
+            translateEnabled = translateThinking,
+            onTranslate = onTranslate,
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp)),
+        )
+        return
+    }
+
+    val showBody = hasContent || message.pending || message.error
     Column(modifier = modifier.fillMaxWidth()) {
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = cardShape,
-        elevation = 3.dp,
-        contentPadding = PaddingValues(0.dp),
-    ) {
-        if (hasSkill) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = 10.dp,
-                        end = 10.dp,
-                        top = 8.dp,
-                        bottom = if (hasReasoning) 2.dp else 0.dp,
-                    ),
-            ) {
-                SkillUsedRow(name = message.skillName)
-            }
-        }
-        if (hasReasoning) {
-            ReasoningStrip(
-                text = message.reasoning,
-                translateEnabled = translateThinking,
-                onTranslate = onTranslate,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (message.content.isNotBlank() || message.pending) {
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = cardShape,
+            elevation = 3.dp,
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            if (hasSkill) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.dp)
-                        .background(palette.hairline),
+                        .padding(
+                            start = 10.dp,
+                            end = 10.dp,
+                            top = 7.dp,
+                            bottom = if (hasReasoning || showBody) 2.dp else 7.dp,
+                        ),
+                ) {
+                    SkillUsedRow(name = message.skillName)
+                }
+            }
+            if (hasReasoning) {
+                ReasoningStrip(
+                    text = message.reasoning,
+                    translateEnabled = translateThinking,
+                    onTranslate = onTranslate,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                if (showBody) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(palette.hairline),
+                    )
+                }
+            }
+            if (showBody) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                ) {
+                    when {
+                        message.content.isBlank() && message.pending -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            TypingDots()
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "思考中，正在准备回复…",
+                                color = palette.textSub,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                        message.content.isNotBlank() -> AssistantMarkdownText(
+                            text = message.content,
+                            error = message.error,
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                        )
+                        else -> Text(
+                            text = message.content.ifBlank { "（空响应）" },
+                            color = if (message.error) palette.danger else palette.textSub,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+            } else if (!hasSkill && !hasReasoning && !message.pending && !message.error && !hasContent) {
+                // 仅有交付文件的历史消息：保留交付卡片，不显示空正文
             }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-        ) {
-            if (message.content.isBlank() && message.pending) {
-                TypingDots()
-            } else {
-                Text(
-                    text = message.content.ifBlank { "（空响应）" },
-                    color = if (message.error) palette.danger else palette.text,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                )
-            }
+        // 交付文件卡片统一显示在 AI 回复正文下方（本轮全部产物汇总）
+        if (hasFiles) {
+            Spacer(Modifier.height(6.dp))
+            DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
         }
-    }
-    // v0.1.21：交付文件卡片移到 AI 回复正文下方（不再挤在工具调用行前面）
-    if (message.files.isNotEmpty()) {
-        Spacer(Modifier.height(6.dp))
-        DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
-    }
     }
 }
 
@@ -1776,17 +1862,17 @@ private fun ReasoningStrip(
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
     val clean = text.trim()
-    val snippet = clean.replace("\n", " ").take(46)
+    val snippet = clean.replace("\n", " ").take(40)
     Column(
         modifier = modifier
             .background(palette.primary.copy(alpha = 0.05f))
             .clickable { open = !open }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(17.dp)
                     .clip(CircleShape)
                     .background(palette.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
@@ -1795,14 +1881,15 @@ private fun ReasoningStrip(
                     imageVector = MiaoIcons.Spark,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(10.dp),
                 )
             }
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (open) "思考" else "思考 · $snippet${if (clean.length > 46) "…" else ""}",
+                text = if (open) "思考" else "思考 · $snippet${if (clean.length > 40) "…" else ""}",
                 color = palette.textSub,
                 fontSize = 12.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1830,12 +1917,12 @@ private fun ReasoningStrip(
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Column(modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 2.dp, bottom = 2.dp)) {
+            Column(modifier = Modifier.padding(top = 5.dp, start = 22.dp, end = 2.dp, bottom = 2.dp)) {
                 Text(
                     text = clean,
                     color = palette.textSub,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
                 )
                 if (translateEnabled && onTranslate != null) {
                     Spacer(Modifier.height(6.dp))
@@ -1910,6 +1997,81 @@ private fun TypingDots() {
     }
 }
 
+/** 流式生成状态条（参考视频底部悬浮条）：阶段 + 用时 + 可直接插话提示。 */
+@Composable
+private fun StreamingStatusPill(
+    state: MiaoUiState,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            now = System.currentTimeMillis()
+        }
+    }
+    val started = state.taskStartedAt.takeIf { it > 0L } ?: now
+    val secs = ((now - started) / 1000L).coerceAtLeast(0L)
+    val latest = state.currentConversation?.messages?.lastOrNull()
+    val phase = when {
+        state.promptOptimizing -> "优化提示词中"
+        latest?.content.isNullOrBlank() -> "思考中"
+        else -> "生成中"
+    }
+    val transition = rememberInfiniteTransition(label = "streamPill")
+    val dotAlpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(700),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "streamDot",
+    )
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .shadow(
+                elevation = 4.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.14f),
+                spotColor = palette.primary.copy(alpha = 0.10f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.94f))
+            .border(1.dp, palette.hairline, shape)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Spark,
+            contentDescription = null,
+            tint = palette.primary.copy(alpha = dotAlpha),
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "$phase · 可直接插话",
+            color = palette.text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
+            color = palette.textSub,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
 @Composable
 private fun Composer(
     state: MiaoUiState,
@@ -1938,6 +2100,13 @@ private fun Composer(
     val optimizing = state.promptOptimizing
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = palette.text)
     val shape = RoundedCornerShape(20.dp)
+    // 输入内容/附件/引用时输入框改为不透明，避免透过输入框看到背后消息文字
+    val hasDraft = input.isNotBlank() || attachments.isNotEmpty() || references.isNotEmpty()
+    val composerBgAlpha by animateFloatAsState(
+        targetValue = if (hasDraft) 1f else 0.76f,
+        animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
+        label = "composerBg",
+    )
 
     Box(
         modifier = Modifier
@@ -1948,9 +2117,9 @@ private fun Composer(
             modifier = Modifier
                 .fillMaxWidth()
                 // 视频同款 Aiqyll 输入框：圆角 20dp、无可视投影、仅 1dp 细描边，
-                // surface 76% 半透明——不额外加蒙版容器，背后消息内容直接透出来
+                // 无输入时 surface 76% 半透明透出背后内容；输入内容/附件/引用时变不透明，防背后文字干扰
                 .clip(shape)
-                .background(palette.surface.copy(alpha = 0.76f))
+                .background(palette.surface.copy(alpha = composerBgAlpha))
                 .border(1.dp, palette.hairline, shape)
                 .padding(horizontal = 16.dp)
                 .padding(top = 9.dp, bottom = 6.dp)

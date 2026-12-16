@@ -94,7 +94,7 @@ data class MiaoUiState(
     val activeProviderId: Long = 0L,
     /** 全局生成参数（对所有供应商生效）。 */
     val temperature: Float = 0.7f,
-    val maxTokens: Int = 2048,
+    val maxTokens: Int = 8192,
     val customPrompt: String = "",
     /** 主题模式：light / dark / system；customThemeColor 为自定义主色 ARGB。 */
     val themeMode: String = "light",
@@ -135,6 +135,11 @@ data class MiaoUiState(
     val optimizedPrompt: String? = null,
     /** 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行等）。 */
     val features: FeatureSettings = FeatureSettings(),
+    /** 开发工作台：计划模式（只给方案不改文件）。 */
+    val planMode: Boolean = false,
+    /** 当前/最近一轮任务开始时间与总耗时（开发工作台用时显示）。 */
+    val taskStartedAt: Long = 0L,
+    val lastTaskDurationMs: Long = 0L,
     /** 酒馆角色卡。 */
     val tavernCards: List<TavernCard> = emptyList(),
     /** 子代理执行记录（最近 30 条）。 */
@@ -980,6 +985,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 记住上次停留的页面（home/chat/notes/todos/settings/...），下次启动恢复。 */
+    /** 开发工作台：计划模式开关（只输出方案，不改文件）。 */
+    fun setPlanMode(enabled: Boolean) {
+        _ui.update { it.copy(planMode = enabled) }
+        toast(if (enabled) "计划模式已开启：AI 先给方案，不直接改文件" else "计划模式已关闭：AI 可直接开发")
+    }
+
     fun rememberScreen(screen: String) {
         if (_ui.value.lastScreen == screen) return
         _ui.update { it.copy(lastScreen = screen) }
@@ -1955,6 +1966,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (boundProject.isNotBlank()) {
             sb.append("\n\n【开发主项目】当前会话已绑定开发主项目「").append(boundProject).append("」（对应 Mychangwu 下各类目中的「").append(boundProject).append("」子目录）。用户要求开发、修改、补充项目内容时，写入文件请把 project 参数设为 \"").append(boundProject).append("\"，优先读取和修改该项目目录里的文件，保持与已有项目文件一致。")
         }
+        if (state.planMode) {
+            sb.append("\n\n【计划模式】当前处于计划模式：先给出清晰的实现方案/步骤与文件清单，不要调用 write_file / make_dir / delete_file / run 等修改或执行类工具；等用户确认关闭计划模式后再实施。")
+        }
         // 酒馆模式：当前会话绑定了角色卡时注入角色扮演设定
         val tavernCard = state.currentConversation?.tavernCardId?.takeIf { it != 0L }
             ?.let { id -> state.tavernCards.firstOrNull { it.id == id } }
@@ -2038,7 +2052,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 Mychangwu/环境/。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复只输出一个调用块；拿到工具结果后再继续下一步；最多连续调用 8 次。")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。不要在普通回复中直接粘贴整份 HTML/CSS/代码（一律通过 write_file 落盘），以免输出被截断导致对话不完整。")
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
@@ -2107,7 +2121,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updatedConvs = convs.map {
             if (it.id == convId) it.copy(title = newTitle, messages = updatedMessages, updatedAt = now) else it
         }
-        _ui.update { it.copy(conversations = updatedConvs, currentConversationId = convId, streaming = true) }
+        _ui.update {
+            it.copy(
+                conversations = updatedConvs,
+                currentConversationId = convId,
+                streaming = true,
+                taskStartedAt = now,
+                lastTaskDurationMs = 0L,
+            )
+        }
         persistConversations()
 
         // 悬浮窗助手（Aiqyll 移植）：任务开始上报 + 条件满足时拉起悬浮窗服务
@@ -2152,6 +2174,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localMode = state.engineMode == EngineMode.LOCAL
+        // 开发类长内容（整份 HTML/代码）需要足够输出上限；旧配置 2048 容易截断导致 DEV_CALL 不完整
+        val requestCfg = if (!localMode && cfg.maxTokens < 8192) cfg.copy(maxTokens = 8192) else cfg
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         chatJob = viewModelScope.launch {
@@ -2162,6 +2186,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
+            var continuations = 0
+            // 本轮交付文件统一汇总，结束时挂到最终 AI 回复消息上（回复下方展示全部产物）
+            val turnFiles = LinkedHashSet<String>()
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
@@ -2188,22 +2215,34 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val turns = buildTurns(msgs.filter { it.id != currentAiId })
                     var inputTok = 0
                     var outputTok = 0
+                    val rawResponse = StringBuilder()
+                    var lastVisible = ""
+                    var finishReason = ""
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
-                        CloudChatService.stream(cfg, system, turns)
+                        CloudChatService.stream(requestCfg, system, turns)
                     }
                     try {
                         chunks.collect { chunk ->
                             when (chunk) {
                                 is ChatChunk.Delta -> {
-                                    pendingReply.append(chunk.text)
+                                    rawResponse.append(chunk.text)
+                                    // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记），不把原始 JSON 刷进气泡
+                                    val visible = DevSandbox.stripStreamingCalls(rawResponse.toString())
+                                    val added = when {
+                                        visible.startsWith(lastVisible) -> visible.substring(lastVisible.length)
+                                        lastVisible.startsWith(visible) -> ""
+                                        else -> visible
+                                    }
+                                    lastVisible = visible
+                                    if (added.isNotEmpty()) pendingReply.append(added)
                                     flushOverlay()
                                     if (liveStage != "reply") {
                                         liveStage = "reply"
                                         publishLive("回复中", "正在生成回复…")
                                     }
-                                    updateMessage(currentAiId) { it.copy(content = it.content + chunk.text) }
+                                    updateMessage(currentAiId) { it.copy(content = visible) }
                                 }
                                 is ChatChunk.Reasoning -> {
                                     pendingThink.append(chunk.text)
@@ -2218,7 +2257,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
                                     outputTok = maxOf(outputTok, chunk.outputTokens)
                                 }
-                                is ChatChunk.Done -> Unit
+                                is ChatChunk.Done -> {
+                                    if (chunk.reason.isNotBlank()) finishReason = chunk.reason
+                                }
                                 is ChatChunk.Failure -> {
                                     turnFailed = true
                                     updateMessage(currentAiId) { msg ->
@@ -2243,47 +2284,51 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (turnFailed) break
 
                     var handled = false
-                    // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 8 次）
-                    if (devRounds < 8 && !localMode) {
-                        val cur = _ui.value.conversations.firstOrNull { it.id == convId }
-                            ?.messages?.firstOrNull { it.id == currentAiId }
-                        val devCall = DevSandbox.parseCall(cur?.content.orEmpty())
-                        if (devCall != null) {
-                            val stripped = DevSandbox.stripCall(cur?.content.orEmpty()).trim()
+                    val rawFinal = rawResponse.toString()
+                    // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 12 次）
+                    if (devRounds < 12 && !localMode) {
+                        val calls = DevSandbox.parseCalls(rawFinal)
+                        if (calls.isNotEmpty()) {
+                            val stripped = DevSandbox.stripCalls(rawFinal)
                             updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
                             flushOverlay(force = true)
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
-                            val result: DevToolResult = executeDevCall(cfg, devCall, convId)
-                            val toolMsgId = nextId()
-                            val prefix = when {
-                                devCall.tool.startsWith("phone_") -> "手机控制 · "
-                                devCall.tool == "browse" -> "内置浏览器 · "
-                                devCall.tool == "subagent" -> "子代理 · "
-                                devCall.tool.startsWith("env_") -> "内置环境 · "
-                                else -> "内置沙盒 · "
+                            // 一次回复可能包含多个调用块：顺序执行并分别写入工具行
+                            for (devCall in calls.take(4)) {
+                                if (devRounds >= 12) break
+                                val result: DevToolResult = executeDevCall(cfg, devCall, convId)
+                                turnFiles.addAll(result.files)
+                                val toolMsgId = nextId()
+                                val prefix = when {
+                                    devCall.tool.startsWith("phone_") -> "手机控制 · "
+                                    devCall.tool == "browse" -> "内置浏览器 · "
+                                    devCall.tool == "subagent" -> "子代理 · "
+                                    devCall.tool.startsWith("env_") -> "内置环境 · "
+                                    else -> "内置沙盒 · "
+                                }
+                                val content = buildString {
+                                    append(prefix).append(result.title)
+                                    if (result.detail.isNotBlank()) append("：").append(result.detail)
+                                    append("\n").append(result.output)
+                                }.take(6000)
+                                appendMessage(
+                                    convId,
+                                    ChatMessage(
+                                        id = toolMsgId,
+                                        role = "tool",
+                                        content = content,
+                                        ts = System.currentTimeMillis(),
+                                        toolName = devCall.tool,
+                                        toolDetail = result.detail,
+                                        toolOutput = result.output.take(6000),
+                                        error = !result.ok,
+                                    ),
+                                )
+                                devRounds++
                             }
-                            val content = buildString {
-                                append(prefix).append(result.title)
-                                if (result.detail.isNotBlank()) append("：").append(result.detail)
-                                append("\n").append(result.output)
-                            }.take(6000)
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = toolMsgId,
-                                    role = "tool",
-                                    content = content,
-                                    ts = System.currentTimeMillis(),
-                                    toolName = devCall.tool,
-                                    toolDetail = result.detail,
-                                    toolOutput = result.output.take(6000),
-                                    error = !result.ok,
-                                ),
-                            )
                             currentAiId = nextId()
-                            // v0.1.21：交付文件挂到紧随其后的 AI 回复消息上，界面显示在对话正文下方
                             appendMessage(
                                 convId,
                                 ChatMessage(
@@ -2292,21 +2337,52 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     content = "",
                                     ts = System.currentTimeMillis() + 1,
                                     pending = true,
-                                    files = result.files,
+                                ),
+                            )
+                            handled = true
+                            liveStage = "think"
+                            publishLive("思考中", "正在思考…")
+                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
+                        } else if (
+                            (DevSandbox.hasUnfinishedCall(rawFinal) ||
+                                (finishReason.equals("length", true) || finishReason.equals("max_tokens", true)) && rawFinal.isNotBlank()) &&
+                            continuations < 2 && devRounds < 12
+                        ) {
+                            // 输出被截断或调用 JSON 不完整：不显示半截内容，自动让模型续写
+                            updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
+                            continuations++
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = nextId(),
+                                    role = "tool",
+                                    content = "系统提示：上一条输出因长度限制被截断或工具调用格式不完整。请接着未完成处继续输出（若正在写文件，请重新输出完整合法的单个 <<<DEV_CALL>>> 调用块，content 必须是完整文件内容，换行与双引号用 JSON 转义写法）；已完成的部分不要重复。",
+                                    ts = System.currentTimeMillis(),
+                                    toolName = "continue",
+                                    toolDetail = "上一条输出被截断（${finishReason.ifBlank { "length" }}），自动续写",
+                                    toolOutput = "输出截断：自动请求继续补全未完成的内容 / 完整的单个 DEV_CALL。",
+                                ),
+                            )
+                            currentAiId = nextId()
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = currentAiId,
+                                    role = "assistant",
+                                    content = "",
+                                    ts = System.currentTimeMillis() + 1,
+                                    pending = true,
                                 ),
                             )
                             devRounds++
                             handled = true
                             liveStage = "think"
-                            publishLive("思考中", "正在思考…")
-                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
+                            publishLive("思考中", "正在补全输出…")
                         }
                     }
                     // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
                     if (!handled && rounds < 2 && !localMode) {
-                        val current = _ui.value.conversations.firstOrNull { it.id == convId }
-                            ?.messages?.firstOrNull { it.id == currentAiId }
-                        val call = parseMcpCall(current?.content.orEmpty())
+                        val call = parseMcpCall(rawFinal)
                         val server = call?.let { c ->
                             _ui.value.mcpServers.firstOrNull { srv ->
                                 srv.enabled && srv.name == c.server &&
@@ -2314,7 +2390,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         if (call != null && server != null) {
-                            val stripped = stripMcpCall(current?.content.orEmpty()).trim()
+                            val stripped = stripMcpCall(rawFinal).trim()
                             updateMessage(currentAiId) {
                                 it.copy(content = stripped.ifBlank { "正在调用工具「${call.tool}」…" }, pending = false)
                             }
@@ -2398,6 +2474,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
                         )
                     }
+                    if (turnFiles.isNotEmpty()) {
+                        updateMessage(currentAiId) { msg ->
+                            if (msg.role == "assistant") msg.copy(files = (msg.files + turnFiles).distinct()) else msg
+                        }
+                    }
                     finishAssistant(currentAiId)
                     runCatching {
                         if (cancelledRun) overlayFeed.onTaskCancelled() else overlayFeed.onTaskFinished(!turnFailed)
@@ -2456,6 +2537,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
         val args = devCall.args
+        // 计划模式：只允许只读/规划类工具，阻止直接改文件或执行
+        if (_ui.value.planMode && devCall.tool in setOf("write_file", "make_dir", "delete_file", "run", "preview", "env_install", "env_remove")) {
+            return DevToolResult(
+                ok = false, tool = devCall.tool, title = "计划模式",
+                detail = args.optString("path").ifBlank { args.optString("command") },
+                output = "当前已开启计划模式：请先输出实现方案与步骤，等用户关闭计划模式后再修改文件或执行命令。",
+            )
+        }
         return try {
             when {
                 devCall.tool == "browse" -> {
@@ -2647,7 +2736,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 c.copy(
                     messages = c.messages.map { m ->
                         if (m.id == aiId && m.pending) {
-                            val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
+                            val fallback = when {
+                                m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
+                                m.reasoning.isNotBlank() -> "（已思考完成，未返回正文）"
+                                else -> "（已停止生成）"
+                            }
                             m.copy(content = m.content.ifBlank { fallback }, pending = false)
                         } else m
                     },
@@ -2655,7 +2748,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else c
         }
-        _ui.update { it.copy(conversations = updated, streaming = false) }
+        _ui.update {
+            val started = it.taskStartedAt
+            it.copy(
+                conversations = updated,
+                streaming = false,
+                lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
+                taskStartedAt = 0L,
+            )
+        }
         if (found) store.saveConversations(updated, _ui.value.currentConversationId)
         runCatching { MiaoLiveActivity.stop(getApplication()) }
         maybeNotifyTask(aiId)
@@ -2695,7 +2796,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 c.copy(
                     messages = c.messages.map { m ->
                         if (m.pending) {
-                            val fallback = if (m.reasoning.isNotBlank()) m.reasoning.trim() else "（已停止生成）"
+                            val fallback = when {
+                                m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
+                                m.reasoning.isNotBlank() -> "（已思考完成，未返回正文）"
+                                else -> "（已停止生成）"
+                            }
                             m.copy(content = m.content.ifBlank { fallback }, pending = false)
                         } else m
                     },
@@ -2703,7 +2808,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else c
         }
-        _ui.update { it.copy(conversations = updated, streaming = false) }
+        _ui.update {
+            val started = it.taskStartedAt
+            it.copy(
+                conversations = updated,
+                streaming = false,
+                lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
+                taskStartedAt = 0L,
+            )
+        }
         persistConversations()
         stoppedId?.let { maybeNotifyTask(it, stopped = true) }
     }

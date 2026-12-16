@@ -18,7 +18,7 @@ import com.muyun.miao.core.ui.ScreenTitle
 
 /**
  * 悬浮窗助手设置页：整页展示 [OverlaySettingsSection]（Aiqyll 悬浮窗设置分区移植）。
- * 入口：设置中心 / 全部功能 / 后台任务。
+ * 入口：更多功能 / 后台任务。
  */
 @Composable
 fun SettingsOverlayScreen(

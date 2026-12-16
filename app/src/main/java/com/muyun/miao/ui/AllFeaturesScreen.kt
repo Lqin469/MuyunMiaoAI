@@ -74,10 +74,10 @@ private data class FeatureCell(
 private data class FeatureGroup(val title: String, val cells: List<FeatureCell>)
 
 /**
- * 全部功能（参考 dsh-Go「全部功能」网格页，v0.1.21 改版）：
- * - 顶部新增搜索框，按标题/副标题/关键词实时过滤；
- * - 去除与设置页/聊天页重叠的重复入口（文件、技能、手机控制、通知、设置、引用、思考翻译、自动清理模型等）；
- * - 保留并集中 悬浮球、防烧屏、后台运行 开关与常用功能入口（含新增的 内置环境、使用手册、导出项目源码）。
+ * 更多功能（原「全部功能」改名，v0.1.23）：
+ * - 只保留设置页之外的功能（设置已有的 AI 设置/技能/手机控制/通知/使用手册/外观/记忆/用量/存储等不在此重复）；
+ * - 去除对话详情；常用功能（终端/产出的文件/内置环境/导出项目源码/浏览器/悬浮球/防烧屏/后台运行）排前面；
+ * - 顶部搜索框按标题/副标题/关键词实时过滤。
  */
 @Composable
 fun AllFeaturesScreen(
@@ -132,11 +132,6 @@ fun AllFeaturesScreen(
                     tint = Color(0xFFD97706), onClick = { showExportDialog = true },
                 ),
                 FeatureCell(
-                    key = "manual", icon = MiaoIcons.FileDoc, title = "使用手册", subtitle = "离线图文手册与搜索",
-                    keywords = "使用手册 手册 帮助 教程 指南 文档 manual 搜索",
-                    tint = Color(0xFF2563EB), onClick = { onOpen(Screen.Manual) },
-                ),
-                FeatureCell(
                     key = "browser", icon = MiaoIcons.Layers, title = "浏览器", subtitle = "内置浏览器，AI 可直接调用",
                     keywords = "浏览器 网页 搜索 网址 browse",
                     tint = Color(0xFF2563EB), onClick = { onOpen(Screen.Browser("")) },
@@ -178,11 +173,6 @@ fun AllFeaturesScreen(
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SubAgent) },
                 ),
                 FeatureCell(
-                    key = "detail", icon = MiaoIcons.Grid, title = "对话详情", subtitle = "轨迹、改动与进度",
-                    keywords = "详情 轨迹 进度 消息 上下文 token 模型",
-                    tint = palette.primary, onClick = { showDetail = true },
-                ),
-                FeatureCell(
                     key = "export", icon = Icons.Rounded.Edit, title = "导出对话日志", subtitle = "保存为 Markdown 到 Mychangwu",
                     keywords = "导出 对话 日志 markdown 记录",
                     tint = Color(0xFF0F766E), onClick = { vm.exportCurrentConversationLog() },
@@ -211,10 +201,10 @@ fun AllFeaturesScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(6.dp))
-        ScreenTitleRow(title = "全部功能", onBack = onBack)
+        ScreenTitleRow(title = "更多功能", onBack = onBack)
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "网页版的功能，也都在这里",
+            text = "设置之外的功能，也都在这里",
             color = palette.textFaint,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
