@@ -85,3 +85,12 @@
 |---|---|---|
 | 系统实时活动（灵动岛消息显示） | dsh-Go `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/{LiveActivity,LiveContent,XiaomiFocus}.kt`、`app/lib/notify/live_activity.dart`（AGPL-3.0） | **仅参考交互设计与字段口径**（静默常驻进度通知、Android 16 promoted ongoing + 短关键文字 + 计时、同内容去重与最小间隔节流、点击跳会话），`core/device/MiaoLiveActivity.kt` 为沐云杪AI 自有 Kotlin 独立实现，**未复制 dsh-Go 任何代码**，不触发 AGPL 网络分发义务 |
 | 聊天输入框改矮 / 余额紧凑单行 / 思考与回复一体化卡片 / 设置搜索文案精简 / 悬浮球自动展开与上报合流 | 自有实现 | 见 `docs/UI设计规范.md` 第二十五节 |
+
+
+## v0.1.21 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 使用手册（分组目录 + 搜索 + 离线正文阅读） | Aiqyll `feature/manual/presentation/{ManualCatalog,ManualScreen,ManualMarkdown}.kt`（GPL-3.0） | **仅参考「目录 / 搜索 / 离线阅读 / 返回层级」产品结构与交互设计**；`ui/manual/ManualCatalog.kt`、`ManualScreen.kt`、轻量 Markdown 渲染与 `assets/docs/guide/*.md` 全部为沐云杪AI 自有实现与原创文案，未复制 Aiqyll 代码或其文档站点文案 |
+| 内置环境与 AI 统一工具目录（Android / 快速开发 / 逆向 / 编译 APK） | 自有实现（设计参考本地开发流程，未使用 Aiqyll 脚本） | `core/dev/DevEnvironment.kt`：统一目录 `Mychangwu/环境/`、`manifest.json` 与 `工具清单.md` 记录、`env_list`/`env_install`/`env_call`/`env_remove` 沙盒工具、`SettingsEnvScreen` 与空间管理逐项删除；内置环境脚本为自有 shell 自检脚本 |
+| 导出项目源码 ZIP / 全部功能搜索与去重 / 交付文件移至回复下方 / 余额恢复旧布局 | 自有实现 | 见 `docs/UI设计规范.md` 第二十六节 |

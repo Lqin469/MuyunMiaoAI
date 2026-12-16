@@ -158,7 +158,13 @@
 
 ## 完成度
 
-- 总计 139 项：done 133 / doing 0 / todo 4 / deferred 2 / broken 0
+| 余额恢复旧排列 + 思考链默认收起 + 交付文件移到 AI 回复下方 | ui, vm | done | `ui/WhaleBalance.kt`（恢复旧版）、`ui/ChatScreen.kt`（`ComposerTopRow`/`AssistantCard`/`ReasoningStrip`/`attachDeliveredFilesToReply`）、`MiaoViewModel.kt` | v0.1.21（未实机） |
+| 全部功能搜索框 + 去除重叠入口 + 集中悬浮球/防烧屏/后台运行 | ui | done | `ui/AllFeaturesScreen.kt` | v0.1.21（未实机） |
+| 使用手册（离线 13 篇 + 分组目录 + 搜索 + 轻量 Markdown） | ui | done | `ui/manual/ManualCatalog.kt`、`ManualScreen.kt`、`assets/docs/guide/*.md`、`Screen.Manual`、`MainActivity.kt` | v0.1.21（参考 Aiqyll 结构，自有实现与文案） |
+| 内置环境四套（android/quick/reverse/compile）+ AI 统一工具目录与记录 | core, ui, vm | done | `core/dev/DevEnvironment.kt`、`core/dev/DevSandbox.kt`（env_list/env_install/env_call/env_remove）、`ui/settings/SettingsEnvScreen.kt`、`Screen.SettingsEnv`、`MiaoViewModel.kt` | v0.1.21（未实机；统一目录 `Mychangwu/环境/`，manifest.json + 工具清单.md；已存在不重复下载） |
+| 空间管理自定义删除环境/工具 | ui | done | `ui/settings/SettingsDataScreen.kt` | v0.1.21（未实机；逐项确认删除并更新清单） |
+| 导出开发项目源码 zip | core, vm, ui | done | `core/dev/DevWorkspace.kt` `exportSourceZip`、`MiaoViewModel.kt` `exportProjectSource`、`ui/WorkspaceScreen.kt`、`ui/AllFeaturesScreen.kt` | v0.1.21（未实机；输出 `Mychangwu/导出/项目源码_*.zip`） |
+- 总计 145 项：done 139 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.20 聊天输入框改矮 / 余额紧凑单行 / 思考与回复一体化卡片 / 移除应用内黑色灵动岛改为系统实时活动（参考 dsh-Go 设计，独立实现）/ 悬浮球优化（任务开始自动展开、120ms 合流、优化提示词上报）完成；已推送 GitHub，Release v0.1.20（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.20-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.20
-- **GitHub**：main 已推送 `60df761`（v0.1.20 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20 （资产 `MuyunMiaoAI-v0.1.20-test.apk`，sha256 `d89d2f06…ae76`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.21 余额恢复旧排列 / 思考链默认收起 / 交付文件移到 AI 回复下方 / 全部功能加搜索框并去重重叠入口（悬浮球与防烧屏集中在此）/ 使用手册（离线 13 篇 + 搜索）/ 内置环境四套 + AI 统一工具目录（Mychangwu/环境，记录 manifest.json 与 工具清单.md，不重复下载，空间管理自定义删除）/ 导出项目源码 zip 完成；已推送 GitHub，Release v0.1.21（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.21-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.21
+- **GitHub**：main 已推送 `059d533`（v0.1.21 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.21 （资产 `MuyunMiaoAI-v0.1.21-test.apk`，sha256 `c12936d4…fc4a`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -15,6 +15,7 @@
   - 灵动岛（v0.1.20 改版）：移除应用内黑色 `DynamicIsland` 胶囊；改为 `core/device/MiaoLiveActivity.kt` 系统实时活动通知（`miao_live` 渠道，静默常驻进度通知；API 36+ 附 `android.requestPromotedOngoing` + `ProgressStyle` + `shortCriticalText` 由系统提升为 Live Update 进灵动岛/锁屏/状态栏，低版本回退普通进度通知；点击跳会话）。
   - 聊天输入框改矮（文本区 42dp / 15sp）；余额紧凑单行胶囊（46dp 高，桌宠 32×42 不再遮挡消息）；助手消息一体化卡片（`AssistantCard`：顶部淡色思考区 `ReasoningStrip` + 发丝线 + 回复正文）；设置搜索框占位「搜索设置」。
   - 悬浮球优化：任务开始自动展开气泡、终态停留 2.6s 自动收起（用户点球后手动）；`OverlayPolicy` 120ms 流式合流；优化提示词也上报悬浮球/实时活动/TaskRuntimeState。
+  - v0.1.21：余额显示恢复旧排列（`WhaleBalance.kt` 90dp 气泡 + 桌宠）；`ReasoningStrip` 默认收起仅显示「思考 · 摘要」一行；交付文件卡片移到 AI 回复正文下方（`MiaoViewModel` 把 files 挂到 assistant 消息，`attachDeliveredFilesToReply` 兼容旧会话）；全部功能加搜索框并去重（集中悬浮球/防烧屏/后台运行 + 内置环境/使用手册/导出项目源码）；使用手册 `ui/manual/` + 13 篇 `assets/docs/guide/*.md`（`Screen.Manual`）；内置环境 `core/dev/DevEnvironment.kt` 四套（android/quick/reverse/compile）+ AI 统一工具目录 `Mychangwu/环境/`（manifest.json/工具清单.md、`env_list/env_install/env_call/env_remove`、已存在复用不重复下载）+ `SettingsEnvScreen`/`Screen.SettingsEnv`；`SettingsDataScreen` 增占用项与逐项自定义删除；`DevWorkspace.exportSourceZip` + `exportProjectSource` 导出源码 zip 到 `Mychangwu/导出/`。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -32,6 +33,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 18:30 — v0.1.21：余额回旧 / 思考折叠 / 交付文件下置 / 全部功能搜索去重 / 使用手册 / 内置环境与统一目录 / 源码导出（versionCode 22）
+- `WhaleBalance.kt` 恢复 v0.1.20 之前版本（余额 + 本轮消耗气泡、90dp 桌宠）；`ChatScreen` `ComposerTopRow` 恢复 44dp 旧布局，消息底部留白 192dp、欢迎页 160dp；`ReasoningStrip` 默认收起只在思考行显示摘要；`AssistantCard` 改为回复正文 + 下方 `DeliveredFilesCard`；`MiaoViewModel` 把 `result.files` 挂到新 assistant 消息、工具消息不再带 files；`attachDeliveredFilesToReply` 迁移旧会话。
+- `AllFeaturesScreen.kt` 重写：搜索框 + 去重后的三组卡片（当前对话/扩展功能/自动化与开关），集中悬浮球、防烧屏、后台运行，新增内置环境、使用手册、导出项目源码。
+- 新增 `ui/manual/ManualCatalog.kt`/`ManualScreen.kt` + `assets/docs/guide/` 13 篇 md；`Screen.Manual` 路由；设置中心/全部功能入口。
+- 新增 `core/dev/DevEnvironment.kt`：统一目录 `Mychangwu/环境/`、manifest.json/工具清单.md、四套内置环境（android/quick/reverse/compile）、installBuiltin/installFromUrl/registerLocal/call/remove；`DevSandbox` 增 `env_list/env_install/env_call/env_remove` 与系统提示；`SettingsEnvScreen` + `Screen.SettingsEnv`；`SettingsDataScreen` 增环境占用与逐项删除（`EnvRecord`）。
+- 新增 `DevWorkspace.exportSourceZip()`、`MiaoViewModel.exportProjectSource()`、`WorkspaceScreen` 顶部导出按钮与全部功能入口。
+- 版本 0.1.21 / versionCode 22；`compileDebugKotlin`、`assembleDebug` 离线通过；APK 15,264,294 字节 sha256 `c12936d437dd1c9d4276cfe18e5e0e28eda518fe9edb5852221ca245436cfc4a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.21-20261216测试版.apk`（旧 v0.1.20 测试包删除）；业务提交 `059d533`；推送 GitHub + Release v0.1.21（`MuyunMiaoAI-v0.1.21-test.apk`），旧 v0.1.20 Release/tag 清理。**未实机**。
 
 ### 2026-12-16 17:00 — v0.1.20：输入框改矮 / 余额优化 / 思考一体化 / 去黑色灵动岛改系统实时活动 / 悬浮球优化（versionCode 21）
 - `ChatScreen.kt`：输入框改矮（文本区最小高 74→42dp、15sp/21sp、内边距 9/6dp），底部留白 224→178dp、欢迎页 190→150dp；新增 `AssistantCard` + `ReasoningStrip`（思考区淡主色 5% 底 + 分隔线 + 正文同卡）；移除旧 `ReasoningRow`。
@@ -200,7 +209,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.20 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 16:58 |
+| 构建 | ✅ 通过（v0.1.21 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 18:26 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

@@ -1,44 +1,50 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T17:00:00+08:00",
+  "updated_at": "2026-12-16T18:30:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "60df761",
+    "commit": "059d533",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.20：聊天输入框改矮、余额紧凑单行显示、思考与回复一体化卡片、移除应用内黑色灵动岛改为系统实时活动（参考 dsh-Go 设计独立实现）、悬浮球自动展开/收起与上报合流；已推送并发布 Release v0.1.20（待实机）",
+  "phase": "v0.1.21：余额恢复旧排列、思考链默认收起仅一行、交付文件移到 AI 回复下方、全部功能搜索框与去重（悬浮球/防烧屏集中）、使用手册（离线 13 篇+搜索）、内置环境四套与 AI 统一工具目录（Mychangwu/环境 + manifest/工具清单，env_list/env_install/env_call/env_remove，不重复下载，空间管理自定义删除）、导出项目源码 zip；已推送并发布 Release v0.1.21（待实机）",
   "now": {
-    "task": "按用户 16:52 指令：聊天输入框改矮、设置搜索框文字减少、优化余额显示、思考和对话一体化但可区分、优化悬浮球功能、去除黑色悬浮提示并按 dsh-Go 开发灵动岛消息显示",
-    "started_at": "2026-12-16T16:52:00+08:00",
+    "task": "按用户 18:15 指令：余额显示排列改回之前；思考链默认不展开只在思考行显示；交付文件位置改到对话下面；防烧屏和悬浮球放全部功能并去除全部功能重叠功能、加搜索框；参考 Aiqyll 加使用手册；AI 下载环境/工具统一目录并记录可复用，空间管理可自定义删除；新增开发项目源码直接导出；新增 Android 开发/快速开发/逆向/编译 APK 内置环境",
+    "started_at": "2026-12-16T18:15:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
+      "app/src/main/java/com/muyun/miao/ui/manual/ManualScreen.kt",
+      "app/src/main/assets/docs/guide/*.md（13 篇）",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/AgentOverlayService.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/AndroidManifest.xml",
       "app/build.gradle.kts",
       "FUSION/PROVENANCE.md",
       "README.md",
-      "docs/UI设计规范.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
-      "docs/开发过程恢复.md"
+      "docs/开发过程恢复.md",
+      "docs/UI设计规范.md"
     ],
-    "note": "0.1.20 / versionCode 21；compileDebugKotlin、assembleDebug 通过；APK 15,103,150 字节 sha256 d89d2f06…ae76；归档 e开发产物/测试版/a沐云杪AI-v0.1.20-20261216测试版.apk（旧 v0.1.19 测试包删除）；提交 60df761，推送 origin/main 并发布 Release v0.1.20（单 APK 资产 MuyunMiaoAI-v0.1.20-test.apk）；旧 v0.1.19 Release/tag 已清理；未实机"
+    "note": "0.1.21 / versionCode 22；compileDebugKotlin、assembleDebug 通过；APK 15,264,294 字节 sha256 c12936d4…fc4a；归档 e开发产物/测试版/a沐云杪AI-v0.1.21-20261216测试版.apk（旧 v0.1.20 测试包删除）；提交 059d533，推送 origin/main 并发布 Release v0.1.21（单 APK 资产 MuyunMiaoAI-v0.1.21-test.apk）；旧 v0.1.20 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.20：聊天输入框更矮、余额单行胶囊与桌宠不再遮挡消息、助手一体化思考卡片（展开/翻译）、设置搜索占位「搜索设置」；系统实时活动（任务运行时状态栏/锁屏/系统灵动岛进度通知、点击跳会话，API 36+ Live Update 提升，低版本普通进度通知）；悬浮球任务开始自动展开气泡、结束 2.6s 后自动收起、手动点球接管；优化提示词驱动灵动岛/悬浮球",
-    "真实云端 Key 验证实时活动阶段文案（思考中/回复中/执行中/优化中）、悬浮窗气泡内容（思考/回复/token/余额/时长）与点击会话跳转",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；可考虑接入小米焦点通知模板以兼容旧版 HyperOS 超级岛",
+    "实机验收 v0.1.21：余额恢复经典气泡+桌宠排列；思考链默认收起仅一行、点击展开翻译；交付文件卡片位于 AI 回复正文下方并可点击预览；全部功能搜索/去重/悬浮球与防烧屏入口；设置→使用手册 13 篇离线阅读与搜索；设置→内置环境 安装四套内置环境、查看说明、调用自检、逐项删除；空间管理环境占用项与逐项删除；全部功能/开发沙盒 导出项目源码 zip 到 Mychangwu/导出/",
+    "真机验证 env_* 沙盒工具（需真实云端 Key）：env_list / env_install 安装内置环境或 URL 下载登记（已存在跳过不重复下载）/ env_call 执行 sh 脚本 / env_remove；确认 /system/bin/sh 可执行",
+    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；内置环境可扩展真实工具下载 URL 预设与离线包",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -53,7 +59,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T17:00:00+08:00"
+    "last_checked": "2026-12-16T18:30:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -66,5 +72,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.21"
 }
