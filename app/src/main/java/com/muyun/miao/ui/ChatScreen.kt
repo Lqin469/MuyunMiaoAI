@@ -671,6 +671,8 @@ fun ChatScreen(
                 SkillPickerSheet(
                     skills = state.skills.filter { it.enabled && it.kind == "skill" && it.instructions.isNotBlank() },
                     activeName = activeSkill?.name.orEmpty(),
+                    pinnedNames = state.pinnedSkills,
+                    onTogglePin = { name -> vm.togglePinnedSkill(name) },
                     onPick = { skill ->
                         activeSkill = skill
                         skillSheetOpen = false
@@ -1770,7 +1772,6 @@ private fun AssistantCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val cardShape = RoundedCornerShape(16.dp)
     val hasSkill = message.skillName.isNotBlank()
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
     val hasContent = message.content.isNotBlank()
@@ -1799,82 +1800,53 @@ private fun AssistantCard(
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
     val showTyping = message.pending && message.content.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
-    Column(modifier = modifier.fillMaxWidth()) {
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = cardShape,
-            elevation = 3.dp,
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            if (hasSkill) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 10.dp,
-                            end = 10.dp,
-                            top = 7.dp,
-                            bottom = if (hasReasoning || showBody) 2.dp else 7.dp,
-                        ),
-                ) {
-                    SkillUsedRow(name = message.skillName)
-                }
+    // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (hasSkill) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                SkillUsedRow(name = message.skillName)
             }
-            if (hasReasoning) {
-                ReasoningStrip(
-                    text = message.reasoning,
-                    active = thinkingActive,
-                    translateEnabled = translateThinking,
-                    onTranslate = onTranslate,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (showBody) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(palette.hairline),
+        }
+        if (hasReasoning) {
+            ReasoningStrip(
+                text = message.reasoning,
+                active = thinkingActive,
+                translateEnabled = translateThinking,
+                onTranslate = onTranslate,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)),
+            )
+        }
+        if (showBody) {
+            when {
+                showTyping -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    TypingDots()
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "思考中，正在准备回复…",
+                        color = palette.textSub,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
                     )
                 }
-            }
-            if (showBody) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
-                ) {
-                    when {
-                        showTyping -> Row(verticalAlignment = Alignment.CenterVertically) {
-                            TypingDots()
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "思考中，正在准备回复…",
-                                color = palette.textSub,
-                                fontSize = 12.5.sp,
-                                lineHeight = 17.sp,
-                            )
-                        }
-                        message.content.isNotBlank() -> AssistantMarkdownText(
-                            text = message.content,
-                            error = message.error,
-                            fontSize = 16.sp,
-                            lineHeight = 26.4.sp,
-                        )
-                        else -> Text(
-                            text = message.content.ifBlank { "（空响应）" },
-                            color = if (message.error) palette.danger else palette.textSub,
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                        )
-                    }
-                }
-            } else if (!hasSkill && !hasReasoning && !message.pending && !message.error && !hasContent) {
-                // 仅有交付文件的历史消息：保留交付卡片，不显示空正文
+                message.content.isNotBlank() -> AssistantMarkdownText(
+                    text = message.content,
+                    error = message.error,
+                    fontSize = 16.sp,
+                    lineHeight = 26.4.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                else -> Text(
+                    text = message.content.ifBlank { "（空响应）" },
+                    color = if (message.error) palette.danger else palette.textSub,
+                    fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
+                )
             }
         }
         // 交付文件卡片统一显示在 AI 回复正文下方（本轮全部产物汇总）
         if (hasFiles) {
-            Spacer(Modifier.height(6.dp))
             DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
         }
     }
@@ -2503,6 +2475,8 @@ private fun ProjectPickerSheet(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            // v0.1.26：输入项目名称弹出键盘时整张弹层跟随键盘上移，不再被输入法遮住
+            .imePadding()
             .shadow(
                 elevation = 24.dp,
                 shape = shape,
@@ -2623,21 +2597,33 @@ private fun ProjectPickerSheet(
     }
 }
 
-/** Skills 主动引用选择层：列出已启用的 Skills，点击即引用到下一次消息。 */
+/** Skills 主动引用选择层：支持搜索、置顶（持久化、置顶排前），点击即引用到下一次消息。 */
 @Composable
 private fun SkillPickerSheet(
     skills: List<SkillItem>,
     activeName: String,
+    pinnedNames: Set<String>,
+    onTogglePin: (String) -> Unit,
     onPick: (SkillItem) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    var query by remember { mutableStateOf("") }
+    val keyword = query.trim()
+    // 置顶技能排前，其余保持原有顺序；搜索按名称/描述过滤
+    val filtered = remember(skills, keyword, pinnedNames) {
+        val base = if (keyword.isBlank()) skills else skills.filter { skill ->
+            skill.name.contains(keyword, ignoreCase = true) || skill.description.contains(keyword, ignoreCase = true)
+        }
+        base.sortedWith(compareByDescending<SkillItem> { it.name in pinnedNames })
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
+            .imePadding()
             .shadow(
                 elevation = 24.dp,
                 shape = shape,
@@ -2665,16 +2651,28 @@ private fun SkillPickerSheet(
         Text("引用技能（Skills）", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(3.dp))
         Text(
-            "主动选择一个技能用于本次消息，AI 会严格按该技能指令执行；发送后自动清除引用。",
+            "主动选择一个技能用于本次消息，AI 会严格按该技能指令执行；发送后自动清除引用。点右侧图钉可置顶。",
             color = palette.textSub,
             fontSize = 12.sp,
             lineHeight = 17.sp,
         )
         Spacer(Modifier.height(10.dp))
+        MiaoInput(
+            value = query,
+            onValueChange = { if (it.length <= 40) query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = "搜索技能名称或描述",
+            singleLine = true,
+            minHeight = 40.dp,
+            shape = RoundedCornerShape(14.dp),
+            containerColor = palette.glassSoft,
+            textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = palette.text),
+        )
+        Spacer(Modifier.height(9.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 280.dp)
+                .heightIn(max = 260.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -2686,39 +2684,80 @@ private fun SkillPickerSheet(
                     lineHeight = 18.sp,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
+            } else if (filtered.isEmpty()) {
+                Text(
+                    "没有找到匹配的技能，换个关键词试试。",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
             } else {
-                skills.forEach { skill ->
+                filtered.forEach { skill ->
                     val active = skill.name == activeName
+                    val pinned = skill.name in pinnedNames
                     val rowShape = RoundedCornerShape(14.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pressable(onClick = { onPick(skill) }, shape = rowShape, scaleDown = 0.985f)
-                            .background(if (active) palette.primary.copy(alpha = 0.09f) else palette.text.copy(alpha = 0.025f), rowShape)
-                            .border(1.dp, if (active) palette.primary.copy(alpha = 0.30f) else palette.hairline, rowShape)
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                            .background(
+                                if (active) palette.primary.copy(alpha = 0.09f) else palette.text.copy(alpha = 0.025f),
+                                rowShape,
+                            )
+                            .border(
+                                1.dp,
+                                if (active) palette.primary.copy(alpha = 0.30f) else palette.hairline,
+                                rowShape,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
+                                .weight(1f)
+                                .pressable(onClick = { onPick(skill) }, shape = rowShape, scaleDown = 0.985f)
+                                .padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(MiaoIcons.Spark, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
-                        }
-                        Spacer(Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(skill.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (skill.description.isNotBlank()) {
-                                Text(skill.description, color = palette.textFaint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(MiaoIcons.Spark, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                            }
+                            Spacer(Modifier.width(9.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(skill.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (skill.description.isNotBlank()) {
+                                    Text(skill.description, color = palette.textFaint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            if (active) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "已引用", tint = palette.primary, modifier = Modifier.size(17.dp))
                             }
                         }
-                        if (active) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = "已引用", tint = palette.primary, modifier = Modifier.size(17.dp))
+                        // 置顶按钮：独立点击区，不会误触引用
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .pressable(
+                                    onClick = { onTogglePin(skill.name) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    scaleDown = 0.86f,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MiaoIcons.Pin,
+                                contentDescription = if (pinned) "取消置顶技能" else "置顶技能",
+                                tint = if (pinned) palette.primary else palette.textFaint,
+                                modifier = Modifier.size(15.dp),
+                            )
                         }
+                        Spacer(Modifier.width(2.dp))
                     }
                 }
             }

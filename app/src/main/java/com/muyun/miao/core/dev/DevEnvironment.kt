@@ -32,6 +32,8 @@ data class BuiltinEnv(
     val defaultCommand: String,
     /** 调用环境前的 PATH/环境变量前缀。 */
     val prelude: String = "",
+    /** 安装完成后在容器内二次校验的工具存在性命令（失败不算安装完成）。 */
+    val verifyCommand: String = "",
     val approxSize: String = "",
 )
 
@@ -92,6 +94,7 @@ curl --version | head -n 1
 """,
             ),
             defaultCommand = "node -v; npm -v; python3 --version; git --version",
+            verifyCommand = "command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v git >/dev/null 2>&1",
             approxSize = "约 80–120 MB",
         ),
         BuiltinEnv(
@@ -111,6 +114,7 @@ java -version 2>&1 | head -n 2
             ),
             defaultCommand = "javac -version; java -version 2>&1 | head -n 1; command -v zip unzip jar",
             prelude = "export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:\$PATH\"; ",
+            verifyCommand = "command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1",
             approxSize = "约 180–260 MB",
         ),
         BuiltinEnv(
@@ -126,24 +130,25 @@ echo "== apk add bash openjdk17-jre-headless python3 curl unzip =="
 apk add --no-cache bash openjdk17-jre-headless python3 curl unzip
 if [ ! -s /opt/apktool.jar ]; then
   echo "== 下载 apktool 2.11.1 =="
-  curl -fL --retry 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar || true
+  curl -fL --retry 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
 fi
 if [ -s /opt/apktool.jar ]; then
   printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "§@"\n' > /usr/local/bin/apktool
   chmod +x /usr/local/bin/apktool
 else
-  echo "提示：apktool 下载失败，可稍后重新安装或手动放入 /opt/apktool.jar"
+  echo "apktool 下载失败"
+  exit 1
 fi
 if [ ! -x /opt/jadx/bin/jadx ]; then
   echo "== 下载 jadx 1.5.1 =="
-  curl -fL --retry 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip || true
+  curl -fL --retry 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
   if [ -s /tmp/jadx.zip ]; then
     rm -rf /opt/jadx && mkdir -p /opt/jadx
-    unzip -q -o /tmp/jadx.zip -d /opt/jadx || true
+    unzip -q -o /tmp/jadx.zip -d /opt/jadx
     chmod +x /opt/jadx/bin/* 2>/dev/null || true
   fi
 fi
-if [ -x /opt/jadx/bin/jadx ]; then ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx; fi
+if [ -x /opt/jadx/bin/jadx ]; then ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx; else echo "jadx 下载失败"; exit 1; fi
 echo "--- 安装结果 ---"
 echo "apktool: §(command -v apktool || echo 未安装)"
 echo "jadx: §(command -v jadx || echo 未安装)"
@@ -153,6 +158,7 @@ java -version 2>&1 | head -n 1
             ),
             defaultCommand = "echo apktool: \$(command -v apktool || echo 未安装); echo jadx: \$(command -v jadx || echo 未安装); java -version 2>&1 | head -n 1; python3 --version",
             prelude = "export PATH=\"/opt/jadx/bin:\$PATH\"; ",
+            verifyCommand = "command -v java >/dev/null 2>&1 && command -v apktool >/dev/null 2>&1 && test -x /opt/jadx/bin/jadx",
             approxSize = "约 120–180 MB（另加 apktool / jadx 下载）",
         ),
         BuiltinEnv(
@@ -181,7 +187,7 @@ export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
 export PATH="§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
 echo "== sdkmanager 安装 platform-tools / platforms;android-36 / build-tools;35.0.0 =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
-(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "build-tools;35.0.0" || echo "提示：sdkmanager 部分组件安装失败，可再次安装本环境重试"
+(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "build-tools;35.0.0"
 if [ "§(uname -m)" = "aarch64" ]; then
   echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
   curl -fL --retry 2 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
@@ -195,14 +201,18 @@ if [ "§(uname -m)" = "aarch64" ]; then
     chmod +x "§SDK/build-tools/35.0.0/"* 2>/dev/null || true
   fi
 fi
+test -x "§SDK/platform-tools/adb"
+test -d "§SDK/platforms/android-36"
+test -d "§SDK/build-tools/35.0.0"
 echo "--- 安装结果 ---"
 ls "§SDK"
-command -v sdkmanager adb java || true
+command -v sdkmanager adb javac || true
 java -version 2>&1 | head -n 1
 """,
             ),
             defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb java; java -version 2>&1 | head -n 1",
             prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:\$PATH\"; ",
+            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/build-tools/35.0.0 && command -v javac >/dev/null 2>&1",
             approxSize = "约 600 MB–1 GB（首次安装较慢）",
         ),
     )
@@ -275,16 +285,17 @@ java -version 2>&1 | head -n 1
     /** 重新计算占用并写入 manifest.json 与 工具清单.md；返回 items。 */
     fun refreshSizes(context: Context?, workspaceRoot: File): List<EnvRecord> {
         val root = envRoot(workspaceRoot)
-        val rootfsBytes = context?.let { dirSize(LinuxEnv.rootfsDir(it)) } ?: 0L
-        val updated = list(workspaceRoot).map { rec ->
-            val bytes = if (rec.kind == "environment") {
-                rootfsBytes
-            } else {
-                maxOf(dirSize(File(root, rec.entry)), 0L)
-            }
+        val source = list(workspaceRoot)
+        // 内置环境记录必须在真实 rootfs 内校验通过才保留（清掉旧版误记为已安装的失效记录）；
+        // 内置环境共享同一 Alpine 基础环境，单条大小记 0（rootfs 在空间分析里单独计一次）
+        val valid = if (context != null) {
+            source.filter { rec -> rec.kind != "environment" || LinuxEnv.isEnvInstalled(context, rec.envKey) }
+        } else source
+        val updated = valid.map { rec ->
+            val bytes = if (rec.kind == "environment") 0L else maxOf(dirSize(File(root, rec.entry)), 0L)
             rec.copy(sizeBytes = bytes)
         }
-        save(context, workspaceRoot, updated)
+        if (updated.size != source.size || updated != source) save(context, workspaceRoot, updated)
         return updated
     }
 
@@ -371,13 +382,33 @@ java -version 2>&1 | head -n 1
      * 在真实 Alpine Linux 容器内安装内置环境（env=quick/compile/reverse/android）。
      * 会自动先释放内置 Alpine rootfs；安装过程可能联网下载软件包，耗时较长。
      */
-    fun installBuiltin(context: Context, workspaceRoot: File, key: String): EnvOpResult {
+    fun installBuiltin(context: Context, workspaceRoot: File, key: String, force: Boolean = false): EnvOpResult {
         val env = builtin(key) ?: return EnvOpResult(false, "未知内置环境：$key（可用：${builtinEnvs.joinToString("/") { it.key }}）")
+        val wasReady = isBuiltinReady(context, key)
+        if (!force && wasReady) {
+            return EnvOpResult(
+                true,
+                "内置环境「${env.name}」已验证安装完成，直接复用无需重复安装；可 env_call name=${env.key} 直接调用",
+                list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key },
+            )
+        }
         val base = LinuxEnv.ensureInstalled(context)
         if (!base.ok) return EnvOpResult(false, base.output)
         val result = LinuxEnv.run(context, workspaceRoot, env.installCommand, timeoutSec = 900L)
         if (!result.ok) {
+            if (!wasReady) runCatching { LinuxEnv.envMarker(context, env.key).delete() }
             return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")
+        }
+        // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
+        if (env.verifyCommand.isNotBlank()) {
+            val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = 60L)
+            if (!verify.ok) {
+                if (!wasReady) runCatching { LinuxEnv.envMarker(context, env.key).delete() }
+                return EnvOpResult(
+                    false,
+                    "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}），未标记为已安装，可重试。\n${(result.output.takeLast(800) + "\n" + verify.output).trim().takeLast(1500)}",
+                )
+            }
         }
         LinuxEnv.markEnvInstalled(context, env.key)
         // 清理 v0.1.21 旧版宿主机自检脚本目录（如果存在），真实环境不再使用

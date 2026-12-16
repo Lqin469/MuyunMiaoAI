@@ -31,7 +31,65 @@ object LinuxEnv {
 
     fun envMarker(context: Context, key: String): File = File(linuxDir(context), "envs/$key.done")
 
-    fun isEnvInstalled(context: Context, key: String): Boolean = isInstalled(context) && envMarker(context, key).isFile
+    /** 内置环境是否真正安装完成：基础 rootfs 就绪 + 标记文件存在 + rootfs 内关键可执行文件真实存在。 */
+    fun isEnvInstalled(context: Context, key: String): Boolean = runCatching {
+        isInstalled(context) && envMarker(context, key).isFile && verifyInstalledFiles(context, key)
+    }.getOrDefault(false)
+
+    /**
+     * 按环境检查 rootfs 内真实工具是否存在（宿主机文件系统直接判断，毫秒级）：
+     * 防止旧版本只写了记录/标记但实际下载或 apk 安装失败时被误判为「已安装」。
+     * rootfs 里的绝对/相对符号链接是 Linux 视角，宿主机 File.exists 会把绝对链接解析到宿主机根，
+     * 这里逐级在 rootfs 内解析链接，避免 python3/java 等符号链接被误判为缺失。
+     */
+    private fun verifyInstalledFiles(context: Context, key: String): Boolean {
+        val r = rootfsDir(context)
+        fun normalize(rel: String): String {
+            val out = ArrayList<String>()
+            rel.replace('\\', '/').split('/').forEach { seg ->
+                when {
+                    seg.isBlank() || seg == "." -> Unit
+                    seg == ".." -> if (out.isNotEmpty()) out.removeAt(out.lastIndex)
+                    else -> out += seg
+                }
+            }
+            return out.joinToString("/")
+        }
+        fun resolve(rel: String): File? {
+            var current = normalize(rel)
+            var hops = 0
+            while (hops++ < 10) {
+                val f = File(r, current)
+                val isLink = runCatching { Files.isSymbolicLink(f.toPath()) }.getOrDefault(false)
+                if (!isLink) return f.takeIf { it.exists() }
+                val target = runCatching { Files.readSymbolicLink(f.toPath()).toString() }.getOrNull() ?: return null
+                current = if (target.startsWith("/")) normalize(target) else {
+                    val parent = current.substringBeforeLast('/', "")
+                    normalize(if (parent.isBlank()) target else "$parent/$target")
+                }
+            }
+            return null
+        }
+        fun exists(rel: String) = resolve(rel)?.exists() == true
+        fun dir(rel: String) = resolve(rel)?.isDirectory == true
+        fun anyJvm(vararg names: String): Boolean {
+            if (names.any { exists("usr/bin/$it") }) return true
+            return runCatching {
+                val jvm = File(r, "usr/lib/jvm")
+                jvm.isDirectory && jvm.walkTopDown().maxDepth(4).any { it.isFile && it.name in names }
+            }.getOrDefault(false)
+        }
+        return when (key) {
+            "quick" -> exists("usr/bin/node") && exists("usr/bin/npm") && exists("usr/bin/python3") && exists("usr/bin/git")
+            "compile" -> anyJvm("javac", "java")
+            "reverse" -> anyJvm("java") && exists("usr/local/bin/apktool") && resolve("opt/jadx/bin/jadx")?.isFile == true
+            "android" -> exists("root/android/sdk/platform-tools/adb") &&
+                dir("root/android/sdk/platforms/android-36") &&
+                dir("root/android/sdk/build-tools/35.0.0") &&
+                anyJvm("javac")
+            else -> true
+        }
+    }
 
     fun markEnvInstalled(context: Context, key: String) {
         envMarker(context, key).apply { parentFile?.mkdirs() }.writeText("${System.currentTimeMillis()}", Charsets.UTF_8)

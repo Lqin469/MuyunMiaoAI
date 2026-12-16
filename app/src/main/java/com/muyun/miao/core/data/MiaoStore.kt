@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.model.AiConfig
@@ -67,6 +68,8 @@ data class StoredState(
     val features: FeatureSettings = FeatureSettings(),
     val tavernCards: List<TavernCard> = emptyList(),
     val subAgentRuns: List<SubAgentRun> = emptyList(),
+    /** 引用技能弹层里置顶的技能名称（置顶排前，持久化）。 */
+    val pinnedSkills: Set<String> = emptySet(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -113,6 +116,7 @@ class MiaoStore(private val context: Context) {
         val FEATURES = stringPreferencesKey("features_json")
         val TAVERN_CARDS = stringPreferencesKey("tavern_cards_json")
         val SUBAGENT_RUNS = stringPreferencesKey("subagent_runs_json")
+        val PINNED_SKILLS = stringSetPreferencesKey("pinned_skills")
     }
 
     suspend fun load(): StoredState {
@@ -218,6 +222,7 @@ class MiaoStore(private val context: Context) {
             features = runCatching { decodeFeatures(prefs[Keys.FEATURES].orEmpty()) }.getOrDefault(FeatureSettings()),
             tavernCards = runCatching { decodeTavernCards(prefs[Keys.TAVERN_CARDS].orEmpty()) }.getOrDefault(emptyList()),
             subAgentRuns = runCatching { decodeSubAgentRuns(prefs[Keys.SUBAGENT_RUNS].orEmpty()) }.getOrDefault(emptyList()),
+            pinnedSkills = prefs[Keys.PINNED_SKILLS] ?: emptySet(),
         )
     }
 
@@ -422,6 +427,10 @@ class MiaoStore(private val context: Context) {
             it[Keys.WALLPAPER_DIM] = config.dim.toDouble()
             it[Keys.WALLPAPER_GUARD] = if (config.guard) "1" else "0"
         }
+    }
+
+    suspend fun savePinnedSkills(names: Set<String>) {
+        context.miaoDataStore.edit { it[Keys.PINNED_SKILLS] = names }
     }
 
     suspend fun saveSkills(skills: List<SkillItem>) {

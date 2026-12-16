@@ -564,7 +564,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
                     .drawWithContent {
                         pageLayer.record { this@drawWithContent.drawContent() }
                         drawLayer(pageLayer)
@@ -572,6 +571,12 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             ) {
                 AnimatedContent(
                     targetState = current,
+                    // v0.1.26：状态栏内边距放到页面内容自身，录制层保持与根坐标一致（全屏 0,0 起）。
+                    // 原来加在录制层 Box 上，页面层坐标整体下移了状态栏高度，顶部模糊采样时
+                    // drawLayer 又从 y=0 绘制，导致顶部栏映出错位的重复画面（镜像/重影）。
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
                     transitionSpec = {
                         val from = initialState
                         val to = targetState
@@ -1789,14 +1794,14 @@ private fun DrawerPanel(
                         else -> "会话历史"
                     },
                     color = palette.text,
-                    fontSize = 14.sp,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = if (selecting) "${selectedIds.size} / ${filtered.size} 已选" else "${filtered.size} 个会话 · 长按可管理",
                     color = palette.textFaint,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                 )
             }
 
@@ -1988,7 +1993,7 @@ private fun ConversationItem(
                 },
                 shape,
             )
-            .padding(start = if (selectionMode) 8.dp else 10.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = if (selectionMode) 8.dp else 8.dp, end = 4.dp, top = 6.5.dp, bottom = 6.5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (selectionMode) {
@@ -1998,7 +2003,7 @@ private fun ConversationItem(
                     tint = if (selected) palette.primary else palette.textFaint,
                     modifier = Modifier.size(20.dp),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
             if (conversation.pinned) {
                 Icon(
@@ -2009,26 +2014,27 @@ private fun ConversationItem(
                 )
                 Spacer(Modifier.width(5.dp))
             }
+            // v0.1.26：侧边栏会话按钮缩小（标题 13.5sp / 更紧凑行高与删除键）
             Text(
                 text = conversation.title.ifBlank { "新对话" },
                 color = if (active) palette.primary else palette.text,
-                fontSize = 15.sp,
+                fontSize = 13.5.sp,
                 fontWeight = if (active || conversation.pinned) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = if (conversation.messages.isEmpty()) "空会话" else "云端",
                 color = palette.textFaint,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
             )
             if (!selectionMode) {
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(2.dp))
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(24.dp)
                         .pressable(onClick = onDelete, shape = CircleShape, scaleDown = 0.85f),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2036,17 +2042,19 @@ private fun ConversationItem(
                         imageVector = Icons.Rounded.Delete,
                         contentDescription = "删除会话",
                         tint = palette.textFaint,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(12.5.dp),
                     )
                 }
             }
         }
-        val hasMeta = !folderName.isNullOrBlank() || boundDirName.isNotBlank()
+        // 绑定目录/项目后会话自动归入同名文件夹：只显示一个文件夹标签，不再重复显示「目录 · 同名」
+        val showBoundDir = boundDirName.isNotBlank() && (folderName.isNullOrBlank() || !boundDirName.equals(folderName, true))
+        val hasMeta = !folderName.isNullOrBlank() || showBoundDir
         if (hasMeta) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!folderName.isNullOrBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2054,23 +2062,25 @@ private fun ConversationItem(
                             imageVector = MiaoIcons.Folder,
                             contentDescription = null,
                             tint = palette.primary.copy(alpha = 0.75f),
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(10.dp),
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
                             text = folderName,
                             color = palette.primary.copy(alpha = 0.85f),
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (boundDirName.isNotBlank()) {
+                if (showBoundDir) {
                     Text(
                         text = "目录 · $boundDirName",
                         color = palette.textFaint,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
+                        lineHeight = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -2079,15 +2089,15 @@ private fun ConversationItem(
             }
         }
         if (snippet.isNotEmpty()) {
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = highlightKeyword(snippet, query, palette.primary),
                 color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 24.dp),
+                modifier = Modifier.padding(end = 22.dp),
             )
         }
     }

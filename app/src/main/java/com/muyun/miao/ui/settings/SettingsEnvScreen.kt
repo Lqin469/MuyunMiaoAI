@@ -123,16 +123,16 @@ fun SettingsEnvScreen(
         }
     }
 
-    fun installBuiltin(key: String) {
+    fun installBuiltin(key: String, force: Boolean = false) {
         if (busyKey != null || linuxBusy) return
         busyKey = key
-        busyLabel = "正在真实 Linux 容器内安装（联网下载软件包，可能需数分钟）…"
+        busyLabel = "正在真实 Linux 容器内安装（联网下载软件包，可能需数分钟，校验通过后才算安装完成）…"
         lastOutput = ""
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val ws = DevWorkspace.resolveRoot(context).first
-                    DevEnvironment.installBuiltin(context, ws, key)
+                    DevEnvironment.installBuiltin(context, ws, key, force)
                 }.getOrNull()
             }
             busyKey = null
@@ -266,7 +266,7 @@ fun SettingsEnvScreen(
                     record = record,
                     ready = ready && linuxReady,
                     busy = busyKey == env.key,
-                    onInstall = { installBuiltin(env.key) },
+                    onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
                     onDetail = { detailEnv = env },
                 )
             }
@@ -456,7 +456,7 @@ private fun BuiltinEnvCard(
         if (ready && record != null) {
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "真实 Linux 容器内就绪 · 记录大小 ${DevWorkspace.sizeLabel(record.sizeBytes)}",
+                text = "真实 Linux 容器内已校验就绪 · 共享 Alpine 基础环境",
                 color = palette.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -514,7 +514,7 @@ private fun EnvRecordRow(
                     lineHeight = 16.sp,
                 )
                 Text(
-                    text = "${DevWorkspace.sizeLabel(record.sizeBytes)} · 来源 ${record.source} · 安装 $time",
+                    text = if (record.kind == "environment") "共享 Alpine Linux 基础环境 · 来源 ${record.source} · 安装 $time" else "${DevWorkspace.sizeLabel(record.sizeBytes)} · 来源 ${record.source} · 安装 $time",
                     color = palette.textFaint,
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,

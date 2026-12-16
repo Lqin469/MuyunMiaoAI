@@ -104,6 +104,8 @@ data class MiaoUiState(
     val wallpaper: WallpaperConfig = WallpaperConfig(),
     /** 技能（Skills）：启用后注入系统提示。 */
     val skills: List<SkillItem> = emptyList(),
+    /** 引用技能弹层里置顶的技能名称（置顶排前）。 */
+    val pinnedSkills: Set<String> = emptySet(),
     /** 远程 MCP 服务器（Streamable HTTP）：工具清单同时驱动对话内工具调用。 */
     val mcpServers: List<McpServer> = emptyList(),
     /** 本地模型参数（原「生成参数」入口改为本地模型设置）。 */
@@ -268,6 +270,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     stored.wallpaper.copy(path = "", enabled = false)
                 },
                 skills = if (stored.skills.isEmpty()) defaultSkills() else stored.skills,
+                pinnedSkills = stored.pinnedSkills,
                 mcpServers = stored.mcpServers,
                 localModel = stored.localModel,
                 usageRecords = stored.usageRecords,
@@ -1747,16 +1750,50 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast(if (folderName == null) "已移出文件夹" else "已移动到「$folderName」")
     }
 
-    /** 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。 */
+    /**
+     * 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。
+     * v0.1.26：绑定后自动在侧边栏创建/复用同名会话文件夹，并把该会话（以及所有绑定到同名目录的会话）
+     * 收纳进这个文件夹；解除绑定时若文件夹是自动归入的同名文件夹则一并移出。
+     */
     fun bindConversationDir(id: Long, uri: String, displayName: String) {
         val st = _ui.value
         val target = st.conversations.firstOrNull { it.id == id } ?: return
-        val updated = st.conversations.map {
-            if (it.id == id) it.copy(boundDir = uri.trim(), boundDirName = displayName.trim()) else it
+        val cleanUri = uri.trim()
+        if (cleanUri.isBlank()) {
+            val oldName = target.boundDirName.trim()
+            val oldFolder = st.folders.firstOrNull { it.name.equals(oldName, ignoreCase = true) }
+            val updated = st.conversations.map {
+                if (it.id == id) {
+                    it.copy(
+                        boundDir = "",
+                        boundDirName = "",
+                        folderId = if (oldFolder != null && it.folderId == oldFolder.id) 0L else it.folderId,
+                    )
+                } else it
+            }
+            _ui.update { it.copy(conversations = updated) }
+            persistConversations()
+            toast("已解除目录绑定")
+            return
         }
-        _ui.update { it.copy(conversations = updated) }
+        val folderName = displayName.trim().ifBlank { target.title }.take(20)
+        if (folderName.isBlank()) return
+        var folders = st.folders
+        val folder = folders.firstOrNull { it.name.equals(folderName, ignoreCase = true) }
+            ?: ChatFolder(id = nextId(), name = folderName).also { folders = folders + it }
+        val updated = st.conversations.map { conv ->
+            val isTarget = conv.id == id
+            val sameBound = conv.boundDirName.equals(folderName, ignoreCase = true)
+            if (isTarget) {
+                conv.copy(boundDir = cleanUri, boundDirName = folderName, folderId = folder.id)
+            } else if (sameBound && conv.boundDir.isNotBlank()) {
+                conv.copy(folderId = folder.id)
+            } else conv
+        }
+        _ui.update { it.copy(conversations = updated, folders = folders) }
         persistConversations()
-        toast(if (uri.isBlank()) "已解除目录绑定" else "已绑定目录「${displayName.ifBlank { target.title }}」")
+        persistFolders()
+        toast("已绑定目录「$folderName」，会话归入「${folder.name}」文件夹")
     }
 
     /** 绑定开发主项目：设置会话项目目录并把会话归入侧边栏同名会话文件夹（不存在则自动创建）。 */
@@ -1777,10 +1814,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val folder = folders.firstOrNull { it.name.equals(name, ignoreCase = true) }
             ?: ChatFolder(id = nextId(), name = name).also { folders = folders + it }
         val bound = conv.copy(boundDir = key, boundDirName = name, folderId = folder.id)
-        val convs = if (existing == null) {
-            listOf(bound) + st.conversations
-        } else {
-            st.conversations.map { if (it.id == bound.id) bound else it }
+        val baseConvs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
+        // 同名项目/目录的已绑定会话一并收纳进该文件夹
+        val convs = baseConvs.map { c ->
+            if (c.id != bound.id && c.boundDirName.equals(name, ignoreCase = true) && c.boundDir.isNotBlank()) {
+                c.copy(folderId = folder.id)
+            } else c
         }
         _ui.update { it.copy(conversations = convs, folders = folders, currentConversationId = bound.id) }
         persistConversations()
@@ -1835,6 +1874,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
         toast("已重命名会话")
+    }
+
+    /** 置顶 / 取消置顶引用技能（ChatScreen 技能选择层置顶排前，持久化到本地存储）。 */
+    fun togglePinnedSkill(rawName: String) {
+        val name = rawName.trim()
+        if (name.isBlank()) return
+        val st = _ui.value
+        val next = if (name in st.pinnedSkills) st.pinnedSkills - name else st.pinnedSkills + name
+        _ui.update { it.copy(pinnedSkills = next) }
+        viewModelScope.launch { store.savePinnedSkills(next) }
     }
 
     /** 置顶 / 取消置顶会话（置顶会话排在侧边栏最前）。 */

@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +111,14 @@ private enum class LiveMode(val label: String) {
     DRAW("涂画"),
 }
 
-private data class PickedElement(val selector: String, val tag: String, val text: String)
+private data class PickedDraft(
+    val id: Int,
+    val selector: String,
+    val tag: String,
+    val text: String,
+    /** 该选中元素对应的修改要求（多选逐项填写）。 */
+    val request: String = "",
+)
 
 private const val BRIDGE_NAME = "MuyunWorkbench"
 
@@ -142,12 +150,27 @@ private const val PICKER_INSTALL_JS = """
     }
     return parts.join(' > ');
   }
+  function block(e){
+    try { e.preventDefault(); e.stopPropagation(); } catch(err){}
+    try { if(e.stopImmediatePropagation) e.stopImmediatePropagation(); } catch(err){}
+  }
+  // 点选模式下输入框/按钮：拦截按下与聚焦，避免弹出软键盘（点击输入框也只选中元素，不进入输入）
+  window.__muyunPickBlocker = function(e){
+    block(e);
+    var t = e && e.target;
+    try {
+      if (t && t.blur && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) t.blur();
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+    } catch(err){}
+  };
+  window.__muyunPickFocus = function(e){
+    block(e);
+    try { if (e && e.target && e.target.blur) e.target.blur(); } catch(err){}
+  };
   window.__muyunPickHandler = function(e){
-    e.preventDefault();
-    e.stopPropagation();
-    if(e.stopImmediatePropagation) e.stopImmediatePropagation();
-    var el = e.target;
-    if(!el || el.nodeType !== 1) return;
+    block(e);
+    var el = e && e.target;
+    if (!el || el.nodeType !== 1) return;
     var oldOutline = el.style.outline;
     var oldOffset = el.style.outlineOffset;
     try { el.style.outline = '2px solid #4F46E5'; el.style.outlineOffset = '2px'; } catch(err){}
@@ -157,17 +180,30 @@ private const val PICKER_INSTALL_JS = """
     var payload = JSON.stringify({ selector: cssPath(el), tag: el.tagName.toLowerCase(), text: text });
     try { if(window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPick) window.$BRIDGE_NAME.onPick(payload); } catch(err){}
   };
-  document.addEventListener('click', window.__muyunPickHandler, true);
+  document.addEventListener('pointerdown', window.__muyunPickBlocker, true);
+  document.addEventListener('touchstart', window.__muyunPickBlocker, { capture: true, passive: false });
+  document.addEventListener('mousedown', window.__muyunPickBlocker, true);
+  document.addEventListener('focusin', window.__muyunPickFocus, true);
+  document.addEventListener('pointerup', window.__muyunPickHandler, true);
+  document.addEventListener('click', window.__muyunPickBlocker, true);
+  try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch(err){}
 })();
 """
 
 private const val PICKER_UNINSTALL_JS = """
 (function(){
   window.__muyunPickInstalled = false;
-  if(window.__muyunPickHandler){
-    document.removeEventListener('click', window.__muyunPickHandler, true);
-    window.__muyunPickHandler = null;
-  }
+  try {
+    document.removeEventListener('pointerdown', window.__muyunPickBlocker, true);
+    document.removeEventListener('touchstart', window.__muyunPickBlocker, true);
+    document.removeEventListener('mousedown', window.__muyunPickBlocker, true);
+    document.removeEventListener('focusin', window.__muyunPickFocus, true);
+    document.removeEventListener('pointerup', window.__muyunPickHandler, true);
+    document.removeEventListener('click', window.__muyunPickBlocker, true);
+  } catch(err){}
+  window.__muyunPickBlocker = null;
+  window.__muyunPickFocus = null;
+  window.__muyunPickHandler = null;
 })();
 """
 
@@ -272,6 +308,7 @@ fun WorkbenchPanel(
             WorkbenchLiveTab(
                 state = state,
                 vm = vm,
+                onBackToChat = onOpenChat,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
@@ -680,10 +717,12 @@ private fun WorkbenchQuickAction(icon: ImageVector, label: String, onClick: () -
 private fun WorkbenchLiveTab(
     state: MiaoUiState,
     vm: MiaoViewModel,
+    onBackToChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -695,7 +734,10 @@ private fun WorkbenchLiveTab(
     var autoReload by remember { mutableStateOf(true) }
     var pendingReload by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(LiveMode.INTERACT) }
-    var pickInfo by remember { mutableStateOf<PickedElement?>(null) }
+    // 点选模式多选：picks 保存每次点中的元素及逐项修改要求；activePickId 指向当前正在编辑要求的那一项
+    var picks by remember { mutableStateOf<List<PickedDraft>>(emptyList()) }
+    var activePickId by remember { mutableIntStateOf(0) }
+    var nextPickId by remember { mutableIntStateOf(1) }
     var strokes by remember { mutableStateOf<List<List<Offset>>>(emptyList()) }
     var currentStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
     var requestText by remember { mutableStateOf("") }
@@ -736,7 +778,8 @@ private fun WorkbenchLiveTab(
             val current = selectedRel?.takeIf { rel -> triple.second.any { it.relPath == rel } }
             if (current == null) {
                 selectedRel = triple.third
-                pickInfo = null
+                picks = emptyList()
+                activePickId = 0
                 strokes = emptyList()
                 pageError = ""
             }
@@ -750,17 +793,56 @@ private fun WorkbenchLiveTab(
     val htmlFile = if (rootAbs.isNotBlank() && selectedFile != null) File(rootAbs, selectedFile.relPath) else null
     val hasPage = htmlFile != null && htmlFile.isFile
 
+    // 切换正在编辑的选中项时，先同步当前输入
+    fun selectDraft(draft: PickedDraft?) {
+        activePickId = draft?.id ?: 0
+        requestText = draft?.request.orEmpty()
+    }
+
+    fun removeDraft(id: Int) {
+        val idx = picks.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val nextList = picks.filterNot { it.id == id }
+        picks = nextList
+        if (activePickId == id) {
+            selectDraft(nextList.getOrNull(idx.coerceAtMost(nextList.lastIndex)))
+        }
+    }
+
+    fun updateRequest(next: String) {
+        if (next.length > 600) return
+        requestText = next
+        val id = activePickId
+        if (id != 0) picks = picks.map { if (it.id == id) it.copy(request = next) else it }
+    }
+
     val bridge = remember {
         WorkbenchPickBridge { payload ->
             Handler(Looper.getMainLooper()).post {
                 val obj = runCatching { JSONObject(payload) }.getOrNull()
-                pickInfo = PickedElement(
-                    selector = obj?.optString("selector").orEmpty(),
+                val selector = obj?.optString("selector").orEmpty()
+                if (selector.isBlank()) return@post
+                val draft = PickedDraft(
+                    id = nextPickId,
+                    selector = selector,
                     tag = obj?.optString("tag").orEmpty(),
                     text = obj?.optString("text").orEmpty(),
                 )
-                mode = LiveMode.INTERACT
-                currentVm.notify("已选中元素，可在下方输入修改要求")
+                nextPickId += 1
+                picks = picks + draft
+                activePickId = draft.id
+                requestText = ""
+                // 每次点选后收起键盘，方便继续在页面上点下一个元素
+                runCatching { focusManager.clearFocus(force = true) }
+                runCatching {
+                    val activity = context as? android.app.Activity
+                    val token = activity?.currentFocus?.windowToken ?: activity?.window?.decorView?.windowToken
+                    if (token != null) {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                        imm?.hideSoftInputFromWindow(token, 0)
+                    }
+                }
+                currentVm.notify("已选第 ${picks.size} 个元素，可填写修改要求后继续点选下一个；全部完成点「完成」")
             }
         }
     }
@@ -852,7 +934,9 @@ private fun WorkbenchLiveTab(
                         onClick = {
                             if (selectedRel != f.relPath) {
                                 selectedRel = f.relPath
-                                pickInfo = null
+                                picks = emptyList()
+                                activePickId = 0
+                                requestText = ""
                                 strokes = emptyList()
                                 pageError = ""
                                 mode = LiveMode.INTERACT
@@ -1010,30 +1094,30 @@ private fun WorkbenchLiveTab(
                             .background(palette.primary.copy(alpha = 0.92f))
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
-                        Text("点选页面中的元素", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            text = if (picks.isEmpty()) "点选页面中的元素（可多选）" else "继续点选 · 已选 ${picks.size} 项",
+                            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(7.dp))
 
-            // 模式切换 + 笔迹状态
+            // 模式切换 + 笔迹/多选状态
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 LiveMode.values().forEach { m ->
                     PillChip(
                         text = m.label,
                         selected = mode == m,
-                        onClick = {
-                            mode = m
-                            if (m != LiveMode.PICK) pickInfo = null
-                        },
+                        onClick = { mode = m },
                     )
                     Spacer(Modifier.width(6.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                if (strokes.isNotEmpty() || pickInfo != null) {
+                if (picks.isNotEmpty() || strokes.isNotEmpty()) {
                     Text(
                         text = listOfNotNull(
-                            pickInfo?.let { "已选 ${it.tag}" },
+                            picks.takeIf { it.isNotEmpty() }?.let { "已选 ${it.size} 项" },
                             strokes.takeIf { it.isNotEmpty() }?.let { "${it.size} 笔标注" },
                         ).joinToString(" · "),
                         color = palette.primary,
@@ -1041,31 +1125,106 @@ private fun WorkbenchLiveTab(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 130.dp),
+                        modifier = Modifier.widthIn(max = 150.dp),
                     )
                 }
             }
-            if (pickInfo != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${pickInfo!!.selector}${if (pickInfo!!.text.isNotBlank()) " · ${pickInfo!!.text.take(60)}" else ""}",
-                    color = palette.textSub,
-                    fontSize = 10.5.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            // 点选多选：逐项列出已选元素与各自修改要求，点击某行切回编辑它，右侧 × 移除
+            if (picks.isNotEmpty()) {
+                Spacer(Modifier.height(5.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 104.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    picks.forEachIndexed { index, draft ->
+                        val activeDraft = draft.id == activePickId
+                        val rowShape = RoundedCornerShape(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (activeDraft) palette.primary.copy(alpha = 0.08f) else palette.text.copy(alpha = 0.03f),
+                                    rowShape,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (activeDraft) palette.primary.copy(alpha = 0.30f) else palette.hairline,
+                                    rowShape,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .pressable(
+                                        onClick = { selectDraft(draft) },
+                                        shape = rowShape,
+                                        scaleDown = 0.985f,
+                                    )
+                                    .padding(start = 8.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    color = palette.primary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.widthIn(min = 14.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${draft.selector}${if (draft.text.isNotBlank()) " · ${draft.text.take(36)}" else ""}",
+                                        color = palette.textSub,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = draft.request.ifBlank { "点此填写第 ${index + 1} 项修改要求…" },
+                                        color = if (draft.request.isBlank()) palette.textFaint else palette.text,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .pressable(
+                                        onClick = { removeDraft(draft.id) },
+                                        shape = CircleShape,
+                                        scaleDown = 0.84f,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "移除第 ${index + 1} 个选中元素",
+                                    tint = palette.textFaint,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // 修改要求输入 + 发送给 AI
+            // 修改要求输入 + 发送/完成
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                val activeIndex = picks.indexOfFirst { it.id == activePickId }
                 MiaoInput(
                     value = requestText,
-                    onValueChange = { if (it.length <= 600) requestText = it },
+                    onValueChange = { updateRequest(it) },
                     modifier = Modifier.weight(1f),
                     placeholder = when {
-                        pickInfo != null -> "描述怎么改选中的元素…"
+                        picks.isNotEmpty() -> "填写第 ${if (activeIndex >= 0) activeIndex + 1 else 1} 项的修改要求…"
                         strokes.isNotEmpty() -> "描述涂画区域要怎么改…"
                         else -> "告诉 AI 怎么改这个页面…"
                     },
@@ -1076,9 +1235,42 @@ private fun WorkbenchLiveTab(
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = palette.text),
                 )
                 PillChip(
-                    text = "发送给 AI",
+                    text = if (picks.isNotEmpty()) "完成（${picks.size}）" else "发送给 AI",
                     selected = true,
                     onClick = {
+                        if (picks.isNotEmpty()) {
+                            // 逐项校验：每个选中的元素都必须填写修改要求
+                            val missing = picks.indexOfFirst { it.request.isBlank() }
+                            if (missing >= 0) {
+                                selectDraft(picks[missing])
+                                vm.notify("第 ${missing + 1} 个选中元素还没填写修改要求")
+                                return@PillChip
+                            }
+                            val count = picks.size
+                            val prompt = buildString {
+                                append("【开发工作台 · 开发直显】当前预览页面：").append(selectedRel.orEmpty()).append('\n')
+                                append("请依次修改以下 ").append(count).append(" 个选中的页面元素：\n")
+                                picks.forEachIndexed { idx, p ->
+                                    append(idx + 1).append(". 选中元素：").append(p.selector).append("（<").append(p.tag).append(">")
+                                    if (p.text.isNotBlank()) append(" 文本：").append(p.text.take(80))
+                                    append("）\n   修改要求：").append(p.request.trim()).append('\n')
+                                }
+                                if (strokes.isNotEmpty()) {
+                                    append("页面涂画标注：").append(strokes.size).append(" 笔红色标记（按标记位置修改）\n")
+                                }
+                            }
+                            vm.sendMessage(prompt)
+                            picks = emptyList()
+                            activePickId = 0
+                            nextPickId = 1
+                            requestText = ""
+                            strokes = emptyList()
+                            currentStroke = emptyList()
+                            mode = LiveMode.INTERACT
+                            vm.notify("已完成 $count 项修改要求，回到主对话查看")
+                            onBackToChat()
+                            return@PillChip
+                        }
                         val text = requestText.trim()
                         if (text.isBlank()) {
                             vm.notify("请先填写修改要求")
@@ -1086,10 +1278,6 @@ private fun WorkbenchLiveTab(
                         }
                         val prompt = buildString {
                             append("【开发工作台 · 开发直显】当前预览页面：").append(selectedRel.orEmpty()).append('\n')
-                            pickInfo?.let { p ->
-                                append("选中元素：").append(p.selector).append("（<").append(p.tag).append("> 文本：")
-                                    .append(p.text.take(100)).append("）\n")
-                            }
                             if (strokes.isNotEmpty()) {
                                 append("页面涂画标注：").append(strokes.size).append(" 笔红色标记（按标记位置修改）\n")
                             }
@@ -1097,8 +1285,8 @@ private fun WorkbenchLiveTab(
                         }
                         vm.sendMessage(prompt)
                         requestText = ""
-                        pickInfo = null
                         strokes = emptyList()
+                        currentStroke = emptyList()
                         mode = LiveMode.INTERACT
                         vm.notify("已发给 AI，正在开发直显页面")
                     },
@@ -1290,6 +1478,21 @@ private fun MiaoLocalWebPreview(
         }
     }
     LaunchedEffect(pickMode) {
+        // 点选模式屏蔽 WebView 焦点并收起键盘（JS 层再拦按下/聚焦，双保险防止点输入框弹键盘）
+        if (pickMode) {
+            runCatching {
+                webView.clearFocus()
+                webView.isFocusable = false
+                webView.isFocusableInTouchMode = false
+                val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(webView.windowToken, 0)
+            }
+        } else {
+            runCatching {
+                webView.isFocusable = true
+                webView.isFocusableInTouchMode = true
+            }
+        }
         webView.evaluateJavascript(if (pickMode) PICKER_INSTALL_JS else PICKER_UNINSTALL_JS, null)
     }
     DisposableEffect(webView) {
