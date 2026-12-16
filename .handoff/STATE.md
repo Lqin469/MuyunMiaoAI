@@ -4,16 +4,18 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.18 手机控制 / 内置浏览器 / 终端 / 后台运行 / 防烧屏 / 悬浮球 / 通知与通知设置 / 灵动岛 / 子代理 / @引用 / 酒馆 / 全部功能页 / 设置搜索 / 存储空间分析与清理完成；已推送 GitHub，Release v0.1.18（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.18-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.18
-- **GitHub**：main 已推送 `e391da6` + 文档提交 `f57e248`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （资产 `MuyunMiaoAI-v0.1.18-test.apk`，sha256 `4a6045a4…5c92`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.19 防烧屏与悬浮窗助手（悬浮球）按用户要求完全照搬 Aiqyll 源码完成（扫描线/任务黑屏、小鲸鱼悬浮球+状态气泡+设置页、任务状态上报、通知渠道与权限），旧简化版悬浮球与 Compose 防烧屏已移除；已推送 GitHub，Release v0.1.19（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.19-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.19
+- **GitHub**：main 已推送 `48fb822`（v0.1.19 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.19 （资产 `MuyunMiaoAI-v0.1.19-test.apk`，sha256 `445fdb67…cee0`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
   - 终端 `TerminalScreen`：沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，`DevSandbox.runCommand`）与 Root 模式 su shell（自动识别）。
   - 通知：`SettingsNotificationsScreen`（允许通知/一轮完成/出错或被停下/等你确认/向你提问/实时活动）；`MiaoNotificationCenter`（POST_NOTIFICATIONS、通知渠道、后台完成/错误/提问/确认通知；前台不打扰）；`MiaoApp.isForeground` 跟踪；`FeatureSettings` 持久化。
   - 灵动岛：`DynamicIsland` 在生成/优化提示词时显示顶部深色胶囊（呼吸圆点 + 已生成字数 + 计时秒数），顶栏页显示在顶栏下方，其余页面贴顶。
-  - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）、悬浮球 `MiaoFloatingBallService`（OVERLAY 悬浮球可拖动/吸附/点按回应用）、防烧屏 `BurnInProtectionOverlay`（32s 移动像素点 + 3% 压暗），开关在「全部功能」与设置中。
+  - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
+  - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
+  - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
   - 拉取模型后自动移除无效模型：`SettingsProviderEditScreen` 拉取成功按最新清单清理已保存模型/模型配置并修正当前模型；`SettingsProviderDetailScreen` 测试连接成功调用 `vm.pruneProviderModels`；总开关 `autoPruneModels`。
   - 子代理：`SubAgents` 4 个预设角色（researcher/coder/reviewer/writer）；AI 工具 subagent 独立调用云端模型并写入 `subAgentRuns`（持久化 subagent_runs_json）；`SubAgentScreen` 展示角色与执行记录；`BackgroundTasksScreen` 展示当前生成状态/最近工具调用/后台开关。
   - 引用文件和对话：ChatScreen 输入 @（或点输入框 @ 按钮）打开 `ReferencePickerSheet`（Mychangwu 文件 + 最近对话），引用以 chip 显示在输入区上方；发送时拼接 `[引用文件/对话：名称]` 上下文，用户气泡只显示正文 + 引用标签。
@@ -28,6 +30,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 16:30 — v0.1.19：防烧屏与悬浮窗助手（悬浮球）完全照搬 Aiqyll 源码（versionCode 20）
+- 新增 `core/device/antburnin/`：`AntiBurnInService.kt`（照搬 Aiqyll 扫描线/黑屏悬浮窗服务，去 Hilt 改 `MiaoServices` 单例）、`AntiBurnInBlackActivity.kt`、`AntiBurnInSettingsRepository.kt`（DataStore `anti_burn_in_prefs`：mode 0–3、线宽/间隔/速度、snapshot/restore）、`AntiBurnInBlackState.kt`、`TaskRuntimeState.kt`、`applyAntiBurnMode(context, mode)`。
+- 新增 `core/device/overlay/`：`OverlayFeed.kt`（OverlayPhase/OverlayUiState/OverlayFeed/OverlayPolicy）、`OverlayWindowGeometry.kt`（placeBubble/BubbleAnchor）、`OverlaySettingsRepository.kt`（DataStore `overlay_prefs`）、`OverlayController.kt`、`AgentOverlayService.kt`（双窗口 ComposeView，自备 Lifecycle/SavedState/ViewModelStore 宿主）、`OverlayBubble.kt`（球+气泡+问题卡+授权卡）、`OverlayAgentModels.kt`（AskUserQuestionManager/ToolPermissionManager/PendingUserQuestion/PendingToolPermission/PermissionChoice）、`OverlayMiaoTheme.kt`；素材 `app/src/main/assets/overlay/whale_girl.webp`。
+- 新增 `core/device/MiaoServices.kt`（手动单例容器，承接 Hilt @Singleton）、`core/ui/MiaoTokens.kt`（Spacing/Radius/OVERLAY_ENTER_MS/OVERLAY_EXIT_MS）、`core/util/FileLogger.kt`（轻量 logcat 版本）；`core/ui/Theme.kt` 增 `MiaoThemeState`；`MiaoBackgroundServices.kt` 删除旧 `MiaoFloatingBallService` 与 `FeatureServices.setFloatingBall`，`MiaoNotificationCenter.ensureChannels` 增 `anti_burn_in_service`/`agent_overlay` 渠道。
+- 新增 `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`、`OverlaySettingsSection.kt`、`OverlaySettingsViewModel.kt`、`OverlayWidgets.kt`（AppSwitch/SingleChoiceDialog/SettingsGroup/SettingsRow/OverlaySettingsDivider/OpenAppResume/openAppDetails 适配）、`SettingsOverlayScreen.kt`。
+- 接入与清理：`MiaoViewModel.kt` 上报 OverlayFeed（`onTaskStarted/onThinking/onReply/onPhase/onTokens/onBalance/onTaskFinished/onTaskCancelled`）、`ui.streaming` → `TaskRuntimeState.setRunning` + 任务开始 `applyAntiBurnMode`、主题切同步 `MiaoThemeState`；`MainActivity.kt` 移除 `BurnInProtectionOverlay`；`MiaoApp` 初始化 `MiaoServices`；`MainActivity` 增 `MiaoOverlayNav`/`consumeOverlayIntent`/`onNewIntent`、防烧屏 modeFlow 收集与 `onResume` 补启、`Screen.SettingsAntiBurn`/`Screen.SettingsOverlay` 路由与恢复；`SettingsCenterScreen`/`AllFeaturesScreen`/`BackgroundTasksScreen` 入口；`Navigation.kt` 新路由；`AndroidManifest.xml` 增 `FOREGROUND_SERVICE_DATA_SYNC`、两服务（dataSync）与黑屏 Activity，删旧悬浮球服务；`strings.xml` 增 Aiqyll 文案（"Aiqyll" → "沐云杪AI"）；版本 0.1.19 / versionCode 20；`SettingsAboutScreen`/`SettingsCenterScreen` 版本文案更新。
+- 构建：`compileDebugKotlin` 通过、`assembleDebug` 通过；APK 15,103,122 字节 sha256 `445fdb67cffa395a097a283aca0fecd4a9fc328787a516eea6abe694d902cee0`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.19-20261216测试版.apk`（旧 v0.1.18 测试包删除）；业务提交 `48fb822`；推送 GitHub + Release v0.1.19。**未实机**。
 
 ### 2026-12-16 14:42 — 手机控制 + 内置浏览器/终端/酒馆/子代理 + 通知/灵动岛/悬浮球/防烧屏/后台运行 + @引用 + 全部功能页 + 设置搜索 + 存储空间分析清理（v0.1.18 / versionCode 19）
 - `core/device/` 新增：`PhoneControl.kt`（权限检测/root-shell/app-shell/共享存储安全路径读写/打开应用/全局动作/手机工具执行）、`MiaoAccessibilityService.kt`（无障碍全局动作与开关检测）、`MiaoBackgroundServices.kt`（通知中心、后台运行服务、悬浮球服务、FeatureServices）。
@@ -180,7 +190,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.11 compile 51s / assemble 22s） | 2026-12-16 07:17 |
+| 构建 | ✅ 通过（v0.1.19 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 16:24 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 
