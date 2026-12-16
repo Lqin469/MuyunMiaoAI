@@ -47,7 +47,7 @@ import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.pressable
 
 /**
- * AI 设置：供应商列表 + 本地模型参数入口。
+ * AI 设置：仅供应商列表（已移除本地模型入口）。
  * 列表卡片参考 Aiqyll 供应商管理页：品牌容器、名称、协议/模型数胶囊、启用状态与箭头。
  */
 @Composable
@@ -57,7 +57,6 @@ fun SettingsAiScreen(
     onBack: () -> Unit,
     onAddProvider: () -> Unit,
     onOpenProvider: (Long) -> Unit,
-    onOpenLocalModel: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val active = state.activeProvider
@@ -168,19 +167,6 @@ fun SettingsAiScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
-
-            SettingsGroupLabel("本地模型")
-            SettingsEntryCard(
-                icon = Icons.Rounded.Build,
-                title = "本地模型参数",
-                subtitle = if (state.localModel.isConfigured) {
-                    "线程 ${state.localModel.threads} · 上下文 ${state.localModel.contextTokens} · 温度 ${state.localModel.temperature}"
-                } else {
-                    "模型文件、线程数、上下文长度、温度与 Top-P"
-                },
-                onClick = onOpenLocalModel,
-            )
         }
     }
 }

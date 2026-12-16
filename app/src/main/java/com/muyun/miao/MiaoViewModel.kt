@@ -31,6 +31,7 @@ import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.TurnCost
+import com.muyun.miao.core.model.UsageRecord
 import com.muyun.miao.core.model.UserMemory
 import com.muyun.miao.core.model.WallpaperConfig
 import com.muyun.miao.core.ai.CloudProvider
@@ -82,6 +83,8 @@ data class MiaoUiState(
     val mcpServers: List<McpServer> = emptyList(),
     /** 本地模型参数（原「生成参数」入口改为本地模型设置）。 */
     val localModel: LocalModelConfig = LocalModelConfig(),
+    /** 使用统计记录：每次 AI 对话轮次的 Token、费用与使用时长。 */
+    val usageRecords: List<UsageRecord> = emptyList(),
     val memoryEnabled: Boolean = true,
     val showReasoning: Boolean = true,
     val lastMode: String = "chat",
@@ -191,6 +194,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(stored.todos.map { it.id })
                 stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
                 addAll(stored.folders.map { it.id })
+                addAll(stored.usageRecords.map { it.id })
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
             val base = MiaoUiState(
@@ -224,6 +228,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 skills = if (stored.skills.isEmpty()) defaultSkills() else stored.skills,
                 mcpServers = stored.mcpServers,
                 localModel = stored.localModel,
+                usageRecords = stored.usageRecords,
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -533,12 +538,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             enabled = true,
             builtin = false,
             updatedAt = System.currentTimeMillis(),
-            kind = "plugin",
+            kind = "skill",
         )
         val list = st.skills + added
         _ui.update { it.copy(skills = list) }
         persistSkills()
-        toast("已导入插件「$name」")
+        toast("已导入 Skills「$name」")
         return 1
     }
 
@@ -1666,6 +1671,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localMode = state.engineMode == EngineMode.LOCAL
+        val turnStartMs = System.currentTimeMillis()
         chatJob = viewModelScope.launch {
             val system = buildSystemPrompt()
             var totalInputTok = 0
@@ -1790,15 +1796,48 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 withContext(NonCancellable) {
-                    if (!localMode && !turnFailed) {
+                    if (!localMode) {
                         val cost = CostEstimator.buildTurnCost(convId, cfg.model, totalInputTok, totalOutputTok)
-                        _ui.update { it.copy(lastTurnCost = cost) }
+                        if (!turnFailed) _ui.update { it.copy(lastTurnCost = cost) }
+                        recordUsage(
+                            model = cfg.model,
+                            inputTokens = totalInputTok,
+                            outputTokens = totalOutputTok,
+                            cost = if (turnFailed) 0.0 else cost.cost,
+                            currency = cost.currency,
+                            durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
+                        )
                     }
                     finishAssistant(currentAiId)
                 }
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
             }
         }
+    }
+
+    /** 记录一次 AI 轮次的使用情况（Token / 金额 / 使用时长），供「使用统计」按日聚合。 */
+    private fun recordUsage(
+        model: String,
+        inputTokens: Int,
+        outputTokens: Int,
+        cost: Double,
+        currency: String,
+        durationMs: Long,
+    ) {
+        val rec = UsageRecord(
+            id = nextId(),
+            ts = System.currentTimeMillis(),
+            model = model,
+            inputTokens = inputTokens,
+            outputTokens = outputTokens,
+            cost = cost,
+            currency = currency,
+            durationMs = durationMs,
+        )
+        // 只保留最近 2000 条，避免 DataStore 无限增长
+        val list = (_ui.value.usageRecords + rec).takeLast(2000)
+        _ui.update { it.copy(usageRecords = list) }
+        viewModelScope.launch { store.saveUsageRecords(list) }
     }
 
     /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */

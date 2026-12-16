@@ -196,7 +196,7 @@ object SkillImport {
             enabled = true,
             builtin = false,
             updatedAt = System.currentTimeMillis(),
-            kind = "plugin",
+            kind = "skill",
         )
     }
 
@@ -208,7 +208,7 @@ object SkillImport {
         enabled = true,
         builtin = false,
         updatedAt = System.currentTimeMillis(),
-        kind = "plugin",
+        kind = "skill",
     )
 
     private fun readTextLimited(input: InputStream, maxBytes: Int): String? {

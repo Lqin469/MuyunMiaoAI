@@ -131,8 +131,8 @@ fun SettingsScreen(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SettingsEntryCard(
                 icon = Icons.Rounded.List,
-                title = "用量统计",
-                subtitle = "会话、消息、Tokens 与云端余额",
+                title = "使用统计",
+                subtitle = "Token、金额、每日使用时间（今天/昨天/本月/上月/全部）",
                 onClick = { onOpen(Screen.SettingsUsage) },
             )
             SettingsEntryCard(
@@ -144,7 +144,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Info,
                 title = "关于",
-                subtitle = "版本 0.1.15 · 开源许可",
+                subtitle = "版本 0.1.16 · 开源许可",
                 onClick = { onOpen(Screen.SettingsAbout) },
             )
         }

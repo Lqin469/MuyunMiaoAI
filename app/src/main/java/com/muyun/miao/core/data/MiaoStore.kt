@@ -20,6 +20,7 @@ import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.SkillItem
+import com.muyun.miao.core.model.UsageRecord
 import com.muyun.miao.core.model.UserMemory
 import com.muyun.miao.core.model.WallpaperConfig
 import kotlinx.coroutines.flow.first
@@ -57,6 +58,7 @@ data class StoredState(
     val skills: List<SkillItem> = emptyList(),
     val mcpServers: List<McpServer> = emptyList(),
     val localModel: LocalModelConfig = LocalModelConfig(),
+    val usageRecords: List<UsageRecord> = emptyList(),
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -98,6 +100,7 @@ class MiaoStore(private val context: Context) {
         val SKILLS = stringPreferencesKey("skills_json")
         val MCP_SERVERS = stringPreferencesKey("mcp_servers_json")
         val LOCAL_MODEL = stringPreferencesKey("local_model_json")
+        val USAGE_RECORDS = stringPreferencesKey("usage_records_json")
     }
 
     suspend fun load(): StoredState {
@@ -198,6 +201,7 @@ class MiaoStore(private val context: Context) {
             skills = runCatching { decodeSkills(prefs[Keys.SKILLS].orEmpty()) }.getOrDefault(emptyList()),
             mcpServers = runCatching { decodeMcpServers(prefs[Keys.MCP_SERVERS].orEmpty()) }.getOrDefault(emptyList()),
             localModel = runCatching { decodeLocalModel(prefs[Keys.LOCAL_MODEL].orEmpty()) }.getOrDefault(LocalModelConfig()),
+            usageRecords = runCatching { decodeUsageRecords(prefs[Keys.USAGE_RECORDS].orEmpty()) }.getOrDefault(emptyList()),
         )
     }
 
@@ -419,6 +423,24 @@ class MiaoStore(private val context: Context) {
             )
         }
         context.miaoDataStore.edit { it[Keys.SKILLS] = arr.toString() }
+    }
+
+    suspend fun saveUsageRecords(records: List<UsageRecord>) {
+        val arr = JSONArray()
+        records.forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("id", r.id)
+                    .put("ts", r.ts)
+                    .put("model", r.model)
+                    .put("inputTokens", r.inputTokens)
+                    .put("outputTokens", r.outputTokens)
+                    .put("cost", r.cost)
+                    .put("currency", r.currency)
+                    .put("durationMs", r.durationMs),
+            )
+        }
+        context.miaoDataStore.edit { it[Keys.USAGE_RECORDS] = arr.toString() }
     }
 
     suspend fun saveMcpServers(servers: List<McpServer>) {
@@ -665,11 +687,41 @@ class MiaoStore(private val context: Context) {
                 builtin = o.optBoolean("builtin", false),
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 // 兼容旧数据：内置默认归为 skill，其余归为 plugin
-                kind = o.optString("kind").ifBlank {
-                    if (o.optBoolean("builtin", false)) "skill" else "plugin"
+                kind = run {
+                    val raw = o.optString("kind")
+                    val builtin = o.optBoolean("builtin", false)
+                    when {
+                        builtin -> "skill"
+                        raw == "skill" -> "skill"
+                        raw == "plugin" -> {
+                            // 兼容修复：旧版导入的 Skills 被误存为 plugin，按导入标记/多技能合并特征迁回 skill
+                            val desc = o.optString("description")
+                            val ins = o.optString("instructions")
+                            if (desc.startsWith("导入技能包") || desc.contains("导入 Skills") || ins.contains("\n## ")) "skill" else "plugin"
+                        }
+                        else -> "skill"
+                    }
                 },
             )
         }
+    }
+
+    private fun decodeUsageRecords(json: String): List<UsageRecord> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            UsageRecord(
+                id = o.optLong("id"),
+                ts = o.optLong("ts", System.currentTimeMillis()),
+                model = o.optString("model"),
+                inputTokens = o.optInt("inputTokens", 0),
+                outputTokens = o.optInt("outputTokens", 0),
+                cost = o.optDouble("cost", 0.0),
+                currency = o.optString("currency", "CNY").ifBlank { "CNY" },
+                durationMs = o.optLong("durationMs", 0L),
+            )
+        }.sortedBy { it.ts }
     }
 
     private fun decodeMcpServers(json: String): List<McpServer> {

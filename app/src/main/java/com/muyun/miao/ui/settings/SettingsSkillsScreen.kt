@@ -164,7 +164,7 @@ fun SettingsSkillsScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (tab == "skill") "内置技能" else "新建 / 导入插件",
+                    text = if (tab == "skill") "内置 / 导入的 Skills" else "手动创建的插件",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -300,7 +300,7 @@ private fun PluginAddBottomSheet(
         Spacer(Modifier.height(14.dp))
         Text(text = "添加插件", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text(
-            text = "导入的 skills 不论包含多少个子技能，都会合并归类为同一个插件",
+            text = "插件与 Skills 分开归类：新建插件进「插件」，导入的 Skills 合并归为同一个进「Skills」",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,
@@ -321,13 +321,13 @@ private fun PluginAddBottomSheet(
         PluginAddRow(
             icon = MiaoIcons.Layers,
             title = "导入 ZIP",
-            desc = "解压读取 SKILL.md / CLAUDE.md / Markdown 并合并为一个插件",
+            desc = "解压读取 SKILL.md / CLAUDE.md / Markdown，合并为一个 Skills",
             onClick = onZip,
         )
         PluginAddRow(
             icon = MiaoIcons.Folder,
             title = "导入文件夹",
-            desc = "读取所选目录及下一层子目录的 SKILL.md / CLAUDE.md 并合并",
+            desc = "读取所选目录及下一层子目录的 SKILL.md / CLAUDE.md，合并为一个 Skills",
             onClick = onFolder,
         )
     }

@@ -188,6 +188,21 @@ data class TurnCost(
         get() = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"
 }
 
+/** 一次 AI 调用/对话轮次的使用记录（使用统计：Token、金额、使用时间按日聚合）。 */
+data class UsageRecord(
+    val id: Long = 0L,
+    val ts: Long = System.currentTimeMillis(),
+    val model: String = "",
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val cost: Double = 0.0,
+    val currency: String = "CNY",
+    /** 本轮使用时长（毫秒）。 */
+    val durationMs: Long = 0L,
+) {
+    val totalTokens: Int get() = inputTokens + outputTokens
+}
+
 /** 云端余额（查询失败时由页面显示占位）。 */
 data class Balance(
     val amount: Double,

@@ -453,7 +453,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onBack = { back() },
                             onAddProvider = { push(Screen.SettingsProvider(null)) },
                             onOpenProvider = { id -> push(Screen.SettingsProviderDetail(id)) },
-                            onOpenLocalModel = { push(Screen.SettingsLocalModel) },
                         )
                         Screen.SettingsLocalModel -> SettingsLocalModelScreen(state, vm, onBack = { back() })
                         Screen.SettingsSkills -> SettingsSkillsScreen(
@@ -1426,13 +1425,6 @@ private fun DrawerPanel(
             ) {
                 MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "沐云杪AI v0.1.15 · GPL-3.0 · 参考 dsh-Go / Aiqyll",
-                color = palette.textFaint,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
         }
     }
 }

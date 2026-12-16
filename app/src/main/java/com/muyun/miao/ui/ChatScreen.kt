@@ -2,7 +2,9 @@ package com.muyun.miao.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,9 +27,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,11 +59,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -82,10 +88,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -140,6 +149,8 @@ fun ChatScreen(
     var input by remember { mutableStateOf("") }
     var attachOpen by remember { mutableStateOf(false) }
     var fullScreenOpen by remember { mutableStateOf(false) }
+    // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
+    var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
 
     // 新消息/流式增量时滚到底部
     val scrollSignal = state.messages.size to (state.messages.lastOrNull()?.content?.length ?: 0)
@@ -159,24 +170,41 @@ fun ChatScreen(
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) {
             val name = saveCapturedPhoto(context, bitmap)
-            input = appendAttachment(input, "[拍照：$name]")
-            vm.notify("已添加照片 $name")
+            val item = PendingAttachment(
+                id = System.nanoTime(),
+                kind = "image",
+                name = name,
+                image = bitmap.asImageBitmap(),
+            )
+            attachments = attachments + item
+            vm.notify("已添加照片")
         }
     }
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val name = displayNameOf(context, uri) ?: "图片"
-            input = appendAttachment(input, "[相册：$name]")
-            vm.notify("已添加图片 $name")
+            val item = PendingAttachment(
+                id = System.nanoTime(),
+                kind = "image",
+                name = name,
+                image = loadAlbumThumbnail(context, uri),
+            )
+            attachments = attachments + item
+            vm.notify("已添加图片")
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val name = displayNameOf(context, uri) ?: "文件"
-            val text = readTextFile(context, uri)
-            val block = if (!text.isNullOrBlank()) "[文件：$name]\n${text.trim()}" else "[文件：$name]"
-            input = appendAttachment(input, block)
-            vm.notify(if (!text.isNullOrBlank()) "已读取文件 $name" else "已添加文件 $name")
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            val item = PendingAttachment(
+                id = System.nanoTime(),
+                kind = "file",
+                name = name,
+                format = fileFormatOf(name, mime),
+            )
+            attachments = attachments + item
+            vm.notify("已添加文件")
         }
     }
 
@@ -184,6 +212,7 @@ fun ChatScreen(
         val text = input.trim()
         if (text.isNotEmpty() && !state.streaming) {
             input = ""
+            attachments = emptyList()
             vm.sendMessage(text)
         }
     }
@@ -232,6 +261,8 @@ fun ChatScreen(
                 state = state,
                 input = input,
                 onInputChange = { input = it },
+                attachments = attachments,
+                onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
                 onAttach = { attachOpen = true },
                 onOptimize = { vm.optimizePrompt(input) },
                 onSend = { sendCurrent() },
@@ -296,6 +327,144 @@ fun ChatScreen(
                 },
             )
         }
+    }
+}
+
+/** 待发送附件（图片/文件），仅本地预览；图片不显示文字，文件显示格式 + 文件名。 */
+private data class PendingAttachment(
+    val id: Long,
+    val kind: String,
+    val name: String,
+    val format: String = "",
+    val image: ImageBitmap? = null,
+)
+
+@Composable
+private fun AttachmentChip(
+    att: PendingAttachment,
+    onRemove: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    if (att.kind == "image") {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.text.copy(alpha = 0.06f)),
+        ) {
+            if (att.image != null) {
+                Image(
+                    bitmap = att.image,
+                    contentDescription = att.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            // 右上角移除键（无文字）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x99101420))
+                    .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "移除图片",
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+    } else {
+        val shape = RoundedCornerShape(12.dp)
+        Row(
+            modifier = Modifier
+                .height(44.dp)
+                .clip(shape)
+                .background(palette.surface.copy(alpha = 0.72f))
+                .border(1.dp, palette.hairline, shape)
+                .padding(start = 6.dp, end = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = att.format.take(5).ifBlank { "FILE" },
+                    color = palette.primary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = att.name,
+                color = palette.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 132.dp),
+            )
+            Spacer(Modifier.width(2.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "移除文件",
+                    tint = palette.textSub,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 读取相册图片缩略图（API 29+ 用系统缩略图，低版本按采样解码）。 */
+private fun loadAlbumThumbnail(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val bmp = context.contentResolver.loadThumbnail(uri, android.util.Size(256, 256), null)
+        bmp.asImageBitmap()
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
+    }
+}.getOrNull()
+
+/** 文件格式徽标：优先扩展名，其次 MIME 类型。 */
+private fun fileFormatOf(name: String, mime: String?): String {
+    val ext = name.substringAfterLast('.', "").trim().uppercase()
+    if (ext.isNotEmpty() && ext.length <= 5 && ext.all { it.isLetterOrDigit() }) return ext
+    val m = mime.orEmpty().lowercase()
+    return when {
+        m.contains("pdf") -> "PDF"
+        m.startsWith("image/") -> "IMG"
+        m.startsWith("audio/") -> "AUDIO"
+        m.startsWith("video/") -> "VIDEO"
+        m.contains("zip") || m.contains("compressed") || m.contains("rar") -> "ZIP"
+        m.contains("android.package") -> "APK"
+        m.contains("word") -> "DOC"
+        m.contains("excel") || m.contains("spreadsheet") -> "XLS"
+        m.contains("presentation") -> "PPT"
+        m.contains("text") -> "TXT"
+        else -> "FILE"
     }
 }
 
@@ -586,24 +755,7 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.Top,
         ) {
-            if (!isUser) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiaoIcons.Spark,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-            }
+            // 已移除 AI 方头像
             Column(
                 horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                 modifier = Modifier.widthIn(max = maxBubbleWidth),
@@ -611,7 +763,8 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
                 if (isUser) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp))
+                            // 带圆角的正方形气泡（四角统一 14dp）
+                            .clip(RoundedCornerShape(14.dp))
                             .background(palette.primaryBrush())
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
@@ -623,7 +776,7 @@ private fun MessageBubble(message: ChatMessage, showReasoning: Boolean, modifier
                         )
                     }
                 } else {
-                    val bubbleShape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                    val bubbleShape = RoundedCornerShape(14.dp)
                     GlassCard(
                         shape = bubbleShape,
                         elevation = 4.dp,
@@ -799,6 +952,8 @@ private fun TypingDots() {
 private fun Composer(
     state: MiaoUiState,
     input: String,
+    attachments: List<PendingAttachment>,
+    onRemoveAttachment: (Long) -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onOptimize: () -> Unit,
@@ -834,6 +989,21 @@ private fun Composer(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
                 ),
         ) {
+            // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
+            if (attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    attachments.forEach { att ->
+                        AttachmentChip(att = att, onRemove = { onRemoveAttachment(att.id) })
+                    }
+                }
+            }
             // 上排：透明文本输入区（留出与视频一致的较高文本区，占位文字贴近左上）
             BasicTextField(
                 value = input,
