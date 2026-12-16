@@ -6,7 +6,7 @@
 
 - **阶段**：v0.1.17 内置开发沙盒 Mychangwu + 使用统计每日应用使用时间 + 气泡缩小 + 思考/技能/工具/交付文件 dsh-Go 风格 + 顶部透明磨砂模糊完成；已推送 GitHub，Release v0.1.17（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.17-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.17
-- **GitHub**：main 已推送 `cd14bd3`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （资产 `MuyunMiaoAI-v0.1.17-test.apk`，sha256 `ccfd62e5…3f62`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：main 已推送 `cd14bd3` + 文档提交 `4e82d94`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.17 （资产 `MuyunMiaoAI-v0.1.17-test.apk`，sha256 `ccfd62e5…3f62`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：内置开发环境/本地沙盒（`core/dev/DevWorkspace.kt` + `DevSandbox.kt`）：启动自动生成 /storage/emulated/0/Mychangwu 及 应用/代码/文档/图片/数据/其他 分类目录（无权限回退应用专属目录并首次启动弹窗 + 开发沙盒页引导授予所有文件访问权限）；AI 通过 `<<<DEV_CALL>>>` 工具调用 write_file/read_file/list_files/make_dir/run/preview/delete_file 在沙盒内写文件、建目录、运行/预览 HTML（WebView 沙盒）；`WorkspaceScreen`（路由 Screen.Workspace，抽屉快捷胶囊 / 更多功能 / 首页入口）展示环境状态与分类产物，点击文件预览（HTML WebView 运行、图片、文本/代码、其它显示信息），支持删除；使用统计新增「每日使用应用时间」（MainActivity 前台计时每 20 秒+退后台落盘，`app_usage_json` 按 yyyy-MM-dd 累计，今天/昨天/本月/上月/全部筛选 + 占比条）；气泡缩小（14sp、13dp 圆角、内边距 12/8，最大宽 78%）；AI 消息新增「使用技能」行、思考行改 dsh-Go「思考 · 摘要」可展开、工具调用行可展开 + 「交付了 N 个文件」卡片；顶部栏叠层 + GraphicsLayer/BlurEffect 实时模糊背后内容 + 渐隐磨砂薄纱，胶囊半透明磨砂
 - **卡在哪**：未实机；Android 11+ 公共目录写入依赖用户授予「所有文件访问权限」（未授权暂存应用专属目录）；沙盒为本地轻量运行时（不支持 Python/Node 等外部解释器，仅 HTML/CSS/JS WebView 与基础命令）；AI 工具调用 JSON 转义稳定性依赖模型；真实取号验证未做
 
