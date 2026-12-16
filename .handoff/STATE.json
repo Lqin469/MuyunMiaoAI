@@ -1,21 +1,22 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T21:54:00+08:00",
+  "updated_at": "2026-12-16T22:35:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "f888e62",
+    "commit": "d3b3d5c",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.24：修复 AI 流式输出抽搐（贴底锚点、用户上滑暂停跟随、增量无动画滚动、移除 animateItem、思考条箭头固定、Markdown 子块 remember 缓存），AI 输出正文字号对齐 dsh-Go（16sp/26.4sp，标题 20/18/16.5sp，代码 14sp/21.7sp）；已推送并发布 Release v0.1.24（待实机）",
+  "phase": "v0.1.25：思考流式固定三行实时窗口 + 逐帧贴底校准修复抽搐；AI 输出左右铺满；开发直显改本地虚拟源 WebView 修复不显示；已推送并发布 Release v0.1.25（待实机）",
   "now": {
-    "task": "按用户 21:47 指令（code-bug-analyzer）：修复 AI 输出内容会抽搐的 bug；把 AI 输出内容字号改成 dsh-Go 同款大小",
-    "started_at": "2026-12-16T21:47:00+08:00",
+    "task": "按用户 22:20 指令（附参考视频，调用 ui-ux-pro-max/karpathy/沐云开发交接/code-surgeon）：修复视频中思考抽搐；AI 输出左右铺满；修复开发直显不显示；多使用 Aiqyll 与 dsh-Go 源码",
+    "started_at": "2026-12-16T22:20:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
+      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
+      "app/src/main/AndroidManifest.xml",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/build.gradle.kts",
@@ -26,12 +27,12 @@
       "docs/开发过程恢复.md",
       "docs/UI设计规范.md"
     ],
-    "note": "0.1.24 / versionCode 25；compileDebugKotlin、assembleDebug 通过；APK 22,998,036 字节 sha256 06f9c235…42ac；归档 e开发产物/测试版/a沐云杪AI-v0.1.24-20261216测试版.apk（旧 v0.1.23 测试包删除）；提交 f888e62，推送 origin/main 并发布 Release v0.1.24（单 APK 资产 MuyunMiaoAI-v0.1.24-test.apk）；旧 v0.1.23 Release/tag 已清理；未实机"
+    "note": "0.1.25 / versionCode 26；compileDebugKotlin、assembleDebug 通过；APK 23,016,672 字节 sha256 76dc4bc0…03b7；归档 e开发产物/测试版/a沐云杪AI-v0.1.25-20261216测试版.apk（旧 v0.1.24 测试包删除）；提交 d3b3d5c，推送 origin/main 并发布 Release v0.1.25（单 APK 资产 MuyunMiaoAI-v0.1.25-test.apk）；旧 v0.1.24 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.24：流式长回复时内容平稳贴底不抽搐；用户上滑查看历史时不被强制拉回、回底恢复跟随；AI 正文 16sp/26.4sp（dsh-Go 同款）排版（标题/代码块/列表/表格）在真机观感",
-    "若仍偶发抽搐：确认是否由个别机型汉字回退字体高度变化或首 token 时 TypingDots→正文切换造成，可考虑固定行高/禁用字体缩放进一步稳定",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；直显涂画可进一步带截图发给多模态模型",
+    "实机验收 v0.1.25：展开思考时实时三行窗口平滑上滑不再抽搐、折叠摘要不再跳；流式正文贴底跟随流畅、上滑暂停/回底恢复；AI 卡片左右铺满、用户气泡靠右；开发直显能显示 Mychangwu 下 AI 生成的 HTML 页面（含相对路径 CSS/JS/图片），加载态/重试可用，点选/涂画/发送 AI 正常",
+    "若直显仍白屏：检查页面 URL 是否 https://muyun.local/ 且拦截返回 200；外部域名资源需联网；可看错误遮罩提示与工作区路径",
+    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；直显涂画可带截图发给多模态模型",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -46,7 +47,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T21:54:00+08:00"
+    "last_checked": "2026-12-16T22:35:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -59,5 +60,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.24"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.25"
 }

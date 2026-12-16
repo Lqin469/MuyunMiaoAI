@@ -179,7 +179,11 @@
 | 全部功能改名更多功能、去除设置重复项与对话详情 | ui | done | `ui/AllFeaturesScreen.kt`、`MainActivity.kt`、`SettingsCenterScreen.kt`、手册资源 | v0.1.23（未实机） |
 | 修复 AI 流式输出抽搐（贴底锚点/暂停跟随/增量无动画滚动/移除 animateItem/箭头固定） | ui | done | `ui/ChatScreen.kt`、`ui/AssistantMarkdown.kt` | v0.1.24（未实机） |
 | AI 输出正文字号对齐 dsh-Go（16sp/26.4sp，标题 20/18/16.5sp，代码 14sp/21.7sp） | ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` | v0.1.24（仅参考 dsh-Go 字号比例，自有实现） |
-- 总计 159 项：done 153 / doing 0 / todo 4 / deferred 2 / broken 0
+| 修复思考流式抽搐（固定三行实时窗口 + 首行摘要 + 去占位行） | ui | done | `ui/ChatScreen.kt`（`ReasoningStrip` active、`ReasoningTickerWindow`、`reasoningTickerTail`、`AssistantCard`） | v0.1.25（参考 dsh-Go ThinkingTicker 思路，未实机） |
+| 贴底跟随逐帧校准（拖拽暂停/回底恢复） | ui | done | `ui/ChatScreen.kt`（`followBottom`、`streamTick`、帧循环） | v0.1.25（参考 Aiqyll AIChatPanel 算法，未实机） |
+| AI 输出左右铺满（用户气泡 82% 靠右） | ui | done | `ui/ChatScreen.kt`（`BoxWithConstraintsCompat`、`MessageBubble`） | v0.1.25（未实机） |
+| 修复开发直显不显示（虚拟 https 本地资源源 WebView + 扫描/加载/错误重试态） | ui, core | done | `ui/workbench/WorkbenchPanel.kt`（`WorkbenchLiveTab`、`MiaoLocalWebPreview`、`localAssetResponse`）、`AndroidManifest.xml` | v0.1.25（参考 Aiqyll LiveDevWebView 思路，未实机） |
+- 总计 163 项：done 157 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

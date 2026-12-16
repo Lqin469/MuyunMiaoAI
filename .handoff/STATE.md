@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.24 修复 AI 流式输出「抽搐」（贴底锚点 + 暂停跟随 + 增量无动画滚动 + 移除 animateItem + 思考条箭头固定 + Markdown 子块 remember），AI 输出正文字号对齐 dsh-Go（正文 16sp/26.4sp、标题 20/18/16.5sp、代码 14sp/21.7sp）完成；已推送 GitHub，Release v0.1.24（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.24-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.24
-- **GitHub**：main 已推送 `f888e62`（v0.1.24 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.24 （资产 `MuyunMiaoAI-v0.1.24-test.apk`，sha256 `06f9c235…42ac`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.25 修复思考流式抽搐（dsh-Go ThinkingTicker 固定三行实时窗口 + Aiqyll 逐帧贴底校准）/ AI 输出左右铺满（用户气泡仍 82% 靠右）/ 修复开发直显不显示（虚拟 https 本地资源源 WebView + 扫描/错误/加载态 + 滚动保留）完成；已推送 GitHub，Release v0.1.25（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.25-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.25
+- **GitHub**：main 已推送 `d3b3d5c`（v0.1.25 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.25 （资产 `MuyunMiaoAI-v0.1.25-test.apk`，sha256 `76dc4bc0…03b7`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -19,6 +19,7 @@
   - v0.1.22：顶部栏一体化渐隐（`TopBarFrostedBackdrop` `bgTop` 渐变 + `palette.glass` 胶囊）；桌宠缩小（30×36/36×44dp）长待余额左侧并沿输入框上沿全宽走动、余额气泡缩小；`DevWorkspace.listProjects/createProject/exportSourceZip(root, project)` + `MiaoViewModel.bindConversationProject/unbindConversationProject/exportProjectSource(project)` + ChatScreen「项目」胶囊与 `ProjectPickerSheet`（绑定后自动归入侧边栏同名会话文件夹）+ `ExportSourceDialog` 自定义选择导出项目；真实内置环境：`LinuxEnv.kt` + 内置 PRoot（`jniLibs/{arm64-v8a,x86_64}`）与 Alpine rootfs 资产（`assets/container/alpine-rootfs-*.bin`），`DevEnvironment` 四套环境改真实容器 `apk`/SDK 安装（不再脚本），`SettingsEnvScreen`/`TerminalScreen`/`DevSandbox` 接入；Skills 主动引用（ChatScreen 技能按钮/标签/`SkillPickerSheet` + `sendMessage(raw, forcedSkillName)`）；设置中心移除悬浮窗助手/防烧屏/内置环境/对话与记忆入口，存储空间改名「存储空间」，全部功能重排常用在前。
   - v0.1.23：`DevSandbox` 多调用/流式隐藏/宽松解析/未完成检测；`MiaoViewModel` 请求 maxTokens 下限 8192、多调用顺序执行、截断（缺 END/解析失败/finish_reason=length）自动续写最多 2 次、`turnFiles` 汇总挂到最终回复、空正文回退不再倾倒思考、`planMode/taskStartedAt/lastTaskDurationMs`；`AssistantMarkdown.kt` + `ChatScreen` 视频风格紧凑输出（纯思考中间步骤一行条、正文 13.5sp/20sp、代码块软底等宽、`StreamingStatusPill`）；`ui/workbench/WorkbenchPanel.kt` 右侧滑出「开发工作台」（信息 Tab 统计/设置/计划模式 + 直显 Tab 扫描 HTML/WebView 预览/自动刷新/点选 JS 桥/涂画 Canvas/发送 AI）；`MainActivity` 状态栏纳入顶部渐变模糊 backdrop、顶栏工作台圆钮、页面层 statusBarsPadding；输入框有内容时不透明、打开附件/引用/技能/项目层前隐藏输入法；AllFeatures 改名更多功能并移除使用手册/对话详情。
   - v0.1.24：`ChatScreen` 流式滚动改为底部锚点 + `stickBottom`（用户上滑暂停跟随/回底恢复）+ 增量无动画 `scrollToItem`（修复每 token 重启 `animateScrollToItem` 与长消息滚到消息顶部导致的抽搐）；移除 `animateItem()`；`ReasoningStrip` 摘要行 `weight(1f)` 固定箭头；`AssistantMarkdown.kt` 字号对齐 dsh-Go：正文 16sp/26.4sp、h1 20sp、h2 18sp、h3 16.5sp、代码/行内代码 14sp（0.875 倍）/21.7sp，新增 `MdInlineText` remember 缓存行内解析，已完成块不重复重排。
+  - v0.1.25：`ChatScreen` 思考流式展开改固定三行实时窗口 `ReasoningTickerWindow`（`reasoningTickerTail` 尾部 1200 字、无界 Layout 测量、graphicsLayer 线性 160ms 上滑；`ReasoningStrip` 新增 `active`，摘要取首行；`AssistantCard` 有思考流式时不再显示占位行）；贴底跟随移植 Aiqyll 锚点式逐帧校准（`followBottom` + `LaunchedEffect(listState)` 每帧 `scrollToItem(lastIndex, Int.MAX_VALUE)` + `streamTick` 旁路，拖拽即暂停、回底恢复）；AI 输出全宽（`BoxWithConstraintsCompat` 回传完整宽度，助手 `bubbleMax = maxBubbleWidth`，用户气泡 82%）；开发直显重写为 `MiaoLocalWebPreview`：虚拟源 `https://muyun.local/` + `shouldInterceptRequest` 读取 Mychangwu 本地资源，加载/错误重试态、扫描错误提示、滚动位置保留、外链拦截；Manifest 增加 `usesCleartextTraffic=true`。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -36,6 +37,13 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 22:35 — v0.1.25：思考防抽搐（三行窗口+逐帧贴底）/ AI 输出铺满 / 开发直显修复（versionCode 26）
+- 用户 22:20 指令（附视频与截图，调用 ui-ux-pro-max/karpathy/沐云开发交接/code-surgeon）：修复视频中思考抽搐；AI 输出左右铺满；修复开发直显不显示；多用 Aiqyll 与 dsh-Go 源码。
+- `ChatScreen.kt`：`ReasoningStrip(active)`、`ReasoningTickerWindow`（恒高 3×17sp，尾部 1200 字、无界高度 Layout 测量 + graphicsLayer 80 线性 160ms 上滑）、`reasoningTickerTail`；折叠摘要取首行前 40 字并显示「思考中」；`AssistantCard` thinkingActive/showTyping（思考流式时隐藏 TypingDots 占位行）。滚动改 Aiqyll 式逐帧贴底校准：`followBottom`、拖拽立即暂停、`snapshotFlow { !isScrollInProgress && !canScrollForward }` 恢复、帧循环 + `streamTick` 同帧 `scrollToItem(lastIndex, Int.MAX_VALUE)`。`BoxWithConstraintsCompat` 回传全宽，助手 `bubbleMax = maxBubbleWidth`、用户 `*0.82f`。
+- `WorkbenchPanel.kt`：`WorkbenchLiveTab` 重写——扫描过滤 html/htm、index.html 优先、优先绑定项目、记录 `scanError` + 空态显示工作区路径；`MiaoLocalWebPreview`（remember WebView + DisposableEffect 销毁 + shouldInterceptRequest 虚拟源 `https://muyun.local/` 经 `localAssetResponse` 读文件并设 MIME、防穿越；外链拦截；加载中/404/错误态；刷新保留 scrollY）；`AndroidManifest.xml` 增 `usesCleartextTraffic=true`。
+- 参考来源：dsh-Go `thinking_pill.dart`（ThinkingTicker 思路）、Aiqyll `AIChatPanel.kt`（逐帧贴底校准）、Aiqyll `LiveDevWebView.kt`（WebView 生命周期/导航/滚动保留思路），均已登记 PROVENANCE。
+- 版本 0.1.25 / versionCode 26；`compileDebugKotlin`、`assembleDebug` 离线通过；APK 23,016,672 字节 sha256 `76dc4bc0c50bf5ecd681b0c149167fce55302733598f360ac01b20cd2b6e03b7`；归档 `a沐云杪AI-v0.1.25-20261216测试版.apk`（旧 v0.1.24 删除）；业务提交 `d3b3d5c`；推送 GitHub + Release v0.1.25（`MuyunMiaoAI-v0.1.25-test.apk`），旧 v0.1.24 Release/tag 清理。**未实机**。
 
 ### 2026-12-16 21:54 — v0.1.24：修复 AI 流式输出抽搐 + 输出字号对齐 dsh-Go（versionCode 25）
 - 用户 21:47 指令（调用 code-bug-analyzer）：修复 AI 输出内容抽搐；AI 输出改为 dsh-Go 同款大小。
@@ -235,7 +243,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.24 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 21:53 |
+| 构建 | ✅ 通过（v0.1.25 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 22:31 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

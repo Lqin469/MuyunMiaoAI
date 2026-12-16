@@ -118,3 +118,11 @@
 |---|---|---|
 | AI 输出正文字号对齐 dsh-Go | dsh-Go `app/lib/ui/theme/typography.dart`（`chatBody` 16sp）、`app/lib/ui/chat/render/markdown_body.dart`（正文 16×1.65、标题 20/18/16.5、代码 0.875 倍 12–14sp、行高 1.55） | **仅参考其字号/行高比例**，`ui/AssistantMarkdown.kt` 为自有 Kotlin 实现，未复制 dsh-Go 代码 |
 | 修复流式输出「抽搐」 | 自有实现 | 流式滚动改为贴底锚点 + 暂停跟随用户上滑 + 增量无动画 `scrollToItem`；Markdown 子块 remember 复用、移除逐条目 `animateItem()` |
+
+## v0.1.25 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 思考流式固定三行实时窗口（ThinkingTicker） | dsh-Go `app/lib/ui/chat/widgets/thinking_pill.dart`（`ThinkingPill` / `ThinkingTicker` / `thinkingTickerText`） | **参考交互与防抖设计、自有 Compose 实现**：`ui/ChatScreen.kt` `ReasoningTickerWindow`、`reasoningTickerTail`（窗口恒高三行、尾部 1200 字、平移用 graphicsLayer 线性 160ms，不复制 Dart 代码） |
+| 贴底跟随逐帧校准（锚点式） | Aiqyll `feature/agent/presentation/component/AIChatPanel.kt`（`calibrateToAnchor` 逐帧校准循环、`scrollToItem(lastIndex, Int.MAX_VALUE)`、用户拖拽暂停跟随） | **参考算法思路、自有 Kotlin/Compose 实现**：`ui/ChatScreen.kt` `followBottom` / `LaunchedEffect(listState)` 逐帧校准与 streamTick 旁路 |
+| 开发直显本地预览 | Aiqyll `feature/livedev/presentation/LiveDevWebView.kt`（WebView 生命周期、导航拦截、刷新前保留滚动位置）、dsh-Go 助手消息全宽排版思路（`assistant_message.dart` 无框全宽） | **参考设计、自有实现**：`ui/workbench/WorkbenchPanel.kt` 改用虚拟 https 源 `https://muyun.local/` + `shouldInterceptRequest` 从 Mychangwu 读取文件（绕开 Android 11+ file:// 白屏/中文路径问题），加加载中/错误重试态与页面扫描修复；聊天 AI 卡片改为全宽（用户气泡仍限宽靠右） |
