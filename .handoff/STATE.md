@@ -6,7 +6,7 @@
 
 - **阶段**：v0.1.18 手机控制 / 内置浏览器 / 终端 / 后台运行 / 防烧屏 / 悬浮球 / 通知与通知设置 / 灵动岛 / 子代理 / @引用 / 酒馆 / 全部功能页 / 设置搜索 / 存储空间分析与清理完成；已推送 GitHub，Release v0.1.18（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.18-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.18
-- **GitHub**：main 已推送 `e391da6`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （资产 `MuyunMiaoAI-v0.1.18-test.apk`，sha256 `4a6045a4…5c92`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：main 已推送 `e391da6` + 文档提交 `f57e248`；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.18 （资产 `MuyunMiaoAI-v0.1.18-test.apk`，sha256 `4a6045a4…5c92`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
