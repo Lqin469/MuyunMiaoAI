@@ -144,7 +144,7 @@ fun SettingsScreen(
             SettingsEntryCard(
                 icon = Icons.Rounded.Info,
                 title = "关于",
-                subtitle = "版本 0.1.14 · 开源许可",
+                subtitle = "版本 0.1.15 · 开源许可",
                 onClick = { onOpen(Screen.SettingsAbout) },
             )
         }
