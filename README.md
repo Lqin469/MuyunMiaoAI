@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.1.19（测试版，versionCode 20）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.19 （单 APK 资产 `MuyunMiaoAI-v0.1.19-test.apk`）
+> 当前版本：**v0.1.20（测试版，versionCode 21）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20 （单 APK 资产 `MuyunMiaoAI-v0.1.20-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -44,8 +44,8 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 
 - JDK 17（`jbr-17.0.14`）+ Gradle 8.14 + AGP 8.9.2 + Kotlin 2.1.20 + Compose BOM 2026.05.00
 - 临时使用 5.1.0 之外无额外网络依赖；APK 输出 `app/build/outputs/apk/debug/app-debug.apk`
-- 归档：`e开发产物/测试版/a沐云杪AI-v0.1.19-20261216测试版.apk`
-- GitHub Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.19 （测试版预发布，资产 `MuyunMiaoAI-v0.1.19-test.apk`；每次开发完成都须上传 GitHub 并替换旧测试版）
+- 归档：`e开发产物/测试版/a沐云杪AI-v0.1.20-20261216测试版.apk`
+- GitHub Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20 （测试版预发布，资产 `MuyunMiaoAI-v0.1.20-test.apk`；每次开发完成都须上传 GitHub 并替换旧测试版）
 
 ## 目录
 

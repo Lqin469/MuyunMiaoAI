@@ -4,15 +4,17 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.19 防烧屏与悬浮窗助手（悬浮球）按用户要求完全照搬 Aiqyll 源码完成（扫描线/任务黑屏、小鲸鱼悬浮球+状态气泡+设置页、任务状态上报、通知渠道与权限），旧简化版悬浮球与 Compose 防烧屏已移除；已推送 GitHub，Release v0.1.19（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.19-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.19
-- **GitHub**：main 已推送 `48fb822`（v0.1.19 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.19 （资产 `MuyunMiaoAI-v0.1.19-test.apk`，sha256 `445fdb67…cee0`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.20 聊天输入框改矮 / 余额紧凑单行 / 思考与回复一体化卡片 / 移除应用内黑色灵动岛改为系统实时活动（参考 dsh-Go 设计，独立实现）/ 悬浮球优化（任务开始自动展开、120ms 合流、优化提示词上报）完成；已推送 GitHub，Release v0.1.20（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.20-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.20
+- **GitHub**：main 已推送 `60df761`（v0.1.20 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20 （资产 `MuyunMiaoAI-v0.1.20-test.apk`，sha256 `d89d2f06…ae76`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
   - 终端 `TerminalScreen`：沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，`DevSandbox.runCommand`）与 Root 模式 su shell（自动识别）。
   - 通知：`SettingsNotificationsScreen`（允许通知/一轮完成/出错或被停下/等你确认/向你提问/实时活动）；`MiaoNotificationCenter`（POST_NOTIFICATIONS、通知渠道、后台完成/错误/提问/确认通知；前台不打扰）；`MiaoApp.isForeground` 跟踪；`FeatureSettings` 持久化。
-  - 灵动岛：`DynamicIsland` 在生成/优化提示词时显示顶部深色胶囊（呼吸圆点 + 已生成字数 + 计时秒数），顶栏页显示在顶栏下方，其余页面贴顶。
+  - 灵动岛（v0.1.20 改版）：移除应用内黑色 `DynamicIsland` 胶囊；改为 `core/device/MiaoLiveActivity.kt` 系统实时活动通知（`miao_live` 渠道，静默常驻进度通知；API 36+ 附 `android.requestPromotedOngoing` + `ProgressStyle` + `shortCriticalText` 由系统提升为 Live Update 进灵动岛/锁屏/状态栏，低版本回退普通进度通知；点击跳会话）。
+  - 聊天输入框改矮（文本区 42dp / 15sp）；余额紧凑单行胶囊（46dp 高，桌宠 32×42 不再遮挡消息）；助手消息一体化卡片（`AssistantCard`：顶部淡色思考区 `ReasoningStrip` + 发丝线 + 回复正文）；设置搜索框占位「搜索设置」。
+  - 悬浮球优化：任务开始自动展开气泡、终态停留 2.6s 自动收起（用户点球后手动）；`OverlayPolicy` 120ms 流式合流；优化提示词也上报悬浮球/实时活动/TaskRuntimeState。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -30,6 +32,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-16 17:00 — v0.1.20：输入框改矮 / 余额优化 / 思考一体化 / 去黑色灵动岛改系统实时活动 / 悬浮球优化（versionCode 21）
+- `ChatScreen.kt`：输入框改矮（文本区最小高 74→42dp、15sp/21sp、内边距 9/6dp），底部留白 224→178dp、欢迎页 190→150dp；新增 `AssistantCard` + `ReasoningStrip`（思考区淡主色 5% 底 + 分隔线 + 正文同卡）；移除旧 `ReasoningRow`。
+- `WhaleBalance.kt`：90→46dp 单行紧凑；桌宠 32×42 / 40×44 贴底左侧/沿底部走动；胶囊单行「余额 │ -本轮消耗」（去掉「本轮消耗」长文案）。
+- 灵动岛：`MainActivity.kt` 移除 `DynamicIsland`；新增 `core/device/MiaoLiveActivity.kt`（系统实时活动：静默常驻进度通知、API 36+ Live Update 提升字段与 ProgressStyle/shortCriticalText、chronometer、点击带会话 id 跳转）；`MiaoNotificationCenter.ensureChannels` 注册 `miao_live` 渠道；`AndroidManifest.xml` 增 `POST_PROMOTED_NOTIFICATIONS`；`MiaoViewModel` 任务开始/阶段切换/结束发布/停止实时活动，`optimizePrompt` 同步；`SettingsNotificationsScreen` 文案更新。
+- 悬浮球优化：`AgentOverlayService.kt` 任务开始自动展开气泡、终态 2.6s 后自动收起（点球后取消自动）；`MiaoViewModel` 上报按 `OverlayPolicy.shouldFlushDelta`（120ms）合流思考/回复、阶段切换与结束强制 flush；`TaskRuntimeState` 计入 `promptOptimizing`；`optimizePrompt` 上报 OverlayFeed。
+- `SettingsCenterScreen.kt` 搜索占位「搜索设置」、无结果提示精简；版本 0.1.20 / versionCode 21；`SettingsAboutScreen`/`SettingsCenterScreen` 版本文案 0.1.20。
+- 构建：`compileDebugKotlin`、`assembleDebug` 通过；APK 15,103,150 字节 sha256 `d89d2f062b46b7d4d05d49392508504ab7a5857e5aa2a53f8232f629a06bae76`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.20-20261216测试版.apk`（旧 v0.1.19 测试包删除）；业务提交 `60df761`；推送 GitHub + Release v0.1.20。**未实机**。
 
 ### 2026-12-16 16:30 — v0.1.19：防烧屏与悬浮窗助手（悬浮球）完全照搬 Aiqyll 源码（versionCode 20）
 - 新增 `core/device/antburnin/`：`AntiBurnInService.kt`（照搬 Aiqyll 扫描线/黑屏悬浮窗服务，去 Hilt 改 `MiaoServices` 单例）、`AntiBurnInBlackActivity.kt`、`AntiBurnInSettingsRepository.kt`（DataStore `anti_burn_in_prefs`：mode 0–3、线宽/间隔/速度、snapshot/restore）、`AntiBurnInBlackState.kt`、`TaskRuntimeState.kt`、`applyAntiBurnMode(context, mode)`。
@@ -190,7 +200,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.19 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 16:24 |
+| 构建 | ✅ 通过（v0.1.20 compileDebugKotlin / assembleDebug 通过） | 2026-12-16 16:58 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

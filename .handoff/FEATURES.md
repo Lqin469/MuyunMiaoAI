@@ -138,7 +138,7 @@
 | 内置终端（沙盒命令 + Root su shell 自动识别） | ui, core | done | `ui/TerminalScreen.kt`、`DevSandbox.runCommand`、`PhoneControl.runRootShell` | v0.1.18（未实机） |
 | 后台运行保活服务 | core, app | done | `core/device/MiaoBackgroundServices.kt` `MiaoKeepAliveService`、`AllFeaturesScreen` 开关、Manifest 服务 | v0.1.18（未实机）；v0.1.19 起旧简化悬浮球/防烧屏已移除，改由 Aiqyll 移植实现 |
 | 完成通知与通知设置页（允许通知/一轮完成/出错或被停下/等你确认/向你提问/实时活动） | ui, vm, core | done | `SettingsNotificationsScreen.kt`、`MiaoNotificationCenter`、`MiaoViewModel.maybeNotifyTask`、`FeatureSettings` | v0.1.18（未实机） |
-| 执行时灵动岛显示进度（顶部胶囊：生成字数/耗时/优化提示词） | ui, app | done | `MainActivity.kt` `DynamicIsland`、`FeatureSettings.liveActivity` | v0.1.18（未实机） |
+| 执行时系统实时活动（灵动岛消息显示，v0.1.20 替代应用内黑色胶囊） | core, vm, app | done | `core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt`、`MiaoNotificationCenter`、`AndroidManifest.xml`、`MainActivity.kt`（`DynamicIsland` 已移除） | v0.1.20（未实机；API 36+ Live Update + 低版本常驻进度通知） |
 | 拉取模型后自动移除无效模型（可开关） | ui, vm, ai | done | `SettingsProviderEditScreen.kt`、`SettingsProviderDetailScreen.kt`、`MiaoViewModel.pruneProviderModels`、`FeatureSettings.autoPruneModels` | v0.1.18（未实机） |
 | 子代理：4 预设角色 + subagent 工具独立调用云端模型 + 记录与页面 | vm, core, ui | done | `core/dev/SubAgents.kt`、`MiaoViewModel.runSubAgentTask`、`SubAgentScreen.kt`、`SubAgentRun`/`subagent_runs_json`、`BackgroundTasksScreen.kt` | v0.1.18（未实机） |
 | 引用文件和对话（输入框 @ / @ 按钮选择 Mychangwu 文件与历史对话，发送拼接上下文） | ui, vm | done | `ChatScreen.kt` `ChatReference`/`ReferencePickerSheet`/`ReferenceChip`/`sendCurrent` | v0.1.18（未实机） |
@@ -146,15 +146,19 @@
 | 全部功能网格页（参考 dsh-Go：当前对话/扩展/自动化与开关） | ui, app | done | `AllFeaturesScreen.kt`、`Navigation.kt Screen.AllFeatures`、抽屉/首页入口 | v0.1.18（未实机） |
 | 设置搜索框 + 新入口（手机控制/通知/全部功能/存储分析/版本 0.1.18） | ui | done | `SettingsCenterScreen.kt` | v0.1.18（未实机） |
 | 数据管理改为「细粒度存储空间分析与清理」（8 类占用占比条 + 单项清理确认） | ui | done | `SettingsDataScreen.kt`、`MiaoViewModel.clearSubAgentRuns` | v0.1.18（未实机） |
-| 思考过程翻译（展开思考后点翻译，云端翻译结果展示） | ui, vm | done | `ChatScreen.kt` `ReasoningRow`、`MiaoViewModel.translateText`、`FeatureSettings.thinkingTranslate` | v0.1.18（未实机） |
+| 思考过程翻译（展开思考后点翻译，云端翻译结果展示） | ui, vm | done | `ChatScreen.kt` `ReasoningStrip`（v0.1.20 起并入 `AssistantCard`）、`MiaoViewModel.translateText`、`FeatureSettings.thinkingTranslate` | v0.1.18（未实机） |
 | 防烧屏（Aiqyll 完整移植）：4 档模式 + 线宽/间隔/速度 + 预览 + 任务运行时黑屏页 | core, app, ui | done | `core/device/antburnin/{AntiBurnInService,AntiBurnInBlackActivity,AntiBurnInSettingsRepository,AntiBurnInBlackState,TaskRuntimeState}.kt`、`ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`、`MiaoServices.kt` | v0.1.19（未实机；需悬浮窗权限；dataSync FGS） |
 | 悬浮窗助手 / 悬浮球（Aiqyll 完整移植）：小鲸鱼球 + 任务状态气泡 + 双窗口服务 | core, ui, app | done | `core/device/overlay/{AgentOverlayService,OverlayBubble,OverlayFeed,OverlayWindowGeometry,OverlaySettingsRepository,OverlayController,OverlayAgentModels,OverlayMiaoTheme}.kt`、`assets/overlay/whale_girl.webp` | v0.1.19（未实机；拖动无吸附、底部锚点、贴合角、淡入淡出） |
 | 悬浮窗助手设置页：总开关 / 显示内容 7 项 / 形象 / 自动收起 / 气泡·球大小 / 透明度 | ui, core | done | `ui/settings/OverlaySettingsSection.kt`、`OverlaySettingsViewModel.kt`、`OverlayWidgets.kt`、`SettingsOverlayScreen.kt` | v0.1.19（未实机；需悬浮窗权限并返回自动补启） |
 | 任务状态上报与入口：OverlayFeed（开始/思考/回复/工具阶段/token/余额/结束/取消）、TaskRuntimeState、打开会话 extra、设置/全部功能/后台任务入口 | vm, app, ui | done | `MiaoViewModel.kt`、`MainActivity.kt`（`MiaoOverlayNav`/`consumeOverlayIntent`/`applyAntiBurnMode`）、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`BackgroundTasksScreen.kt`、`Navigation.kt` | v0.1.19（未实机；旧 `MiaoFloatingBallService`/`BurnInProtectionOverlay` 已清理） |
+| 聊天输入框改矮 + 余额单行紧凑胶囊（46dp，桌宠不遮挡消息） + 助手思考/回复一体化卡片 | ui | done | `ChatScreen.kt`（`Composer`/`AssistantCard`/`ReasoningStrip`）、`WhaleBalance.kt` | v0.1.20（未实机） |
+| 设置搜索框文案精简 | ui | done | `SettingsCenterScreen.kt` | v0.1.20 |
+| 系统实时活动（灵动岛消息显示，参考 dsh-Go 设计独立实现） | core, vm, app | done | `core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt`、`MiaoNotificationCenter`、`AndroidManifest.xml`、`MainActivity.kt` | v0.1.20（未实机；`POST_PROMOTED_NOTIFICATIONS`；点击跳会话） |
+| 悬浮球优化：任务开始自动展开气泡 / 结束 2.6s 后自动收起 / 120ms 流式合流 / 优化提示词上报 | core, vm | done | `core/device/overlay/AgentOverlayService.kt`、`MiaoViewModel.kt` | v0.1.20（未实机） |
 
 ## 完成度
 
-- 总计 136 项：done 130 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 139 项：done 133 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

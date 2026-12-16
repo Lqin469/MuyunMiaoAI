@@ -77,3 +77,11 @@
 | 防烧屏（扫描线 / 仅任务运行时 / 任务运行时黑屏） | Aiqyll V2.22 `feature/settings/domain/service/AntiBurnInService.kt`、`AntiBurnInBlackState.kt`、`feature/settings/data/repository/AntiBurnInSettingsRepository.kt`、`feature/settings/presentation/AntiBurnInBlackActivity.kt`、`feature/settings/presentation/component/AntiBurnInSection.kt`、`core/state/TaskRuntimeState.kt`（GPL-3.0） | **完整移植**：文件头保留 SPDX / Source / Modified；去掉 Hilt 注入改由 `core/device/MiaoServices.kt` 单例提供；DataStore 损坏处理改为 `ReplaceFileCorruptionHandler`；去掉 `@Serializable`；UI 图标/颜色/卡片按沐云杪AI 主题适配；模式/参数/预览/扫描线/黑屏与悬浮窗逻辑照搬 |
 | 悬浮窗助手（悬浮球 + 任务状态气泡） | Aiqyll V2.22 `feature/overlay/**`（`OverlayFeed.kt`、`OverlayWindowGeometry.kt`、`OverlaySettingsRepository.kt`、`OverlayController.kt`、`service/AgentOverlayService.kt`、`presentation/OverlayBubble.kt`、`OverlaySettingsViewModel.kt`、`OverlaySettingsSection.kt`）、`feature/agent/domain/tool/question/*`、`ToolPermissionManager`、`PermissionChoice`（GPL-3.0） | **完整移植**：去 Hilt 改为 `MiaoServices` 单例；`LifecycleService` 改普通 `Service`（不新增未缓存依赖）；主题/图标/颜色适配（`OverlayMiaoTheme` 跟随 `MiaoThemeState`）；`collectAsStateWithLifecycle` → `collectAsState`、`LifecycleResumeEffect` → `OnAppResume`；`OverlayFeed` 上报接入 `MiaoViewModel.sendMessage/stopGeneration/refreshBalance`；提问/授权管理器保留供后续编排层接入 |
 | 悬浮球默认形象素材 | Aiqyll `app/src/main/assets/overlay/whale_girl.webp` | 原样复制为 `app/src/main/assets/overlay/whale_girl.webp` |
+
+
+## v0.1.20 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 系统实时活动（灵动岛消息显示） | dsh-Go `app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app/notify/{LiveActivity,LiveContent,XiaomiFocus}.kt`、`app/lib/notify/live_activity.dart`（AGPL-3.0） | **仅参考交互设计与字段口径**（静默常驻进度通知、Android 16 promoted ongoing + 短关键文字 + 计时、同内容去重与最小间隔节流、点击跳会话），`core/device/MiaoLiveActivity.kt` 为沐云杪AI 自有 Kotlin 独立实现，**未复制 dsh-Go 任何代码**，不触发 AGPL 网络分发义务 |
+| 聊天输入框改矮 / 余额紧凑单行 / 思考与回复一体化卡片 / 设置搜索文案精简 / 悬浮球自动展开与上报合流 | 自有实现 | 见 `docs/UI设计规范.md` 第二十五节 |

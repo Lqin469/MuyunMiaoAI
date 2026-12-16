@@ -1,67 +1,44 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T16:30:00+08:00",
+  "updated_at": "2026-12-16T17:00:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "48fb822",
+    "commit": "60df761",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.19：防烧屏与悬浮窗助手（悬浮球）完全照搬 Aiqyll 源码完成（扫描线/任务运行时黑屏 + 小鲸鱼悬浮球/状态气泡/设置页 + 任务状态上报 + 通知渠道/权限，旧简化实现已移除）；已推送并发布 Release v0.1.19（待实机）",
+  "phase": "v0.1.20：聊天输入框改矮、余额紧凑单行显示、思考与回复一体化卡片、移除应用内黑色灵动岛改为系统实时活动（参考 dsh-Go 设计独立实现）、悬浮球自动展开/收起与上报合流；已推送并发布 Release v0.1.20（待实机）",
   "now": {
-    "task": "按用户 16:13 指令「防烧屏和悬浮球功能直接完全照搬 aiqyll 的代码」：移植 Aiqyll AntiBurnInService/BlackActivity/Repository/State/TaskRuntimeState/Section 与 OverlayFeed/WindowGeometry/OverlaySettingsRepository/OverlayController/AgentOverlayService/OverlayBubble/OverlaySettingsViewModel/OverlaySettingsSection/OverlayAgentModels，接入 MiaoViewModel 上报、MainActivity 服务同步与打开会话跳转、设置路由与入口，清理旧 MiaoFloatingBallService 与 BurnInProtectionOverlay",
-    "started_at": "2026-12-16T16:13:00+08:00",
+    "task": "按用户 16:52 指令：聊天输入框改矮、设置搜索框文字减少、优化余额显示、思考和对话一体化但可区分、优化悬浮球功能、去除黑色悬浮提示并按 dsh-Go 开发灵动岛消息显示",
+    "started_at": "2026-12-16T16:52:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/device/MiaoServices.kt",
-      "app/src/main/java/com/muyun/miao/core/device/antburnin/AntiBurnInService.kt",
-      "app/src/main/java/com/muyun/miao/core/device/antburnin/AntiBurnInBlackActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/device/antburnin/AntiBurnInBlackState.kt",
-      "app/src/main/java/com/muyun/miao/core/device/antburnin/AntiBurnInSettingsRepository.kt",
-      "app/src/main/java/com/muyun/miao/core/device/antburnin/TaskRuntimeState.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/AgentOverlayService.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayFeed.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayWindowGeometry.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlaySettingsRepository.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayController.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayAgentModels.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayMiaoTheme.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/MiaoTokens.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
-      "app/src/main/java/com/muyun/miao/core/util/FileLogger.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/AntiBurnInSection.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAntiBurnScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/OverlaySettingsSection.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/OverlaySettingsViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/OverlayWidgets.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsOverlayScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/AgentOverlayService.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/AndroidManifest.xml",
-      "app/src/main/res/values/strings.xml",
-      "app/src/main/assets/overlay/whale_girl.webp",
       "app/build.gradle.kts",
       "FUSION/PROVENANCE.md",
+      "README.md",
+      "docs/UI设计规范.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
-      "docs/开发过程恢复.md",
-      "docs/UI设计规范.md",
-      "README.md"
+      "docs/开发过程恢复.md"
     ],
-    "note": "0.1.19 / versionCode 20；compileDebugKotlin、assembleDebug 通过；APK 15,103,122 字节 sha256 445fdb67…cee0；归档 e开发产物/测试版/a沐云杪AI-v0.1.19-20261216测试版.apk（旧 v0.1.18 测试包删除）；提交 48fb822，推送 origin/main 并发布 Release v0.1.19（单 APK 资产 MuyunMiaoAI-v0.1.19-test.apk）；旧 v0.1.18 Release/tag 已清理；未实机"
+    "note": "0.1.20 / versionCode 21；compileDebugKotlin、assembleDebug 通过；APK 15,103,150 字节 sha256 d89d2f06…ae76；归档 e开发产物/测试版/a沐云杪AI-v0.1.20-20261216测试版.apk（旧 v0.1.19 测试包删除）；提交 60df761，推送 origin/main 并发布 Release v0.1.20（单 APK 资产 MuyunMiaoAI-v0.1.20-test.apk）；旧 v0.1.19 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.19：防烧屏 4 档模式（始终扫描线 / 仅任务运行时 / 任务运行时黑屏 + 点击点亮 / 关闭）与参数实时生效、扫描线预览与恢复默认；悬浮窗助手总开关（悬浮窗权限授权返回自动生效）、显示内容 7 项、形象选择/恢复默认、自动收起、气泡/悬浮球大小与透明度滑块；任务运行时球与气泡状态（思考/执行/完成/出错/已停止、token、模型、余额、时长）、点击标题跳回会话、长按球回主软件、拖动落位无吸附；悬浮窗/防烧屏前台服务通知（Android 14+ dataSync FGS）",
-    "真实云端 Key 验证 OverlayFeed 上报（思考/回复摘要/token/余额）与点击气泡跳会话",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；后续可把提问/授权工具接入 AskUserQuestionManager/ToolPermissionManager 让悬浮窗问题卡/授权卡生效",
+    "实机验收 v0.1.20：聊天输入框更矮、余额单行胶囊与桌宠不再遮挡消息、助手一体化思考卡片（展开/翻译）、设置搜索占位「搜索设置」；系统实时活动（任务运行时状态栏/锁屏/系统灵动岛进度通知、点击跳会话，API 36+ Live Update 提升，低版本普通进度通知）；悬浮球任务开始自动展开气泡、结束 2.6s 后自动收起、手动点球接管；优化提示词驱动灵动岛/悬浮球",
+    "真实云端 Key 验证实时活动阶段文案（思考中/回复中/执行中/优化中）、悬浮窗气泡内容（思考/回复/token/余额/时长）与点击会话跳转",
+    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；可考虑接入小米焦点通知模板以兼容旧版 HyperOS 超级岛",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -76,7 +53,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T16:30:00+08:00"
+    "last_checked": "2026-12-16T17:00:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -89,5 +66,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.19"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.20"
 }
