@@ -1,36 +1,40 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T18:30:00+08:00",
+  "updated_at": "2026-12-16T19:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "059d533",
+    "commit": "c8b2bb6",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.21：余额恢复旧排列、思考链默认收起仅一行、交付文件移到 AI 回复下方、全部功能搜索框与去重（悬浮球/防烧屏集中）、使用手册（离线 13 篇+搜索）、内置环境四套与 AI 统一工具目录（Mychangwu/环境 + manifest/工具清单，env_list/env_install/env_call/env_remove，不重复下载，空间管理自定义删除）、导出项目源码 zip；已推送并发布 Release v0.1.21（待实机）",
+  "phase": "v0.1.22：顶部栏一体化渐隐、桌宠与余额缩小、项目绑定与会话文件夹、按项目选择导出源码、真实 Alpine Linux（PRoot）内置环境与真实 apk 安装、Skills 主动引用、设置精简（移除防烧屏/悬浮球/内置环境/对话与记忆入口，存储空间改名，全部功能常用排前）；已推送并发布 Release v0.1.22（待实机）",
   "now": {
-    "task": "按用户 18:15 指令：余额显示排列改回之前；思考链默认不展开只在思考行显示；交付文件位置改到对话下面；防烧屏和悬浮球放全部功能并去除全部功能重叠功能、加搜索框；参考 Aiqyll 加使用手册；AI 下载环境/工具统一目录并记录可复用，空间管理可自定义删除；新增开发项目源码直接导出；新增 Android 开发/快速开发/逆向/编译 APK 内置环境",
-    "started_at": "2026-12-16T18:15:00+08:00",
+    "task": "按用户 18:55 指令：顶部栏改一体化颜色过渡透明模糊；桌宠缩小在输入框上走动长待余额旁、余额缩小；项目源码自定义选择导出项目；输入框左下角加项目功能绑定开发主项目（新会话选目录自动归入侧边栏会话文件夹）；内置真实开发环境（非脚本）并移除设置里的相关入口；防烧屏/悬浮球移到全部功能；全部功能常用排前；存储空间改名；输入框加 Skills 主动引用；移除设置里的对话与记忆",
+    "started_at": "2026-12-16T18:55:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/ManualScreen.kt",
-      "app/src/main/assets/docs/guide/*.md（13 篇）",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ExportSourceDialog.kt",
+      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
+      "app/src/main/assets/docs/guide/*.md",
+      "app/src/main/assets/container/alpine-rootfs-arm64.bin",
+      "app/src/main/assets/container/alpine-rootfs-x86_64.bin",
+      "app/src/main/jniLibs/arm64-v8a/*、x86_64/*（PRoot 5 个 so）",
       "app/build.gradle.kts",
       "FUSION/PROVENANCE.md",
       "README.md",
@@ -39,12 +43,12 @@
       "docs/开发过程恢复.md",
       "docs/UI设计规范.md"
     ],
-    "note": "0.1.21 / versionCode 22；compileDebugKotlin、assembleDebug 通过；APK 15,264,294 字节 sha256 c12936d4…fc4a；归档 e开发产物/测试版/a沐云杪AI-v0.1.21-20261216测试版.apk（旧 v0.1.20 测试包删除）；提交 059d533，推送 origin/main 并发布 Release v0.1.21（单 APK 资产 MuyunMiaoAI-v0.1.21-test.apk）；旧 v0.1.20 Release/tag 已清理；未实机"
+    "note": "0.1.22 / versionCode 23；compileDebugKotlin、assembleDebug 通过；APK 22,874,244 字节 sha256 8be6c398…d0d9；归档 e开发产物/测试版/a沐云杪AI-v0.1.22-20261216测试版.apk（旧 v0.1.21 测试包删除）；提交 c8b2bb6，推送 origin/main 并发布 Release v0.1.22（单 APK 资产 MuyunMiaoAI-v0.1.22-test.apk）；旧 v0.1.21 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.21：余额恢复经典气泡+桌宠排列；思考链默认收起仅一行、点击展开翻译；交付文件卡片位于 AI 回复正文下方并可点击预览；全部功能搜索/去重/悬浮球与防烧屏入口；设置→使用手册 13 篇离线阅读与搜索；设置→内置环境 安装四套内置环境、查看说明、调用自检、逐项删除；空间管理环境占用项与逐项删除；全部功能/开发沙盒 导出项目源码 zip 到 Mychangwu/导出/",
-    "真机验证 env_* 沙盒工具（需真实云端 Key）：env_list / env_install 安装内置环境或 URL 下载登记（已存在跳过不重复下载）/ env_call 执行 sh 脚本 / env_remove；确认 /system/bin/sh 可执行",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；内置环境可扩展真实工具下载 URL 预设与离线包",
+    "实机验收 v0.1.22：顶部栏一体化渐隐模糊；缩小桌宠长待余额左侧并偶沿输入框上沿走动、余额缩小；输入框左下角项目功能（新建/选择项目→自动进入侧边栏会话文件夹，新会话选择同目录归入同文件夹）；全部功能与开发沙盒导出弹窗可选择项目或全部导出；终端与内置环境页真实 Alpine Linux（PRoot）初始化、uname -a、apk 安装四套环境与 env_call；设置中心精简（无防烧屏/悬浮球/内置环境/对话与记忆）与存储空间改名；Skills 主动引用发送后清除",
+    "真机重点验证 PRoot：首次释放 rootfs 后 uname -a 输出 Linux；apk add 网络与阿里云源可用；useLegacyPackaging 下 nativeLibraryDir 含 libproot.so；环境安装耗时（android 首次较久）；如失败查看 LinuxEnv 输出定位",
+    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；项目目录与系统 SAF 目录进一步打通",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -59,7 +63,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T18:30:00+08:00"
+    "last_checked": "2026-12-16T19:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -72,5 +76,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.21"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.22"
 }

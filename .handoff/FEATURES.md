@@ -164,7 +164,14 @@
 | 内置环境四套（android/quick/reverse/compile）+ AI 统一工具目录与记录 | core, ui, vm | done | `core/dev/DevEnvironment.kt`、`core/dev/DevSandbox.kt`（env_list/env_install/env_call/env_remove）、`ui/settings/SettingsEnvScreen.kt`、`Screen.SettingsEnv`、`MiaoViewModel.kt` | v0.1.21（未实机；统一目录 `Mychangwu/环境/`，manifest.json + 工具清单.md；已存在不重复下载） |
 | 空间管理自定义删除环境/工具 | ui | done | `ui/settings/SettingsDataScreen.kt` | v0.1.21（未实机；逐项确认删除并更新清单） |
 | 导出开发项目源码 zip | core, vm, ui | done | `core/dev/DevWorkspace.kt` `exportSourceZip`、`MiaoViewModel.kt` `exportProjectSource`、`ui/WorkspaceScreen.kt`、`ui/AllFeaturesScreen.kt` | v0.1.21（未实机；输出 `Mychangwu/导出/项目源码_*.zip`） |
-- 总计 145 项：done 139 / doing 0 / todo 4 / deferred 2 / broken 0
+| 顶部栏一体化颜色渐隐到透明模糊背景 | ui | done | `MainActivity.kt` `TopBarFrostedBackdrop`/`ModeSwitch`/`CloudLocalSwitch` | v0.1.22（未实机） |
+| 桌宠缩小长待余额左侧并沿输入框上沿全宽走动、余额缩小 | ui | done | `ui/WhaleBalance.kt`、`ui/ChatScreen.kt` `ComposerTopRow` | v0.1.22（未实机） |
+| 输入框左下角项目功能（开发主项目绑定 → 自动归入侧边栏会话文件夹） | core, vm, ui | done | `core/dev/DevWorkspace.kt`（`DevProject/listProjects/createProject`）、`MiaoViewModel.kt`（`bindConversationProject/unbindConversationProject`/系统提示）、`ui/ChatScreen.kt`（`ComposerProjectChip`/`ProjectPickerSheet`） | v0.1.22（未实机；新会话选同目录自动归同一文件夹） |
+| 项目源码自定义选择导出 | core, vm, ui | done | `DevWorkspace.exportSourceZip(root, project)`、`MiaoViewModel.exportProjectSource(project)`、`ui/ExportSourceDialog.kt`、`AllFeaturesScreen.kt`、`WorkspaceScreen.kt` | v0.1.22（未实机；按项目/全部导出到 Mychangwu/导出） |
+| 真实内置环境（Alpine Linux PRoot）与四套环境真实安装 | core, ui, app | done | `core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`DevSandbox.kt`、`SettingsEnvScreen.kt`、`TerminalScreen.kt`、`jniLibs/*`、`assets/container/*`、`app/build.gradle.kts` | v0.1.22（未实机；内置 arm64/x86_64 PRoot 与 rootfs，apk 真实安装） |
+| Skills 主动引用（输入框技能按钮 + 选择层 + 强制技能） | vm, ui | done | `MiaoViewModel.sendMessage(raw, forcedSkillName)`/`buildSystemPrompt`、`ui/ChatScreen.kt` `SkillPickerSheet`/`SkillRefChip` | v0.1.22（未实机；发送后清除引用） |
+| 设置精简（移除防烧屏/悬浮球/内置环境/对话与记忆入口）+ 存储空间改名 + 全部功能常用排前 | ui | done | `ui/settings/SettingsCenterScreen.kt`、`SettingsDataScreen.kt`、`ui/AllFeaturesScreen.kt` | v0.1.22（未实机） |
+- 总计 151 项：done 145 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

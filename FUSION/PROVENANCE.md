@@ -94,3 +94,11 @@
 | 使用手册（分组目录 + 搜索 + 离线正文阅读） | Aiqyll `feature/manual/presentation/{ManualCatalog,ManualScreen,ManualMarkdown}.kt`（GPL-3.0） | **仅参考「目录 / 搜索 / 离线阅读 / 返回层级」产品结构与交互设计**；`ui/manual/ManualCatalog.kt`、`ManualScreen.kt`、轻量 Markdown 渲染与 `assets/docs/guide/*.md` 全部为沐云杪AI 自有实现与原创文案，未复制 Aiqyll 代码或其文档站点文案 |
 | 内置环境与 AI 统一工具目录（Android / 快速开发 / 逆向 / 编译 APK） | 自有实现（设计参考本地开发流程，未使用 Aiqyll 脚本） | `core/dev/DevEnvironment.kt`：统一目录 `Mychangwu/环境/`、`manifest.json` 与 `工具清单.md` 记录、`env_list`/`env_install`/`env_call`/`env_remove` 沙盒工具、`SettingsEnvScreen` 与空间管理逐项删除；内置环境脚本为自有 shell 自检脚本 |
 | 导出项目源码 ZIP / 全部功能搜索与去重 / 交付文件移至回复下方 / 余额恢复旧布局 | 自有实现 | 见 `docs/UI设计规范.md` 第二十六节 |
+
+
+## v0.1.22 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 真实内置 Linux 环境（PRoot + Alpine rootfs 资产） | Aiqyll `app/src/_armJniLibs/arm64-v8a/{libproot.so,libproot-loader.so,libproot-loader32.so,libtalloc.so,libandroid-shmem.so}`、`app/src/_x86JniLibs/x86_64/*`、`app/src/_armAssets/container/arm/alpine-rootfs.bin`、`app/src/_x86Assets/container/x86/alpine-rootfs.bin`（GPL-3.0；本项目同为 GPL-3.0） | **二进制资产原样移植**到 `app/src/main/jniLibs/{arm64-v8a,x86_64}/` 与 `app/src/main/assets/container/alpine-rootfs-{arm64,x86_64}.bin`；启动参数/环境变量思路参考 Aiqyll `LinuxContainerEngine.buildProotInvocation`，`core/dev/LinuxEnv.kt`（rootfs 解压、PRoot 调用、命令执行）为自有 Kotlin 实现；四套环境安装脚本与统一目录记录为自有实现 |
+| 顶部栏一体化渐隐、桌宠缩小/余额缩小、项目绑定与会话文件夹、按项目导出源码、Skills 主动引用、设置精简/全部功能排序 | 自有实现 | 见 `docs/UI设计规范.md` 第二十七节 |
