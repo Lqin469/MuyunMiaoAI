@@ -108,9 +108,11 @@
 | 聊天输入框 dsh-Go 单进度开合动效（圆角/宽度/高度/底行排布） | ui | done | `ChatScreen.kt` `Composer` `Layout`、`Motion.kt` `COLLAPSE_MS/Collapse` | v0.1.12（未实机） |
 | ≥150 字全屏展开按钮与发送键同尺寸 36dp 且右缘对齐 | ui | done | `ChatScreen.kt` `Composer`/`ComposerRoundButton` | v0.1.12（未实机） |
 
+| 输入框背后透明容器改矮到余额气泡位置，桌宠向上溢出绘制 | ui | done | `ChatScreen.kt` `ComposerTopRow`、`WhaleBalance.kt` `requiredHeight`/`BottomEnd` | v0.1.13（未实机） |
+
 ## 完成度
 
-- 总计 98 项：done 92 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 99 项：done 93 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

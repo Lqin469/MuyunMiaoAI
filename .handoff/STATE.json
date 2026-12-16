@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T10:08:00+08:00",
+  "updated_at": "2026-12-16T10:26:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "94827d6",
+    "commit": "2b84b9e",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.12 已完成并推送 GitHub，Release v0.1.12（测试版，单 APK 资产 MuyunMiaoAI-v0.1.12-test.apk）已发布（待实机）",
+  "phase": "v0.1.13：输入框背后透明容器改矮到余额气泡位置（42dp），桌宠向上溢出，已推送并发布 Release v0.1.13（待实机）",
   "now": {
-    "task": "按用户 09:26 指令与截图：全屏展开按钮与发送键对齐且同尺寸（36dp）；提示词优化和＋都放进聊天输入框内；聊天输入框使用 dsh-Go 单进度开合动效；透明的是输入框背后的容器并改矮（112→90dp），输入框本体恢复玻璃底+阴影；桌面桌宠等比缩小",
+    "task": "按用户 10:21 指令与截图：聊天输入框背后的透明容器改矮到余额气泡位置（仅保留余额行 42dp 含 4dp 间距），桌宠以 requiredHeight 按 90dp 坐标系向上溢出绘制、气泡贴底，余额+输入整体上移约 48dp",
     "started_at": "2026-12-16T07:06:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
@@ -38,7 +38,7 @@
       "docs/开发过程恢复.md",
       "README.md"
     ],
-    "note": "0.1.12 / versionCode 13；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 82183071…4b48；已推送 origin/main 并发布 Release v0.1.12（资产 MuyunMiaoAI-v0.1.12-test.apk，旧 v0.1.11 Release/tag 已清理）；未实机"
+    "note": "0.1.13 / versionCode 14；compileDebugKotlin、assembleDebug 通过；APK 14,290,860 字节 sha256 8cb20450…7a41；归档 e开发产物/测试版/a沐云杪AI-v0.1.13-20261216测试版.apk；已推送 origin/main（2b84b9e）并发布 Release v0.1.13（单 APK 资产 MuyunMiaoAI-v0.1.13-test.apk，旧 v0.1.12 Release/tag 已清理）；未实机"
   },
   "next": [
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag",
@@ -58,7 +58,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T09:30:00+08:00"
+    "last_checked": "2026-12-16T10:26:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -71,5 +71,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.12"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.13"
 }
