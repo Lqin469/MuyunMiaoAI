@@ -111,3 +111,10 @@
 | 右侧「开发工作台」信息页 + 开发直显 | Aiqyll `feature/livedev/**`（`LiveDevWebView.kt`、`LiveDevModels.kt`、`LiveDevScreen.kt`、`LiveDevViewModel.kt`，GPL-3.0）；截图 2 信息页排版为参考 | **参考交互与思路、自有实现**：`ui/workbench/WorkbenchPanel.kt` 自行实现信息统计/设置行、HTML 文件扫描、WebView 本地预览、文件变化自动刷新、点选元素 JS 桥（CSS 选择器生成逻辑自行编写）、涂画标注 Canvas 与发送给 AI；未直接复制 Aiqyll 源码；新增 `assets/docs/guide/workbench.md` 为自有文案 |
 | 聊天输出视频风格（紧凑步骤行 / 字号 / 底部生成状态条）、开发流式隐藏调用块、多调用/容错解析/自动续写、交付文件汇总 | 自有实现（参考视频交互效果） | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt`、`core/dev/DevSandbox.kt`、`MiaoViewModel.kt`；详见 `docs/UI设计规范.md` 第二十八节 |
 | 更多功能改名/去重、状态栏顶栏统一、输入不透明、底部弹层收键盘 | 自有实现 | 见 `docs/UI设计规范.md` 第二十八节 |
+
+## v0.1.24 补充（2026-12-16）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| AI 输出正文字号对齐 dsh-Go | dsh-Go `app/lib/ui/theme/typography.dart`（`chatBody` 16sp）、`app/lib/ui/chat/render/markdown_body.dart`（正文 16×1.65、标题 20/18/16.5、代码 0.875 倍 12–14sp、行高 1.55） | **仅参考其字号/行高比例**，`ui/AssistantMarkdown.kt` 为自有 Kotlin 实现，未复制 dsh-Go 代码 |
+| 修复流式输出「抽搐」 | 自有实现 | 流式滚动改为贴底锚点 + 暂停跟随用户上滑 + 增量无动画 `scrollToItem`；Markdown 子块 remember 复用、移除逐条目 `animateItem()` |

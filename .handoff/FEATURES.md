@@ -177,7 +177,9 @@
 | 状态栏与顶部导航统一背景 | ui, app | done | `MainActivity.kt` `TopBarFrostedBackdrop`/`AppTopBar`/MiaoRoot | v0.1.23（未实机） |
 | 输入内容时不透明 + 底部弹层出现前收键盘 | ui | done | `ui/ChatScreen.kt` `Composer`/`hideImeForSheet` | v0.1.23（未实机） |
 | 全部功能改名更多功能、去除设置重复项与对话详情 | ui | done | `ui/AllFeaturesScreen.kt`、`MainActivity.kt`、`SettingsCenterScreen.kt`、手册资源 | v0.1.23（未实机） |
-- 总计 157 项：done 151 / doing 0 / todo 4 / deferred 2 / broken 0
+| 修复 AI 流式输出抽搐（贴底锚点/暂停跟随/增量无动画滚动/移除 animateItem/箭头固定） | ui | done | `ui/ChatScreen.kt`、`ui/AssistantMarkdown.kt` | v0.1.24（未实机） |
+| AI 输出正文字号对齐 dsh-Go（16sp/26.4sp，标题 20/18/16.5sp，代码 14sp/21.7sp） | ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` | v0.1.24（仅参考 dsh-Go 字号比例，自有实现） |
+- 总计 159 项：done 153 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -1,35 +1,23 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-16T19:45:00+08:00",
+  "updated_at": "2026-12-16T21:54:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "a067f99",
+    "commit": "f888e62",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.23：修复 AI 开发对话截断/产物不显示，视频风格紧凑输出 + Markdown 渲染 + 流式状态条，右侧「开发工作台」（信息 Tab + 开发直显 Tab），状态栏与顶部导航统一背景，更多功能改名去重，输入不透明与弹层收键盘；已推送并发布 Release v0.1.23（待实机）",
+  "phase": "v0.1.24：修复 AI 流式输出抽搐（贴底锚点、用户上滑暂停跟随、增量无动画滚动、移除 animateItem、思考条箭头固定、Markdown 子块 remember 缓存），AI 输出正文字号对齐 dsh-Go（16sp/26.4sp，标题 20/18/16.5sp，代码 14sp/21.7sp）；已推送并发布 Release v0.1.24（待实机）",
   "now": {
-    "task": "按用户 19:24 指令（附视频与两张截图）：修复 AI 开发对话不完整、完成后不显示开发内容与产物；按视频效果与字号重做 AI 对话输出；右侧新增开发工作台（移植优化 Aiqyll 开发直显）；顶部导航与状态栏颜色统一；设置已有的功能不在全部功能重复、全部功能改名更多功能、去除对话详情；附件/引用/技能底部弹层出现前关闭输入法；输入内容时输入框不透明看不到背后",
-    "started_at": "2026-12-16T19:24:00+08:00",
+    "task": "按用户 21:47 指令（code-bug-analyzer）：修复 AI 输出内容会抽搐的 bug；把 AI 输出内容字号改成 dsh-Go 同款大小",
+    "started_at": "2026-12-16T21:47:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsOverlayScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
-      "app/src/main/assets/docs/guide/*.md（含新增 workbench.md）",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/build.gradle.kts",
       "FUSION/PROVENANCE.md",
       "README.md",
@@ -38,11 +26,11 @@
       "docs/开发过程恢复.md",
       "docs/UI设计规范.md"
     ],
-    "note": "0.1.23 / versionCode 24；compileDebugKotlin、assembleDebug 通过；APK 22,990,716 字节 sha256 9838792f…880f；归档 e开发产物/测试版/a沐云杪AI-v0.1.23-20261216测试版.apk（旧 v0.1.22 测试包删除）；提交 a067f99，推送 origin/main 并发布 Release v0.1.23（单 APK 资产 MuyunMiaoAI-v0.1.23-test.apk）；旧 v0.1.22 Release/tag 已清理；未实机"
+    "note": "0.1.24 / versionCode 25；compileDebugKotlin、assembleDebug 通过；APK 22,998,036 字节 sha256 06f9c235…42ac；归档 e开发产物/测试版/a沐云杪AI-v0.1.24-20261216测试版.apk（旧 v0.1.23 测试包删除）；提交 f888e62，推送 origin/main 并发布 Release v0.1.24（单 APK 资产 MuyunMiaoAI-v0.1.24-test.apk）；旧 v0.1.23 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.23：真实云端 Key 测试开发长 HTML/多文件是否完整输出（多调用、截断自动续写、最终回复下方汇总全部交付文件）；视频风格紧凑输出与流式状态条；右侧开发工作台信息数值与直显（扫描 HTML、WebView 预览、自动刷新、点选元素、涂画标注、发送 AI）；状态栏与顶部导航背景统一；输入时输入框不透明；打开附件/引用/技能/项目层时键盘关闭不遮挡；更多功能改名与精简",
-    "重点关注开发直显 WebView 对 /storage/emulated/0/Mychangwu 下 file:// 页面及相对 css/js 加载（授权/回退目录）；无页面时提示与刷新；计划模式阻止写文件",
+    "实机验收 v0.1.24：流式长回复时内容平稳贴底不抽搐；用户上滑查看历史时不被强制拉回、回底恢复跟随；AI 正文 16sp/26.4sp（dsh-Go 同款）排版（标题/代码块/列表/表格）在真机观感",
+    "若仍偶发抽搐：确认是否由个别机型汉字回退字体高度变化或首 token 时 TypingDots→正文切换造成，可考虑固定行高/禁用字体缩放进一步稳定",
     "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频；直显涂画可进一步带截图发给多模态模型",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
@@ -58,7 +46,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-16T19:45:00+08:00"
+    "last_checked": "2026-12-16T21:54:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -71,5 +59,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.23"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.24"
 }
