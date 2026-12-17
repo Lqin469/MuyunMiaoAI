@@ -80,7 +80,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -211,6 +213,21 @@ fun ChatScreen(
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
             if (token != null) imm?.hideSoftInputFromWindow(token, 0)
         }
+    }
+
+    // v0.1.28：底部弹层打开时联动顶部栏一起变暗
+    val anyBottomSheetOpen = attachOpen || refSheetOpen || projectSheetOpen
+    SideEffect {
+        SheetDimState.visible.value = anyBottomSheetOpen
+        SheetDimState.onDismiss = when {
+            attachOpen -> { { attachOpen = false } }
+            refSheetOpen -> { { refSheetOpen = false } }
+            projectSheetOpen -> { { projectSheetOpen = false } }
+            else -> null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { SheetDimState.visible.value = false }
     }
 
     // 提示词优化结果回填输入框（一次性消费）
@@ -1290,13 +1307,14 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(shape)
             .background(palette.text.copy(alpha = 0.035f))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 2.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // v0.1.28：左侧图标统一 18dp 圆形徽标，与思考 / 工具行同尺寸同左边距
         Box(
             modifier = Modifier
-                .size(21.dp)
-                .clip(RoundedCornerShape(7.dp))
+                .size(18.dp)
+                .clip(CircleShape)
                 .background(palette.accent.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -1304,7 +1322,7 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
                 imageVector = MiaoIcons.Layers,
                 contentDescription = null,
                 tint = palette.primary,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(11.dp),
             )
         }
         Spacer(Modifier.width(7.dp))
@@ -1391,8 +1409,8 @@ private fun DevToolMessage(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(24.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(18.dp)
+                        .clip(CircleShape)
                         .background(palette.primary.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1400,7 +1418,7 @@ private fun DevToolMessage(
                         imageVector = icon,
                         contentDescription = null,
                         tint = if (message.error) palette.danger else palette.primary,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(11.dp),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -1441,7 +1459,7 @@ private fun DevToolMessage(
                     fontSize = 11.5.sp,
                     lineHeight = 17.sp,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 2.dp),
+                    modifier = Modifier.padding(top = 6.dp, start = 27.dp, end = 2.dp),
                 )
             }
         }
@@ -1554,8 +1572,8 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(18.dp)
+                    .clip(CircleShape)
                     .background(palette.primary.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1563,7 +1581,7 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
                     imageVector = MiaoIcons.Grid,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(11.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -1604,7 +1622,7 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
                 lineHeight = 17.sp,
                 maxLines = 14,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 8.dp, start = 32.dp, end = 2.dp),
+                modifier = Modifier.padding(top = 6.dp, start = 27.dp, end = 2.dp),
             )
         }
     }
@@ -1842,7 +1860,7 @@ private fun ReasoningStrip(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(17.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
                     .background(palette.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
@@ -1851,7 +1869,7 @@ private fun ReasoningStrip(
                     imageVector = MiaoIcons.Spark,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(10.dp),
+                    modifier = Modifier.size(11.dp),
                 )
             }
             Spacer(Modifier.width(6.dp))
@@ -1891,7 +1909,7 @@ private fun ReasoningStrip(
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Column(modifier = Modifier.padding(top = 5.dp, start = 22.dp, end = 2.dp, bottom = 2.dp)) {
+            Column(modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp, bottom = 2.dp)) {
                 if (active) {
                     // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)

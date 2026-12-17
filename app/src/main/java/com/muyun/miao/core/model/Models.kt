@@ -237,6 +237,18 @@ fun reasoningEffortLabel(value: String): String =
     ReasoningEffortOptions.firstOrNull { it.first == value.trim().lowercase() }?.second ?: "默认"
 
 /**
+ * 图片主题配色（v0.1.28）：从背景图 / 所选图片智能提取的主色、强调色与渐变底色 ARGB。
+ * active = 已成功提取并可作为「图片主题」使用。
+ */
+data class ImageThemeColors(
+    val primary: Long = 0xFF4F6BEDL,
+    val accent: Long = 0xFF7AA2FFL,
+    val bgTop: Long = 0xFFF4F7FBL,
+    val bgBottom: Long = 0xFFE7EEF9L,
+    val active: Boolean = false,
+)
+
+/**
  * 自定义背景图配置（参考 dsh-Go 壁纸：取景缩放/位置、模糊、浅色提亮 / 深色压暗、自动保证文字清晰）。
  * 图片导入后复制到应用私有目录，不依赖外置存储权限；on = 启用背景图。
  */

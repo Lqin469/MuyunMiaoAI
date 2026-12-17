@@ -29,6 +29,7 @@ import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
 import com.muyun.miao.core.device.overlay.OverlayPhase
 import com.muyun.miao.core.device.overlay.OverlayPolicy
+import com.muyun.miao.core.ui.ImageThemeExtractor
 import com.muyun.miao.core.ui.MiaoThemeState
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
@@ -39,6 +40,7 @@ import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.model.FeatureSettings
+import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
@@ -102,6 +104,8 @@ data class MiaoUiState(
     val themeId: String = "mist",
     /** 自定义背景图配置（参考 dsh-Go 壁纸：取景 / 模糊 / 提亮压暗 / 文字清晰保护）。 */
     val wallpaper: WallpaperConfig = WallpaperConfig(),
+    /** 图片主题配色（背景图/图片取色结果；themeId == "image" 时生效）。 */
+    val imageTheme: ImageThemeColors = ImageThemeColors(),
     /** 技能（Skills）：启用后注入系统提示。 */
     val skills: List<SkillItem> = emptyList(),
     /** 引用技能弹层里置顶的技能名称（置顶排前）。 */
@@ -271,6 +275,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 },
                 skills = if (stored.skills.isEmpty()) defaultSkills() else stored.skills,
                 pinnedSkills = stored.pinnedSkills,
+                imageTheme = stored.imageTheme,
                 mcpServers = stored.mcpServers,
                 localModel = stored.localModel,
                 usageRecords = stored.usageRecords,
@@ -302,7 +307,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             runCatching { FeatureServices.sync(getApplication(), base.features) }
             // 悬浮窗 ComposeView 跟随主界面主题（Aiqyll 移植）
-            runCatching { MiaoThemeState.theme.value = Triple(base.themeId, base.themeMode, base.customThemeColor) }
+            runCatching {
+                MiaoThemeState.theme.value = Triple(base.themeId, base.themeMode, base.customThemeColor)
+                MiaoThemeState.imageTheme.value = base.imageTheme
+            }
             if (base.config.isConfigured) refreshBalance()
         }
         // 任务运行状态（Aiqyll TaskRuntimeState）+ 任务开始时兜底拉起防烧屏服务（即使之前被系统回收）
@@ -333,13 +341,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { if (it.toast?.id == id) it.copy(toast = null) else it }
     }
 
+    private fun syncThemeState() {
+        val st = _ui.value
+        runCatching {
+            MiaoThemeState.theme.value = Triple(st.themeId, st.themeMode, st.customThemeColor)
+            MiaoThemeState.imageTheme.value = st.imageTheme
+        }
+    }
+
     // ---------------- 主题 / 偏好 / 上次页面 ----------------
 
     fun setTheme(id: String) {
         _ui.update { it.copy(themeId = id) }
         viewModelScope.launch {
             store.saveTheme(id)
-            MiaoThemeState.theme.value = Triple(id, _ui.value.themeMode, _ui.value.customThemeColor)
+            syncThemeState()
         }
     }
 
@@ -349,7 +365,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(themeMode = mode) }
         viewModelScope.launch {
             store.saveThemeMode(mode)
-            MiaoThemeState.theme.value = Triple(_ui.value.themeId, mode, _ui.value.customThemeColor)
+            syncThemeState()
         }
     }
 
@@ -359,7 +375,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             store.saveTheme("custom")
             store.saveCustomThemeColor(argb)
-            MiaoThemeState.theme.value = Triple("custom", _ui.value.themeMode, argb)
+            syncThemeState()
         }
     }
 
@@ -399,20 +415,97 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         target.delete()
                         throw IllegalStateException("不支持的图片格式")
                     }
-                    target
+                    val extracted = ImageThemeExtractor.extract(target)
+                    target to extracted
                 }
             }
-            result.onSuccess { file ->
+            result.onSuccess { (file, extracted) ->
                 val oldPath = _ui.value.wallpaper.path
                 val next = _ui.value.wallpaper.copy(path = file.absolutePath, enabled = true)
-                _ui.update { it.copy(wallpaper = next) }
+                // v0.1.28：背景图导入即识别图片颜色，自动切换到「图片主题」（底色/主色/强调色随图片变化）
+                _ui.update {
+                    it.copy(
+                        wallpaper = next,
+                        imageTheme = extracted ?: it.imageTheme,
+                        themeId = if (extracted != null) "image" else it.themeId,
+                    )
+                }
                 store.saveWallpaper(next)
                 if (oldPath.isNotBlank() && oldPath != file.absolutePath) {
                     runCatching { File(oldPath).delete() }
                 }
-                toast("背景图已启用，可在下方调整取景与模糊")
+                if (extracted != null) {
+                    store.saveTheme("image")
+                    store.saveImageTheme(extracted)
+                    syncThemeState()
+                    toast("背景图已启用，已识别图片颜色并应用图片主题")
+                } else {
+                    toast("背景图已启用，可在下方调整取景与模糊")
+                }
             }.onFailure { e ->
                 toast(e.message ?: "导入背景图失败")
+            }
+        }
+    }
+
+    /** 从相册任选一张图片提取主题配色（不更改背景图；主题自动切到「图片主题」）。 */
+    fun applyThemeFromImage(uri: Uri) {
+        viewModelScope.launch {
+            val extracted = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tmp = File(getApplication<Application>().cacheDir, "theme_seed_${System.currentTimeMillis()}.img")
+                    try {
+                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                var total = 0L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    total += n
+                                    if (total > 15L * 1024 * 1024) throw IllegalStateException("图片超过 15MB")
+                                    out.write(buf, 0, n)
+                                }
+                                if (total <= 0L) throw IllegalStateException("无法读取所选图片")
+                            }
+                        } ?: throw IllegalStateException("无法读取所选图片")
+                        ImageThemeExtractor.extract(tmp)
+                    } finally {
+                        runCatching { tmp.delete() }
+                    }
+                }.getOrNull()
+            }
+            if (extracted != null && extracted.active) {
+                _ui.update { it.copy(imageTheme = extracted, themeId = "image") }
+                store.saveTheme("image")
+                store.saveImageTheme(extracted)
+                syncThemeState()
+                toast("已从图片提取主题配色")
+            } else {
+                toast("未能从图片识别颜色，请换一张图片")
+            }
+        }
+    }
+
+    /** 用当前背景图重新取色并应用图片主题。 */
+    fun applyThemeFromWallpaper() {
+        val path = _ui.value.wallpaper.path
+        if (path.isBlank()) {
+            toast("请先添加背景图")
+            return
+        }
+        viewModelScope.launch {
+            val extracted = withContext(Dispatchers.IO) {
+                ImageThemeExtractor.extract(File(path))
+            }
+            if (extracted != null && extracted.active) {
+                _ui.update { it.copy(imageTheme = extracted, themeId = "image") }
+                store.saveTheme("image")
+                store.saveImageTheme(extracted)
+                syncThemeState()
+                toast("已按背景图更新图片主题")
+            } else {
+                toast("背景图取色失败")
             }
         }
     }
@@ -2236,6 +2329,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var devRounds = 0
             var turnFailed = false
             var continuations = 0
+            // v0.1.28：思考成功但正文为空时自动催一次正文（防止只返回思考导致「未返回正文」）
+            var emptyBodyRetries = 0
             // 本轮交付文件统一汇总，结束时挂到最终 AI 回复消息上（回复下方展示全部产物）
             val turnFiles = LinkedHashSet<String>()
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
@@ -2276,7 +2371,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         chunks.collect { chunk ->
                             when (chunk) {
                                 is ChatChunk.Delta -> {
-                                    rawResponse.append(chunk.text)
+                                    // v0.1.28：部分中转在逐片 delta 后又在 completed/message 里回整段全文，
+                                    // 去掉与前文重复的前缀/整段，避免正文重复或冲洗
+                                    val incomingRaw = chunk.text
+                                    val prevRaw = rawResponse.toString()
+                                    val incoming = when {
+                                        incomingRaw.isEmpty() -> ""
+                                        prevRaw.isEmpty() -> incomingRaw
+                                        incomingRaw == prevRaw -> ""
+                                        incomingRaw.length > prevRaw.length && incomingRaw.startsWith(prevRaw) ->
+                                            incomingRaw.substring(prevRaw.length)
+                                        else -> incomingRaw
+                                    }
+                                    rawResponse.append(incoming)
                                     // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记），不把原始 JSON 刷进气泡
                                     val visible = DevSandbox.stripStreamingCalls(rawResponse.toString())
                                     val added = when {
@@ -2488,6 +2595,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     if (handled) continue
+
+                    // v0.1.28：思考阶段成功完成但正文为空（部分模型/中转只回 reasoning_content 就结束）：
+                    // 自动追加一次补全请求，要求直接输出正式正文，不再直接显示「已思考完成，未返回正文」
+                    if (!localMode && !turnFailed && emptyBodyRetries < 1 && devRounds < 12) {
+                        val strippedBody = DevSandbox.stripCalls(rawFinal).trim()
+                        val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
+                            ?.messages?.firstOrNull { it.id == currentAiId }
+                        if (strippedBody.isEmpty() && curMsg != null && curMsg.reasoning.isNotBlank()) {
+                            emptyBodyRetries++
+                            val hint = curMsg.reasoning.trim().takeLast(1200)
+                            appendMessage(
+                                convId,
+                                ChatMessage(
+                                    id = nextId(),
+                                    role = "tool",
+                                    content = "系统提示：上面的思考已经完成，但没有输出给用户的正文。请直接输出完整正文回复（不要只输出思考，也不要输出空内容）；可参考思考要点：\n$hint",
+                                    ts = System.currentTimeMillis(),
+                                    toolName = "continue",
+                                    toolDetail = "思考完成但正文为空，自动补全正文",
+                                    toolOutput = "已自动请求模型补全正文回复。",
+                                ),
+                            )
+                            devRounds++
+                            handled = true
+                            liveStage = "think"
+                            publishLive("思考中", "正在补全回复正文…")
+                            continue
+                        }
+                    }
 
                     // 本轮正常结束：累计 usage 并做字符数兜底估算
                     val finalMsg = _ui.value.conversations.firstOrNull { it.id == convId }

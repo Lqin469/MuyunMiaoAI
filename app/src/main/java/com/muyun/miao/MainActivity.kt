@@ -152,6 +152,7 @@ import com.muyun.miao.ui.AllFeaturesScreen
 import com.muyun.miao.ui.BackgroundTasksScreen
 import com.muyun.miao.ui.BrowserScreen
 import com.muyun.miao.ui.ChatScreen
+import com.muyun.miao.ui.SheetDimState
 import com.muyun.miao.ui.ConversationModelSheet
 import com.muyun.miao.ui.EditorScreen
 import com.muyun.miao.ui.HomeScreen
@@ -306,6 +307,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = state.themeMode,
                 customColor = state.customThemeColor,
                 wallpaper = state.wallpaper,
+                imageTheme = state.imageTheme,
             ) {
                 ApplySystemBars()
                 if (state.loaded) {
@@ -784,6 +786,20 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             )
                         },
                     )
+                    // v0.1.28：底部弹窗出现时顶部栏跟随页面一起变暗（遮罩盖在顶栏之上，颜色与页面遮罩一致）
+                    val sheetDim by SheetDimState.visible.collectAsState()
+                    if (sheetDim) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp + statusTop)
+                                .background(Color(0x52101420))
+                                .clickable(
+                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                    indication = null,
+                                ) { SheetDimState.onDismiss?.invoke() },
+                        )
+                    }
                 }
             }
 

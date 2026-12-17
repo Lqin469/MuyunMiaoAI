@@ -88,8 +88,8 @@ fun SettingsAppearanceScreen(
     onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val lightPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = false)
-    val darkPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = true)
+    val lightPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = false, imageTheme = state.imageTheme)
+    val darkPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = true, imageTheme = state.imageTheme)
     val modeLabel = modeLabels.firstOrNull { it.first == state.themeMode }?.second ?: "浅色"
 
     SettingsPage(
@@ -163,9 +163,114 @@ fun SettingsAppearanceScreen(
         }
         Spacer(Modifier.height(20.dp))
 
+        // ---------------- 图片主题（v0.1.28：识别图片颜色，主题色随图片改变） ----------------
+        SettingsGroupLabel("图片主题")
+        ImageThemeCard(state = state, vm = vm, palette = palette)
+        Spacer(Modifier.height(20.dp))
+
         // ---------------- 自定义背景图（参考 dsh-Go 壁纸） ----------------
         SettingsGroupLabel("自定义背景图")
         WallpaperSettingsCard(state = state, vm = vm, palette = palette)
+    }
+}
+
+/** 图片主题卡：从相册图片或当前背景图识别颜色，自动生成并按图片改变主题配色。 */
+@Composable
+private fun ImageThemeCard(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    palette: MiaoPalette,
+) {
+    val imageTheme = state.imageTheme
+    val active = state.themeId == "image" && imageTheme.active
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.applyThemeFromImage(uri)
+    }
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        elevation = 4.dp,
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (active) "图片主题 · 已启用" else "图片主题",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (imageTheme.active) {
+                        "已识别图片颜色：主色、强调色与背景渐变随图片变化；更换背景图会自动重新取色"
+                    } else {
+                        "选择图片或添加背景图后自动识别颜色，主题配色随图片变化"
+                    },
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            if (active) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                ) {
+                    Text("生效中", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (imageTheme.active) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "主色" to Color(imageTheme.primary.toInt()),
+                    "强调色" to Color(imageTheme.accent.toInt()),
+                    "背景顶" to Color(imageTheme.bgTop.toInt()),
+                    "背景底" to Color(imageTheme.bgBottom.toInt()),
+                ).forEach { (label, color) ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(color)
+                                .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(label, color = palette.textSub, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            WallpaperButton(
+                text = "选择图片取色",
+                primary = true,
+                onClick = {
+                    runCatching { picker.launch("image/*") }
+                        .onFailure { vm.notify("无法打开图片选择器") }
+                },
+            )
+            if (state.wallpaper.hasImage) {
+                WallpaperButton(
+                    text = "按背景图取色",
+                    primary = false,
+                    onClick = { vm.applyThemeFromWallpaper() },
+                )
+            }
+        }
     }
 }
 
@@ -295,7 +400,7 @@ private fun WallpaperSettingsCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (wp.hasImage) "已选图片 · 自动复制到应用私有目录" else "从相册选择图片（≤15MB），无需存储权限",
+                    text = if (wp.hasImage) "已选图片 · 自动识别图片颜色并同步图片主题" else "从相册选择图片（≤15MB），添加后自动识别颜色并改变主题",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,

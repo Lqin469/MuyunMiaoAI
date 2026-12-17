@@ -16,6 +16,7 @@ import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.FeatureSettings
+import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.LocalModelConfig
@@ -59,6 +60,8 @@ data class StoredState(
     val firstUseAt: Long = 0L,
     val userMemory: UserMemory = UserMemory(),
     val wallpaper: WallpaperConfig = WallpaperConfig(),
+    /** 图片主题配色（从背景图/所选图片提取）。 */
+    val imageTheme: ImageThemeColors = ImageThemeColors(),
     val skills: List<SkillItem> = emptyList(),
     val mcpServers: List<McpServer> = emptyList(),
     val localModel: LocalModelConfig = LocalModelConfig(),
@@ -117,6 +120,11 @@ class MiaoStore(private val context: Context) {
         val TAVERN_CARDS = stringPreferencesKey("tavern_cards_json")
         val SUBAGENT_RUNS = stringPreferencesKey("subagent_runs_json")
         val PINNED_SKILLS = stringSetPreferencesKey("pinned_skills")
+        val IMAGE_THEME_PRIMARY = longPreferencesKey("image_theme_primary")
+        val IMAGE_THEME_ACCENT = longPreferencesKey("image_theme_accent")
+        val IMAGE_THEME_BG_TOP = longPreferencesKey("image_theme_bg_top")
+        val IMAGE_THEME_BG_BOTTOM = longPreferencesKey("image_theme_bg_bottom")
+        val IMAGE_THEME_ACTIVE = stringPreferencesKey("image_theme_active")
     }
 
     suspend fun load(): StoredState {
@@ -223,6 +231,15 @@ class MiaoStore(private val context: Context) {
             tavernCards = runCatching { decodeTavernCards(prefs[Keys.TAVERN_CARDS].orEmpty()) }.getOrDefault(emptyList()),
             subAgentRuns = runCatching { decodeSubAgentRuns(prefs[Keys.SUBAGENT_RUNS].orEmpty()) }.getOrDefault(emptyList()),
             pinnedSkills = prefs[Keys.PINNED_SKILLS] ?: emptySet(),
+            imageTheme = prefs[Keys.IMAGE_THEME_PRIMARY]?.let { ip ->
+                ImageThemeColors(
+                    primary = ip,
+                    accent = prefs[Keys.IMAGE_THEME_ACCENT] ?: 0xFF7AA2FFL,
+                    bgTop = prefs[Keys.IMAGE_THEME_BG_TOP] ?: 0xFFF4F7FBL,
+                    bgBottom = prefs[Keys.IMAGE_THEME_BG_BOTTOM] ?: 0xFFE7EEF9L,
+                    active = prefs[Keys.IMAGE_THEME_ACTIVE] != "0",
+                )
+            } ?: ImageThemeColors(),
         )
     }
 
@@ -389,6 +406,16 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveCustomThemeColor(argb: Long) {
         context.miaoDataStore.edit { it[Keys.CUSTOM_THEME_COLOR] = argb }
+    }
+
+    suspend fun saveImageTheme(theme: ImageThemeColors) {
+        context.miaoDataStore.edit {
+            it[Keys.IMAGE_THEME_PRIMARY] = theme.primary
+            it[Keys.IMAGE_THEME_ACCENT] = theme.accent
+            it[Keys.IMAGE_THEME_BG_TOP] = theme.bgTop
+            it[Keys.IMAGE_THEME_BG_BOTTOM] = theme.bgBottom
+            it[Keys.IMAGE_THEME_ACTIVE] = if (theme.active) "1" else "0"
+        }
     }
 
     suspend fun saveEngineMode(mode: String) {

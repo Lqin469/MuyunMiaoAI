@@ -197,6 +197,24 @@ private object OpenAiCodec : ProtocolCodec {
                         val output = usage.optInt("output_tokens", 0)
                         if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
                     }
+                    // v0.1.28：部分中转只回 completed 整包、不逐片发 output_text.delta；从最终 output 兜底取正文
+                    val fullText = runCatching {
+                        val output = response?.optJSONArray("output") ?: return@runCatching ""
+                        val sb = StringBuilder()
+                        for (i in 0 until output.length()) {
+                            val item = output.optJSONObject(i) ?: continue
+                            val content = item.optJSONArray("content") ?: continue
+                            for (j in 0 until content.length()) {
+                                val part = content.optJSONObject(j) ?: continue
+                                val type = part.optString("type")
+                                if (type == "output_text" || type == "text") {
+                                    (part.opt("text") as? String)?.let { sb.append(it) }
+                                }
+                            }
+                        }
+                        sb.toString()
+                    }.getOrDefault("")
+                    if (fullText.isNotEmpty()) out.add(ChatChunk.Delta(fullText))
                     out.add(ChatChunk.Done("stop"))
                 }
                 "response.failed" -> {
@@ -224,14 +242,28 @@ private object OpenAiCodec : ProtocolCodec {
             val output = usage.optInt("completion_tokens", 0)
             if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
         }
-        val delta = root.optJSONArray("choices")
-            ?.optJSONObject(0)
-            ?.optJSONObject("delta")
-            ?: return out
-        val reasoning = (delta.opt("reasoning_content") as? String)?.takeIf { it.isNotEmpty() }
-            ?: (delta.opt("reasoning") as? String)?.takeIf { it.isNotEmpty() }
+        val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return out
+        // v0.1.28：兼容部分中转流：choices[0] 用 message 而非 delta、content 为文本分段数组、或旧式 choice.text
+        val delta = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
+        fun textValue(raw: Any?): String = when (raw) {
+            is String -> raw
+            is JSONArray -> buildString {
+                for (i in 0 until raw.length()) {
+                    val part = raw.optJSONObject(i) ?: continue
+                    val type = part.optString("type")
+                    if (type.isBlank() || type == "text" || type == "output_text") {
+                        (part.opt("text") as? String)?.let { append(it) }
+                    }
+                }
+            }
+            is JSONObject -> raw.opt("text") as? String ?: ""
+            else -> ""
+        }
+        val reasoningRaw = delta?.opt("reasoning_content") ?: delta?.opt("reasoning") ?: delta?.opt("thinking")
+        val reasoning = textValue(reasoningRaw).takeIf { it.isNotEmpty() }
         if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
-        val content = (delta.opt("content") as? String)?.takeIf { it.isNotEmpty() }
+        val content = delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
+            ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
         if (content != null) out.add(ChatChunk.Delta(content))
         return out
     }
