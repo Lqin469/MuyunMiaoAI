@@ -182,7 +182,9 @@ fun ChatScreen(
     val palette = MiaoColors.current
     val context = LocalContext.current
     val listState = rememberLazyListState()
-    var input by remember { mutableStateOf("") }
+    // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
+    var input by remember { mutableStateOf(vm.chatDraft) }
+    LaunchedEffect(input) { vm.chatDraft = input }
     var attachOpen by remember { mutableStateOf(false) }
     var fullScreenOpen by remember { mutableStateOf(false) }
     // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
@@ -287,7 +289,7 @@ fun ChatScreen(
                 image = bitmap.asImageBitmap(),
             )
             attachments = attachments + item
-            vm.notify("已添加照片")
+            vm.notify("已添加照片（当前版本暂未接入图片理解，会以文字说明占位发送）")
         }
     }
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -300,21 +302,27 @@ fun ChatScreen(
                 image = loadAlbumThumbnail(context, uri),
             )
             attachments = attachments + item
-            vm.notify("已添加图片")
+            vm.notify("已添加图片（当前版本暂未接入图片理解，会以文字说明占位发送）")
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val name = displayNameOf(context, uri) ?: "文件"
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            val item = PendingAttachment(
-                id = System.nanoTime(),
-                kind = "file",
-                name = name,
-                format = fileFormatOf(name, mime),
-            )
-            attachments = attachments + item
-            vm.notify("已添加文件")
+            val format = fileFormatOf(name, mime)
+            scope.launch {
+                // v0.1.31：选文件时读取文本内容（≤64KB，二进制返回 null），发送时一并交给 AI；原先附件被静默丢弃
+                val text = withContext(Dispatchers.IO) { readTextFile(context, uri) }
+                val item = PendingAttachment(
+                    id = System.nanoTime(),
+                    kind = "file",
+                    name = name,
+                    format = format,
+                    text = text.orEmpty(),
+                )
+                attachments = attachments + item
+                vm.notify(if (text != null) "已添加文件 $name，发送时将附带文本内容" else "已添加文件 $name（非文本文件，仅附带文件名与格式）")
+            }
         }
     }
 
@@ -352,14 +360,32 @@ fun ChatScreen(
         val base = input.trim()
         if (state.streaming) return
         val refs = references
-        val folderAtts = attachments.filter { it.kind == "folder" && it.text.isNotBlank() }
-        if (base.isEmpty() && refs.isEmpty() && folderAtts.isEmpty()) return
+        val allAtts = attachments
+        if (base.isEmpty() && refs.isEmpty() && allAtts.isEmpty()) return
         val finalText = buildString {
             if (base.isNotEmpty()) append(base)
-            folderAtts.forEach { att ->
-                if (isNotEmpty()) append("\n\n")
-                append("[手机文件夹：").append(att.name).append("]\n")
-                append(att.text.take(12000))
+            allAtts.forEach { att ->
+                when (att.kind) {
+                    "folder" -> if (att.text.isNotBlank()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append("[手机文件夹：").append(att.name).append("]\n")
+                        append(att.text.take(12000))
+                    }
+                    "file" -> {
+                        if (isNotEmpty()) append("\n\n")
+                        append("[文件附件：").append(att.name).append("]\n")
+                        if (att.text.isNotBlank()) {
+                            append(att.text.take(6000))
+                        } else {
+                            append("（非文本或未能读取内容，仅提供文件名与格式：").append(att.format.ifBlank { "FILE" }).append("）")
+                        }
+                    }
+                    "image" -> {
+                        if (isNotEmpty()) append("\n\n")
+                        append("[图片附件：").append(att.name)
+                            .append("]（当前版本暂不支持图片理解，如用户问到该图片请说明需用文字描述其内容）")
+                    }
+                }
             }
             refs.forEach { ref ->
                 val body = when (ref.kind) {
@@ -1238,11 +1264,14 @@ private fun MessageBubble(
                 modifier = Modifier.widthIn(max = bubbleMax),
             ) {
                 if (isUser) {
-                    // 引用上下文随消息发送给 AI，气泡内只显示正文 + 引用标签，避免整段引用内容撑爆气泡
-                    val refMarker = message.content.indexOf("\n\n[引用")
+                    // 引用/附件上下文随消息发送给 AI，气泡内只显示正文 + 标签，避免整段内容撑爆气泡
+                    val refMarker = listOf("\n\n[引用", "\n\n[文件附件：", "\n\n[图片附件：", "\n\n[手机文件夹：")
+                        .map { message.content.indexOf(it) }
+                        .filter { it >= 0 }
+                        .minOrNull() ?: -1
                     val bodyText = if (refMarker >= 0) message.content.substring(0, refMarker).trim() else message.content
                     val refLabels = if (refMarker >= 0) {
-                        Regex("\\[引用(文件|对话)：([^\\]]+)\\]")
+                        Regex("\\[(引用(?:文件|对话)|文件附件|图片附件|手机文件夹)：([^\\]]+)\\]")
                             .findAll(message.content.substring(refMarker))
                             .map { it.groupValues[1] to it.groupValues[2] }
                             .toList()
@@ -1268,7 +1297,9 @@ private fun MessageBubble(
                             if (refLabels.isNotEmpty()) {
                                 if (bodyText.isNotEmpty()) Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = refLabels.joinToString("  ") { (kind, label) -> "@$kind · $label" },
+                                    text = refLabels.joinToString("  ") { (kind, label) ->
+                                        if (kind.startsWith("引用")) "@$kind · $label" else "$kind · $label"
+                                    },
                                     color = Color.White.copy(alpha = 0.85f),
                                     fontSize = 11.sp,
                                     lineHeight = 15.sp,

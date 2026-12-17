@@ -224,6 +224,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var chatJob: Job? = null
     private var promptJob: Job? = null
 
+    /** 聊天输入草稿：跨 Tab / 页面切换保留（不写盘；发送清空时同步置空）。 */
+    var chatDraft: String = ""
+
     init {
         viewModelScope.launch {
             val stored = store.load()

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-17T11:42:00+08:00",
+  "updated_at": "2026-12-17T15:52:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
@@ -9,27 +9,29 @@
     "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.30：修复 DSML 工具调用不生成产物、隐藏 AI 生成代码（DSML 与长代码块）、思考链按 dsh-Go/Aiqyll 自动展开实时窗口与结束收起次级排版、交付摘要贴近示例；构建通过并推送发布 Release v0.1.30（待实机）",
+  "phase": "v0.1.31：开发直显多选选择框持久/刷新恢复、单选与多选切换、涂画移植 Aiqyll 四色画笔与笔宽/撤销清空、附件文本发送与草稿保留修复；构建通过并推送发布 Release v0.1.31（待实机）",
   "now": {
-    "task": "按用户 11:34 指令（附两图）：修复不生成产物；不显示 AI 生成的代码；优化 AI 生成内容显示效果对齐示例图；思考链显示参考 Aiqyll 与 dsh-Go",
-    "started_at": "2026-12-17T11:34:00+08:00",
+    "task": "按用户 15:44 指令：修复直显多选选择框消失；新增单选和多选；画圈加颜色选择（从 Aiqyll 搬代码）；全功能打通审计与补充开发",
+    "started_at": "2026-12-17T15:44:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
+      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchBrush.kt",
+      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/assets/docs/guide/workbench.md",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/build.gradle.kts"
+      "app/build.gradle.kts",
+      "FUSION/PROVENANCE.md"
     ],
-    "note": "0.1.30 / versionCode 31；compileDebugKotlin、assembleDebug 通过；APK 23,088,008 字节 sha256 6a698e12…680b；归档 e开发产物/测试版/a沐云杪AI-v0.1.30-20261217测试版.apk（旧 v0.1.29 测试包删除）；未实机"
+    "note": "0.1.31 / versionCode 32；compileDebugKotlin、assembleDebug 通过；APK 23,115,164 字节 sha256 9c04643b…792f；归档 e开发产物/测试版/a沐云杪AI-v0.1.31-20261217测试版.apk（旧 v0.1.30 测试包删除）；未实机"
   },
   "next": [
-    "实机复测原故障场景：对话发「开发一个登录页面」，模型若输出 DSML invoke/parameter 标签，气泡不再出现标签或 HTML 源码，自动出现「思考」行、「写入文件 · 应用/登录页面.html」工具行与最终交付卡片，点击预览可运行页面",
-    "实机检查流式过程：DSML 逐字输出期间气泡保持干净（无原始标签/代码闪出）；思考中三行实时窗口自动展开并上滑，回答开始/结束后自动收回为「思考 · 首行摘要」",
-    "验证长代码块（>12 行）默认只显示「语言 · N 行 · 查看代码」，点击可展开/收起；普通短代码仍正常显示",
-    "验证绑定开发主项目时 DSML write_file 的 project 参数、run 预览路径与交付卡片文件路径显示；思考展开态次级 Markdown 排版与翻译",
-    "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频",
+    "实机验收直显点选：多选点多个元素时每个元素持续显示蓝框不消失；自动刷新页面后已选元素的框恢复；移除某项/离开点选框消失且原页面样式恢复无残留",
+    "实机验收单选/多选：单选点新元素替换旧元素并清掉旧框、点同元素保留要求；多选重复点同一元素不重复添加；完成（N）逐项校验仍正常",
+    "实机验收涂画：四色圆点切换颜色、笔宽细/中/粗循环、撤销逐步回退、清空；单指画线不滚页、双指可滚页；只画圈直接发送会用默认要求并把各颜色笔数告诉 AI",
+    "实机验收附件与草稿：选择文本文件后发送能附带内容且气泡只显示标签；图片附件提示暂不支持理解；输入草稿切常规页/设置再回聊天页仍在",
+    "仍未打通：本地 MNN 推理（占位）、语音输入、图片多模态、MCP OAuth/stdio 与真实服务、Shizuku binder、工作台权限/Agent 预设静态项、附件列表不跨页保留",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -44,7 +46,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-17T11:42:00+08:00"
+    "last_checked": "2026-12-17T15:52:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -57,5 +59,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.30"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.31"
 }

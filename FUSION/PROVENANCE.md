@@ -134,3 +134,11 @@
 | 直播直选多选 / 点选防弹键盘 / 完成回对话 | 自有实现（延续 Aiqyll 点选交互） | `ui/workbench/WorkbenchPanel.kt`：`PICKER_INSTALL_JS` 增加 pointer/touch/mousedown/focusin 捕获拦截 + pointerup 选区、`MiaoLocalWebPreview` 点选态屏蔽 WebView 焦点并收键盘；`PickedDraft` 多选列表逐项要求，「完成（N）」汇总发给 AI 并回到聊天页 |
 | AI 输出无框裸排 | dsh-Go `assistant_message.dart` 思路（无框全宽正文） | `ui/ChatScreen.kt` `AssistantCard` 去掉 GlassCard 外框/边框，直接铺排正文与思考条 |
 | 贴底校准 / 三行思考窗口 | Aiqyll `AIChatPanel.kt`、dsh-Go `thinking_pill.dart`（v0.1.25 已登记） | v0.1.26 行为不变 |
+
+
+## v0.1.31 补充（2026-12-17）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 涂画画笔（四色墨水 / 笔宽 / 光晕 / 单指画双指滚动 / 撤销清空 / 合成位图预留） | Aiqyll V2.22 `feature/livedev/presentation/LiveDevBrush.kt`（GPL-3.0） | **代码移植**：`ui/workbench/WorkbenchBrush.kt`（文件头保留 SPDX + Source + Modified；适配包名、宽度/颜色文案改为本地常量、去 `@StringRes` 依赖） |
+| 点选持久高亮思路（outline 画在元素自身，规避祖先 transform/zoom 偏移） | Aiqyll V2.22 `feature/livedev/presentation/LiveDevWebView.kt`（GPL-3.0） | 参考其 highlight 方案，JS 为自有实现并扩展为多选持久标记 + 宿主 `__muyunSyncPicks` 同步与刷新恢复 |

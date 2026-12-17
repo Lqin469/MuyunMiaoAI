@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.30 修复 DSML 工具调用不生成产物（自动识别 invoke/parameter 并执行写文件）/ 流式隐藏标签与 AI 代码 / 长代码块默认完全收起 / 思考链自动展开三行实时窗口与结束收起、次级 Markdown / 交付摘要对齐示例图；已推送 GitHub，Release v0.1.30（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.30-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.30
-- **GitHub**：v0.1.30 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.30 （资产 `MuyunMiaoAI-v0.1.30-test.apk`，sha256 `6a698e12…680b`）；旧 v0.1.29 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.31 直显多选选择框持久与刷新恢复 / 点选单选多选切换 / 涂画移植 Aiqyll 四色·笔宽·撤销·清空 / 附件文本发送与草稿保留 / 全功能审计补漏；已推送 GitHub，Release v0.1.31（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.31-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.31
+- **GitHub**：v0.1.31 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.31 （资产 `MuyunMiaoAI-v0.1.31-test.apk`，sha256 `9c04643b…792f`）；旧 v0.1.30 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -23,6 +23,7 @@
   - v0.1.26：顶部毛玻璃录制层恢复全屏坐标（`statusBarsPadding` 移到 `AnimatedContent`）修复错位重影；`LinuxEnv.isEnvInstalled` 增加 rootfs 符号链接安全工具校验，`DevEnvironment.installBuiltin(force)` 安装后容器内二次校验失败不写标记/记录、`refreshSizes` 过滤失效环境记录并共享大小记 0、reverse/android 脚本严格失败；`bindConversationDir/Project` 自动建/复用同名文件夹并收纳同名绑定会话，侧栏会话项缩小且同名目录标签不重复；直显 `PICKER_INSTALL_JS` 拦截 pointer/touch/mouse/focus 防输入框弹键盘、`pointerup` 选区，`PickedDraft` 多选逐项要求「完成（N）」汇总发送并 `onBackToChat` 回聊天；`ProjectPickerSheet`/`SkillPickerSheet` 加 `imePadding`，技能弹层加搜索与图钉置顶（`MiaoStore.pinned_skills`/`togglePinnedSkill`）；`AssistantCard` 去 GlassCard 边框无框铺排。
   - v0.1.29：`AssistantMarkdown.kt` 正文缩到 14sp/行高 21sp、标题 17/15.5/14.5sp、代码 12.25sp、块间距 4dp，超 12 行代码块折叠为前 8 行可展开；`ChatScreen.kt` `AssistantCard`/`ReasoningStrip`/`ReasoningTickerWindow`/`SkillUsedRow`/`DevToolMessage`/`ToolResultBubble` 同步缩小，`DeliveredFilesCard` 参考 dsh-Go ArtifactCard 超 4 个折叠并显示路径·大小；`buildSystemPrompt` 精简回复规则与开发流程；新增 `core/dev/ReplyArtifacts.kt` + `MiaoViewModel.autoDeliverReplyArtifacts` 把回复里完整 HTML/SVG 围栏块自动写入 Mychangwu（绑定项目时进项目子目录，已存在覆盖更新）并替换为一行产物提示。
   - v0.1.30：`DevSandbox.kt` 新增 DSML invoke/parameter 解析（`parseDsmlCalls`，容忍竖线/空格/换行、XML 实体还原）、`stripCalls`/`stripStreamingCalls`/`hasUnfinishedCall` 隐藏并续写半截标签；`MiaoViewModel` 提示词兼容 DSML 并把交付摘要改为清晰分点；`AssistantMarkdown.kt` >12 行代码块默认完全收起且新增 `secondary`；`ChatScreen.kt` 思考链（参考 dsh-Go/Aiqyll）：active 自动展开三行实时窗口，streaming 结束自动收回首行摘要（剥 Markdown 记号），手动展开用次级 Markdown。
+  - v0.1.31：`ui/workbench/WorkbenchBrush.kt` 移植 Aiqyll `LiveDevBrush.kt`（四色墨水 RED/BLUE/GREEN/YELLOW、黄垫深色 keyline、笔宽 2/4/7dp 循环、BrushState 撤销/清空、单指画双指滚、光晕双层、composeAnnotatedBitmap 预留）；`WorkbenchPanel.kt` 点选 JS 改 `__muyunPickMarks` 持久高亮 + `__muyunSyncPicks(selectors)` 同步（刷新/移除还原），新增 `pickMulti` 单选/多选切换、重复项去重、涂画工具条（四色/笔宽/撤销/清空）、涂画可仅标注发送并带颜色笔数；`ChatScreen.kt` 附件补漏（文本文件读取内容发送、图片占位、仅附件可发、气泡标签）、草稿存 `MiaoViewModel.chatDraft` 跨页保留。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -40,6 +41,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-17 15:52 — v0.1.31：直显选择框持久/单选多选/涂画 Aiqyll 画笔移植 / 全功能审计补漏（versionCode 32）
+- 选择框消失：原 `PICKER_INSTALL_JS` 点选后 650ms 恢复 outline。改为 `__muyunPickMarks` 持久高亮（outline 画元素自身，参考 Aiqyll LiveDevWebView highlight），`__muyunSyncPicks` 按已选集合同步；`MiaoLocalWebPreview` 接收 `pickedSelectors`，`onPageFinished` 与 `LaunchedEffect(pickMode, pickedSelectors)` 同步（刷新恢复、单选仅 1 框、多选全保留、移除/离开还原）。
+- 单选/多选：`pickMulti` 默认多选；单选替换并保留同元素要求；多选重复元素定位已有项不重复；提示横幅/计数/完成（N）适配。
+- 涂画：移植 Aiqyll `LiveDevBrush.kt` 为 `WorkbenchBrush.kt`（GPL 头 + FUSION 登记）；四色圆点 + 笔宽循环 + 撤销/清空；`brushPromptLine()` 发各颜色笔数；涂画无文字按默认要求发送；修掉原「无 picks 强制要求文字」与占位提示矛盾。
+- 全功能审计补漏：`ChatScreen.sendCurrent` 补漏文件/图片附件（原来被静默丢弃），文件附件选时 `readTextFile` 读取≤64KB 文本发送，图片占位提示暂不支持理解，气泡隐藏附件正文；`MiaoViewModel.chatDraft` 草稿跨页保留；手册 `workbench.md` 更新。未打通项已记入 STATE next（本地 MNN/语音/图片多模态/MCP OAuth/Shizuku binder 等）。
+- 版本 0.1.31 / code 32；编译打包通过；APK 23,115,164 字节 sha256 `9c04643b622b3aadd842961d86d8a7dc0e663e68994fec0c3505ec8af23c792f`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.31-20261217测试版.apk`（旧 v0.1.30 删除）；推送 + Release v0.1.31，旧 v0.1.30 Release/tag 清理。**未实机**。
+
 
 ### 2026-12-17 11:42 — v0.1.30：修复 DSML 工具调用不出产物 / 隐藏 AI 代码 / 思考链自动窗口与次级 Markdown（versionCode 31）
 - 用户 11:34 附两图：修复不生成产物；不显示 AI 生成代码；输出接近示例图（思考行→工具行→分点摘要→交付产物卡）；思考链参考 Aiqyll 与 dsh-Go。
@@ -273,7 +282,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.30 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 11:42 |
+| 构建 | ✅ 通过（v0.1.31 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 15:52 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

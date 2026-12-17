@@ -199,7 +199,12 @@
 | 长代码块默认完全隐藏（语言 · N 行 · 查看代码） | ui | done | `ui/AssistantMarkdown.kt` | v0.1.30（未实机） |
 | 思考链显示参考 dsh-Go/Aiqyll（进行中自动展开三行实时窗口/结束自动收起首行摘要/次级 Markdown 全文） | ui | done | `ui/ChatScreen.kt` `ReasoningStrip`/`reasoningPreviewLine`/`ReasoningTickerWindow` | v0.1.30（未实机） |
 | 交付回复分点摘要提示与 DSML 兼容说明 | vm | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.30（未实机） |
-- 总计 179 项：done 173 / doing 0 / todo 4 / deferred 2 / broken 0
+| 开发直显点选选择框持久显示（不再 650ms 消失，刷新后恢复高亮，退出还原） | ui | done | `ui/workbench/WorkbenchPanel.kt`（`__muyunPickMarks`/`__muyunSyncPicks`/`syncPicksJs`、`MiaoLocalWebPreview`） | v0.1.31（未实机） |
+| 点选单选 / 多选切换（单选替换/保留同元素要求，多选累计去重） | ui | done | `ui/workbench/WorkbenchPanel.kt`（`pickMulti`、点选桥接逻辑） | v0.1.31（未实机） |
+| 涂画四色 / 笔宽循环 / 撤销 / 清空（移植 Aiqyll LiveDevBrush）+ 涂画可仅标注发送 | ui | done | `ui/workbench/WorkbenchBrush.kt`、`ui/workbench/WorkbenchPanel.kt`、`FUSION/PROVENANCE.md` | v0.1.31（未实机） |
+| 修复附件附件被静默丢弃：文本文件随消息附带内容、图片占位说明、仅附件可发、气泡隐藏附件正文 | ui, vm | done | `ui/ChatScreen.kt`（`fileLauncher`、`sendCurrent`、`MessageBubble`）、`readTextFile` | v0.1.31（未实机） |
+| 聊天输入草稿跨 Tab/页面保留 | ui, vm | done | `MiaoViewModel.kt` `chatDraft`、`ChatScreen.kt` | v0.1.31（未实机；不持久化重启后清空） |
+- 总计 184 项：done 178 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
