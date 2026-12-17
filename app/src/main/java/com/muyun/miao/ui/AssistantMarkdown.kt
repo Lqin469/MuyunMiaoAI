@@ -185,24 +185,29 @@ private fun MdInlineText(
 
 /** 长代码块默认只显示前几行，点击展开全部，避免大段源码占满聊天区。 */
 private const val CODE_COLLAPSE_LINES = 12
-private const val CODE_PREVIEW_LINES = 8
 
 /**
  * AI 回复正文的轻量 Markdown 排版（v0.1.29 紧凑字号）：
  * 正文 14sp / 行高 1.5（21sp），标题 h1 17sp、h2 15.5sp、h3 14.5sp，
- * 代码/行内代码为正文的 0.875 倍（12.25sp）；块间距收紧到 4dp，长代码块折叠显示。
+ * 代码/行内代码为正文的 0.875 倍（12.25sp）；块间距收紧到 4dp。
+ * 长代码块默认完全收起（只显示「语言 · N 行 · 展开」），点击后才展开源码，聊天区不展示 AI 生成的整段代码。
  */
 @Composable
 fun AssistantMarkdownText(
     text: String,
     modifier: Modifier = Modifier,
     error: Boolean = false,
+    secondary: Boolean = false,
     fontSize: TextUnit = 14.sp,
     lineHeight: TextUnit = 21.sp,
 ) {
     val palette = MiaoColors.current
     val blocks = remember(text) { parseAssistantMarkdown(text) }
-    val mainColor = if (error) palette.danger else palette.text
+    val mainColor = when {
+        error -> palette.danger
+        secondary -> palette.textSub
+        else -> palette.text
+    }
     val baseSp = fontSize.value
     val codeSize = (baseSp * 0.875f).sp
     val codeLineHeight = (baseSp * 0.875f * 1.5f).sp
@@ -289,35 +294,31 @@ fun AssistantMarkdownText(
                     val lines = remember(block.text) { block.text.split('\n') }
                     val collapsible = lines.size > CODE_COLLAPSE_LINES
                     var expanded by remember(block.text) { mutableStateOf(false) }
-                    val shownText = if (collapsible && !expanded) {
-                        lines.take(CODE_PREVIEW_LINES).joinToString("\n") + "\n…"
-                    } else {
-                        block.text
-                    }
+                    val langLabel = block.lang.lowercase().ifBlank { "code" }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.text.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
-                            .border(1.dp, palette.hairline.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
-                            .padding(vertical = 6.dp),
+                            .background(palette.text.copy(alpha = 0.045f), RoundedCornerShape(8.dp))
+                            .border(1.dp, palette.hairline.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .padding(vertical = 5.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = block.lang.lowercase().ifBlank { "code" },
+                                text = if (collapsible) "$langLabel · ${lines.size} 行" else langLabel,
                                 color = palette.textFaint,
                                 fontSize = 10.sp,
                                 modifier = Modifier.weight(1f),
                             )
                             if (collapsible) {
                                 Text(
-                                    text = if (expanded) "收起" else "${lines.size} 行 · 展开",
+                                    text = if (expanded) "收起" else "查看代码",
                                     color = palette.primary,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier
                                         .pressable(
@@ -325,23 +326,25 @@ fun AssistantMarkdownText(
                                             shape = RoundedCornerShape(6.dp),
                                             scaleDown = 0.94f,
                                         )
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
                                 )
                             }
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 10.dp),
-                        ) {
-                            Text(
-                                text = shownText,
-                                color = mainColor,
-                                fontSize = codeSize,
-                                lineHeight = codeLineHeight,
-                                fontFamily = FontFamily.Monospace,
-                            )
+                        if (!collapsible || expanded) {
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 9.dp),
+                            ) {
+                                Text(
+                                    text = block.text,
+                                    color = mainColor,
+                                    fontSize = codeSize,
+                                    lineHeight = codeLineHeight,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
                         }
                     }
                 }

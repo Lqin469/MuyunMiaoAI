@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.29 AI 输出对话区字体调小并排版紧凑（14sp/21sp 等）/ 长代码块折叠 8 行 / 精简回复提示词 / 回复内 HTML·SVG 代码块自动落盘为可预览产物 / 交付产物卡参考 dsh-Go 超 4 个折叠完成；已推送 GitHub，Release v0.1.29（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.29-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.29
-- **GitHub**：v0.1.29 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.29 （资产 `MuyunMiaoAI-v0.1.29-test.apk`，sha256 `3c772baf…286e`）；旧 v0.1.28 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.30 修复 DSML 工具调用不生成产物（自动识别 invoke/parameter 并执行写文件）/ 流式隐藏标签与 AI 代码 / 长代码块默认完全收起 / 思考链自动展开三行实时窗口与结束收起、次级 Markdown / 交付摘要对齐示例图；已推送 GitHub，Release v0.1.30（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.30-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.30
+- **GitHub**：v0.1.30 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.30 （资产 `MuyunMiaoAI-v0.1.30-test.apk`，sha256 `6a698e12…680b`）；旧 v0.1.29 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -22,6 +22,7 @@
   - v0.1.25：`ChatScreen` 思考流式展开改固定三行实时窗口 `ReasoningTickerWindow`（`reasoningTickerTail` 尾部 1200 字、无界 Layout 测量、graphicsLayer 线性 160ms 上滑；`ReasoningStrip` 新增 `active`，摘要取首行；`AssistantCard` 有思考流式时不再显示占位行）；贴底跟随移植 Aiqyll 锚点式逐帧校准（`followBottom` + `LaunchedEffect(listState)` 每帧 `scrollToItem(lastIndex, Int.MAX_VALUE)` + `streamTick` 旁路，拖拽即暂停、回底恢复）；AI 输出全宽（`BoxWithConstraintsCompat` 回传完整宽度，助手 `bubbleMax = maxBubbleWidth`，用户气泡 82%）；开发直显重写为 `MiaoLocalWebPreview`：虚拟源 `https://muyun.local/` + `shouldInterceptRequest` 读取 Mychangwu 本地资源，加载/错误重试态、扫描错误提示、滚动位置保留、外链拦截；Manifest 增加 `usesCleartextTraffic=true`。
   - v0.1.26：顶部毛玻璃录制层恢复全屏坐标（`statusBarsPadding` 移到 `AnimatedContent`）修复错位重影；`LinuxEnv.isEnvInstalled` 增加 rootfs 符号链接安全工具校验，`DevEnvironment.installBuiltin(force)` 安装后容器内二次校验失败不写标记/记录、`refreshSizes` 过滤失效环境记录并共享大小记 0、reverse/android 脚本严格失败；`bindConversationDir/Project` 自动建/复用同名文件夹并收纳同名绑定会话，侧栏会话项缩小且同名目录标签不重复；直显 `PICKER_INSTALL_JS` 拦截 pointer/touch/mouse/focus 防输入框弹键盘、`pointerup` 选区，`PickedDraft` 多选逐项要求「完成（N）」汇总发送并 `onBackToChat` 回聊天；`ProjectPickerSheet`/`SkillPickerSheet` 加 `imePadding`，技能弹层加搜索与图钉置顶（`MiaoStore.pinned_skills`/`togglePinnedSkill`）；`AssistantCard` 去 GlassCard 边框无框铺排。
   - v0.1.29：`AssistantMarkdown.kt` 正文缩到 14sp/行高 21sp、标题 17/15.5/14.5sp、代码 12.25sp、块间距 4dp，超 12 行代码块折叠为前 8 行可展开；`ChatScreen.kt` `AssistantCard`/`ReasoningStrip`/`ReasoningTickerWindow`/`SkillUsedRow`/`DevToolMessage`/`ToolResultBubble` 同步缩小，`DeliveredFilesCard` 参考 dsh-Go ArtifactCard 超 4 个折叠并显示路径·大小；`buildSystemPrompt` 精简回复规则与开发流程；新增 `core/dev/ReplyArtifacts.kt` + `MiaoViewModel.autoDeliverReplyArtifacts` 把回复里完整 HTML/SVG 围栏块自动写入 Mychangwu（绑定项目时进项目子目录，已存在覆盖更新）并替换为一行产物提示。
+  - v0.1.30：`DevSandbox.kt` 新增 DSML invoke/parameter 解析（`parseDsmlCalls`，容忍竖线/空格/换行、XML 实体还原）、`stripCalls`/`stripStreamingCalls`/`hasUnfinishedCall` 隐藏并续写半截标签；`MiaoViewModel` 提示词兼容 DSML 并把交付摘要改为清晰分点；`AssistantMarkdown.kt` >12 行代码块默认完全收起且新增 `secondary`；`ChatScreen.kt` 思考链（参考 dsh-Go/Aiqyll）：active 自动展开三行实时窗口，streaming 结束自动收回首行摘要（剥 Markdown 记号），手动展开用次级 Markdown。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -39,6 +40,16 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-17 11:42 — v0.1.30：修复 DSML 工具调用不出产物 / 隐藏 AI 代码 / 思考链自动窗口与次级 Markdown（versionCode 31）
+- 用户 11:34 附两图：修复不生成产物；不显示 AI 生成代码；输出接近示例图（思考行→工具行→分点摘要→交付产物卡）；思考链参考 Aiqyll 与 dsh-Go。
+- 根因：DeepSeek 模型把原生 DSML 工具调用标签直接输出在 content 中（`<...DSML...invoke name="write_file">` + `parameter name=...`），只识别 `<<<DEV_CALL>>>` 导致标签/整份 HTML 泄漏在气泡且 write_file 未执行。
+- `DevSandbox.kt`：DSML 泛化解析（invoke/parameter 正则可容忍竖线/空格/换行）、XML 实体还原、normalizeTool；`parseCalls` 合并调用；`stripCalls`/`stripStreamingCalls` 去除完整/未闭合/半截 DSML（`findUnclosedDsml`/`trimPartialDsmlTail`）；`hasUnfinishedCall` 未闭合触发续写；普通正文 DSML 字样不误伤。
+- `MiaoViewModel.kt`：提示词说明两种调用格式均可并勿重复；截断续写改写中性沿用原格式；交付摘要改清晰分点（文件/位置与打开方式/功能要点，几行到十来行）。
+- `AssistantMarkdown.kt`：长代码块（>12 行）默认完全收起只显示「语言 · N 行 · 查看代码」，点击才展示源码；`secondary` 次级色。
+- `ChatScreen.kt`：`ReasoningStrip` 传 `streaming = message.pending`；进行中自动展开三行实时窗口 + 标签呼吸；streaming 结束自动收回；折叠预览 `reasoningPreviewLine`（进行中取末行/结束取首行并剥 Markdown 记号）；展开用 `AssistantMarkdownText(secondary=true, 12sp/18sp)`。
+- 版本 0.1.30 / code 31；compileDebugKotlin、assembleDebug 离线通过；APK 23,088,008 字节 sha256 `6a698e12a628ab90fdfe2c1ef2dfb023afccfc88e5c2f28e4b9f390ffd8a680b`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.30-20261217测试版.apk`（旧 v0.1.29 删除）；推送 GitHub + Release v0.1.30（`MuyunMiaoAI-v0.1.30-test.apk`），旧 v0.1.29 Release/tag 清理。**未实机**。
+
 
 ### 2026-12-17 10:25 — v0.1.29：AI 输出字号调小/排版紧凑、长代码块折叠、精简回复与 HTML 自动落盘产物、产物卡参考 dsh-Go（versionCode 30）
 - 用户 10:10 指令：精简回复、开发产物展示参考 dsh-Go，不输出冗长说明；HTML 等内容直接生成或更新为可使用的开发产物；AI 输出对话区字体调小保持排版紧凑。
@@ -262,7 +273,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.29 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 10:25 |
+| 构建 | ✅ 通过（v0.1.30 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 11:42 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

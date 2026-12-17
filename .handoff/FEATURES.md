@@ -195,7 +195,11 @@
 | 精简回复提示词（结论优先/不冗长/开发任务 1–3 行交付说明） | vm | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.29（未实机） |
 | 回复内 HTML/SVG 代码块自动落盘为可预览产物并替换为一行提示 | core, vm | done | `core/dev/ReplyArtifacts.kt`、`MiaoViewModel.kt` `autoDeliverReplyArtifacts` | v0.1.29（未实机） |
 | 交付产物卡参考 dsh-Go（超 4 个折叠/类型徽标/路径·大小） | ui | done | `ui/ChatScreen.kt` `DeliveredFilesCard` | v0.1.29（未实机） |
-- 总计 175 项：done 169 / doing 0 / todo 4 / deferred 2 / broken 0
+| DSML 工具调用解析执行（DeepSeek 原生 invoke/parameter 标签）与流式/完成态隐藏 | core, vm | done | `core/dev/DevSandbox.kt`（`parseDsmlCalls`/`stripCalls`/`stripStreamingCalls`/`hasUnfinishedCall`）、`MiaoViewModel.kt` | v0.1.30（未实机） |
+| 长代码块默认完全隐藏（语言 · N 行 · 查看代码） | ui | done | `ui/AssistantMarkdown.kt` | v0.1.30（未实机） |
+| 思考链显示参考 dsh-Go/Aiqyll（进行中自动展开三行实时窗口/结束自动收起首行摘要/次级 Markdown 全文） | ui | done | `ui/ChatScreen.kt` `ReasoningStrip`/`reasoningPreviewLine`/`ReasoningTickerWindow` | v0.1.30（未实机） |
+| 交付回复分点摘要提示与 DSML 兼容说明 | vm | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.30（未实机） |
+- 总计 179 项：done 173 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

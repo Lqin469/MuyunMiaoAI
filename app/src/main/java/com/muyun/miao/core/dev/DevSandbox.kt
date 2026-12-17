@@ -68,13 +68,14 @@ object DevSandbox {
             if (end < 0) break
             from = end + END_MARKER.length
         }
+        out += parseDsmlCalls(content)
         return out
     }
 
     /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
     fun parseCall(content: String): DevCall? = parseCalls(content).firstOrNull()
 
-    /** 去掉回复中的全部工具调用标记块，保留其它正文；未闭合的调用块从标记处截断。 */
+    /** 去掉回复中的全部工具调用标记块（DEV_CALL / MCP_CALL / DSML invoke），保留其它正文；未闭合的调用块从标记处截断。 */
     fun stripCalls(content: String): String {
         var s = content
         while (true) {
@@ -91,21 +92,26 @@ object DevSandbox {
             val end = s.indexOf(MCP_END_MARKER, after)
             s = if (end >= 0) s.removeRange(start, end + MCP_END_MARKER.length) else s.substring(0, start)
         }
+        if (s.contains("DSML", ignoreCase = true)) {
+            val unclosed = findUnclosedDsml(s)
+            if (unclosed >= 0) s = s.substring(0, unclosed)
+            s = removeClosedDsmlInvokes(s)
+            s = DSML_TAG.replace(s, "")
+        }
         return s.trim()
     }
 
     fun stripCall(content: String): String = stripCalls(content)
 
-    /** 流式输出期间隐藏 DEV_CALL / MCP_CALL 调用块（包括仅输出了一半的起始标记），避免原始 JSON 刷在气泡里。 */
+    /**
+     * 流式输出期间隐藏工具调用标记块（DEV_CALL / MCP_CALL / DSML）：
+     * 包含调用块只输出一半、或 DSML 标签正逐字吐出（如起始标签还没拼完）的半截文本，
+     * 避免原始标签、JSON 与参数里的整份代码刷在气泡里。
+     */
     fun stripStreamingCalls(content: String): String {
-        val stripped = stripCalls(content)
-        if (stripped == content.trim()) {
-            // 没有调用块：仍要屏蔽末尾可能刚好是标记前缀的半截文本
-        }
-        var s = if (stripped.isNotEmpty() || content.contains(START_MARKER) || content.contains(MCP_START_MARKER)) {
-            // stripCalls 已处理未闭合块（截断到标记前），这里再处理「标记只出现前半段」的情况
-            stripped
-        } else content.trimEnd()
+        var s = stripCalls(content)
+        // 末尾可能是刚吐到一半的 DSML 起始标签（DSML 字样还没齐）
+        s = trimPartialDsmlTail(s)
         val markers = listOf(START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER)
         var changed = true
         while (changed) {
@@ -124,15 +130,155 @@ object DevSandbox {
         return s.trimEnd()
     }
 
-    /** 是否存在被截断/无法解析的 DEV_CALL（用于自动续写，避免把半截 JSON/代码当正文显示）。 */
+    /** 是否存在被截断/无法解析的调用（DEV_CALL 不完整、DSML invoke 未闭合、标签半截），用于自动续写并避免把半截代码当正文。 */
     fun hasUnfinishedCall(content: String): Boolean {
         val start = content.indexOf(START_MARKER)
-        if (start < 0) return false
-        val after = start + START_MARKER.length
-        val end = content.indexOf(END_MARKER, after)
-        if (end < 0) return true
-        // 已闭合但 JSON 全解析失败，也按未完成处理，让模型重发
-        return parseCalls(content.substring(start)).isEmpty()
+        if (start >= 0) {
+            val after = start + START_MARKER.length
+            val end = content.indexOf(END_MARKER, after)
+            if (end < 0) return true
+            // 已闭合但 JSON 全解析失败，也按未完成处理，让模型重发
+            return parseCalls(content.substring(start)).isEmpty()
+        }
+        if (content.contains("DSML", ignoreCase = true) && findUnclosedDsml(content) >= 0) return true
+        return trimPartialDsmlTail(content).length < content.trimEnd().length
+    }
+
+    // ---------------- DeepSeek DSML 工具调用（模型偶尔把工具标签直接作为正文输出） ----------------
+    // 标签内带 DSML 记号与 invoke / parameter 子标签，标签名前后可能有竖线或空格。
+    private val DSML_INVOKE_OPEN = Regex(
+        "<[^<>]{0,48}?invoke\\s+name\\s*=\\s*[\"']([^\"']+)[\"'][^<>]{0,24}>",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DSML_INVOKE_CLOSE = Regex("</[^<>]{0,48}?invoke\\s*>", RegexOption.IGNORE_CASE)
+    private val DSML_PARAM = Regex(
+        "<[^<>]{0,48}?parameter\\s+name\\s*=\\s*[\"']([^\"']+)[\"'][^<>]*>(.*?)</[^<>]{0,48}?parameter\\s*>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val DSML_TAG = Regex("</?[^<>]{0,48}DSML[^<>]{0,48}>", RegexOption.IGNORE_CASE)
+    private val DSML_ENTITY = Regex("&(lt|gt|amp|quot|apos|#39|#x27);", RegexOption.IGNORE_CASE)
+    private val DSML_PARTIAL_TAIL = Regex("^<[A-Za-z0-9_=\\\\\"'\\s｜|/\\-\\.,\\[\\]{}:]*$")
+
+    private fun parseDsmlCalls(content: String): List<DevCall> {
+        if (!content.contains("DSML", ignoreCase = true)) return emptyList()
+        val out = mutableListOf<DevCall>()
+        var from = 0
+        while (from < content.length) {
+            val open = DSML_INVOKE_OPEN.find(content, from) ?: break
+            if (!open.value.contains("DSML", ignoreCase = true)) {
+                from = open.range.last + 1
+                continue
+            }
+            val close = DSML_INVOKE_CLOSE.find(content, open.range.last + 1) ?: break
+            val rawTool = open.groupValues[1].trim()
+            if (rawTool.isNotBlank()) {
+                val args = JSONObject()
+                val body = content.substring(open.range.last + 1, close.range.first)
+                DSML_PARAM.findAll(body).forEach { m ->
+                    val key = m.groupValues[1].trim()
+                    if (key.isNotBlank()) args.put(key, unescapeDsml(m.groupValues[2]))
+                }
+                out += DevCall(normalizeTool(rawTool), args)
+            }
+            from = close.range.last + 1
+        }
+        return out
+    }
+
+    /** DSML 参数值可能是 XML 转义文本（&lt;div&gt;）；还原后去掉首尾单个换行，保留代码缩进。 */
+    private fun unescapeDsml(raw: String): String {
+        val trimmed = raw.removePrefix("\r\n").removePrefix("\n").removeSuffix("\r\n").removeSuffix("\n")
+        return DSML_ENTITY.replace(trimmed) { m ->
+            when (m.groupValues[1].lowercase()) {
+                "lt" -> "<"
+                "gt" -> ">"
+                "amp" -> "&"
+                "quot" -> "\""
+                "apos", "#39", "#x27" -> "'"
+                else -> m.value
+            }
+        }
+    }
+
+    /** 移除成对的 DSML invoke 块（含参数里的整份代码），未闭合的留给 findUnclosedDsml 截断。 */
+    private fun removeClosedDsmlInvokes(input: String): String {
+        if (!input.contains("DSML", ignoreCase = true)) return input
+        val out = StringBuilder()
+        var cursor = 0
+        var from = 0
+        while (from < input.length) {
+            val open = DSML_INVOKE_OPEN.find(input, from) ?: break
+            if (!open.value.contains("DSML", ignoreCase = true)) {
+                from = open.range.last + 1
+                continue
+            }
+            val close = DSML_INVOKE_CLOSE.find(input, open.range.last + 1) ?: break
+            out.append(input, cursor, open.range.first)
+            cursor = close.range.last + 1
+            from = cursor
+        }
+        out.append(input, cursor, input.length)
+        return out.toString()
+    }
+
+    /** 返回第一个未闭合/半截 DSML 标记在原文中的起点；全部成对闭合则返回 -1。 */
+    private fun findUnclosedDsml(input: String): Int {
+        if (!input.contains("DSML", ignoreCase = true)) return -1
+        var from = 0
+        var last = 0
+        while (from < input.length) {
+            val open = DSML_INVOKE_OPEN.find(input, from) ?: break
+            if (!open.value.contains("DSML", ignoreCase = true)) {
+                from = open.range.last + 1
+                continue
+            }
+            val before = dsmlMarkerInSegment(input, last, open.range.first)
+            if (before >= 0) return before
+            val close = DSML_INVOKE_CLOSE.find(input, open.range.last + 1)
+            if (close == null) return open.range.first
+            last = close.range.last + 1
+            from = last
+        }
+        return dsmlMarkerInSegment(input, last, input.length)
+    }
+
+    /** 在一段区间内找残留的 DSML 标记（跳过形如完整标签的包装标签），返回原文下标或 -1。 */
+    private fun dsmlMarkerInSegment(s: String, start: Int, end: Int): Int {
+        if (start >= end) return -1
+        var i = start
+        while (i < end) {
+            val idx = s.indexOf("DSML", i, ignoreCase = true)
+            if (idx < 0 || idx >= end) return -1
+            val lt = s.lastIndexOf('<', idx)
+            val gtBefore = s.lastIndexOf('>', idx)
+            if (lt in start..idx && lt > gtBefore) {
+                val gt = s.indexOf('>', idx)
+                if (gt in idx until end && gt - lt <= 96) {
+                    // 完整的 DSML 包装/标签（如 function_calls 外壳），跳过
+                    i = gt + 1
+                    continue
+                }
+            }
+            if (lt in start..idx && idx - lt <= 24) return lt
+            i = idx + 4
+        }
+        return -1
+    }
+
+    /** 去掉末尾正在逐字输出、尚未形成完整标签的 DSML 起始片段，防止流式期间闪出原始标签。 */
+    private fun trimPartialDsmlTail(s: String): String {
+        val lt = s.lastIndexOf('<')
+        if (lt < 0 || s.length - lt > 96) return s
+        val tail = s.substring(lt)
+        if (tail.contains('>')) return s
+        val lower = tail.lowercase()
+        val dsmlish = lower.contains("dsml") ||
+            Regex("^<[｜|\\s]*$").matches(tail) ||
+            Regex("^<[｜|\\s]*d[｜|\\s]*s?").containsMatchIn(lower) ||
+            Regex("^<[｜|\\s]*(dsml)?[｜|\\s]*inv").containsMatchIn(lower)
+        if (!dsmlish) return s
+        if (!DSML_PARTIAL_TAIL.matches(tail)) return s
+        return s.substring(0, lt).trimEnd()
     }
 
     private fun parseCallJson(raw: String): DevCall? {

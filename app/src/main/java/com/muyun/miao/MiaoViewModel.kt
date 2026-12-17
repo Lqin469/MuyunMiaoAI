@@ -2181,7 +2181,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n\n## 内置开发环境（本地沙盒 Mychangwu）")
         sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
         sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
-        sb.append("\n可用工具（每次只输出一个调用块，格式为 <<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>）：")
+        sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）：")
         sb.append("\n- write_file：写入/创建文件，参数 path（文件名或「分类/路径」）、content（完整文件内容）、project（可选项目名，会在分类目录下建同名子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css 等→代码。")
         sb.append("\n- read_file：读取文件，参数 path。")
         sb.append("\n- list_files：列出工作区文件，参数 category（可选：应用/代码/文档/图片/数据/其他）。")
@@ -2195,7 +2195,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 Mychangwu/环境/。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用 1–3 行简短中文说明交付/更新了哪些文件与怎么打开预览。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现说明；代码与长文只写入文件。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。")
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
@@ -2513,7 +2513,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 ChatMessage(
                                     id = nextId(),
                                     role = "tool",
-                                    content = "系统提示：上一条输出因长度限制被截断或工具调用格式不完整。请接着未完成处继续输出（若正在写文件，请重新输出完整合法的单个 <<<DEV_CALL>>> 调用块，content 必须是完整文件内容，换行与双引号用 JSON 转义写法）；已完成的部分不要重复。",
+                                    content = "系统提示：上一条输出因长度限制被截断或工具调用格式不完整。请接着未完成处继续输出（若正在写文件/调用工具，请沿用你刚才使用的调用格式重新输出完整合法的工具调用，content 必须是完整文件内容；JSON 写法时换行与双引号要转义）；已完成的部分不要重复。",
                                     ts = System.currentTimeMillis(),
                                     toolName = "continue",
                                     toolDetail = "上一条输出被截断（${finishReason.ifBlank { "length" }}），自动续写",

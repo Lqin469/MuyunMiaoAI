@@ -1689,6 +1689,7 @@ private fun AssistantCard(
         ReasoningStrip(
             text = message.reasoning,
             active = false,
+            streaming = false,
             translateEnabled = translateThinking,
             onTranslate = onTranslate,
             modifier = modifier
@@ -1712,6 +1713,7 @@ private fun AssistantCard(
             ReasoningStrip(
                 text = message.reasoning,
                 active = thinkingActive,
+                streaming = message.pending,
                 translateEnabled = translateThinking,
                 onTranslate = onTranslate,
                 modifier = Modifier
@@ -1864,22 +1866,66 @@ private fun ReasoningTickerWindow(
     }
 }
 
+/** 折叠行预览要剥掉的 Markdown 记号（参考 Aiqyll reasoningPreviewLine）。 */
+private val REASONING_PREVIEW_MARKERS = charArrayOf(' ', '\t', '#', '*', '-', '>', '`', '+')
+
+/** 思考折叠行的一行预览：进行中取最后一行随写随滚，结束后取第一行固定摘要。 */
+private fun reasoningPreviewLine(raw: String, live: Boolean): String {
+    val line = if (live) {
+        var end = raw.length
+        while (end > 0 && raw[end - 1].isWhitespace()) end--
+        var start = end
+        while (start > 0 && raw[start - 1] != '\n') start--
+        raw.substring(start, end)
+    } else {
+        raw.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+    }
+    return line.trim(*REASONING_PREVIEW_MARKERS).replace("**", "").trim()
+}
+
+/**
+ * 思考过程折叠行（参考 dsh-Go ThinkingPill + Aiqyll ReasoningBubble）：
+ * - 思考进行中自动展开固定三行实时窗口（文字上滑，布局高度不变防抖）；
+ * - 思考结束后自动收回收起态，只显示「思考 · 首行摘要」一行；
+ * - 点击可手动展开/收起，展开态用次级 Markdown 排版完整思考内容并支持翻译。
+ */
 @Composable
 private fun ReasoningStrip(
     text: String,
     active: Boolean = false,
+    streaming: Boolean = false,
     translateEnabled: Boolean = false,
     onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    // 默认收起：只显示「思考 · 首行摘要」一行，点击才展开
     var open by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
     val clean = text.trim()
-    val firstLine = clean.lineSequence().firstOrNull().orEmpty().replace("**", "").trim()
-    val snippet = firstLine.take(40)
+    val snippet = remember(clean, active) { reasoningPreviewLine(clean, active) }.take(42)
+    // 一轮结束（streaming true→false）时把手动展开的全文也收回（dsh-Go：过程收进摘要）
+    var wasStreaming by remember { mutableStateOf(streaming) }
+    LaunchedEffect(streaming) {
+        if (wasStreaming && !streaming) open = false
+        wasStreaming = streaming
+    }
+    val showBody = open || active
+    val label = when {
+        active -> "思考中"
+        open -> "思考"
+        else -> "思考 · " + snippet + if (snippet.length >= 42) "…" else ""
+    }
+    val labelAlpha: Float = if (active) {
+        val transition = rememberInfiniteTransition(label = "thinkPulse")
+        val alpha by transition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(900), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "thinkPulseAlpha",
+        )
+        alpha
+    } else 1f
     // v0.1.27：思考区去除边框/底色卡片，仅保留裸排思考行
     Column(
         modifier = modifier
@@ -1902,13 +1948,9 @@ private fun ReasoningStrip(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            val label = when {
-                open -> if (active) "思考中" else "思考"
-                else -> (if (active) "思考中 · " else "思考 · ") + snippet + if (firstLine.length > 40) "…" else ""
-            }
             Text(
                 text = label,
-                color = palette.textSub,
+                color = if (active) palette.primary.copy(alpha = labelAlpha) else palette.textSub,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
@@ -1918,13 +1960,13 @@ private fun ReasoningStrip(
             )
             Spacer(Modifier.width(4.dp))
             val rotation by animateFloatAsState(
-                targetValue = if (open) 180f else 0f,
+                targetValue = if (showBody) 180f else 0f,
                 animationSpec = tween(MiaoMotion.QUICK_MS),
                 label = "thinkArrow",
             )
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = if (open) "收起思考过程" else "展开思考过程",
+                contentDescription = if (showBody) "收起思考过程" else "展开思考过程",
                 tint = palette.textFaint,
                 modifier = Modifier
                     .size(15.dp)
@@ -1932,7 +1974,7 @@ private fun ReasoningStrip(
             )
         }
         AnimatedVisibility(
-            visible = open,
+            visible = showBody,
             enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
                 animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
             ),
@@ -1943,11 +1985,13 @@ private fun ReasoningStrip(
                     // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)
                 } else {
-                    Text(
+                    // 展开全文：次级 Markdown 紧凑渲染（标题/列表/代码折叠，参考 dsh-Go 的 secondary 排版）
+                    AssistantMarkdownText(
                         text = clean,
-                        color = palette.textSub,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
+                        secondary = true,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (translateEnabled && onTranslate != null) {

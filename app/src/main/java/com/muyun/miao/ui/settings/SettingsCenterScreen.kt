@@ -119,7 +119,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、金额、每日 AI 与应用使用时间（今天/昨天/本月/上月/全部）", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 内置环境 linux"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.29 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.30 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
         )
     }
 
