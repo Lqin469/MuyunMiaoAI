@@ -1,42 +1,33 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-17T07:45:00+08:00",
+  "updated_at": "2026-12-17T08:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "b788b8a",
-    "dirty": false,
+    "commit": "c11a9ca",
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.1.26：顶部毛玻璃错位修复、内置环境真实校验防误报安装完成、目录绑定自动创建同名文件夹收纳、直显点选多选逐项要求+防弹键盘+完成回对话、项目输入随键盘上移、引用 skills 搜索/置顶、AI 输出去边框、侧栏会话项缩小；已推送并发布 Release v0.1.26（待实机）",
   "now": {
-    "task": "按用户 07:32 指令（附三张截图）：修复顶部毛玻璃镜像重影；修复内置环境未安装完成即显示已安装；绑定文件夹后直接出现文件夹名并收纳会话；修复直显点选点击输入框弹键盘；点选新增多选逐项提要求完成后回主对话并显示在对话框；修复开发主项目输入名字不随键盘上移；引用 skills 加搜索与置顶；取消 AI 输出边框；左侧栏会话按钮缩小",
-    "started_at": "2026-12-17T07:32:00+08:00",
+    "task": "按用户 08:03 指令（附截图）：AI 输出思考与运行去边框只保留产物；引用文件和对话改为 Skills 并去除旧 Skills 按钮；新增指定 AI 读取手机文件夹内容；修复添加文件等底部弹窗出现顶部变黑",
+    "started_at": "2026-12-17T08:03:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/PhoneFolderReader.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/build.gradle.kts",
-      "FUSION/PROVENANCE.md",
-      "README.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
-      "docs/开发过程恢复.md",
-      "docs/UI设计规范.md"
+      ".handoff/STATE.json"
     ],
-    "note": "0.1.26 / versionCode 27；compileDebugKotlin、assembleDebug 通过；APK 23,038,880 字节 sha256 adf4cc52…5bdb；归档 e开发产物/测试版/a沐云杪AI-v0.1.26-20261217测试版.apk（旧 v0.1.25 测试包删除）；提交 b788b8a，推送 origin/main 并发布 Release v0.1.26（单 APK 资产 MuyunMiaoAI-v0.1.26-test.apk）；旧 v0.1.25 Release/tag 已清理；未实机"
+    "note": "0.1.27 / versionCode 28；compileDebugKotlin、assembleDebug 通过；APK 23,043,824 字节 sha256 f3a0bcaa…a261；归档 e开发产物/测试版/a沐云杪AI-v0.1.27-20261217测试版.apk（旧 v0.1.26 测试包删除）；提交 c11a9ca，推送 origin/main 并发布 Release v0.1.27（单 APK 资产 MuyunMiaoAI-v0.1.27-test.apk）；旧 v0.1.26 Release/tag 已清理；未实机"
   },
   "next": [
-    "实机验收 v0.1.26：顶部毛玻璃无重影；内置环境卡片真实反映已安装/未安装且安装完成才变已安装；绑定目录后侧栏出现同名文件夹并收纳会话；直显点选点击输入框不弹键盘、多选逐项要求完成后回聊天且消息在对话框；项目新建输入随键盘上移；引用技能搜索与置顶持久化；AI 输出无边框；侧栏会话项变小",
-    "重点真机验证内置环境：环境安装耗时/隐私网络下 GitHub 下载失败时保持未安装并可重试；旧误标记录是否被清理",
+    "实机验收 v0.1.27：AI 思考/工具运行行无边框无底色且产物卡片保留；输入框仅剩一个 Skills 入口，面板内含技能/引用文件/引用对话且搜索过滤正常；附件面板选手机文件夹后显示标签、发送后 AI 收到目录与文本节选；打开底部弹层时顶部毛玻璃不变黑",
+    "验证权限：SAF 文件夹选择后重启应用权限是否持久（takePersistableUriPermission）；大目录截断与二进制跳过是否稳定；Skills 面板在键盘弹出时是否被遮挡",
     "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
@@ -52,7 +43,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-17T07:45:00+08:00"
+    "last_checked": "2026-12-17T08:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -65,5 +56,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.26"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.27"
 }
