@@ -187,7 +187,7 @@ fun ChatScreen(
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
     // 交付文件预览（点击工具交付卡片中的文件打开）
     var previewPath by remember { mutableStateOf<String?>(null) }
-    // 引用文件和对话（输入框用 @ 引用）
+    // 引用文件、对话与技能合并为一个 Skills 面板（输入框 @ 或 Skills 按钮触发）
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
     var refFiles by remember { mutableStateOf<List<DevFile>>(emptyList()) }
@@ -196,8 +196,7 @@ fun ChatScreen(
     var projects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
     var projectsLoading by remember { mutableStateOf(false) }
     var projectBusy by remember { mutableStateOf(false) }
-    // v0.1.22：输入框主动引用 Skills
-    var skillSheetOpen by remember { mutableStateOf(false) }
+    // Skills 主动引用
     var activeSkill by remember { mutableStateOf<SkillItem?>(null) }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -302,15 +301,49 @@ fun ChatScreen(
         }
     }
 
+    // v0.1.27：指定 AI 读取手机文件夹内容（SAF 选取目录，内容摘要随消息发送）
+    val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            scope.launch {
+                val snap = withContext(Dispatchers.IO) {
+                    runCatching { com.muyun.miao.core.dev.PhoneFolderReader.read(context, uri) }.getOrNull()
+                }
+                if (snap != null) {
+                    val item = PendingAttachment(
+                        id = System.nanoTime(),
+                        kind = "folder",
+                        name = snap.name,
+                        format = "FOLDER",
+                        text = snap.summary,
+                    )
+                    attachments = attachments + item
+                    vm.notify("已添加手机文件夹 ${snap.name}，AI 将读取其中内容")
+                } else {
+                    vm.notify("读取手机文件夹失败")
+                }
+            }
+        }
+    }
+
     fun sendCurrent() {
         val base = input.trim()
         if (state.streaming) return
         val refs = references
-        if (base.isEmpty() && refs.isEmpty()) return
-        val finalText = if (refs.isEmpty()) {
-            base
-        } else buildString {
+        val folderAtts = attachments.filter { it.kind == "folder" && it.text.isNotBlank() }
+        if (base.isEmpty() && refs.isEmpty() && folderAtts.isEmpty()) return
+        val finalText = buildString {
             if (base.isNotEmpty()) append(base)
+            folderAtts.forEach { att ->
+                if (isNotEmpty()) append("\n\n")
+                append("[手机文件夹：").append(att.name).append("]\n")
+                append(att.text.take(12000))
+            }
             refs.forEach { ref ->
                 val body = when (ref.kind) {
                     "file" -> runCatching {
@@ -468,13 +501,9 @@ fun ChatScreen(
                 },
                 onSkill = {
                     hideImeForSheet()
-                    skillSheetOpen = true
-                },
-                onRemoveSkill = { activeSkill = null },
-                onMention = {
-                    hideImeForSheet()
                     refSheetOpen = true
                 },
+                onRemoveSkill = { activeSkill = null },
                 onAttach = {
                     hideImeForSheet()
                     attachOpen = true
@@ -497,6 +526,8 @@ fun ChatScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // v0.1.27：遮罩避开顶部栏区域，避免顶部毛玻璃采样到暗色遮罩而发黑
+                    .padding(top = 64.dp)
                     .background(Color(0x52101420))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -521,6 +552,10 @@ fun ChatScreen(
                     attachOpen = false
                     runCatching { albumLauncher.launch("image/*") }.onFailure { vm.notify("无法打开相册") }
                 },
+                onFolder = {
+                    attachOpen = false
+                    runCatching { folderLauncher.launch(null) }.onFailure { vm.notify("无法打开文件夹选择器") }
+                },
                 onFile = {
                     attachOpen = false
                     runCatching { fileLauncher.launch(arrayOf("*/*")) }.onFailure { vm.notify("无法打开文件选择器") }
@@ -543,11 +578,13 @@ fun ChatScreen(
             )
         }
 
-        // —— 引用文件和对话底部选择层（输入框 @ 触发） ——
+        // —— Skills 底部选择层（技能 / 引用文件 / 引用对话） ——
         if (refSheetOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // v0.1.27：遮罩避开顶部栏区域，避免顶部毛玻璃采样到暗色遮罩而发黑
+                    .padding(top = 64.dp)
                     .background(Color(0x52101420))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -559,7 +596,19 @@ fun ChatScreen(
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth(),
             ) {
-            ReferencePickerSheet(
+            SkillPickerSheet(
+                skills = state.skills.filter { it.enabled && it.kind == "skill" && it.instructions.isNotBlank() },
+                activeName = activeSkill?.name.orEmpty(),
+                pinnedNames = state.pinnedSkills,
+                onTogglePin = { name -> vm.togglePinnedSkill(name) },
+                onPick = { skill ->
+                    activeSkill = skill
+                    refSheetOpen = false
+                },
+                onClear = {
+                    activeSkill = null
+                    refSheetOpen = false
+                },
                 files = refFiles,
                 conversations = state.conversations,
                 currentConversationId = state.currentConversationId,
@@ -603,6 +652,8 @@ fun ChatScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // v0.1.27：遮罩避开顶部栏区域，避免顶部毛玻璃采样到暗色遮罩而发黑
+                    .padding(top = 64.dp)
                     .background(Color(0x52101420))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -652,40 +703,6 @@ fun ChatScreen(
             }
         }
 
-        // —— Skills 主动引用选择层（输入框技能按钮触发） ——
-        if (skillSheetOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0x52101420))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { skillSheetOpen = false },
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-            ) {
-                SkillPickerSheet(
-                    skills = state.skills.filter { it.enabled && it.kind == "skill" && it.instructions.isNotBlank() },
-                    activeName = activeSkill?.name.orEmpty(),
-                    pinnedNames = state.pinnedSkills,
-                    onTogglePin = { name -> vm.togglePinnedSkill(name) },
-                    onPick = { skill ->
-                        activeSkill = skill
-                        skillSheetOpen = false
-                    },
-                    onClear = {
-                        activeSkill = null
-                        skillSheetOpen = false
-                    },
-                    onDismiss = { skillSheetOpen = false },
-                )
-            }
-        }
-
         // 交付文件预览（HTML 在 WebView 沙盒运行 / 图片 / 文本）
         previewPath?.let { path ->
             DevFilePreviewDialog(relPath = path, onDismiss = { previewPath = null })
@@ -693,13 +710,15 @@ fun ChatScreen(
     }
 }
 
-/** 待发送附件（图片/文件），仅本地预览；图片不显示文字，文件显示格式 + 文件名。 */
+/** 待发送附件（图片/文件/手机文件夹），仅本地预览；图片不显示文字，文件显示格式 + 文件名。 */
 private data class PendingAttachment(
     val id: Long,
     val kind: String,
     val name: String,
     val format: String = "",
     val image: ImageBitmap? = null,
+    /** kind == "folder"：已读取的手机文件夹内容摘要（随消息发送给 AI）。 */
+    val text: String = "",
 )
 
 @Composable
@@ -760,13 +779,22 @@ private fun AttachmentChip(
                     .background(palette.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = att.format.take(5).ifBlank { "FILE" },
-                    color = palette.primary,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
+                if (att.kind == "folder") {
+                    Icon(
+                        imageVector = MiaoIcons.Folder,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Text(
+                        text = att.format.take(5).ifBlank { "FILE" },
+                        color = palette.primary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
             Spacer(Modifier.width(7.dp))
             Text(
@@ -918,6 +946,7 @@ private fun AttachmentBottomSheet(
     onCamera: () -> Unit,
     onAlbum: () -> Unit,
     onFile: () -> Unit,
+    onFolder: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -974,6 +1003,12 @@ private fun AttachmentBottomSheet(
             title = "文件",
             desc = "选择文档并读取文本内容",
             onClick = onFile,
+        )
+        AttachmentSheetRow(
+            icon = MiaoIcons.Folder,
+            title = "文件夹",
+            desc = "选择手机文件夹，读取其中内容给 AI",
+            onClick = onFolder,
         )
     }
 }
@@ -1057,182 +1092,6 @@ private fun ReferenceChip(ref: ChatReference, onRemove: () -> Unit) {
                 tint = palette.primary,
                 modifier = Modifier.size(12.dp),
             )
-        }
-    }
-}
-
-/** 「引用文件和对话」选择层：Mychangwu 文件 + 最近对话。 */
-@Composable
-private fun ReferencePickerSheet(
-    files: List<DevFile>,
-    conversations: List<Conversation>,
-    currentConversationId: Long,
-    onPickFile: (DevFile) -> Unit,
-    onPickConversation: (Conversation) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val sortedConvs = remember(conversations, currentConversationId) {
-        conversations.filter { it.messages.isNotEmpty() || it.id != currentConversationId }
-            .sortedByDescending { it.updatedAt }
-            .take(12)
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .shadow(
-                elevation = 24.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
-            )
-            .clip(shape)
-            .background(palette.surface.copy(alpha = 0.98f))
-            .border(1.dp, palette.hairline, shape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {}
-            .padding(horizontal = 18.dp)
-            .padding(top = 10.dp, bottom = 14.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .size(width = 38.dp, height = 4.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(palette.text.copy(alpha = 0.16f)),
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("引用文件和对话", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("选中后作为上下文随本条消息一起发送", color = palette.textFaint, fontSize = 11.sp)
-            }
-            Text(
-                text = "关闭",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .pressable(onClick = onDismiss, shape = RoundedCornerShape(10.dp), scaleDown = 0.94f)
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 430.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Text(
-                text = "文件（Mychangwu 产物）",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
-            )
-            if (files.isEmpty()) {
-                Text(
-                    text = "还没有可引用的工作区文件。可以让 AI 在开发沙盒中生成文档、代码或应用。",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            } else {
-                files.forEach { file ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pressable(onClick = { onPickFile(file) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        DevFileBadge(name = file.name, size = 32)
-                        Spacer(Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = file.name,
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = file.relPath,
-                                color = palette.textFaint,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "对话",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
-            )
-            if (sortedConvs.isEmpty()) {
-                Text(
-                    text = "还没有可引用的历史对话",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                )
-            } else {
-                sortedConvs.forEach { conv ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pressable(onClick = { onPickConversation(conv) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
-                            .padding(horizontal = 4.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.accent.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("话", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Spacer(Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = conv.title.ifBlank { "未命名对话" },
-                                color = palette.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${conv.messages.size} 条消息 · ${conv.messages.lastOrNull()?.content?.replace("\n", " ")?.take(30).orEmpty()}",
-                                color = palette.textFaint,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
         }
     }
 }
@@ -1522,14 +1381,12 @@ private fun DevToolMessage(
     }
     val rowShape = RoundedCornerShape(14.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // v0.1.27：工具运行行去除边框与卡片底色，裸排展示（只保留交付产物卡片）
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(rowShape)
-                .background(palette.surface.copy(alpha = 0.66f))
-                .border(1.dp, palette.hairline, rowShape)
                 .pressable(onClick = { open = !open }, shape = rowShape, scaleDown = 0.985f)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .padding(horizontal = 2.dp, vertical = 5.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -1691,11 +1548,8 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(palette.surface.copy(alpha = 0.66f))
-            .border(1.dp, palette.hairline, shape)
             .pressable(onClick = { open = !open }, shape = shape, scaleDown = 0.985f)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 2.dp, vertical = 5.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1979,11 +1833,11 @@ private fun ReasoningStrip(
     val clean = text.trim()
     val firstLine = clean.lineSequence().firstOrNull().orEmpty().replace("**", "").trim()
     val snippet = firstLine.take(40)
+    // v0.1.27：思考区去除边框/底色卡片，仅保留裸排思考行
     Column(
         modifier = modifier
-            .background(palette.primary.copy(alpha = 0.05f))
             .clickable { open = !open }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -2210,7 +2064,6 @@ private fun Composer(
     onProject: () -> Unit,
     onSkill: () -> Unit,
     onRemoveSkill: () -> Unit,
-    onMention: () -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onOptimize: () -> Unit,
@@ -2344,13 +2197,13 @@ private fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        // v0.1.27：原「@ 引用文件和对话」与旧 Skills 按钮合并为一个 Skills 入口（技能 / 文件 / 对话）
                         ComposerRoundButton(
                             icon = MiaoIcons.Spark,
-                            contentDescription = if (activeSkillName.isNullOrBlank()) "引用技能（Skills）" else "已引用技能 $activeSkillName",
+                            contentDescription = if (activeSkillName.isNullOrBlank()) "Skills（技能 / 引用文件 / 引用对话）" else "已引用技能 $activeSkillName",
                             onClick = onSkill,
                             tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
                         )
-                        ComposerAtButton(onClick = onMention)
                         ComposerRoundButton(
                             icon = MiaoIcons.Bulb,
                             contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
@@ -2597,7 +2450,10 @@ private fun ProjectPickerSheet(
     }
 }
 
-/** Skills 主动引用选择层：支持搜索、置顶（持久化、置顶排前），点击即引用到下一次消息。 */
+/**
+ * Skills 统一选择层（v0.1.27）：技能（支持搜索、置顶）+ 引用工作区文件 + 引用历史对话。
+ * 原独立的 Skills 按钮与「@ 引用文件和对话」合并为一个入口。
+ */
 @Composable
 private fun SkillPickerSheet(
     skills: List<SkillItem>,
@@ -2606,6 +2462,11 @@ private fun SkillPickerSheet(
     onTogglePin: (String) -> Unit,
     onPick: (SkillItem) -> Unit,
     onClear: () -> Unit,
+    files: List<DevFile>,
+    conversations: List<Conversation>,
+    currentConversationId: Long,
+    onPickFile: (DevFile) -> Unit,
+    onPickConversation: (Conversation) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -2618,6 +2479,17 @@ private fun SkillPickerSheet(
             skill.name.contains(keyword, ignoreCase = true) || skill.description.contains(keyword, ignoreCase = true)
         }
         base.sortedWith(compareByDescending<SkillItem> { it.name in pinnedNames })
+    }
+    val filteredFiles = remember(files, keyword) {
+        if (keyword.isBlank()) files else files.filter {
+            it.name.contains(keyword, ignoreCase = true) || it.relPath.contains(keyword, ignoreCase = true)
+        }
+    }
+    val sortedConvs = remember(conversations, currentConversationId, keyword) {
+        conversations.filter { it.messages.isNotEmpty() || it.id != currentConversationId }
+            .filter { keyword.isBlank() || it.title.contains(keyword, ignoreCase = true) }
+            .sortedByDescending { it.updatedAt }
+            .take(12)
     }
     Column(
         modifier = Modifier
@@ -2647,51 +2519,52 @@ private fun SkillPickerSheet(
                 .clip(RoundedCornerShape(999.dp))
                 .background(palette.text.copy(alpha = 0.16f)),
         )
-        Spacer(Modifier.height(14.dp))
-        Text("引用技能（Skills）", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "主动选择一个技能用于本次消息，AI 会严格按该技能指令执行；发送后自动清除引用。点右侧图钉可置顶。",
-            color = palette.textSub,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-        )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Skills", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "选择技能执行本次消息，或引用文件 / 对话 / 手机文件夹作为上下文",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                )
+            }
+            Text(
+                text = "关闭",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .pressable(onClick = onDismiss, shape = RoundedCornerShape(10.dp), scaleDown = 0.94f)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         MiaoInput(
             value = query,
             onValueChange = { if (it.length <= 40) query = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = "搜索技能名称或描述",
+            placeholder = "搜索技能 / 文件 / 对话",
             singleLine = true,
             minHeight = 40.dp,
             shape = RoundedCornerShape(14.dp),
             containerColor = palette.glassSoft,
             textStyle = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, color = palette.text),
         )
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(8.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 260.dp)
+                .heightIn(max = 380.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            SectionLabel("技能 · 主动引用")
             if (skills.isEmpty()) {
-                Text(
-                    "还没有启用的 Skills。可在「设置 → 插件/skills」中启用内置技能或导入新技能。",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
+                EmptyHint("还没有启用的 Skills。可在「设置 → 插件/skills」中启用内置技能或导入新技能。")
             } else if (filtered.isEmpty()) {
-                Text(
-                    "没有找到匹配的技能，换个关键词试试。",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
+                EmptyHint("没有找到匹配的技能，换个关键词试试。")
             } else {
                 filtered.forEach { skill ->
                     val active = skill.name == activeName
@@ -2739,7 +2612,6 @@ private fun SkillPickerSheet(
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = "已引用", tint = palette.primary, modifier = Modifier.size(17.dp))
                             }
                         }
-                        // 置顶按钮：独立点击区，不会误触引用
                         Box(
                             modifier = Modifier
                                 .size(36.dp)
@@ -2766,7 +2638,7 @@ private fun SkillPickerSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressable(onClick = onClear, shape = RoundedCornerShape(14.dp), scaleDown = 0.985f)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = null, tint = palette.textSub, modifier = Modifier.size(16.dp))
@@ -2774,27 +2646,106 @@ private fun SkillPickerSheet(
                     Text("不使用技能", color = palette.textSub, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
+
+            SectionDivider()
+            SectionLabel("引用工作区文件（Mychangwu 产物）")
+            if (filteredFiles.isEmpty()) {
+                EmptyHint(if (files.isEmpty()) "还没有可引用的工作区文件。可以让 AI 在开发沙盒中生成文档、代码或应用。" else "没有匹配的文件。")
+            } else {
+                filteredFiles.forEach { file ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPickFile(file) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DevFileBadge(name = file.name, size = 32)
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(file.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(file.relPath, color = palette.textFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            SectionDivider()
+            SectionLabel("引用对话")
+            if (sortedConvs.isEmpty()) {
+                EmptyHint("还没有可引用的历史对话")
+            } else {
+                sortedConvs.forEach { conv ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPickConversation(conv) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.accent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("话", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(conv.title.ifBlank { "未命名对话" }, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${conv.messages.size} 条消息 · ${conv.messages.lastOrNull()?.content?.replace("\n", " ")?.take(30).orEmpty()}",
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
     }
 }
 
-/** 输入框 @ 引用按钮：打开「引用文件和对话」选择层（也可直接输入 @ 触发）。 */
 @Composable
-private fun ComposerAtButton(onClick: () -> Unit) {
+private fun SectionLabel(text: String) {
+    val palette = MiaoColors.current
+    Text(
+        text = text,
+        color = palette.textSub,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+    )
+}
+
+@Composable
+private fun SectionDivider() {
     val palette = MiaoColors.current
     Box(
-        modifier = Modifier
-            .size(36.dp)
-            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "@",
-            color = palette.textSub,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Medium,
-        )
-    }
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .height(1.dp)
+            .background(palette.hairline),
+    )
+}
+
+@Composable
+private fun EmptyHint(text: String) {
+    val palette = MiaoColors.current
+    Text(
+        text = text,
+        color = palette.textFaint,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+    )
 }
 
 /** Aiqyll UploadIconButton 风格输入框按键：36dp 无实体底、22dp 图标、按压 0.88 缩放。 */
