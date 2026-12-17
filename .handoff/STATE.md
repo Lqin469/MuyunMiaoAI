@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.26 顶部毛玻璃坐标错位修复 / 内置环境真实校验（安装后二次校验、过滤失效记录）/ 目录与项目绑定自动建同名文件夹收纳 / 直显点选防弹键盘 + 多选逐项要求完成回对话 / 项目输入随键盘上移 / 引用技能搜索与置顶 / AI 输出取消边框 / 侧边栏会话项缩小完成；已推送 GitHub，Release v0.1.26（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.26-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.26
-- **GitHub**：main 已推送 `b788b8a`（v0.1.26 业务提交）+ 文档提交；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.26 （资产 `MuyunMiaoAI-v0.1.26-test.apk`，sha256 `adf4cc52…5bdb`）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.29 AI 输出对话区字体调小并排版紧凑（14sp/21sp 等）/ 长代码块折叠 8 行 / 精简回复提示词 / 回复内 HTML·SVG 代码块自动落盘为可预览产物 / 交付产物卡参考 dsh-Go 超 4 个折叠完成；已推送 GitHub，Release v0.1.29（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.29-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.29
+- **GitHub**：v0.1.29 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.29 （资产 `MuyunMiaoAI-v0.1.29-test.apk`，sha256 `3c772baf…286e`）；旧 v0.1.28 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -21,6 +21,7 @@
   - v0.1.24：`ChatScreen` 流式滚动改为底部锚点 + `stickBottom`（用户上滑暂停跟随/回底恢复）+ 增量无动画 `scrollToItem`（修复每 token 重启 `animateScrollToItem` 与长消息滚到消息顶部导致的抽搐）；移除 `animateItem()`；`ReasoningStrip` 摘要行 `weight(1f)` 固定箭头；`AssistantMarkdown.kt` 字号对齐 dsh-Go：正文 16sp/26.4sp、h1 20sp、h2 18sp、h3 16.5sp、代码/行内代码 14sp（0.875 倍）/21.7sp，新增 `MdInlineText` remember 缓存行内解析，已完成块不重复重排。
   - v0.1.25：`ChatScreen` 思考流式展开改固定三行实时窗口 `ReasoningTickerWindow`（`reasoningTickerTail` 尾部 1200 字、无界 Layout 测量、graphicsLayer 线性 160ms 上滑；`ReasoningStrip` 新增 `active`，摘要取首行；`AssistantCard` 有思考流式时不再显示占位行）；贴底跟随移植 Aiqyll 锚点式逐帧校准（`followBottom` + `LaunchedEffect(listState)` 每帧 `scrollToItem(lastIndex, Int.MAX_VALUE)` + `streamTick` 旁路，拖拽即暂停、回底恢复）；AI 输出全宽（`BoxWithConstraintsCompat` 回传完整宽度，助手 `bubbleMax = maxBubbleWidth`，用户气泡 82%）；开发直显重写为 `MiaoLocalWebPreview`：虚拟源 `https://muyun.local/` + `shouldInterceptRequest` 读取 Mychangwu 本地资源，加载/错误重试态、扫描错误提示、滚动位置保留、外链拦截；Manifest 增加 `usesCleartextTraffic=true`。
   - v0.1.26：顶部毛玻璃录制层恢复全屏坐标（`statusBarsPadding` 移到 `AnimatedContent`）修复错位重影；`LinuxEnv.isEnvInstalled` 增加 rootfs 符号链接安全工具校验，`DevEnvironment.installBuiltin(force)` 安装后容器内二次校验失败不写标记/记录、`refreshSizes` 过滤失效环境记录并共享大小记 0、reverse/android 脚本严格失败；`bindConversationDir/Project` 自动建/复用同名文件夹并收纳同名绑定会话，侧栏会话项缩小且同名目录标签不重复；直显 `PICKER_INSTALL_JS` 拦截 pointer/touch/mouse/focus 防输入框弹键盘、`pointerup` 选区，`PickedDraft` 多选逐项要求「完成（N）」汇总发送并 `onBackToChat` 回聊天；`ProjectPickerSheet`/`SkillPickerSheet` 加 `imePadding`，技能弹层加搜索与图钉置顶（`MiaoStore.pinned_skills`/`togglePinnedSkill`）；`AssistantCard` 去 GlassCard 边框无框铺排。
+  - v0.1.29：`AssistantMarkdown.kt` 正文缩到 14sp/行高 21sp、标题 17/15.5/14.5sp、代码 12.25sp、块间距 4dp，超 12 行代码块折叠为前 8 行可展开；`ChatScreen.kt` `AssistantCard`/`ReasoningStrip`/`ReasoningTickerWindow`/`SkillUsedRow`/`DevToolMessage`/`ToolResultBubble` 同步缩小，`DeliveredFilesCard` 参考 dsh-Go ArtifactCard 超 4 个折叠并显示路径·大小；`buildSystemPrompt` 精简回复规则与开发流程；新增 `core/dev/ReplyArtifacts.kt` + `MiaoViewModel.autoDeliverReplyArtifacts` 把回复里完整 HTML/SVG 围栏块自动写入 Mychangwu（绑定项目时进项目子目录，已存在覆盖更新）并替换为一行产物提示。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -38,6 +39,15 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-17 10:25 — v0.1.29：AI 输出字号调小/排版紧凑、长代码块折叠、精简回复与 HTML 自动落盘产物、产物卡参考 dsh-Go（versionCode 30）
+- 用户 10:10 指令：精简回复、开发产物展示参考 dsh-Go，不输出冗长说明；HTML 等内容直接生成或更新为可使用的开发产物；AI 输出对话区字体调小保持排版紧凑。
+- `AssistantMarkdown.kt`：默认 16sp/26.4sp → 14sp/21sp；标题由正文派生（+3/+1.5/+0.5sp，行高 1.35–1.4）；代码 0.875 倍（12.25sp）行高 1.5；表格 13sp；引用块/代码块/表格内边距收紧；块间距 4dp；围栏代码块 >12 行默认显示前 8 行 + 「N 行 · 展开 / 收起」。
+- `ChatScreen.kt`：`AssistantCard` 间距 4dp、正文 14/21sp；`ReasoningStrip` 摘要 11.5sp、展开思考 11sp/16sp、流式三行窗口 11sp/16sp；`SkillUsedRow`/`DevToolMessage`/`ToolResultBubble` 11–12sp 紧凑行距；`DeliveredFilesCard` 超 4 项折叠「全部 N 个文件 ⌄ / 收起」，26dp 徽标 + 12sp 文件名 + 10sp 路径·大小。
+- `MiaoViewModel.kt`：`buildSystemPrompt` 全局精简回复 + 开发流程强调直接 write_file 生成/覆盖更新、回复仅 1–3 行、禁止正文粘贴整份代码；新增 `autoDeliverReplyArtifacts` 回合结束自动落盘回复中的完整 HTML/SVG 代码块并替换为产物提示（挂入 files）。
+- 新增 `core/dev/ReplyArtifacts.kt`：围栏扫描（保留原下标可替换、兼容 CRLF）、HTML 闭合校验、title/h1/时间戳命名、同名序号去重。
+- 版本 0.1.29 / versionCode 30；compileDebugKotlin、assembleDebug 离线通过；APK 23,082,444 字节 sha256 `3c772baff9781260697688a805e78bde3b1c0d749b636c7f8ef5a981d501286e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.29-20261217测试版.apk`（旧 v0.1.28 删除）；推送 GitHub + Release v0.1.29（`MuyunMiaoAI-v0.1.29-test.apk`），旧 v0.1.28 Release/tag 清理。**未实机**。
+
 
 ### 2026-12-17 07:45 — v0.1.26：毛玻璃错位/环境校验/目录收纳/直显多选防键盘/skills搜索置顶/AI去边框/侧栏缩小（versionCode 27）
 - 用户 07:32 指令（附 3 张截图，调用 code-surgeon/ui-ux-pro-max/karpathy）：顶部毛玻璃镜像重影；内置环境未装完显示已安装；绑定目录后会话出现绑定文件夹名并收纳；直显点选点击输入框弹键盘；点选新增多选可逐项提要求点完成回主对话并显示在对话框；开发主项目输入名字不随键盘上移；引用 skills 加搜索与置顶；取消 AI 输出边框；左侧栏会话按钮缩小。
@@ -252,7 +262,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.26 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 07:41 |
+| 构建 | ✅ 通过（v0.1.29 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 10:25 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

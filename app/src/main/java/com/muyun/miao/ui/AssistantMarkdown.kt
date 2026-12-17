@@ -9,13 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -28,6 +33,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.pressable
 
 private sealed interface MdBlock {
     data class Heading(val level: Int, val text: String) : MdBlock
@@ -177,38 +183,43 @@ private fun MdInlineText(
     }
 }
 
+/** 长代码块默认只显示前几行，点击展开全部，避免大段源码占满聊天区。 */
+private const val CODE_COLLAPSE_LINES = 12
+private const val CODE_PREVIEW_LINES = 8
+
 /**
- * AI 回复正文的轻量 Markdown 排版（v0.1.24）：
- * 字号与行高按 dsh-Go 同款：正文 16sp / 行高 1.65（26.4sp），
- * 标题 h1 20sp、h2 18sp、h3 16.5sp（行高 1.4），代码块/行内代码为正文的 0.875 倍（14sp）。
+ * AI 回复正文的轻量 Markdown 排版（v0.1.29 紧凑字号）：
+ * 正文 14sp / 行高 1.5（21sp），标题 h1 17sp、h2 15.5sp、h3 14.5sp，
+ * 代码/行内代码为正文的 0.875 倍（12.25sp）；块间距收紧到 4dp，长代码块折叠显示。
  */
 @Composable
 fun AssistantMarkdownText(
     text: String,
     modifier: Modifier = Modifier,
     error: Boolean = false,
-    fontSize: TextUnit = 16.sp,
-    lineHeight: TextUnit = 26.4.sp,
+    fontSize: TextUnit = 14.sp,
+    lineHeight: TextUnit = 21.sp,
 ) {
     val palette = MiaoColors.current
     val blocks = remember(text) { parseAssistantMarkdown(text) }
     val mainColor = if (error) palette.danger else palette.text
     val baseSp = fontSize.value
     val codeSize = (baseSp * 0.875f).sp
-    val codeLineHeight = (baseSp * 0.875f * 1.55f).sp
+    val codeLineHeight = (baseSp * 0.875f * 1.5f).sp
+    val tableSizeSp = (baseSp - 1f).coerceAtLeast(10f)
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         blocks.forEach { block ->
             when (block) {
                 is MdBlock.Heading -> {
                     val sizeSp = when (block.level) {
-                        1 -> 20f
-                        2 -> 18f
-                        else -> 16.5f
+                        1 -> baseSp + 3f
+                        2 -> baseSp + 1.5f
+                        else -> baseSp + 0.5f
                     }
-                    val heightSp = if (block.level <= 2) sizeSp * 1.4f else sizeSp * 1.45f
+                    val heightSp = sizeSp * if (block.level <= 2) 1.35f else 1.4f
                     MdInlineText(
                         text = block.text,
                         baseSizeSp = sizeSp,
@@ -231,7 +242,7 @@ fun AssistantMarkdownText(
                         color = palette.textSub,
                         fontSize = fontSize,
                         lineHeight = lineHeight,
-                        modifier = Modifier.width(16.dp),
+                        modifier = Modifier.width(14.dp),
                     )
                     MdInlineText(
                         text = block.text,
@@ -249,7 +260,7 @@ fun AssistantMarkdownText(
                         fontSize = fontSize,
                         lineHeight = lineHeight,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.width(24.dp),
+                        modifier = Modifier.width(22.dp),
                     )
                     MdInlineText(
                         text = block.text,
@@ -263,59 +274,89 @@ fun AssistantMarkdownText(
                 is MdBlock.Quote -> Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.primary.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                        .background(palette.primary.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 6.dp),
                 ) {
                     MdInlineText(
                         text = block.text,
                         baseSizeSp = baseSp,
                         fontSize = (baseSp - 0.5f).sp,
-                        lineHeight = (lineHeight.value - 1f).sp,
+                        lineHeight = (baseSp * 1.45f).sp,
                         color = palette.textSub,
                     )
                 }
-                is MdBlock.Code -> Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(palette.text.copy(alpha = 0.055f), RoundedCornerShape(10.dp))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
-                        .padding(vertical = 8.dp),
-                ) {
-                    if (block.lang.isNotBlank()) {
-                        Text(
-                            text = block.lang.lowercase(),
-                            color = palette.textFaint,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 0.dp),
-                        )
-                        Spacer(Modifier.padding(top = 4.dp))
+                is MdBlock.Code -> {
+                    val lines = remember(block.text) { block.text.split('\n') }
+                    val collapsible = lines.size > CODE_COLLAPSE_LINES
+                    var expanded by remember(block.text) { mutableStateOf(false) }
+                    val shownText = if (collapsible && !expanded) {
+                        lines.take(CODE_PREVIEW_LINES).joinToString("\n") + "\n…"
+                    } else {
+                        block.text
                     }
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp),
+                            .fillMaxWidth()
+                            .background(palette.text.copy(alpha = 0.05f), RoundedCornerShape(8.dp))
+                            .border(1.dp, palette.hairline.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+                            .padding(vertical = 6.dp),
                     ) {
-                        Text(
-                            text = block.text,
-                            color = mainColor,
-                            fontSize = codeSize,
-                            lineHeight = codeLineHeight,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = block.lang.lowercase().ifBlank { "code" },
+                                color = palette.textFaint,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (collapsible) {
+                                Text(
+                                    text = if (expanded) "收起" else "${lines.size} 行 · 展开",
+                                    color = palette.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .pressable(
+                                            onClick = { expanded = !expanded },
+                                            shape = RoundedCornerShape(6.dp),
+                                            scaleDown = 0.94f,
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 10.dp),
+                        ) {
+                            Text(
+                                text = shownText,
+                                color = mainColor,
+                                fontSize = codeSize,
+                                lineHeight = codeLineHeight,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                     }
                 }
                 is MdBlock.TableRow -> if (!block.divider) Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.surface.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .background(palette.surface.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     block.cells.forEachIndexed { i, cell ->
                         MdInlineText(
                             text = cell,
-                            baseSizeSp = 14.5f,
-                            fontSize = 14.5.sp,
-                            lineHeight = 21.sp,
+                            baseSizeSp = tableSizeSp,
+                            fontSize = tableSizeSp.sp,
+                            lineHeight = (tableSizeSp * 1.45f).sp,
                             color = if (i == 0) mainColor else palette.textSub,
                             modifier = Modifier.weight(1f).padding(end = 6.dp),
                             fontWeight = if (i == 0) FontWeight.SemiBold else null,

@@ -19,6 +19,7 @@ import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.ReplyArtifacts
 import com.muyun.miao.core.dev.SubAgents
 import com.muyun.miao.core.dev.WebBrowser
 import com.muyun.miao.core.device.FeatureServices
@@ -2102,7 +2103,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildSystemPrompt(forcedSkill: String? = null): String {
         val state = _ui.value
         val sb = StringBuilder()
-        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达简洁清晰，需要时分点说明。")
+        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达精简直接：先给结论或结果，不写冗长铺垫、复述与客套总结，除非用户明确要求展开。")
         // 会话绑定的开发主项目（项目功能）：开发/写入文件时围绕该项目目录
         val boundProject = state.currentConversation?.boundDirName.orEmpty()
         if (boundProject.isNotBlank()) {
@@ -2194,7 +2195,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 Mychangwu/环境/。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 逐个 write_file 写入完整可用的代码（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法）→ 可 run path 预览 HTML 应用 → 最后用简短中文说明交付了什么、怎么打开预览。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。不要在普通回复中直接粘贴整份 HTML/CSS/代码（一律通过 write_file 落盘），以免输出被截断导致对话不完整。")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用 1–3 行简短中文说明交付/更新了哪些文件与怎么打开预览。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现说明；代码与长文只写入文件。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。")
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
@@ -2659,6 +2660,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
                         )
                     }
+                    if (!turnFailed && !cancelledRun) {
+                        // 模型若仍把整份 HTML/SVG 贴在回复里：自动落盘为可预览产物并精简要展示
+                        runCatching { turnFiles.addAll(autoDeliverReplyArtifacts(convId, currentAiId)) }
+                    }
                     if (turnFiles.isNotEmpty()) {
                         updateMessage(currentAiId) { msg ->
                             if (msg.role == "assistant") msg.copy(files = (msg.files + turnFiles).distinct()) else msg
@@ -2910,6 +2915,49 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
         }
+    }
+
+    /**
+     * 把回复正文里的整份 HTML / SVG 代码块直接写成 Mychangwu 里的可用产物，
+     * 并把原代码块替换为一行「已生成/更新可预览产物：路径」说明，返回交付的相对路径。
+     */
+    private suspend fun autoDeliverReplyArtifacts(convId: Long, aiId: Long): List<String> = withContext(Dispatchers.IO) {
+        val conv = _ui.value.conversations.firstOrNull { it.id == convId } ?: return@withContext emptyList()
+        val msg = conv.messages.firstOrNull { it.id == aiId } ?: return@withContext emptyList()
+        if (msg.role != "assistant" || msg.error || msg.content.isBlank()) return@withContext emptyList()
+        val project = conv.boundDirName.trim().let { name ->
+            if (name.isBlank()) "" else DevWorkspace.sanitizeSegment(name).takeIf { it != "未命名" }.orEmpty()
+        }
+        val stamp = SimpleDateFormat("HHmmss", Locale.US).format(Date())
+        val arts = ReplyArtifacts.extract(msg.content, stamp)
+        if (arts.isEmpty()) return@withContext emptyList()
+        val root = DevWorkspace.resolveRoot(getApplication()).first
+        val delivered = LinkedHashSet<String>()
+        val notes = HashMap<Int, String>()
+        for (art in arts) {
+            val category = if (art.lang == "svg") "图片" else "应用"
+            val rawPath = if (project.isNotBlank()) "$category/$project/${art.fileName}" else "$category/${art.fileName}"
+            val existed = DevWorkspace.resolveTarget(root, rawPath)?.exists() == true
+            val file = DevWorkspace.writeText(root, rawPath, art.content, project) ?: continue
+            val rel = DevWorkspace.relPathOf(root, file)
+            delivered += rel
+            notes[art.start] = "> 已${if (existed) "更新" else "生成"}可预览产物：`$rel`"
+        }
+        if (delivered.isEmpty()) return@withContext emptyList()
+        val out = StringBuilder()
+        var cursor = 0
+        for (art in arts) {
+            val note = notes[art.start] ?: continue
+            if (art.start < cursor) continue
+            out.append(msg.content, cursor, art.start)
+            out.append(note)
+            cursor = art.end
+        }
+        out.append(msg.content, cursor, msg.content.length)
+        val newContent = out.toString().trim()
+        val files = delivered.toList()
+        updateMessage(aiId) { it.copy(content = newContent, files = (it.files + files).distinct()) }
+        files
     }
 
     private suspend fun finishAssistant(aiId: Long) {

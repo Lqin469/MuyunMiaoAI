@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-17T08:44:00+08:00",
+  "updated_at": "2026-12-17T10:25:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
@@ -9,31 +9,25 @@
     "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.26：顶部毛玻璃错位修复、内置环境真实校验防误报安装完成、目录绑定自动创建同名文件夹收纳、直显点选多选逐项要求+防弹键盘+完成回对话、项目输入随键盘上移、引用 skills 搜索/置顶、AI 输出去边框、侧栏会话项缩小；已推送并发布 Release v0.1.26（待实机）",
+  "phase": "v0.1.29：AI 输出区字体调小排版紧凑、长代码块折叠、精简回复提示词、回复内 HTML/SVG 自动落盘为可预览产物、交付产物卡参考 dsh-Go 折叠展示；构建通过并推送发布 Release v0.1.29（待实机）",
   "now": {
-    "task": "按用户 08:36 指令（附两图）：优化顶部显示（弹窗时顶部跟随变暗）；修复思考成功正文返回失败；主题新增图片取色（颜色随背景图改变）；AI 输出左侧图标统一大小并对齐",
-    "started_at": "2026-12-17T08:36:00+08:00",
+    "task": "按用户 10:10 指令：精简回复与开发产物展示参考 dsh-Go、HTML 等直接生成/更新为可用产物而非大段文本、AI 输出对话区字体调小并排版紧凑",
+    "started_at": "2026-12-17T10:10:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/SheetDimState.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ReplyArtifacts.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/ImageThemeExtractor.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayMiaoTheme.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.28 / versionCode 29；compileDebugKotlin、assembleDebug 通过；APK 23,071,380 字节 sha256 c6ceb78e…cb49；归档 e开发产物/测试版/a沐云杪AI-v0.1.28-20261217测试版.apk（旧 v0.1.27 测试包删除）；提交 5300874，推送 origin/main 并发布 Release v0.1.28（单 APK 资产 MuyunMiaoAI-v0.1.28-test.apk）；旧 v0.1.27 Release/tag 已清理；未实机"
+    "note": "0.1.29 / versionCode 30；compileDebugKotlin、assembleDebug 通过；APK 23,082,444 字节 sha256 3c772baf…286e；归档 e开发产物/测试版/a沐云杪AI-v0.1.29-20261217测试版.apk（旧 v0.1.28 测试包删除）；未实机"
   },
   "next": [
-    "实机验收 v0.1.28：底部弹层（附件/Skills/项目）打开时顶栏与背景一起变暗、点击顶栏暗区关闭且顶部不出现异常黑块；思考完成后正文正常输出、无重复正文；选背景图或用「选择图片取色」后主题色/底色明显随图片变化且文字可读；AI 思考/工具/技能左侧 18dp 图标列对齐",
-    "重点复测思考成功但正文为空场景（所用模型/中转）：是否出现自动补全工具行并输出正文；若模型仍空正文，检查 CloudProtocols 是否需补该供应商事件",
+    "实机验收 v0.1.29：AI 回复正文字号明显变小、行距/块间距更紧凑且可读；长代码块显示前 8 行可展开/收起；交付产物超 4 个出现「全部 N 个文件」折叠",
+    "真实模型验证：开发类请求只回复 1–3 行且直接 write_file；若模型仍贴整份 HTML/SVG，检查回复是否被替换为「已生成/更新可预览产物」并出现在下方产物卡、点击预览 WebView 可运行",
+    "验证 autoDeliverReplyArtifacts：绑定开发主项目时写入 应用/<项目>/<名称>.html；同名再次生成覆盖更新并提示「已更新」；旧会话消息兼容",
     "后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
@@ -49,7 +43,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-17T08:44:00+08:00"
+    "last_checked": "2026-12-17T10:25:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,5 +56,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.28"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.29"
 }

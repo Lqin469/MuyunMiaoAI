@@ -1307,7 +1307,7 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(shape)
             .background(palette.text.copy(alpha = 0.035f))
-            .padding(horizontal = 2.dp, vertical = 5.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // v0.1.28：左侧图标统一 18dp 圆形徽标，与思考 / 工具行同尺寸同左边距
@@ -1329,7 +1329,7 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
         Text(
             text = "使用技能 · $name",
             color = palette.textSub,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             lineHeight = 16.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -1404,7 +1404,7 @@ private fun DevToolMessage(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(onClick = { open = !open }, shape = rowShape, scaleDown = 0.985f)
-                .padding(horizontal = 2.dp, vertical = 5.dp),
+                .padding(horizontal = 2.dp, vertical = 4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -1425,8 +1425,8 @@ private fun DevToolMessage(
                 Text(
                     text = if (detail.isNotBlank()) "$title · $detail" else title,
                     color = palette.text,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1456,17 +1456,20 @@ private fun DevToolMessage(
                 Text(
                     text = output.ifBlank { "（无输出）" },
                     color = if (message.error) palette.danger else palette.textSub,
-                    fontSize = 11.5.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 6.dp, start = 27.dp, end = 2.dp),
+                    modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
                 )
             }
         }
     }
 }
 
-/** dsh-Go 风格「交付了 N 个文件」卡片：文件类型徽标 + 文件名 + 路径，点击直接预览。 */
+/**
+ * dsh-Go 风格交付产物卡片（ArtifactCard 布局）：
+ * 默认最多列 4 个文件，多出的折叠为「全部 N 个文件 / 收起」；每行 = 类型徽标 + 文件名 + 路径·大小 + 预览。
+ */
 @Composable
 private fun DeliveredFilesCard(
     files: List<String>,
@@ -1474,62 +1477,73 @@ private fun DeliveredFilesCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val shape = RoundedCornerShape(20.dp)
+    val context = LocalContext.current
+    val root = remember { runCatching { DevWorkspace.resolveRoot(context).first }.getOrNull() }
+    val shape = RoundedCornerShape(16.dp)
+    var expanded by remember(files) { mutableStateOf(false) }
+    val collapsible = files.size > 4
+    val shown = if (collapsible && !expanded) files.take(4) else files
     Column(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = 3.dp,
+                elevation = 2.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.12f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
+                ambientColor = palette.primary.copy(alpha = 0.10f),
+                spotColor = palette.primary.copy(alpha = 0.08f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.88f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = MiaoIcons.Layers,
                 contentDescription = null,
                 tint = palette.textSub,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = if (files.size == 1) "交付了 1 个文件" else "交付了 ${files.size} 个文件",
                 color = palette.text,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.height(6.dp))
-        files.forEach { rel ->
+        Spacer(Modifier.height(4.dp))
+        shown.forEach { rel ->
             val name = rel.substringAfterLast('/')
+            val sizeText = remember(rel, root) {
+                val len = root?.let { r -> runCatching { File(r, rel).length() }.getOrNull() } ?: 0L
+                if (len > 0L) DevWorkspace.sizeLabel(len) else ""
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                    .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(10.dp), scaleDown = 0.985f)
+                    .padding(vertical = 3.dp, horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DevFileBadge(name = name, size = 30)
+                DevFileBadge(name = name, size = 26)
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = name,
                         color = palette.text,
-                        fontSize = 12.5.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = rel,
+                        text = if (sizeText.isNotBlank()) "$rel · $sizeText" else rel,
                         color = palette.textSub,
-                        fontSize = 10.5.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1538,10 +1552,24 @@ private fun DeliveredFilesCard(
                 Text(
                     text = "预览 ›",
                     color = palette.primary,
-                    fontSize = 10.5.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+        }
+        if (collapsible) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (expanded) "收起" else "全部 ${files.size} 个文件 ⌄",
+                color = palette.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressable(onClick = { expanded = !expanded }, shape = RoundedCornerShape(8.dp), scaleDown = 0.96f)
+                    .padding(vertical = 4.dp),
+            )
         }
     }
 }
@@ -1567,7 +1595,7 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
         modifier = modifier
             .fillMaxWidth()
             .pressable(onClick = { open = !open }, shape = shape, scaleDown = 0.985f)
-            .padding(horizontal = 2.dp, vertical = 5.dp),
+            .padding(horizontal = 2.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1588,7 +1616,7 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
             Text(
                 text = header,
                 color = palette.text,
-                fontSize = 12.5.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1618,19 +1646,20 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
             Text(
                 text = body.trim(),
                 color = palette.textSub,
-                fontSize = 11.5.sp,
-                lineHeight = 17.sp,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
                 maxLines = 14,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 6.dp, start = 27.dp, end = 2.dp),
+                modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
             )
         }
     }
 }
 
 /**
- * 助手消息一体化卡片（v0.1.23 紧凑结构，v0.1.24 正文字号对齐 dsh-Go）：
- * - 合法正文用轻量 Markdown 排版（dsh-Go 同款 16sp / 行高 1.65 = 26.4sp；标题 20/18/16.5sp；代码块 14sp），开发内容完整可读；
+ * 助手消息一体化卡片（v0.1.29 紧凑字号）：
+ * - 正文 Markdown 14sp / 行高 21sp，标题 17/15.5/14.5sp，代码 12.25sp，块间距 4dp；
+ * - 长代码块默认折叠 8 行，点击展开全部（不把大段源码糊在聊天里）；
  * - 纯思考/工具步骤的中间消息只显示一行紧凑「思考 · 摘要」条，不再出现空卡片或「（空响应）」；
  * - 思考区默认收起仅一行，点击展开完整思考链与翻译；交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
@@ -1673,7 +1702,7 @@ private fun AssistantCard(
     val showTyping = message.pending && message.content.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (hasSkill) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 SkillUsedRow(name = message.skillName)
@@ -1698,22 +1727,22 @@ private fun AssistantCard(
                     Text(
                         text = "思考中，正在准备回复…",
                         color = palette.textSub,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
                     )
                 }
                 message.content.isNotBlank() -> AssistantMarkdownText(
                     text = message.content,
                     error = message.error,
-                    fontSize = 16.sp,
-                    lineHeight = 26.4.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 else -> Text(
                     text = message.content.ifBlank { "（空响应）" },
                     color = if (message.error) palette.danger else palette.textSub,
-                    fontSize = 12.5.sp,
-                    lineHeight = 17.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                 )
             }
         }
@@ -1791,8 +1820,8 @@ private fun ReasoningTickerWindow(
 ) {
     val palette = MiaoColors.current
     val density = LocalDensity.current
-    val fontSize = 11.5.sp
-    val lineHeight = 17.sp
+    val fontSize = 11.sp
+    val lineHeight = 16.sp
     val windowPx = with(density) { (lineHeight.value * REASONING_WINDOW_LINES).sp.roundToPx() }
     val shown = remember(text) { reasoningTickerTail(text) }
     var textHeightPx by remember { mutableIntStateOf(0) }
@@ -1855,7 +1884,7 @@ private fun ReasoningStrip(
     Column(
         modifier = modifier
             .clickable { open = !open }
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 3.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -1880,7 +1909,7 @@ private fun ReasoningStrip(
             Text(
                 text = label,
                 color = palette.textSub,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -1909,7 +1938,7 @@ private fun ReasoningStrip(
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Column(modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp, bottom = 2.dp)) {
+            Column(modifier = Modifier.padding(top = 4.dp, start = 27.dp, end = 2.dp, bottom = 2.dp)) {
                 if (active) {
                     // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)
@@ -1917,12 +1946,12 @@ private fun ReasoningStrip(
                     Text(
                         text = clean,
                         color = palette.textSub,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
                     )
                 }
                 if (translateEnabled && onTranslate != null) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
                         text = when {
                             translating -> "翻译中…"
@@ -1930,7 +1959,7 @@ private fun ReasoningStrip(
                             else -> "翻译"
                         },
                         color = palette.primary,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .pressable(
@@ -1953,8 +1982,8 @@ private fun ReasoningStrip(
                         Text(
                             text = "【译文】$translated",
                             color = palette.text,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
                         )
                     }
                 }

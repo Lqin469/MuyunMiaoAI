@@ -190,7 +190,12 @@
 | 开发主项目输入框随键盘上移 + 技能弹层 `imePadding` | ui | done | `ChatScreen.kt` `ProjectPickerSheet`/`SkillPickerSheet` | v0.1.26（未实机） |
 | 引用 Skills 搜索 + 置顶（持久化） | core, vm, ui | done | `MiaoStore.kt`、`MiaoViewModel.kt`、`ChatScreen.kt` `SkillPickerSheet` | v0.1.26（未实机） |
 | AI 输出取消边框（无框铺排） | ui | done | `ChatScreen.kt` `AssistantCard` | v0.1.26（未实机） |
-- 总计 170 项：done 164 / doing 0 / todo 4 / deferred 2 / broken 0
+| AI 输出区字体调小与紧凑排版（正文 14sp/21sp，标题 17/15.5/14.5sp，代码 12.25sp，块间距 4dp） | ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt`（`AssistantCard`/`ReasoningStrip`/工具行） | v0.1.29（未实机） |
+| 长代码块默认折叠 8 行可展开/收起 | ui | done | `ui/AssistantMarkdown.kt`（`CODE_COLLAPSE_LINES`/`CODE_PREVIEW_LINES`） | v0.1.29（未实机） |
+| 精简回复提示词（结论优先/不冗长/开发任务 1–3 行交付说明） | vm | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.29（未实机） |
+| 回复内 HTML/SVG 代码块自动落盘为可预览产物并替换为一行提示 | core, vm | done | `core/dev/ReplyArtifacts.kt`、`MiaoViewModel.kt` `autoDeliverReplyArtifacts` | v0.1.29（未实机） |
+| 交付产物卡参考 dsh-Go（超 4 个折叠/类型徽标/路径·大小） | ui | done | `ui/ChatScreen.kt` `DeliveredFilesCard` | v0.1.29（未实机） |
+- 总计 175 项：done 169 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
