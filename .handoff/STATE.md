@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.43 协议纠偏强制真实工具执行（dev_call 占位名自动纠偏/白名单模板、计划句强制续跑、未闭合调用追问）、大文件 append_file 分片追加与 read_file offset/limit、写入完整性校验；已推送 GitHub，Release v0.1.43（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.43-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.43
-- **GitHub**：v0.1.43 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.43 （资产 `MuyunMiaoAI-v0.1.43-test.apk`，sha256 `8d1b1111…e1f`）；旧 v0.1.42 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.44 修复 deepseek-flash 输出上限识别为 384K、修复工具解析旧重载导致的占位名报错、去除自动续跑并按 Aiqyll/dsh-Go 修复流式未输出、完善内置 Android 构建环境；已推送 GitHub，Release v0.1.44（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.44-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.44
+- **GitHub**：v0.1.44 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.44 （资产 `MuyunMiaoAI-v0.1.44-test.apk`，sha256 `bbbfe760…cd20`）；旧 v0.1.43 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.44：`ModelCatalog.kt` deepseek-flash→上下文 1M/输出 384K（393,216）支持思考；`CloudChatService.kt` `parseTokenNumber`（数字/字符串/K·M）、`findIntDeep` 深层元数据解析与缺 ctx 用自动识别（不再 128K 压回）；`SettingsModelEditScreen.kt` 输出预设加 262K/384K；`DevSandbox.kt` 删除旧单参 `parseCallJson` 重载、占位名/嵌套参数/缺 tool/字段别名/驼峰别名纠偏、env_install name 兼容、tools 加 data_list；`MiaoViewModel.kt` 删除自动续跑守卫/nudge 与相关常量正则、工具输出头尾截取、Android 构建命令提示；`ChatScreen.kt` 移除 nudge 标签/图标、加 data_list 标签；`CloudChatService.kt`/`CloudProtocols.kt` 流式完整性（[DONE]/finish_reason 必须、单行解析容错、delta/message 回退、异常 finish 不被覆盖、reasoning 算有效输出）；`DevEnvironment.kt`/`LinuxEnv.kt` android 环境改 openjdk17-jdk、Google 源回退、build-tools 36/35/34、ARM 全目录替换、JAVA_HOME/GRADLE_OPTS、15 分钟超时、输出保留头尾；guides `builtin-env.md`/`dev-sandbox.md`/`chat.md` 同步。
   - v0.1.43：`DevSandbox.kt` 协议纠偏（`PLACEHOLDER_TOOL_NAMES`/`KNOWN_TOOL_NAMES`；`parseCallJson` 解嵌套 arguments 并按 path/content/command 等推断真实工具；未知/占位工具统一返回白名单+合法 `<<<DEV_CALL>>>` 模板；DSML 占位名同纠偏；`tools` 增 append_file；`read_file` 支持 offset/limit 与截断提示；`write_file/append_file` 写入后内容完整性校验 `contentWarnings`）；`DevWorkspace.kt` 新增 `appendText`；`MiaoViewModel.kt` 计划句正则扩展（先…并/再写…、重写…并补齐…）、`unfinishedCall` 守卫与协议要求提示、系统提示新增【协议纠偏 · 强制真实工具执行】与 append_file/read_file 说明、计划模式/项目工具集加 append_file；`ChatScreen.kt`/`BackgroundTasksScreen.kt` 加 append_file 标签图标；`guide/dev-sandbox.md` 同步。
   - v0.1.42：`MiaoBackgroundServices.kt` 保活增强（`KeepAliveHelper` 开关持久化/15 分钟看门狗 Alarm/电池优化白名单/应用设置/流式唤醒锁；`MiaoKeepAliveService` WakeLock+WifiLock、`stopWithTask=false`、`onTaskRemoved` 1.2s 拉起、START_STICKY；`MiaoKeepAliveReceiver` 看门狗广播；Manifest 加 WAKE_LOCK/ACCESS_WIFI_STATE/CHANGE_WIFI_STATE/REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 与 receiver；`BackgroundTasksScreen` 保活增强卡与状态/按钮）；`MiaoViewModel.retryInterruptedTurn` + `ChatScreen` 失败消息下「重新对话」按钮；`MiaoViewModel` 自动续跑（`DEV_MAX_CALLS=120`、`MAX_DEV_AUTO_CONTINUES=8`、`isDevDoneText(body, heavy)` 强完成标记、`partialDelivered`/`apkUnfinished`/`progressOnly`/`remainingTodo`/`emptyInvalid` 判定、APK 工具输出 `.apk` 检测、提示词禁止分段交付与 APK 构建指引）；新增 `core/dev/JavaUiPreview.kt`（Android XML 布局/程序化控件、Swing、类结构 → HTML）+ `DevWorkspace.previewKind` 增 `java` + `DevSandbox` java 预览 + `DevPreview` 500ms 轮询实时刷新与 `JavaPreview` WebView；guides `keepalive` 相关 `chat.md`/`dev-sandbox.md`/`thinking-delivery.md` 同步。
   - v0.1.41：`MiaoViewModel.kt` 假性停止守卫（开发上下文无工具调用且正文命中进度汇报意图/未勾选 `- [ ]`/≤48 字冒号结尾，或仅思考/空正文且未交付文件 → 追加 `nudge`「自动续跑」tool 消息并继续，最多 2 次；明确完成/交付不触发；普通对话不触发）、系统提示【禁止只说不做·必须闭环】+ Markdown 任务清单 + 禁止 `dev_call_placeholder`、`DevSandbox.kt` 占位工具错误附可用工具与正确格式示例、`ChatScreen.kt` 加「自动续跑」工具行；`DevEnvironment.kt` compile 加 kotlinc 2.0.21、android 加 Gradle 8.11.1 + platforms 35/34 + build-tools 34.0.0、超时 1800s、`LinuxEnv.kt` verify 同步；`ChatScreen.kt` `ReasoningTickerWindow` 50ms 节流 + 640 字尾窗 + 180ms 线性动画、移除每 token 滚动协程、`labelPulse` 改 graphicsLayer 延迟读取、思考中跳过摘要计算；`guide/builtin-env.md`/`dev-sandbox.md` 同步。
@@ -48,11 +49,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.43（dev_call 占位名纠偏/模板、计划句与未闭合调用自动续跑、append_file 分片/read_file 分段/写入校验；逐项见 STATE.json next）
+1. 实机验收 v0.1.44（deepseek-flash 384K/1M、工具占位名自动纠错、无自动续跑/流式完整性、内置 Android 环境构建；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 01:20 — v0.1.44：deepseek-flash 输出 384K 识别 / 工具解析纠错 / 去除自动续跑与未输出修复 / 内置 Android 构建环境（versionCode 45）
+- 模型上限：deepseek-flash 393,216（384K）/1M，支持思考；/models 深度解析与 K/M 单位；预设加 262K/384K。
+- 工具：删除旧重复 `parseCallJson` 使占位名纠偏真正生效；嵌套 arguments/缺 tool/字段别名自动纠正；工具输出头尾保留。
+- 输出：移除自动续跑守卫与 nudge 行；对齐 Aiqyll/dsh-Go 的 SSE 完整性校验与思考/正文流式展示。
+- 环境：Android 环境 JDK/SDK 36·35·34/build-tools 36·35·34/Gradle 8.11.1、ARM 替换、15 分钟超时、尾部报错保留。
+- 版本 0.1.44 / code 45；编译打包通过；APK 33,750,454 字节 sha256 `bbbfe7603f47a604d0f087a99de8b26171b75d365e5239a918f103f09c51cd20`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.44-20261219测试版.apk`（旧 v0.1.43 删除）。**未实机**。
+
 
 ### 2026-12-19 01:04 — v0.1.43：协议纠偏强制真实工具执行 / 占位工具名纠偏 / 大文件分片追加与校验 / 计划句强制续跑（versionCode 44）
 - 占位工具 `dev_call*` 自动解嵌套/按字段推断纠正，失败返回白名单+模板并立即重试；计划句扩展匹配与未闭合调用追问；系统提示新增强制协议与防截断分片规则；append_file + read_file offset/limit + 写入完整性校验。

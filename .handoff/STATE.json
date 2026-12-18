@@ -1,33 +1,40 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T01:04:00+08:00",
+  "updated_at": "2026-12-19T01:20:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "eebb536",
+    "commit": "3d9d5dc",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.43：协议纠偏强制真实工具执行（dev_call 占位名自动纠正/白名单模板、计划句强制续跑、未闭合调用追问）、大文件 append_file 分片追加与 read_file offset/limit、写入完整性校验；构建通过并推送发布 Release v0.1.43（待实机）",
+  "phase": "v0.1.44：修复 deepseek-flash 输出上限识别为 384K、修复工具解析旧重载导致占位名报错、去除自动续跑并按 Aiqyll/dsh-Go 修复流式未输出、完善内置 Android 构建环境；构建通过并推送发布 Release v0.1.44（待实机）",
   "now": {
-    "task": "协议纠偏与防截断：禁用 dev_call 占位名、计划句强制继续工具调用、大文件分片追加/定位截断点/校验",
-    "started_at": "2026-12-19T00:57:00+08:00",
+    "task": "修复模型最大输出识别（deepseek-flash 384K）、全部工具报错、去除自动续跑与未输出、内置 Android 构建环境",
+    "started_at": "2026-12-19T01:19:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
+      "app/src/main/assets/docs/guide/builtin-env.md",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
+      "app/src/main/assets/docs/guide/chat.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.43 / versionCode 44；compileDebugKotlin、assembleDebug 通过；APK 33,651,474 字节 sha256 8d1b1111650ad96d60c3cd39c7504b9aeef9601897973b2861d57785f93f0e1f；归档 e开发产物/测试版/a沐云杪AI-v0.1.43-20261219测试版.apk（旧 v0.1.42 删除）；未实机"
+    "note": "0.1.44 / versionCode 45；compileDebugKotlin、assembleDebug 通过；APK 33,750,454 字节 sha256 bbbfe7603f47a604d0f087a99de8b26171b75d365e5239a918f103f09c51cd20；归档 e开发产物/测试版/a沐云杪AI-v0.1.44-20261219测试版.apk（旧 v0.1.43 删除）；未实机"
   },
   "next": [
-    "实机验证占位工具纠正：模型输出 dev_call/dev_call_placeholder 时若参数带 path/content/arguments 自动转为真实 write_file 等执行；否则收到白名单+格式模板并立即重试",
-    "实机验证计划句强制续跑：模型写「先重新写 Notifier 并补齐…」后自动出现「自动续跑」并继续工具调用；未闭合/JSON 损坏的 DEV_CALL 被追问重发",
-    "实机验证大文件分片：write_file 后 append_file 追加成功；read_file offset/limit 分段读取并显示下一段提示；内容省略/括号未闭合触发校验警告并补全",
+    "实机验证 deepseek-flash 自动识别：模型设置顶部应显示「上下文最高 1M · 输出最高 384K」，预设含 262K/384K；实际请求 max_tokens 为 393216，思考后能正常输出正文",
+    "实机验证工具：dev_call / dev_call_placeholder 带嵌套参数或缺 tool 名时可自动纠正为真实工具执行；不再出现占位工具报错；env_install name=android 也能安装",
+    "实机验证去除自动续跑：开发任务不再出现「自动续跑 · 未输出正文/仅有思考」行；流式仅思考或空流按 Aiqyll/dsh-Go 展示；未收到结束标记时提示中断并可重新对话",
+    "实机验证内置 Android 环境：env_install env=android 安装 JDK/SDK 36·35·34/build-tools 36·35·34/Gradle 8.11.1；env_call 构建长时间不被 3 分钟超时打断，输出保留尾部报错",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -42,7 +49,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T01:04:00+08:00"
+    "last_checked": "2026-12-19T01:20:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -55,5 +62,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.43"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.44"
 }

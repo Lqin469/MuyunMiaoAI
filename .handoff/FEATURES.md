@@ -253,7 +253,11 @@
 | 思考链滚动平滑：实时窗口 50ms 节流 + 640 字尾窗 + 180ms 线性上滑、移除每 token 滚动协程、脉冲透明度绘制阶段读取 | ui | done | `ui/ChatScreen.kt`（`ReasoningTickerWindow`/`ReasoningStrip`/贴底跟随） | v0.1.41（未实机） |
 | 协议纠偏：占位工具名自动纠正/白名单模板、禁止计划句停止、未闭合调用强制续跑 | dev, vm | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.kt` | v0.1.43（未实机） |
 | 大文件分片与防截断：append_file 追加、read_file offset/limit、写入内容完整性校验 | dev, ui | done | `DevWorkspace.kt`、`DevSandbox.kt`、`ChatScreen.kt` | v0.1.43（未实机） |
-- 总计 234 项：done 228 / doing 0 / todo 4 / deferred 2 / broken 0
+| 模型最大输出识别修复：deepseek-flash 384K/1M、/models 元数据深度与 K/M 解析、输出预设 262K/384K | ai, ui | done | `ModelCatalog.kt`、`CloudChatService.kt`、`SettingsModelEditScreen.kt` | v0.1.44（未实机） |
+| 工具占位名/嵌套参数/字段别名纠偏（删除旧重复解析器） | dev, ui | done | `DevSandbox.kt`、`ChatScreen.kt` | v0.1.44（未实机） |
+| 去除自动续跑 + 参考 Aiqyll/dsh-Go 的流式完整性/未输出修复 | ai, vm, ui | done | `MiaoViewModel.kt`、`CloudChatService.kt`、`CloudProtocols.kt`、`ChatScreen.kt` | v0.1.44（未实机） |
+| 内置 Android 构建环境完善（JDK/SDK 36·35·34/build-tools/Gradle/超时/尾部输出/ARM） | dev, vm | done | `DevEnvironment.kt`、`LinuxEnv.kt`、`MiaoViewModel.kt` | v0.1.44（未实机） |
+- 总计 238 项：done 232 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
