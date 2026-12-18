@@ -72,7 +72,7 @@ fun SettingsAboutScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "版本 0.1.36（测试版 · 全新重写）",
+                        text = "版本 0.1.37（测试版 · 全新重写）",
                         color = palette.textSub,
                         fontSize = 12.sp,
                     )

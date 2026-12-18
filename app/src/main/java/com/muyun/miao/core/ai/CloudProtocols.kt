@@ -265,6 +265,12 @@ private object OpenAiCodec : ProtocolCodec {
         val content = delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
             ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
         if (content != null) out.add(ChatChunk.Delta(content))
+        // v0.1.37：解析 finish_reason（此前被忽略导致截断/长度上限无法触发续写与空正文重试）。
+        // 正常 stop 仍由 [DONE] 兜底，避免提前中断丢失 usage 帧；只对 length/max_tokens/content_filter 等异常结束提前上报。
+        val finish = choice.opt("finish_reason") as? String
+        if (!finish.isNullOrBlank() && finish.lowercase() !in setOf("stop", "end_turn", "eos")) {
+            out.add(ChatChunk.Done(finish))
+        }
         return out
     }
 
@@ -363,9 +369,13 @@ private object AnthropicCodec : ProtocolCodec {
                 if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output)) else emptyList()
             }
             "message_delta" -> {
+                val list = mutableListOf<ChatChunk>()
                 val usage = root.optJSONObject("usage")
                 val output = usage?.optInt("output_tokens", 0) ?: 0
-                if (output > 0) listOf(ChatChunk.Usage(0, output)) else emptyList()
+                if (output > 0) list.add(ChatChunk.Usage(0, output))
+                val stopReason = root.optJSONObject("delta")?.optString("stop_reason").orEmpty()
+                if (stopReason == "max_tokens" || stopReason == "length") list.add(ChatChunk.Done("length"))
+                list
             }
             "content_block_delta" -> {
                 val delta = root.optJSONObject("delta") ?: return emptyList()

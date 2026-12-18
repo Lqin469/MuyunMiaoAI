@@ -4,6 +4,9 @@ package com.muyun.miao.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,6 +47,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,6 +94,7 @@ private const val MouthNormY = 0.555f
 fun WhaleBalanceBar(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
+    onRefreshBalance: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val local = state.engineMode == EngineMode.LOCAL
@@ -98,6 +103,7 @@ fun WhaleBalanceBar(
         local -> "本地 · 免消耗"
         !state.config.isConfigured -> "¥ —"
         state.balanceLoading && state.balance == null -> "¥ …"
+        state.balanceLoading && state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency) + " ↻"
         state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency)
         else -> "¥ —"
     }
@@ -116,6 +122,7 @@ fun WhaleBalanceBar(
         local = local,
         bubbleLines = bubbleLines,
         onTapAction = onDismissCost,
+        onRefreshAction = onRefreshBalance,
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -127,11 +134,20 @@ private fun WhaleBalancePet(
     local: Boolean,
     bubbleLines: List<String>,
     onTapAction: () -> Unit,
+    onRefreshAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    // 余额气泡 Q 弹缩放（点击刷新余额时：先压缩再弹性回弹）
+    val bubbleBounce = remember { Animatable(1f) }
+    fun playBubbleBounce() {
+        scope.launch {
+            bubbleBounce.animateTo(0.84f, animationSpec = tween(60))
+            bubbleBounce.animateTo(1f, animationSpec = spring(dampingRatio = 0.32f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
 
     var bubble by remember { mutableStateOf<String?>(null) }
     var talking by remember { mutableStateOf(false) }
@@ -313,7 +329,17 @@ private fun WhaleBalancePet(
                     animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
                 )
                 .onSizeChanged { capSize = it }
-                .pointerInput(Unit) { detectTapGestures(onTap = { interact() }) }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = {
+                        playBubbleBounce()
+                        onRefreshAction()
+                    })
+                }
+                .graphicsLayer {
+                    scaleX = bubbleBounce.value
+                    scaleY = bubbleBounce.value
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                }
                 .shadow(
                     elevation = 3.dp,
                     shape = capsuleShape,

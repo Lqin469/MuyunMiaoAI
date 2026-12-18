@@ -231,7 +231,11 @@
 | 点选控件/涂画以 AI 可识别格式直接显示在输入框 | ui | done | `WorkbenchPanel.kt`（`【AI 可识别控件】`/`【AI 可识别涂画标注】`） | v0.1.36（未实机） |
 | HTML UI 转 Python(PyQt5)/C(GTK3) 代码（结构/样式/动效映射） | core, ui | done | `core/dev/HtmlUiConverter.kt`、`WorkbenchPanel.kt` | v0.1.36（未实机） |
 | 设备控制与权限页布局重构（顶部总开关/模式融合授权/缺权检测/分组合并）+ 权限满足自动开启 | ui, vm | done | `SettingsPhoneControlScreen.kt`、`MiaoViewModel.syncBuiltinPermissions` | v0.1.36（未实机） |
-- 总计 211 项：done 205 / doing 0 / todo 4 / deferred 2 / broken 0
+| 余额气泡点击立即刷新余额 + Q 弹回弹动效 | ui | done | `WhaleBalance.kt`、`ChatScreen.kt` | v0.1.37（未实机） |
+| 提示词优化后按钮变「撤回原内容」，输入新内容恢复优化 | ui | done | `ChatScreen.kt`（`promptCanRevert`/`revertPrompt`/`FullScreenInputDialog`） | v0.1.37（未实机） |
+| 对话开始后隐藏绑定文件夹按钮；发送键固定尺寸防挤压 | ui | done | `ChatScreen.kt`（`Composer(showProject)`、`requiredSize(36.dp)`） | v0.1.37（未实机） |
+| 修复 AI 思考完成未返回正文（finish_reason 解析 + 空正文多次翻倍上限补全） | ai, vm | done | `CloudProtocols.kt`、`MiaoViewModel.kt` | v0.1.37（未实机） |
+- 总计 215 项：done 209 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

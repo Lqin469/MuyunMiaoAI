@@ -2836,8 +2836,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var devRounds = 0
             var turnFailed = false
             var continuations = 0
-            // v0.1.28：思考成功但正文为空时自动催一次正文（防止只返回思考导致「未返回正文」）
+            // v0.1.28 / v0.1.37：思考成功但正文为空时自动补全正文（最多 2 次，并逐步提高输出上限防止思考耗尽预算）
             var emptyBodyRetries = 0
+            var requestCfgNow = requestCfg
             // 本轮交付文件统一汇总，结束时挂到最终 AI 回复消息上（回复下方展示全部产物）
             val turnFiles = LinkedHashSet<String>()
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
@@ -2872,7 +2873,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
-                        CloudChatService.stream(requestCfg, system, turns)
+                        CloudChatService.stream(requestCfgNow, system, turns)
                     }
                     try {
                         chunks.collect { chunk ->
@@ -3127,27 +3128,36 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (handled) continue
 
-                    // v0.1.28：思考阶段成功完成但正文为空（部分模型/中转只回 reasoning_content 就结束）：
-                    // 自动追加一次补全请求，要求直接输出正式正文，不再直接显示「已思考完成，未返回正文」
-                    if (!localMode && !turnFailed && emptyBodyRetries < 1 && devRounds < 12) {
+                    // v0.1.37：思考完成但正文为空根因修复
+                    // 1) 原实现只重试 1 次且请求配置不变：若模型思考耗尽 max_tokens（finish_reason=length）或中转只回 reasoning_content，
+                    //    第二次仍会只输出思考 → 落成「已思考完成，未返回正文」；
+                    // 2) 同时补齐 OpenAI finish_reason=length 的解析与续写触发；
+                    // 3) 现在最多重试 2 次，每次翻倍输出上限，并明确要求直接输出正文、保留原 AI 消息承接正文。
+                    if (!localMode && !turnFailed && emptyBodyRetries < 2 && devRounds < 12) {
                         val strippedBody = DevSandbox.stripCalls(rawFinal).trim()
                         val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
                             ?.messages?.firstOrNull { it.id == currentAiId }
-                        if (strippedBody.isEmpty() && curMsg != null && curMsg.reasoning.isNotBlank()) {
+                        val truncated = finishReason.equals("length", true) || finishReason.equals("max_tokens", true)
+                        if (strippedBody.isEmpty() && curMsg != null && (curMsg.reasoning.isNotBlank() || truncated)) {
                             emptyBodyRetries++
-                            val hint = curMsg.reasoning.trim().takeLast(1200)
+                            requestCfgNow = requestCfgNow.copy(
+                                maxTokens = (requestCfgNow.maxTokens * 2).coerceAtMost(65536),
+                            )
+                            val hint = curMsg.reasoning.trim().takeLast(1400)
+                            val reasonText = if (truncated) "输出上限被思考内容耗尽" else "只返回了思考内容"
                             appendMessage(
                                 convId,
                                 ChatMessage(
                                     id = nextId(),
                                     role = "tool",
-                                    content = "系统提示：上面的思考已经完成，但没有输出给用户的正文。请直接输出完整正文回复（不要只输出思考，也不要输出空内容）；可参考思考要点：\n$hint",
+                                    content = "系统提示：上一轮思考已完成（$reasonText），但没有输出给用户的正文。请立刻直接输出完整、面向用户的最终正文回复：不要只输出思考过程，不要输出空内容，不要调用工具，也不要重复思考；直接给出答案正文。上次思考要点参考：" + hint,
                                     ts = System.currentTimeMillis(),
                                     toolName = "continue",
-                                    toolDetail = "思考完成但正文为空，自动补全正文",
-                                    toolOutput = "已自动请求模型补全正文回复。",
+                                    toolDetail = "思考完成但正文为空（第 ${emptyBodyRetries}/2 次补全，输出上限 ${requestCfgNow.maxTokens}）",
+                                    toolOutput = "已自动提高输出上限并请求模型直接输出正文回复。",
                                 ),
                             )
+                            updateMessage(currentAiId) { it.copy(content = "", pending = true) }
                             devRounds++
                             handled = true
                             liveStage = "think"

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-18T21:38:00+08:00",
+  "updated_at": "2026-12-18T21:59:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
@@ -9,32 +9,25 @@
     "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.36：APK 提取送逆向 / 技能长按多选卸载+详情折叠+分类记忆 / 长回复与思考链点击收起 / 直显滑动·双指滚·全屏·AI 可读控件涂画·HTML 转 Python/C / 设备权限页重构与权限自动开启；构建通过并推送发布 Release v0.1.36（待实机）",
+  "phase": "v0.1.37：余额点击刷新+Q弹 / 提示词优化撤回原内容 / 隐藏项目按钮与发送键防挤压 / 修复思考完成未返回正文（finish_reason 解析 + 空正文补全）；构建通过并推送发布 Release v0.1.37（待实机）",
   "now": {
-    "task": "加号提取 APK 变逆向输入；插件/skills 长按多选卸载、详情正文折叠、返回保留原分类；聊天长回复与思考链点击内容收起；直显滑动/全屏/控件与涂画 AI 可读写入输入框；HTML 转 Python/C；设备权限页布局重构、权限满足自动开启",
-    "started_at": "2026-12-18T21:30:00+08:00",
+    "task": "余额点击拉取刷新+Q弹；提示词优化后按钮变撤回原内容、输入新内容恢复优化；对话开始隐藏绑定文件夹按钮；修复执行中输入新内容发送键被挤压；查找并修复 AI 思考完成未返回正文 bug",
+    "started_at": "2026-12-18T21:45:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsSkillsScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchBrush.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/HtmlUiConverter.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/assets/docs/guide/workbench.md",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
       "app/src/main/assets/docs/guide/chat.md",
-      "app/src/main/assets/docs/guide/reverse-control.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.36 / versionCode 37；compileDebugKotlin、assembleDebug 通过；APK 33,542,254 字节 sha256 026d8772…7232；归档 e开发产物/测试版/a沐云杪AI-v0.1.36-20261218测试版.apk（旧 v0.1.35 删除）；未实机"
+    "note": "0.1.37 / versionCode 38；compileDebugKotlin、assembleDebug 通过；APK 33,550,814 字节 sha256 3b7d5910…ab6f；归档 e开发产物/测试版/a沐云杪AI-v0.1.37-20261218测试版.apk（旧 v0.1.36 删除）；未实机"
   },
   "next": [
-    "实机验收聊天：加号「提取APK安装包」列表/搜索/提取到 Mychangwu/应用，引用标签出现且直接发送后 AI 调用 apk_info/apk_analyze 等真实分析",
-    "实机验收技能：长按进入多选/全选/卸载所选确认；进入 Skills 详情正文默认折叠、点击展开/收起、返回仍在 Skills 分类",
-    "实机验收聊天折叠：长回复默认预览、展开全文、点击内容收起且长按菜单仍可用；思考链展开点击内容收起",
-    "实机验收直显：点选模式滑动不卡且点按选中、涂画双指滚动、全屏/退出全屏、控件与涂画说明进入输入框；转 Python/C 生成文件可运行",
-    "实机验收设备控制与权限：顶层两个总开关、模式按钮在授权状态上方、缺权检测、分组合并；授权后自动开启逆向分析/文件系统/系统控制/网络部署；收回后自动关闭",
+    "实机验收余额：点击气泡立即调用 refreshBalance 刷新并看到 Q 弹缩放回弹，刷新中显示 ↻，桌宠点击互动仍正常",
+    "实机验收提示词优化：优化后按钮变撤回原内容并恢复原文、按钮回优化；输入/修改/全屏编辑新内容后恢复优化按钮",
+    "实机验收输入框：空会话显示项目按钮、对话开始后隐藏；流式生成且有输入时发送键保持 36dp 不被挤压变形",
+    "实机验证思考完成未返回正文：构造 reasoning-only / finish_reason=length 响应，确认自动补全 2 次并最终返回正文；真实模型长思考场景回归",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -49,7 +42,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-18T21:38:00+08:00"
+    "last_checked": "2026-12-18T21:59:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,5 +55,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.36"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.37"
 }

@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -215,6 +217,33 @@ fun ChatScreen(
     var quoted by remember { mutableStateOf<QuotedMessage?>(null) }
     // 任务进行中发送新内容的策略：false=立即插话读取（默认），true=排队等当前任务完成后再读取
     var queueSendMode by rememberSaveable { mutableStateOf(false) }
+    // 提示词优化：记录优化前原文与优化后文本；优化完成后按钮变「撤回原内容」，输入新内容才恢复「优化提示词」
+    var promptOriginal by remember { mutableStateOf<String?>(null) }
+    var optimizedInput by remember { mutableStateOf<String?>(null) }
+    var promptCanRevert by remember { mutableStateOf(false) }
+    fun clearPromptOptimizeIfEdited(next: String) {
+        if (promptCanRevert && next != optimizedInput) {
+            promptCanRevert = false
+            optimizedInput = null
+            promptOriginal = null
+        }
+    }
+    fun startOptimizePrompt() {
+        if (state.promptOptimizing) return
+        if (input.isBlank()) return
+        promptOriginal = input
+        optimizedInput = null
+        promptCanRevert = false
+        vm.optimizePrompt(input)
+    }
+    fun revertPrompt() {
+        val original = promptOriginal
+        if (original != null) input = original
+        promptCanRevert = false
+        optimizedInput = null
+        promptOriginal = null
+        vm.notify("已撤回为优化前内容")
+    }
     // 长按 AI/用户消息打开的操作弹层（参考 dsh-Go MessageMenuSheet + Aiqyll 底部操作面板）
     var actionMessage by remember { mutableStateOf<ChatMessage?>(null) }
     // v0.1.22：输入框左下角项目绑定（开发主项目 → 自动归入侧边栏会话文件夹）
@@ -259,6 +288,8 @@ fun ChatScreen(
     // 提示词优化结果回填输入框（一次性消费）
     LaunchedEffect(state.optimizedPrompt) {
         state.optimizedPrompt?.let { optimized ->
+            promptCanRevert = true
+            optimizedInput = optimized
             input = optimized
             vm.consumeOptimizedPrompt()
         }
@@ -305,6 +336,7 @@ fun ChatScreen(
 
     /** 输入变化：在输入框键入 @ 时收起 @ 并弹出「引用文件和对话」选择层。 */
     fun updateInput(next: String) {
+        clearPromptOptimizeIfEdited(next)
         if (next.length > input.length && next.endsWith("@")) {
             input = next.dropLast(1)
             hideImeForSheet()
@@ -454,6 +486,9 @@ fun ChatScreen(
         val wasStreaming = state.streaming
         val queueNow = wasStreaming && queueSendMode
         input = ""
+        promptOriginal = null
+        optimizedInput = null
+        promptCanRevert = false
         references = emptyList()
         attachments = emptyList()
         activeSkill = null
@@ -573,6 +608,7 @@ fun ChatScreen(
             ComposerTopRow(
                 state = state,
                 onDismissCost = { vm.dismissTurnCost() },
+                onRefreshBalance = { vm.refreshBalance() },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp),
             )
             // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话
@@ -595,6 +631,7 @@ fun ChatScreen(
                 quoted = quoted,
                 onRemoveQuote = { quoted = null },
                 projectName = (state.currentConversation?.let { c -> c.boundDirName.ifBlank { state.folders.firstOrNull { it.id == c.folderId }?.boundProject.orEmpty() } }).orEmpty(),
+                showProject = state.messages.isEmpty(),
                 activeSkillName = activeSkill?.name,
                 onProject = {
                     hideImeForSheet()
@@ -609,7 +646,9 @@ fun ChatScreen(
                     hideImeForSheet()
                     attachOpen = true
                 },
-                onOptimize = { vm.optimizePrompt(input) },
+                onOptimize = { startOptimizePrompt() },
+                promptCanRevert = promptCanRevert,
+                onRevertPrompt = { revertPrompt() },
                 onSend = { sendCurrent() },
                 onStop = { vm.stopGeneration() },
                 onExpand = { fullScreenOpen = true },
@@ -740,9 +779,14 @@ fun ChatScreen(
         if (fullScreenOpen) {
             FullScreenInputDialog(
                 value = input,
-                onValueChange = { input = it },
+                onValueChange = {
+                    clearPromptOptimizeIfEdited(it)
+                    input = it
+                },
                 optimizing = state.promptOptimizing,
-                onOptimize = { vm.optimizePrompt(input) },
+                onOptimize = { startOptimizePrompt() },
+                canRevert = promptCanRevert,
+                onRevert = { revertPrompt() },
                 onDismiss = { fullScreenOpen = false },
                 onSend = {
                     fullScreenOpen = false
@@ -1133,6 +1177,7 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
 private fun ComposerTopRow(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
+    onRefreshBalance: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1144,6 +1189,7 @@ private fun ComposerTopRow(
                 WhaleBalanceBar(
                     state = state,
                     onDismissCost = onDismissCost,
+                    onRefreshBalance = onRefreshBalance,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -2909,6 +2955,7 @@ private fun Composer(
     quoted: QuotedMessage?,
     onRemoveQuote: () -> Unit,
     projectName: String,
+    showProject: Boolean = true,
     activeSkillName: String?,
     onProject: () -> Unit,
     onSkill: () -> Unit,
@@ -2916,6 +2963,8 @@ private fun Composer(
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onOptimize: () -> Unit,
+    promptCanRevert: Boolean = false,
+    onRevertPrompt: () -> Unit = {},
     onSend: () -> Unit,
     onStop: () -> Unit,
     onExpand: () -> Unit,
@@ -3069,7 +3118,8 @@ private fun Composer(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                ComposerProjectChip(name = projectName, onClick = onProject)
+                // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
+                if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
                 Spacer(Modifier.weight(1f))
                 Column(
                     horizontalAlignment = Alignment.End,
@@ -3085,7 +3135,7 @@ private fun Composer(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 4.dp else 6.dp),
                     ) {
                         // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
                         ComposerGlyphButton(
@@ -3104,10 +3154,20 @@ private fun Composer(
                             )
                         }
                         ComposerRoundButton(
-                            icon = MiaoIcons.Bulb,
-                            contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
-                            onClick = { if (!optimizing) onOptimize() },
-                            tint = if (optimizing) palette.primary else null,
+                            icon = if (promptCanRevert) Icons.Rounded.Refresh else MiaoIcons.Bulb,
+                            contentDescription = when {
+                                optimizing -> "正在优化提示词"
+                                promptCanRevert -> "撤回原内容"
+                                else -> "优化提示词"
+                            },
+                            onClick = {
+                                when {
+                                    optimizing -> Unit
+                                    promptCanRevert -> onRevertPrompt()
+                                    else -> onOptimize()
+                                }
+                            },
+                            tint = if (optimizing || promptCanRevert) palette.primary else null,
                             loading = optimizing,
                         )
                         ComposerRoundButton(
@@ -3730,7 +3790,7 @@ private fun ComposerRoundButton(
     val palette = MiaoColors.current
     Box(
         modifier = modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
         contentAlignment = Alignment.Center,
     ) {
@@ -3763,7 +3823,7 @@ private fun ComposerGlyphButton(
     val palette = MiaoColors.current
     Box(
         modifier = modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
         contentAlignment = Alignment.Center,
     ) {
@@ -3784,6 +3844,8 @@ private fun FullScreenInputDialog(
     onValueChange: (String) -> Unit,
     optimizing: Boolean,
     onOptimize: () -> Unit,
+    canRevert: Boolean = false,
+    onRevert: () -> Unit = {},
     onDismiss: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -3827,10 +3889,15 @@ private fun FullScreenInputDialog(
                     }
                 } else {
                     GlassIconButton(
-                        icon = MiaoIcons.Bulb,
-                        contentDescription = "优化提示词",
-                        onClick = { if (value.isNotBlank()) onOptimize() },
-                        tint = if (value.isNotBlank()) palette.primary else palette.textFaint,
+                        icon = if (canRevert) Icons.Rounded.Refresh else MiaoIcons.Bulb,
+                        contentDescription = if (canRevert) "撤回原内容" else "优化提示词",
+                        onClick = {
+                            when {
+                                canRevert -> onRevert()
+                                value.isNotBlank() -> onOptimize()
+                            }
+                        },
+                        tint = if (canRevert || value.isNotBlank()) palette.primary else palette.textFaint,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
@@ -3906,7 +3973,7 @@ private fun SendButton(
     }
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .requiredSize(36.dp)
             .clip(CircleShape)
             .background(buttonColor)
             .pressable(

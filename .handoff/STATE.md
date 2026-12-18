@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.36 APK 提取送逆向 / 技能长按多选卸载·详情折叠·分类记忆 / 长回复与思考链点击收起 / 直显滑动·双指滚·全屏·AI 可读控件涂画·HTML 转 Python/C / 设备权限页重构与权限自动开启；已推送 GitHub，Release v0.1.36（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.36-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.36
-- **GitHub**：v0.1.36 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.36 （资产 `MuyunMiaoAI-v0.1.36-test.apk`，sha256 `026d8772…7232`）；旧 v0.1.35 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.37 余额点击刷新+Q弹 / 提示词优化撤回原内容 / 隐藏项目按钮·发送键防挤压 / 修复思考完成未返回正文；已推送 GitHub，Release v0.1.37（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.37-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.37
+- **GitHub**：v0.1.37 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.37 （资产 `MuyunMiaoAI-v0.1.37-test.apk`，sha256 `3b7d5910…ab6f`）；旧 v0.1.36 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -29,6 +29,7 @@
   - v0.1.34：`MainActivity.kt` 会话文件夹行缩小（图标 13dp / 名称 11.5sp / 副标题 9sp / 徽标 8.5sp / 编辑按钮 24dp）；界面文案全面去内部名称（设置页、更多功能、设置中心、MCP 说明、关于页、手册 `reverse-control.md`），工作目录改 `MuyunData/软件/逆向工具`；`BuiltinPermissions.kt` 新增分组权限规则与缺权提示；`SettingsLocAmcpScreen.kt` 重写为内置能力页（总开关、权限授权状态区、分组所需权限/状态/去授权/禁用态）；`MiaoViewModel.kt` 自动就绪 `ensureLocAmcpReady`、默认启用策略按权限过滤、`setLocAmcpCategoryEnabled` 开启前校验、`syncBuiltinPermissions` 收回自动关闭、工具运行前 `denialForTool` 校验、提示词拆分「内置逆向与系统能力（直接调用）」、工具行「内置工具 · 工具名」。
   - v0.1.35：`SettingsPhoneControlScreen.kt` 重写为「设备控制与权限」并合并原逆向与系统控制页（缺少权限检测列表/去授权/重新检测、手机控制四项权限真实检测与模式、内置逆向总开关与分组权限开关、手机控制工具）；`MiaoIcons.Shield` 盾牌图标；设置中心/更多功能合并入口、旧 `SettingsLocAmcp` 路由重定向；`ChatScreen.kt` Skills 按钮改「@」`ComposerGlyphButton`；`WorkbenchPanel.kt` 删 Agent 预设、模型点击开 `ConversationModelSheet`、深度思考点击切换 `setConversationReasoningEffort`、权限行真实检测并进权限页、底部对话改使用手册；`ManualScreen.kt` 圈形「进入功能」/「打开功能页面」/相关章节跳转（参考 Aiqyll），`ManualCatalog` 与五篇 guide 同步。
   - v0.1.36：`ChatScreen.kt` 加号新增 `ApkPickerSheet` 提取已安装 APK 到 Mychangwu/应用+引用+预填逆向请求、`.apk` 引用按路径提示 AI；`SettingsSkillsScreen.kt` 长按多选卸载+底部栏+确认、`MiaoViewModel.deleteSkills/skillsTab`、详情正文折叠；`AssistantCard` 长回复折叠/点击内容收起、`ReasoningStrip` 点击内容收起；`WorkbenchPanel/WorkbenchBrush` 点选 JS 仅 click 选中允许滑动、涂画双指滚动、全屏查看、控件/涂画 AI 可读预填输入框、`HtmlUiConverter.kt` 转 Python(PyQt5)/C(GTK3)；`SettingsPhoneControlScreen.kt` 布局重构（总开关置顶、模式在授权状态上、缺权检测、分组工具合并），`syncBuiltinPermissions` 权限新满足自动开启默认分组。
+  - v0.1.37：`WhaleBalance.kt` 余额气泡点击刷新+Animatable Q弹回弹（`onRefreshBalance`）；`ChatScreen.kt` 提示词优化完成按钮变「撤回原内容」/输入新内容恢复优化（`promptOriginal/optimizedInput/promptCanRevert`、全屏同步）、`Composer(showProject=state.messages.isEmpty())` 对话开始隐藏项目按钮、`requiredSize(36.dp)` 固定按钮防挤压；`CloudProtocols.kt` 解析 OpenAI `finish_reason` 与 Anthropic `stop_reason`；`MiaoViewModel.kt` 空正文补全最多 2 次且 `maxTokens` 翻倍。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -46,6 +47,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 21:59 — v0.1.37：余额点击刷新+Q弹 / 提示词优化撤回 / 隐藏项目按钮与发送键防挤压 / 修复思考完成未返回正文（versionCode 38）
+- 余额：点击气泡调用 `refreshBalance`，`Animatable` 0.84→1 弹簧回弹 Q 弹；刷新中 `↻`。
+- 提示词：记录原文与优化结果，优化后按钮变「撤回原内容」，输入新内容/修改后恢复优化；全屏输入同步。
+- 输入框：对话开始隐藏项目按钮；按钮 `requiredSize(36.dp)` 固定、流式间距 4dp 防挤压。
+- 思考未返回正文根因与修复：补 OpenAI `finish_reason` / Anthropic `stop_reason` 解析；空正文补全 2 次并使输出上限翻倍（≤65536），要求直接输出正文。
+- 版本 0.1.37 / code 38；编译打包通过；APK 33,550,814 字节 sha256 `3b7d59100b860bb6db9b07bc7b0c263614a4a986e223c298156a1582d88bab6f`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.37-20261218测试版.apk`；推送 + Release v0.1.37，旧 v0.1.36 清理。**未实机**。
+
 
 ### 2026-12-18 21:38 — v0.1.36：APK 提取送逆向 / 技能多选卸载·折叠·分类记忆 / 聊天长回复与思考点击收起 / 直显滑动·全屏·AI 可读控件涂画·HTML 转 Python/C / 权限页重构与自动开启（versionCode 37）
 - 聊天：加号提取APK安装包（已安装应用列表/搜索/流式复制到 Mychangwu/应用/引用/预填逆向请求）；长回复折叠预览+展开全文+点击内容收起；思考链展开点击内容收起。
@@ -327,7 +336,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.36 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 21:38 |
+| 构建 | ✅ 通过（v0.1.37 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 21:59 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 
