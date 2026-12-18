@@ -251,7 +251,9 @@
 | 占位/未知工具调用容错：`dev_call_placeholder` 等返回可用工具清单与正确格式示例要求重试，提示词禁止占位工具名 | dev, ai | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.kt` prompt | v0.1.41（未实机） |
 | 补全内置开发环境：compile 加 Kotlin 2.0.21（kotlinc）；android 加 Gradle 8.11.1 + platforms 35/34 + build-tools 34.0.0，安装超时 30 分钟 | core, docs | done | `core/dev/DevEnvironment.kt`、`core/dev/LinuxEnv.kt`、`guide/builtin-env.md` | v0.1.41（未实机） |
 | 思考链滚动平滑：实时窗口 50ms 节流 + 640 字尾窗 + 180ms 线性上滑、移除每 token 滚动协程、脉冲透明度绘制阶段读取 | ui | done | `ui/ChatScreen.kt`（`ReasoningTickerWindow`/`ReasoningStrip`/贴底跟随） | v0.1.41（未实机） |
-- 总计 232 项：done 226 / doing 0 / todo 4 / deferred 2 / broken 0
+| 协议纠偏：占位工具名自动纠正/白名单模板、禁止计划句停止、未闭合调用强制续跑 | dev, vm | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.kt` | v0.1.43（未实机） |
+| 大文件分片与防截断：append_file 追加、read_file offset/limit、写入内容完整性校验 | dev, ui | done | `DevWorkspace.kt`、`DevSandbox.kt`、`ChatScreen.kt` | v0.1.43（未实机） |
+- 总计 234 项：done 228 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

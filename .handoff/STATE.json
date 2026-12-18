@@ -1,40 +1,33 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T00:50:00+08:00",
+  "updated_at": "2026-12-19T01:04:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "ba65cdd",
+    "commit": "eebb536",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.42：加强保活（WakeLock/WifiLock+划卡重启+看门狗+电池优化白名单）、被迫中断「重新对话」按钮、开发任务自动续跑一次开发完（工具上限 120/最多 8 次续跑/APK 未交付继续）、Java 文件实时 UI 预览；构建通过并推送发布 Release v0.1.42（待实机）",
+  "phase": "v0.1.43：协议纠偏强制真实工具执行（dev_call 占位名自动纠正/白名单模板、计划句强制续跑、未闭合调用追问）、大文件 append_file 分片追加与 read_file offset/limit、写入完整性校验；构建通过并推送发布 Release v0.1.43（待实机）",
   "now": {
-    "task": "加强保活、被迫中断重新对话按钮、解决分段开发自动继续、Java 实时 UI 预览",
-    "started_at": "2026-12-19T00:39:00+08:00",
+    "task": "协议纠偏与防截断：禁用 dev_call 占位名、计划句强制继续工具调用、大文件分片追加/定位截断点/校验",
+    "started_at": "2026-12-19T00:57:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
-      "app/src/main/AndroidManifest.xml",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/JavaUiPreview.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
-      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
-      "app/src/main/assets/docs/guide/thinking-delivery.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.42 / versionCode 43；compileDebugKotlin、assembleDebug 通过；APK 33,642,250 字节 sha256 0a37c2853a7540a0e4957279692d60066933984c72e14eb22d0670b0ab435a46；归档 e开发产物/测试版/a沐云杪AI-v0.1.42-20261219测试版.apk（旧 v0.1.41 删除）；未实机"
+    "note": "0.1.43 / versionCode 44；compileDebugKotlin、assembleDebug 通过；APK 33,651,474 字节 sha256 8d1b1111650ad96d60c3cd39c7504b9aeef9601897973b2861d57785f93f0e1f；归档 e开发产物/测试版/a沐云杪AI-v0.1.43-20261219测试版.apk（旧 v0.1.42 删除）；未实机"
   },
   "next": [
-    "实机验证保活：开启后台运行后息屏/切后台流式对话不断网；划掉最近任务后服务自动拉起；后台任务页电池优化白名单/应用设置入口可用",
-    "实机验证重新对话：网络异常失败回复下方出现「重新对话」按钮，点击后回滚失败轮次并按原消息重发，历史与已落盘文件保留",
-    "实机验证一次开发完：模型只交付部分文件或写「先确认…再写…/接下来…」时自动出现「自动续跑」并继续最多 8 次；APK 任务会继续构建并交付 APK；写「全部完成」或阻塞说明正常停止",
-    "实机验证 Java 实时预览：点击 .java 交付文件显示 UI 画面（Android XML 布局/程序化控件、Swing 窗口、Service 类结构）；修改文件后预览自动刷新",
+    "实机验证占位工具纠正：模型输出 dev_call/dev_call_placeholder 时若参数带 path/content/arguments 自动转为真实 write_file 等执行；否则收到白名单+格式模板并立即重试",
+    "实机验证计划句强制续跑：模型写「先重新写 Notifier 并补齐…」后自动出现「自动续跑」并继续工具调用；未闭合/JSON 损坏的 DEV_CALL 被追问重发",
+    "实机验证大文件分片：write_file 后 append_file 追加成功；read_file offset/limit 分段读取并显示下一段提示；内容省略/括号未闭合触发校验警告并补全",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -49,7 +42,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T00:50:00+08:00"
+    "last_checked": "2026-12-19T01:04:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,5 +55,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.42"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.43"
 }
