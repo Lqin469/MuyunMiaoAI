@@ -184,6 +184,14 @@ object DevWorkspace {
         target
     }.getOrNull()
 
+    /** 追加写入文本（v0.1.43：大文件分片写入/续写；目标不存在时自动创建），返回目标文件。 */
+    fun appendText(root: File, rawPath: String, content: String, project: String = ""): File? = runCatching {
+        val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
+        target.parentFile?.mkdirs()
+        target.appendText(content, Charsets.UTF_8)
+        target
+    }.getOrNull()
+
     fun writeBytes(root: File, rawPath: String, bytes: ByteArray, project: String = ""): File? = runCatching {
         val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
         target.parentFile?.mkdirs()

@@ -267,9 +267,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
     /** 会落盘/修改项目的工具：无项目时首次调用自动创建项目文件夹。 */
-    private val DEV_PROJECT_TOOLS = setOf("write_file", "make_dir")
+    private val DEV_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
-    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
+    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
     /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
     private val DEV_MAX_CALLS = 120
     /** 普通对话假性停止自动催促的最大次数（v0.1.41；最多 2 次后交还用户）。 */
@@ -2181,7 +2181,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             "|(接下来|下一步|下面|随后|稍后|待会)(我|将|会|要|需要|先|继续|再)?(写|实现|补|完成|添加|创建|核对|构建|编译|打包|测试|处理)" +
             "|(接下来|下一步|随后)(我|将|会|要|需要)" +
             "|(再|然后|随后|接着)(写|实现|补齐|补全|补充|添加|创建|生成|处理|完成|核对|检查|构建|编译|打包|测试)(?!完|好|了)" +
-            "|先.{0,20}再(写|实现|补齐|补全|添加|创建|构建|编译|打包|测试|处理)" +
+            "|先.{0,30}(再|并|然后)(写|实现|补齐|补全|补充|添加|创建|修改|重写|补写|检查|确认|校验|核对|构建|编译|打包|测试|处理)" +
+            "|(重新|重写|补写|重做).{0,30}(并|再)(补齐|补全|完成|写|实现|添加|创建)" +
             "|(还|仍)(需要|需|要|缺|未|没)(写|实现|补齐|补全|完成|添加|创建|处理|开发|构建|编译|打包|测试|生成|交付)" +
             "|(未完|待续|待补|待写|待完成|尚未完成)" +
             "|正在(补齐|编写|实现|继续))",
@@ -2193,7 +2194,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         "(继续(补齐|写|完成|实现|开发|添加|完善|处理|修改|创建|生成|读取|核对|检查|更新|补充|部署|构建|编译|打包|运行|编写|实施)" +
             "|(接下来|下一步|下面|随后|稍后|待会)(我|将|会|要|需要|先|继续|再)?(写|实现|补|完成|添加|创建|核对|构建|编译|打包|测试|处理)" +
             "|(接下来|下一步)(我|将|会|要|需要)" +
-            "|先.{0,20}再(写|实现|补齐|补全|添加|创建|构建|编译|打包|测试|处理)" +
+            "|先.{0,30}(再|并|然后)(写|实现|补齐|补全|补充|添加|创建|修改|重写|补写|检查|确认|校验|核对|构建|编译|打包|测试|处理)" +
+            "|(重新|重写|补写|重做).{0,30}(并|再)(补齐|补全|完成|写|实现|添加|创建)" +
             "|(还|仍)(需要|需|要|缺|未|没)(写|实现|补齐|补全|完成|添加|创建|处理|开发|构建|编译|打包|测试|生成|交付)" +
             "|(未完|待续|待补|待写|待完成|尚未完成))",
     )
@@ -2770,12 +2772,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
         sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
         sb.append("\n【禁止只说不做 · 必须一次开发完】这是长任务 Agent 模式：禁止只输出「继续补齐…」「接下来我将…」「下一步…」「然后…」「先确认…再写…」等进度汇报/计划文字后就结束回合；禁止分段交付（不要把任务拆成「这批先交付，剩下的下次/等用户说继续」），也不要在只写完一部分文件或只交付 3 个类时停下。只要任务还有任何未完成的文件、类、构建步骤，必须在本回合立即继续输出 <<<DEV_CALL>>> 工具调用，直到全部完成；系统会自动检测半途停下并催促你继续，不要浪费轮次。任务完成的唯一标准：所有必要文件/步骤都已通过工具真实执行成功，且任务清单里没有未完成的 [ ] 项；全部完成时请明确写「全部完成」并给出简短交付说明。开始多步骤开发前，先用 Markdown 任务清单列出要写的全部文件/类（每项写成 `- [ ] ...`，完成一项改为 `- [x] ...`），每轮保持清单最新。工具返回错误时（包括未知工具名）必须立即按错误提示改对参数/工具名重试，不得因此只回一段文字就放弃。若用户要求开发 APK / Android 应用：必须把完整项目源码（Gradle 配置、Manifest、全部 Java/Kotlin 类、res 资源）全部写完，再在内置 android 环境执行构建（env_install env=android → env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\"），把生成的 APK 交付给用户并说明位置；构建未完成前不要停下。Java 源码与 Android 界面文件支持在应用内直接实时预览 UI。")
-        sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）。系统没有提供原生 function calling 工具清单，不要输出任何占位工具名（例如 dev_call_placeholder），只能调用下面列出的真实工具名：")
-        sb.append("\n- write_file：写入/创建文件，参数 path（相对项目根的路径，或文件名）、content（完整文件内容）、project（项目名，会在各分类目录下建同名项目子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css/.xml/.gradle 等→代码。项目模式下不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名，否则会被当成多余子目录。")
-        sb.append("\n- read_file：读取文件，参数 path。")
+        sb.append("\n【协议纠偏 · 强制真实工具执行（最高优先级）】")
+        sb.append("\n1) 禁止只输出计划/承诺后停止：任何「先做X、然后做Y」「先重新写…并补齐…」这类计划句后面必须立刻接真实工具调用块；当前任务未完成前，只输出计划文本视为无效回合，程序会持续催促。")
+        sb.append("\n2) 严禁调用 dev_call、dev_call_placeholder、tool_call 等任何占位/虚构工具名；解析器只认白名单真实工具：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、phone_*、env_list、env_install、env_call、env_remove、data_list。唯一合法调用语法是下面标签块包 JSON，标签外不要写调用解释：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
+        sb.append("\n3) 多步任务连续执行：一次任务内连续完成「读取确认 → 写入/修改 → 校验」全部工具调用；若工具返回「工具名无效/未知沙盒工具」，立即改用白名单真实工具名重新发起同一操作，禁止退回纯文字答复或结束回合。")
+        sb.append("\n4) 防截断写入：大文件不要一次输出超长内容（单次尽量控制在约 8000 字符内）。先 write_file 写开头部分，再用 append_file（或 write_file 带 \"append\":true）分段追加剩余内容——每段都必须是完整合法片段，不允许省略、用注释占位或写「其余略」；写完必须用 read_file（大文件带 offset/limit 分段读）或 run 校验，内容校验提示有未闭合括号/省略标记时必须继续 append_file 补全，未校验通过前不得输出结束语。")
+        sb.append("\n5) 工具报错、格式不完整或正文读到自己被截断时：先 read_file 分段定位截断点，再用 write_file/append_file 重写或续写完整内容，然后 read_file 校验通过，才能输出完成总结。")
+        sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）。系统没有提供原生 function calling 工具清单，不要输出任何占位工具名（例如 dev_call、dev_call_placeholder），只能调用下面列出的真实工具名：")
+        sb.append("\n- write_file：写入/创建文件（同名覆盖），参数 path（相对项目根的路径，或文件名）、content（完整文件内容）、project（项目名，会在各分类目录下建同名项目子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css/.xml/.gradle 等→代码。项目模式下不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名，否则会被当成多余子目录。大文件先写前半，再 append_file 追加。")
+        sb.append("\n- append_file：追加写入已有文件（不存在自动新建），参数 path、content（本次追加的完整片段，不要重复已写部分）、project；也兼容 write_file 带 \"append\":true / \"mode\":\"append\"。用于大文件分片写入或从截断处续写。")
+        sb.append("\n- read_file：读取文件，参数 path，可选 offset（从第几行开始，默认 1）、limit（本次最多读取字符数，默认 12000）。输出被截断时会提示下一段 offset，大文件请分段读取确认。")
         sb.append("\n- list_files：列出工作区文件，参数 category（可选：应用/代码/文档/图片/数据/其他）。")
         sb.append("\n- make_dir：创建目录，参数 path。")
-        sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS 会在内置 WebView 中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
+        sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS/Java 会在内置预览中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
         sb.append("\n- preview：准备预览，参数 path。")
         sb.append("\n- delete_file：删除文件，参数 path。")
         sb.append("\n- env_list：查看真实内置 Linux 开发环境（Alpine PRoot）状态与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json 与 工具清单.md 记录，调用前先查避免重复下载/安装）。")
@@ -3317,8 +3326,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             val partialDelivered = devContext && !doneText &&
                                 (turnFiles.size >= 2 || devRounds >= 3 || (turnFiles.isNotEmpty() && heavyDevTask))
                             val apkUnfinished = devContext && wantsApk && !apkDone && (devRounds > 0 || turnFiles.isNotEmpty())
+                            val unfinishedCall = DevSandbox.hasUnfinishedCall(rawFinal)
                             val shouldContinue = if (devContext) {
-                                remainingTodo.isNotEmpty() || progressOnly || emptyInvalid || partialDelivered || apkUnfinished
+                                unfinishedCall || remainingTodo.isNotEmpty() || progressOnly || emptyInvalid || partialDelivered || apkUnfinished
                             } else {
                                 progressOnly || emptyInvalid
                             }
@@ -3327,12 +3337,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 val quoted = body.replace(Regex("\\s+"), " ").take(180)
                                 val todoText = if (remainingTodo.isNotEmpty()) "任务清单未完成项：" + remainingTodo.joinToString("；") + "。" else ""
                                 val originalTask = text.replace(Regex("\\s+"), " ").take(220)
+                                val protocolHint = "\n协议要求：禁止 dev_call、dev_call_placeholder 等占位名；每次操作必须用真实工具名（write_file / append_file / read_file / run / env_call 等）并包在 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>> 之间；大文件先 write_file 写开头，再用 append_file 分段补齐，最后 read_file 校验。"
                                 val nudge = when {
-                                    body.isEmpty() -> "上一轮没有输出正文，也没有发起任何工具调用（${if (finalMsg?.reasoning?.isNotBlank() == true) "只返回了思考内容" else "内容为空"}）。不要在这里结束任务：若还有未完成的文件或步骤，请立刻输出 <<<DEV_CALL>>> 工具调用继续；若确实全部完成，请直接给出简短的最终交付说明并明确写「全部完成」。"
-                                    devContext && apkUnfinished && todoText.isEmpty() -> "你还没有完成并交付 APK。原始需求：$originalTask。请立刻继续调用工具完成剩余源码与构建步骤：需要先 env_install env=android，再用 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\" 构建出 APK 并交付；不要只描述计划，也不要等用户催；只有真正交付 APK 或全部完成时才写「全部完成」。"
-                                    devContext && remainingTodo.isNotEmpty() -> "开发任务尚未完成：$todoText 请立即继续做，输出对应的 <<<DEV_CALL>>> 工具调用把剩余项全部完成，直到所有文件写完、需要构建的构建完成；若其中某项被卡住，请说明卡在哪里。"
-                                    devContext && partialDelivered -> "你刚才只完成了部分开发（已交付部分文件），还没有全部完成，且正文「$quoted」没有明确的全部完成说明。原始需求：$originalTask。请不要分段交付或中途停下：立刻继续输出 <<<DEV_CALL>>> 工具调用，把剩余全部文件/类/配置写完（若用户要求 APK/构建，继续完成构建并交付 APK）；全部完成时明确写「全部完成」并列出交付文件。"
-                                    else -> "你刚才只输出了进度说明「$quoted」，没有发起任何工具调用。不要停在进度汇报或计划上：若任务尚未完成，请立刻继续输出 <<<DEV_CALL>>> 工具调用完成剩余文件；全部写完后请明确写「全部完成」并给出简短交付说明。"
+                                    unfinishedCall -> "上一轮工具调用标记不完整或 JSON 无法解析（内容被截断/协议写坏），本次没有执行。请立刻重新输出合法的工具调用：只使用白名单真实工具名（write_file / append_file / read_file / list_files / run 等），严格包在 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>> 之间，标签内只放合法 JSON；写入大文件请拆成 write_file + append_file 多段，内容完整、不要省略或截断；禁止 dev_call 等占位名，也不要只输出计划文字。$protocolHint"
+                                    body.isEmpty() -> "上一轮没有输出正文，也没有发起任何工具调用（${if (finalMsg?.reasoning?.isNotBlank() == true) "只返回了思考内容" else "内容为空"}）。不要在这里结束任务：若还有未完成的文件或步骤，请立刻输出 <<<DEV_CALL>>> 工具调用继续；若确实全部完成，请直接给出简短的最终交付说明并明确写「全部完成」。$protocolHint"
+                                    devContext && apkUnfinished && todoText.isEmpty() -> "你还没有完成并交付 APK。原始需求：$originalTask。请立刻继续调用工具完成剩余源码与构建步骤：需要先 env_install env=android，再用 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\" 构建出 APK 并交付；不要只描述计划，也不要等用户催；只有真正交付 APK 或全部完成时才写「全部完成」。$protocolHint"
+                                    devContext && remainingTodo.isNotEmpty() -> "开发任务尚未完成：$todoText 请立即继续做，输出对应的 <<<DEV_CALL>>> 工具调用把剩余项全部完成，直到所有文件写完、需要构建的构建完成；若其中某项被卡住，请说明卡在哪里。$protocolHint"
+                                    devContext && partialDelivered -> "你刚才只完成了部分开发（已交付部分文件）或只写了计划「$quoted」，还没有全部完成。原始需求：$originalTask。请不要分段交付或中途停下：立刻继续输出 <<<DEV_CALL>>> 工具调用，把剩余全部文件/类/配置写完（若用户要求 APK/构建，继续完成构建并交付 APK）；全部完成时明确写「全部完成」并列出交付文件。$protocolHint"
+                                    else -> "你刚才只输出了进度说明「$quoted」，没有发起任何工具调用。不要停在进度汇报或计划上：若任务尚未完成，请立刻继续输出 <<<DEV_CALL>>> 工具调用完成剩余文件；全部写完后请明确写「全部完成」并给出简短交付说明。${if (devContext) protocolHint else ""}"
                                 }
                                 // 收尾旧的助手消息（保留已输出内容），追加催促 tool 消息与新的助手占位，继续同一任务循环
                                 updateMessage(currentAiId) { it.copy(pending = false) }
@@ -3497,7 +3509,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
         val args = devCall.args
         // 计划模式：只允许只读/规划类工具，阻止直接改文件或执行
-        if (_ui.value.planMode && devCall.tool in setOf("write_file", "make_dir", "delete_file", "run", "preview", "env_install", "env_remove")) {
+        if (_ui.value.planMode && devCall.tool in setOf("write_file", "append_file", "make_dir", "delete_file", "run", "preview", "env_install", "env_remove")) {
             return DevToolResult(
                 ok = false, tool = devCall.tool, title = "计划模式",
                 detail = args.optString("path").ifBlank { args.optString("command") },

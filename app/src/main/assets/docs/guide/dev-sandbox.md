@@ -15,12 +15,19 @@
 
 AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 
-- `write_file`：写入文件（自动分类，可带 project 项目子目录）
-- `read_file` / `list_files` / `make_dir` / `delete_file`
-- `run`：预览运行 HTML/图片，或执行基础命令（mkdir / ls / cat / echo > / pwd / rm）
+- `write_file`：写入文件（自动分类，可带 project 项目子目录；同名覆盖）
+- `append_file`：向已有文件追加内容（不存在自动新建），大文件分段写入/从截断处续写；也兼容 `write_file` 带 `"append":true`
+- `read_file`：分段读取文件（可选 `offset` 起始行、`limit` 字符数）；`list_files` / `make_dir` / `delete_file`
+- `run`：预览运行 HTML/图片/Java（实时 UI 预览），或执行基础命令（mkdir / ls / cat / echo > / pwd / rm）
 - `preview`：准备预览
 - `browse` / `subagent` / `phone_*`：浏览器、子代理、手机控制
 - `env_*`：内置环境与统一工具目录（见下一节）
+
+## 协议纠偏与防截断（v0.1.43）
+
+- 唯一调用语法：`<<<DEV_CALL>>>` + JSON + `<<<END_DEV_CALL>>>`；解析器只接受白名单真实工具名，`dev_call` / `dev_call_placeholder` 等占位名会返回格式模板与白名单并要求立即用真实工具重试；若占位调用参数里已带 `path/content/command` 或嵌套 `arguments`，会自动纠正为对应的真实工具执行。
+- 计划句强制继续：开发任务中只输出「先重新写…并补齐…」等计划文本而没有工具调用会被判为无效回合，自动追问继续（最多 8 次）。
+- 截断处理：大文件先 `write_file` 写前半，再 `append_file` 分段追加；写入后检测未闭合括号/省略标记并提示补全；`read_file` 超长会给出下一段 `offset` 提示；工具调用标记不完整/JSON 损坏时自动要求重发合法调用。
 
 ## 内置终端
 

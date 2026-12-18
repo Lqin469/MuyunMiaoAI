@@ -2065,6 +2065,7 @@ private fun DevToolMessage(
     val tool = message.toolName
     val title = when (tool) {
         "write_file" -> "写入文件"
+        "append_file" -> "追加写入文件"
         "read_file" -> "读取文件"
         "list_files" -> "列出文件"
         "make_dir" -> "创建目录"
@@ -2088,7 +2089,7 @@ private fun DevToolMessage(
         else -> "工具"
     }
     val icon = when (tool) {
-        "write_file" -> Icons.Rounded.Edit
+        "write_file", "append_file" -> Icons.Rounded.Edit
         "read_file", "list_files" -> Icons.Rounded.List
         "make_dir" -> MiaoIcons.Folder
         "run" -> Icons.Rounded.PlayArrow

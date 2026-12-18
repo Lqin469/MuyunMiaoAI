@@ -295,6 +295,7 @@ fun BackgroundTasksScreen(
 
 private fun toolTitle(name: String): String = when (name) {
     "write_file" -> "写入文件"
+    "append_file" -> "追加写入文件"
     "read_file" -> "读取文件"
     "list_files" -> "列出文件"
     "make_dir" -> "创建目录"

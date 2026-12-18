@@ -30,10 +30,11 @@ object DevSandbox {
     const val START_MARKER = "<<<DEV_CALL>>>"
     const val END_MARKER = "<<<END_DEV_CALL>>>"
 
-    /** 内置沙盒工具清单（同时写入系统提示）。 */
+    /** 内置沙盒工具白名单（同时写入系统提示；解析器/执行器只认这里的真实工具名）。 */
     val tools: List<Pair<String, String>> = listOf(
-        "write_file" to "在沙盒中写入/创建文件（按类型自动分类到 Mychangwu，可带 project 项目名）",
-        "read_file" to "读取沙盒中已有文件的内容",
+        "write_file" to "在沙盒中写入/创建文件（按类型自动分类到 Mychangwu，可带 project 项目名；同名覆盖）",
+        "append_file" to "向已有文件追加内容（不存在则新建），适合大文件分段写入/从截断处续写",
+        "read_file" to "读取沙盒中已有文件的内容（可选 offset 起始行 / limit 读取字符数，分段读取大文件）",
         "list_files" to "列出沙盒中已有产物文件（可带 category 过滤）",
         "make_dir" to "在沙盒中创建目录",
         "run" to "运行沙盒能力：command 执行 mkdir/ls/cat/echo/pwd 等基础命令，或 path 运行/预览已有 HTML 应用",
@@ -178,7 +179,9 @@ object DevSandbox {
                     val key = m.groupValues[1].trim()
                     if (key.isNotBlank()) args.put(key, unescapeDsml(m.groupValues[2]))
                 }
-                out += DevCall(normalizeTool(rawTool), args)
+                val normalized = normalizeTool(rawTool)
+                val resolved = if (normalized in PLACEHOLDER_TOOL_NAMES) resolvePlaceholderCall(normalized, args, 0) else null
+                out += resolved ?: DevCall(normalized, args)
             }
             from = close.range.last + 1
         }
@@ -461,8 +464,19 @@ object DevSandbox {
     private const val MCP_START_MARKER = "<<<MCP_CALL>>>"
     private const val MCP_END_MARKER = "<<<END_MCP_CALL>>>"
 
+    /** 模型偶发幻觉出的占位工具名（外层调用标识当成了工具名）。 */
+    private val PLACEHOLDER_TOOL_NAMES = setOf(
+        "dev_call", "dev_call_placeholder", "devcall", "dev_tool", "tool_call", "tool", "call_tool",
+        "function_call", "function", "invoke", "call", "device_call",
+    )
+
+    private val KNOWN_TOOL_NAMES: Set<String> by lazy {
+        tools.map { it.first }.toSet() + setOf("data_list")
+    }
+
     private fun normalizeTool(raw: String): String = when (raw.lowercase()) {
         "write", "write_file", "create_file", "save_file", "写入", "写文件" -> "write_file"
+        "append", "append_file", "append_text", "add_file", "追加", "追加写入" -> "append_file"
         "read", "read_file", "读取" -> "read_file"
         "list", "ls", "list_files", "列出" -> "list_files"
         "mkdir", "make_dir", "mkdir_p" -> "make_dir"
@@ -472,8 +486,81 @@ object DevSandbox {
         else -> raw.lowercase()
     }
 
+    /** 从字段推断真实工具（placehold 工具名 + 参数里已是 write_file 字段时自动纠正）。 */
+    private fun inferToolFromArgs(obj: JSONObject): String? {
+        val hasContent = obj.has("content") || obj.has("text") || obj.has("code")
+        val path = obj.optString("path").ifBlank { obj.optString("file") }.trim()
+        val cmd = obj.optString("command").ifBlank { obj.optString("cmd") }.trim()
+        val append = obj.optBoolean("append", false) ||
+            obj.optString("mode").equals("append", true) ||
+            obj.optString("action").equals("append", true)
+        return when {
+            hasContent && path.isNotBlank() -> if (append) "append_file" else "write_file"
+            cmd.isNotBlank() -> "run"
+            obj.optString("url").isNotBlank() || obj.optString("query").isNotBlank() -> "browse"
+            path.isNotBlank() -> "read_file"
+            obj.optString("category").isNotBlank() -> "list_files"
+            else -> null
+        }
+    }
+
+    /** 占位工具名纠偏：先尝试从 arguments/params 里解出真实调用，再按参数推断；失败则原样返回交给执行层返回格式模板。 */
+    private fun resolvePlaceholderCall(rawTool: String, obj: JSONObject, depth: Int): DevCall? {
+        if (depth > 2) return null
+        val nestedKeys = listOf("arguments", "args", "params", "parameters", "payload", "input", "data")
+        for (key in nestedKeys) {
+            val nestedRaw = when (val v = obj.opt(key)) {
+                is JSONObject -> v.toString()
+                is String -> v.takeIf { it.contains('{') && it.contains('}') }
+                else -> null
+            } ?: continue
+            val nested = parseCallJson(nestedRaw, depth + 1) ?: continue
+            if (nested.tool !in PLACEHOLDER_TOOL_NAMES) {
+                val merged = JSONObject(nested.args.toString())
+                // 外层已有的 project/path 等补充进内层（内层优先）
+                obj.keys().forEach { k ->
+                    if (k !in nestedKeys && k != "tool" && k != "name" && !merged.has(k)) merged.put(k, obj.opt(k))
+                }
+                return DevCall(normalizeTool(nested.tool), merged)
+            }
+        }
+        val inferred = inferToolFromArgs(obj) ?: return null
+        return DevCall(inferred, obj)
+    }
+
+    private fun parseCallJson(raw: String, depth: Int = 0): DevCall? {
+        val cleaned = raw
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        val firstBrace = cleaned.indexOf('{')
+        val lastBrace = cleaned.lastIndexOf('}')
+        val candidate = if (firstBrace >= 0 && lastBrace > firstBrace) {
+            cleaned.substring(firstBrace, lastBrace + 1)
+        } else cleaned
+        val obj = runCatching { JSONObject(candidate) }.getOrNull()
+            ?: runCatching { JSONObject(repairJson(candidate)) }.getOrNull()
+            ?: parseFieldsLoose(candidate)
+            ?: return null
+        val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
+        if (rawTool.isBlank()) return null
+        val normalized = normalizeTool(rawTool)
+        if (normalized in PLACEHOLDER_TOOL_NAMES) {
+            resolvePlaceholderCall(normalized, obj, depth)?.let { return it }
+        }
+        // 未知工具名也先按参数推断一次（例如 tool 写错成 dev_call_x 但参数完整）
+        if (normalized !in KNOWN_TOOL_NAMES && normalized !in PLACEHOLDER_TOOL_NAMES) {
+            inferToolFromArgs(obj)?.let { inferred ->
+                if (normalized.startsWith("dev") || normalized.contains("call") || normalized.contains("placeholder")) {
+                    return DevCall(inferred, obj)
+                }
+            }
+        }
+        return DevCall(normalized, obj)
+    }
+
     private fun titleOf(tool: String): String = when (tool) {
         "write_file" -> "写入文件"
+        "append_file" -> "追加写入文件"
         "read_file" -> "读取文件"
         "list_files" -> "列出文件"
         "make_dir" -> "创建目录"
@@ -534,24 +621,40 @@ object DevSandbox {
         val rawPath = args.optString("path").ifBlank { args.optString("file") }.ifBlank { args.optString("name") }.trim()
         val project = args.optString("project").trim()
         return when (tool) {
-            "write_file", "create_file" -> {
+            "write_file", "create_file", "append_file" -> {
                 val content = args.optString("content")
+                    .ifEmpty { args.optString("text") }
+                    .ifEmpty { args.optString("code") }
                 if (rawPath.isBlank()) {
-                    return DevToolResult(false, tool, title, "（缺少 path）", "write_file 需要 path 与 content 参数")
+                    return DevToolResult(false, tool, title, "（缺少 path）", "write_file/append_file 需要 path 与 content 参数")
                 }
-                if (!args.has("content")) {
-                    return DevToolResult(false, tool, title, rawPath, "write_file 缺少 content 内容字段")
+                if (!args.has("content") && content.isEmpty()) {
+                    return DevToolResult(false, tool, title, rawPath, "write_file/append_file 缺少 content 内容字段")
                 }
-                val target = DevWorkspace.writeText(root, rawPath, content, project)
-                    ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
+                val append = tool == "append_file" ||
+                    args.optBoolean("append", false) ||
+                    args.optString("mode").equals("append", true) ||
+                    args.optString("action").equals("append", true)
+                val existedBefore = resolveExisting(root, rawPath, project)?.exists() == true
+                val target = if (append) {
+                    DevWorkspace.appendText(root, rawPath, content, project)
+                } else {
+                    DevWorkspace.writeText(root, rawPath, content, project)
+                } ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, target)
                 val cat = DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
+                val action = if (append) {
+                    if (existedBefore) "已追加 $rel" else "已新建并写入 $rel"
+                } else {
+                    "已写入 $rel"
+                }
+                val warn = contentWarnings(target.name, content)
                 DevToolResult(
                     ok = true,
                     tool = tool,
                     title = title,
                     detail = rel,
-                    output = "已写入 $rel\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · ${content.length} 字符\n位置：${target.absolutePath}",
+                    output = "$action\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 ${runCatching { target.readLines().size }.getOrDefault(0)} 行\n位置：${target.absolutePath}$warn",
                     files = listOf(rel),
                     previewFile = rel.takeIf {
                         DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java")
@@ -561,13 +664,38 @@ object DevSandbox {
             "read_file" -> {
                 val file = resolveExisting(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
-                val text = DevWorkspace.readText(file, 12_000)
+                val rel = DevWorkspace.relPathOf(root, file)
+                val full = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+                val lines = full.split("\n")
+                val startLine = (args.optInt("offset", args.optInt("start_line", 1))).coerceAtLeast(1)
+                val limit = args.optInt("limit", args.optInt("max_chars", 12_000)).coerceIn(300, 30_000)
+                val startIdx = (startLine - 1).coerceAtMost(lines.size)
+                val sb = StringBuilder()
+                var endLine = startIdx
+                for (i in startIdx until lines.size) {
+                    val lineText = lines[i] + if (i < lines.size - 1) "\n" else ""
+                    if (sb.isNotEmpty() && sb.length + lineText.length > limit) break
+                    if (sb.isEmpty() && lineText.length > limit) {
+                        sb.append(lineText.take(limit))
+                        endLine = i + 1
+                        break
+                    }
+                    sb.append(lineText)
+                    endLine = i + 1
+                }
+                val text = sb.toString()
+                val remainingChars = if (startIdx < lines.size) lines.drop(startIdx).joinToString("\n").length else 0
+                val truncated = endLine < lines.size || (startIdx < lines.size && text.length < remainingChars)
+                val header = "文件 $rel · 共 ${lines.size} 行 / ${full.length} 字符 · 显示第 ${(startIdx + 1).coerceAtMost(lines.size.coerceAtLeast(1))}-${endLine.coerceAtLeast(startIdx)} 行\n"
+                val bodyText = text.ifBlank { "（空文件）" }
+                val footer = if (truncated) "\n…（内容已截断：第 $endLine 行之后还有内容；请用 read_file offset=${endLine + 1} 继续读取，或用 append_file 从截断处续写剩余内容后再 read_file 校验）" else ""
                 DevToolResult(
                     ok = true,
                     tool = tool,
                     title = title,
-                    detail = DevWorkspace.relPathOf(root, file),
-                    output = text.ifBlank { "（空文件）" },
+                    detail = rel,
+                    output = header + bodyText + footer,
+                    files = emptyList(),
                 )
             }
             "list_files" -> {
@@ -730,16 +858,44 @@ object DevSandbox {
             }
             else -> {
                 val available = tools.joinToString("、") { it.first }
-                val placeholderLike = call.tool.contains("placeholder", ignoreCase = true) ||
-                    call.tool.startsWith("dev_call") || call.tool == "tool_call" || call.tool == "tool"
+                val placeholderLike = call.tool in PLACEHOLDER_TOOL_NAMES ||
+                    call.tool.contains("placeholder", ignoreCase = true) ||
+                    call.tool.startsWith("dev_call") || call.tool.startsWith("tool_call")
+                val example = "正确格式示例（唯一合法调用语法，标签内是 JSON，标签外不要解释）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>"
                 val msg = if (placeholderLike) {
-                    "工具调用名无效：不存在占位工具「${call.tool}」。本次调用未执行——请立即改用真实工具名重新发起调用，不要因此只回一段文字就停下。可用工具：$available。\n正确格式示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>"
+                    "工具名无效：不存在占位工具「${call.tool}」，本次调用未执行。禁止再用 dev_call/dev_call_placeholder 等占位名，也不得改为纯文字计划或结束回合——请立即用白名单里的真实工具名重新发起同一操作。\n可用工具白名单：$available。\n$example\n大文件请先 write_file 写前半，再用 append_file 追加剩余分段，最后 read_file 校验。"
                 } else {
-                    "未知沙盒工具「${call.tool}」。可用工具：$available。请立即改用真实工具名重新调用，不要因此停止任务。"
+                    "未知沙盒工具「${call.tool}」，本次调用未执行。解析器只接受白名单工具：$available。请立即改用真实工具名重新调用同一操作，不要因此只回一段文字就停止。\n$example"
                 }
                 DevToolResult(false, tool, title, call.tool, msg)
             }
         }
+    }
+
+    /** 写入内容完整性校验（v0.1.43）：识别未闭合括号/省略占位/截断尾巴，返回校验警告。 */
+    private fun contentWarnings(name: String, content: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val trimmed = content.trimEnd()
+        val warnings = mutableListOf<String>()
+        if (trimmed.endsWith("...") || trimmed.endsWith("…") || trimmed.endsWith("//...") || trimmed.endsWith("/* ...")) {
+            warnings += "内容末尾含省略标记"
+        }
+        if (Regex("(?m)(//|#|<!--|/\\*)\\s*(?:\\.\\.\\.|…|省略|其余|略|TODO[:：]?\\s*补全|此处省略)").containsMatchIn(content)) {
+            warnings += "含省略/待补全占位"
+        }
+        if (ext in setOf("java", "kt", "kts", "json", "gradle", "groovy", "js", "ts", "jsx", "tsx", "css", "scss", "c", "cpp", "h", "hpp", "go", "rs", "swift", "dart", "vue", "svelte")) {
+            val open = content.count { it == '{' }
+            val close = content.count { it == '}' }
+            if (open > close + 1) warnings += "大括号未闭合（{ 比 } 多 ${open - close} 个）"
+            val parOpen = content.count { it == '(' }
+            val parClose = content.count { it == ')' }
+            if (parOpen > parClose + 2) warnings += "小括号未闭合（( 比 ) 多 ${parOpen - parClose} 个）"
+        }
+        if (ext in setOf("html", "htm") && trimmed.length > 40 && !trimmed.endsWith(">")) {
+            warnings += "HTML 末尾不是闭合标签"
+        }
+        if (warnings.isEmpty()) return ""
+        return "\n内容校验：⚠ ${warnings.joinToString("；")} —— 文件可能未写完或被截断，请立即用 append_file 追加剩余完整内容（或重新 write_file 完整内容），并用 read_file 校验；校验通过前不要输出完成总结。"
     }
 
     private fun runInSandbox(
