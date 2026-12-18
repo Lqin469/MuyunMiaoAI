@@ -234,6 +234,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 聊天输入草稿：跨 Tab / 页面切换保留（不写盘；发送清空时同步置空）。 */
     var chatDraft: String = ""
 
+    /** 插件/skills 列表当前分类（plugin / skill）：进入详情页返回后仍停留在原来的分类，不退回插件页。 */
+    var skillsTab: String = "plugin"
+
+    /** 上一次权限快照：用于权限从无到有时自动开启默认能力分组（逆向分析/文件系统/系统控制/网络部署）。 */
+    @Volatile
+    private var lastBuiltinSnapshot: BuiltinPermissionSnapshot? = null
+
     /** 任务进行中插话：正在结束当前生成以转入新要求（保留已完成上下文）。 */
     @Volatile
     private var steerAbortPending: Boolean = false
@@ -690,10 +697,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteSkill(id: Long) {
-        val updated = _ui.value.skills.filterNot { it.id == id }
-        _ui.update { it.copy(skills = updated) }
+        deleteSkills(listOf(id))
+    }
+
+    /** 批量删除/卸载 plugins 与 skills（列表长按多选）。 */
+    fun deleteSkills(ids: Collection<Long>) {
+        val target = ids.toSet()
+        if (target.isEmpty()) return
+        val removed = _ui.value.skills.count { it.id in target }
+        if (removed == 0) return
+        _ui.update { it.copy(skills = it.skills.filterNot { s -> s.id in target }) }
         persistSkills()
-        toast("插件已删除")
+        toast("已卸载 $removed 项插件 / Skills")
     }
 
     /** 恢复内置技能（保留自定义技能；已改过的同名内置技能会被还原）。 */
@@ -1050,17 +1065,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return changed
     }
 
-    /** 权限变化后同步：已开启但权限被收回的分组自动关闭，保证「无权限不可开启」。 */
+    /**
+     * 权限变化后同步：
+     * - 权限被收回：对应分组自动关闭（无权限不可开启）；
+     * - 权限新满足（或首次同步）：自动开启默认分组（逆向分析 / 文件系统 / 系统控制 / 网络与部署），
+     *   用户手动关闭的分组不会在后续同步中被重新打开。
+     */
     fun syncBuiltinPermissions() {
-        val entry = locamcpEntry() ?: return
-        if (entry.tools.isEmpty()) return
         val app = getApplication<Application>()
         viewModelScope.launch {
             val snap = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(app, detectRoot = true) }
+            val prev = lastBuiltinSnapshot
+            lastBuiltinSnapshot = snap
             val cur = locamcpEntry() ?: return@launch
+            if (cur.tools.isEmpty()) return@launch
             val next = cur.tools.map { t ->
-                val allowed = BuiltinPermissions.accessFor(LocAmcpCatalog.categoryOf(t.name), snap).granted
-                if (t.enabled && !allowed) t.copy(enabled = false) else t
+                val cat = LocAmcpCatalog.categoryOf(t.name)
+                val nowAllowed = BuiltinPermissions.accessFor(cat, snap).granted
+                val wasAllowed = prev != null && BuiltinPermissions.accessFor(cat, prev).granted
+                val autoDefault = cat == LocAmcpCatalog.REVERSE || cat == LocAmcpCatalog.FILES ||
+                    cat == LocAmcpCatalog.SYSTEM || cat == LocAmcpCatalog.NETDEPLOY
+                val newlySatisfied = nowAllowed && (prev == null || !wasAllowed) && autoDefault
+                when {
+                    !nowAllowed -> t.copy(enabled = false)
+                    newlySatisfied -> t.copy(enabled = true)
+                    else -> t
+                }
             }
             if (next != cur.tools) updateMcpServer(cur.id) { it.copy(tools = next) }
         }

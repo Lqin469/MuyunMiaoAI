@@ -111,6 +111,11 @@ class BrushState {
         livePoints = emptyList()
     }
 
+    /** 取消当前正在画的笔迹（双指滚动让位时使用，不产生笔画）。 */
+    fun cancelLive() {
+        livePoints = emptyList()
+    }
+
     fun undo(): Boolean {
         if (livePoints.isNotEmpty()) {
             livePoints = emptyList()
@@ -132,30 +137,50 @@ class BrushState {
 }
 
 /**
- * 画笔手势（参考 Aiqyll collectBrushStrokes）：
- * - 单指按下即消费，单指只画线、不滚动页面；
- * - 出现第二根手指时落定当前笔并退出，后续交给 WebView 处理双指滚动。
- * pointerInput 的 key 只取 state，不取颜色/笔宽（手势中 key 改变会切断同一笔）。
+ * 画笔手势（参考 Aiqyll collectBrushStrokes 并增强）：
+ * - 单指画线（消费事件，避免触发页面滚动/误触）；
+ * - 出现第二根手指时取消当前笔迹并进入双指滚动：按两指平均 Y 位移回调 onScrollBy 驱动 WebView 滚动；
+ * - 松手后若为多指滚动不落笔。
  */
 suspend fun PointerInputScope.collectBrushStrokes(
     state: BrushState,
     color: () -> Color,
     widthPx: () -> Float,
+    onScrollBy: (Float) -> Unit,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         state.begin(down.position)
         down.consume()
         val pointerId = down.id
-        while (true) {
-            val event = awaitPointerEvent()
-            if (event.changes.count { it.pressed } > 1) break
-            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-            if (!change.pressed) break
-            state.append(change.position)
-            change.consume()
+        var multiTouch = false
+        var lastAvgY: Float? = null
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.size >= 2) {
+                    multiTouch = true
+                    state.cancelLive()
+                    val avgY = pressed.map { it.position.y }.average().toFloat()
+                    val prev = lastAvgY
+                    if (prev != null) {
+                        val dy = prev - avgY
+                        if (abs(dy) > 0.4f) onScrollBy(dy)
+                    }
+                    lastAvgY = avgY
+                    event.changes.forEach { it.consume() }
+                    continue
+                }
+                if (multiTouch) break
+                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                if (!change.pressed) break
+                state.append(change.position)
+                change.consume()
+            }
+        } finally {
+            if (multiTouch) state.cancelLive() else state.commit(color(), widthPx())
         }
-        state.commit(color(), widthPx())
     }
 }
 
@@ -252,11 +277,12 @@ fun Modifier.brushGestures(
     state: BrushState,
     color: () -> Color,
     widthPx: () -> Float,
+    onScrollBy: (Float) -> Unit = {},
 ): Modifier = if (!enabled) {
     this
 } else {
     this.pointerInput(state) {
-        collectBrushStrokes(state = state, color = color, widthPx = widthPx)
+        collectBrushStrokes(state = state, color = color, widthPx = widthPx, onScrollBy = onScrollBy)
     }
 }
 

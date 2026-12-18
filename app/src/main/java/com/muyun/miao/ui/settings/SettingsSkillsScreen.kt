@@ -7,6 +7,8 @@
 package com.muyun.miao.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -87,11 +89,22 @@ fun SettingsSkillsScreen(
     val palette = MiaoColors.current
     val context = LocalContext.current
     var addOpen by remember { mutableStateOf(false) }
-    var tab by remember { mutableStateOf("plugin") }
+    // v0.1.36：当前分类记录在 ViewModel，进入详情页返回后仍停留在原分类（不会退回插件页）
+    var tab by remember { mutableStateOf(vm.skillsTab) }
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
     val plugins = state.skills.filter { it.kind != "skill" }
     val skills = state.skills.filter { it.kind == "skill" }
     val shown = if (tab == "skill") skills else plugins
     val enabledCount = state.skills.count { it.enabled }
+
+    fun switchTab(next: String) {
+        tab = next
+        vm.skillsTab = next
+        selecting = false
+        selectedIds = emptySet()
+    }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -138,11 +151,19 @@ fun SettingsSkillsScreen(
                         fontSize = 12.sp,
                     )
                 }
-                GlassIconButton(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = if (addOpen) "收起添加弹层" else "添加插件",
-                    onClick = { addOpen = !addOpen },
-                )
+                if (selecting) {
+                    PillChip(
+                        text = "取消选择",
+                        selected = false,
+                        onClick = { selecting = false; selectedIds = emptySet() },
+                    )
+                } else {
+                    GlassIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = if (addOpen) "收起添加弹层" else "添加插件",
+                        onClick = { addOpen = !addOpen },
+                    )
+                }
             }
             Spacer(Modifier.height(12.dp))
 
@@ -155,17 +176,21 @@ fun SettingsSkillsScreen(
                 PillChip(
                     text = "插件 ${plugins.size}",
                     selected = tab == "plugin",
-                    onClick = { tab = "plugin" },
+                    onClick = { switchTab("plugin") },
                 )
                 PillChip(
                     text = "Skills ${skills.size}",
                     selected = tab == "skill",
-                    onClick = { tab = "skill" },
+                    onClick = { switchTab("skill") },
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = if (tab == "skill") "内置 / 导入的 Skills" else "手动创建的插件",
-                    color = palette.textFaint,
+                    text = when {
+                        selecting -> "已选 ${selectedIds.size} 项"
+                        tab == "skill" -> "内置 / 导入的 Skills · 长按多选卸载"
+                        else -> "手动创建的插件 · 长按多选卸载"
+                    },
+                    color = if (selecting) palette.primary else palette.textFaint,
                     fontSize = 11.sp,
                 )
             }
@@ -188,10 +213,20 @@ fun SettingsSkillsScreen(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     shown.forEach { skill ->
+                        val checked = skill.id in selectedIds
                         SkillCard(
                             skill = skill,
+                            selected = checked,
+                            selectionMode = selecting,
                             onOpen = { onEdit(skill.id) },
                             onToggle = { vm.toggleSkill(skill.id, it) },
+                            onSelectClick = {
+                                selectedIds = if (checked) selectedIds - skill.id else selectedIds + skill.id
+                            },
+                            onLongPress = {
+                                selecting = true
+                                selectedIds = selectedIds + skill.id
+                            },
                         )
                     }
                 }
@@ -206,7 +241,68 @@ fun SettingsSkillsScreen(
                     .pressable(onClick = { vm.restoreBuiltinSkills() }, shape = RoundedCornerShape(10.dp), scaleDown = 0.97f)
                     .padding(horizontal = 4.dp, vertical = 8.dp),
             )
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (selecting) 96.dp else 24.dp))
+        }
+
+        // 多选底部操作栏：长按进入多选后可一键卸载所选插件 / Skills
+        if (selecting) {
+            val allShownIds = shown.map { it.id }.toSet()
+            val allChecked = allShownIds.isNotEmpty() && selectedIds.containsAll(allShownIds)
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .shadow(
+                        elevation = 12.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        clip = false,
+                        ambientColor = palette.primary.copy(alpha = 0.22f),
+                        spotColor = palette.primary.copy(alpha = 0.16f),
+                    )
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surface.copy(alpha = 0.98f))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "已选 ${selectedIds.size} 项",
+                    color = palette.text,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                PillChip(
+                    text = if (allChecked) "取消全选" else "全选",
+                    selected = false,
+                    onClick = {
+                        selectedIds = if (allChecked) emptySet() else allShownIds
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .pressable(
+                            onClick = { if (selectedIds.isNotEmpty()) confirmBatchDelete = true },
+                            shape = RoundedCornerShape(999.dp),
+                            scaleDown = 0.94f,
+                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selectedIds.isEmpty()) palette.text.copy(alpha = 0.08f) else palette.danger.copy(alpha = 0.14f))
+                        .border(1.dp, if (selectedIds.isEmpty()) palette.hairline else palette.danger.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "卸载所选（${selectedIds.size}）",
+                        color = if (selectedIds.isEmpty()) palette.textFaint else palette.danger,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
 
         // —— 添加插件：底部弹出覆盖下层窗口（参考 dsh-Go app_sheet） ——
@@ -256,6 +352,37 @@ fun SettingsSkillsScreen(
                 },
             )
         }
+    }
+
+    if (confirmBatchDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmBatchDelete = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("卸载所选", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "确定卸载选中的 ${selectedIds.size} 项${if (tab == "skill") " Skills" else "插件"} 吗？卸载后不可恢复。",
+                    color = palette.textSub,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteSkills(selectedIds)
+                    selectedIds = emptySet()
+                    selecting = false
+                    confirmBatchDelete = false
+                }) {
+                    Text("卸载", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchDelete = false }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
+        )
     }
 }
 
@@ -377,23 +504,48 @@ private fun PluginAddRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SkillCard(
     skill: SkillItem,
+    selected: Boolean,
+    selectionMode: Boolean,
     onOpen: () -> Unit,
     onToggle: (Boolean) -> Unit,
+    onSelectClick: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .pressable(onClick = onOpen, shape = shape, scaleDown = 0.98f),
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { if (selectionMode) onSelectClick() else onOpen() },
+                onLongClick = onLongPress,
+            ),
         shape = shape,
         elevation = 4.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (selectionMode) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) palette.primary else Color.Transparent)
+                        .border(1.5.dp, if (selected) palette.primary else palette.textFaint, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.width(9.dp))
+            }
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -446,8 +598,10 @@ private fun SkillCard(
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            MiaoSwitch(checked = skill.enabled, onCheckedChange = onToggle)
+            if (!selectionMode) {
+                Spacer(Modifier.width(8.dp))
+                MiaoSwitch(checked = skill.enabled, onCheckedChange = onToggle)
+            }
         }
     }
 }
@@ -468,6 +622,7 @@ fun SettingsSkillEditScreen(
     var description by remember(skillId) { mutableStateOf(existing?.description.orEmpty()) }
     var instructions by remember(skillId) { mutableStateOf(existing?.instructions.orEmpty()) }
     var enabled by remember(skillId) { mutableStateOf(existing?.enabled ?: true) }
+    var contentExpanded by remember(skillId) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     SettingsPage(
@@ -508,17 +663,60 @@ fun SettingsSkillEditScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("指令正文", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("${instructions.length}/8000", color = palette.textFaint, fontSize = 11.sp)
+                Spacer(Modifier.width(8.dp))
+                PillChip(
+                    text = if (contentExpanded) "收起" else "展开",
+                    selected = contentExpanded,
+                    onClick = { contentExpanded = !contentExpanded },
+                )
             }
             Spacer(Modifier.height(6.dp))
-            MiaoInput(
-                value = instructions,
-                onValueChange = { if (it.length <= 8000) instructions = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = "告诉 AI 匹配该${itemLabel}时应如何回答、遵循哪些步骤或格式",
-                singleLine = false,
-                minHeight = 150.dp,
-                shape = RoundedCornerShape(14.dp),
-            )
+            if (contentExpanded) {
+                MiaoInput(
+                    value = instructions,
+                    onValueChange = { if (it.length <= 8000) instructions = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "告诉 AI 匹配该${itemLabel}时应如何回答、遵循哪些步骤或格式",
+                    singleLine = false,
+                    minHeight = 150.dp,
+                    shape = RoundedCornerShape(14.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "点击右上角「收起」可折叠正文；返回后仍停留在进入前的列表分类。",
+                    color = palette.textFaint,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                )
+            } else {
+                val previewShape = RoundedCornerShape(14.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressable(onClick = { contentExpanded = true }, shape = previewShape, scaleDown = 0.99f)
+                        .clip(previewShape)
+                        .background(palette.surface.copy(alpha = 0.62f))
+                        .border(1.dp, palette.hairline, previewShape)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Text(
+                        text = instructions.trim().ifBlank { "（暂无内容，点击展开编辑）" },
+                        color = if (instructions.isBlank()) palette.textFaint else palette.textSub,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (instructions.length > 60) "已折叠 · 共 ${instructions.length} 字 · 点击展开编辑"
+                        else "点击展开编辑",
+                        color = palette.primary,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
         GlassCard(

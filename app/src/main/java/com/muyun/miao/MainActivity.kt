@@ -482,6 +482,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     val current = stack.last()
     var drawerOpen by remember { mutableStateOf(false) }
     var workbenchOpen by remember { mutableStateOf(false) }
+    var workbenchFullscreen by remember { mutableStateOf(false) }
     // 会话长按菜单 / 重命名 / 删除确认（参考 Aiqyll 抽屉会话操作）
     var actionConv by remember { mutableStateOf<Conversation?>(null) }
     var lastActionConv by remember { mutableStateOf<Conversation?>(null) }
@@ -800,7 +801,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         onMenu = { drawerOpen = true },
                         onSelectMode = { selectTop(it) },
                         onAiConfig = { modelSheetOpen = true },
-                        onWorkbench = { workbenchOpen = true },
+                        onWorkbench = { workbenchFullscreen = false; workbenchOpen = true },
                         onToggleEngine = {
                             vm.setEngineMode(
                                 if (state.engineMode == EngineMode.CLOUD) EngineMode.LOCAL else EngineMode.CLOUD,
@@ -1165,7 +1166,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             WorkbenchPanel(
                 state = state,
                 vm = vm,
-                onClose = { workbenchOpen = false },
+                onClose = { workbenchOpen = false; workbenchFullscreen = false },
                 onOpenChat = {
                     workbenchOpen = false
                     selectTop(Screen.Chat)
@@ -1190,9 +1191,11 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     workbenchOpen = false
                     modelSheetOpen = true
                 },
+                fullscreen = workbenchFullscreen,
+                onToggleFullscreen = { workbenchFullscreen = !workbenchFullscreen },
                 modifier = Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(0.88f)
+                    .fillMaxWidth(if (workbenchFullscreen) 1f else 0.88f)
                     .widthIn(max = 390.dp),
             )
         }

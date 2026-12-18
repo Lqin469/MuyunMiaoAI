@@ -223,7 +223,15 @@
 | 聊天输入框 Skills 按钮图标改为「@」 | ui | done | `ChatScreen.kt`（`ComposerGlyphButton`） | v0.1.35（未实机） |
 | 工作台删除 Agent 预设；模型/深度思考/真实权限打通；底部对话改为使用手册 | ui, vm | done | `WorkbenchPanel.kt`、`MainActivity.kt` | v0.1.35（未实机） |
 | 使用手册圈形功能页跳转 + 相关章节（参考 Aiqyll 跳转） | ui, docs | done | `ManualScreen.kt`、`ManualCatalog.kt`、`assets/docs/guide/*.md` | v0.1.35（未实机） |
-- 总计 203 项：done 197 / doing 0 / todo 4 / deferred 2 / broken 0
+| 聊天输入框加号「提取APK安装包」：列出已安装应用、流式提取到 Mychangwu/应用、引用+预填逆向请求 | ui | done | `ChatScreen.kt`（`ApkPickerSheet`/`loadInstalledApks`） | v0.1.36（未实机） |
+| 插件/skills 长按多选卸载（全选/批量删除/确认） | ui, vm | done | `SettingsSkillsScreen.kt`、`MiaoViewModel.deleteSkills` | v0.1.36（未实机） |
+| 技能详情正文折叠展开 + 返回保留原分类 | ui, vm | done | `SettingsSkillsScreen.kt`（`contentExpanded`）、`MiaoViewModel.skillsTab` | v0.1.36（未实机） |
+| 长 AI 回复折叠/点击内容收起 + 思考链展开点击内容收起 | ui | done | `ChatScreen.kt`（`AssistantCard`/`ReasoningStrip`/`collapsedMarkdownPreview`） | v0.1.36（未实机） |
+| 直显点选/涂画可滑动查看、双指滚动、全屏查看 | ui | done | `WorkbenchPanel.kt`（JS/全屏）、`WorkbenchBrush.kt`（`onScrollBy`/`cancelLive`） | v0.1.36（未实机） |
+| 点选控件/涂画以 AI 可识别格式直接显示在输入框 | ui | done | `WorkbenchPanel.kt`（`【AI 可识别控件】`/`【AI 可识别涂画标注】`） | v0.1.36（未实机） |
+| HTML UI 转 Python(PyQt5)/C(GTK3) 代码（结构/样式/动效映射） | core, ui | done | `core/dev/HtmlUiConverter.kt`、`WorkbenchPanel.kt` | v0.1.36（未实机） |
+| 设备控制与权限页布局重构（顶部总开关/模式融合授权/缺权检测/分组合并）+ 权限满足自动开启 | ui, vm | done | `SettingsPhoneControlScreen.kt`、`MiaoViewModel.syncBuiltinPermissions` | v0.1.36（未实机） |
+- 总计 211 项：done 205 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -66,11 +66,11 @@ private data class MissingPermissionItem(
 )
 
 /**
- * 设备控制与权限（v0.1.35，合并原「手机控制」与「逆向与系统控制」）：
- * - 顶部「缺少权限检测」明确列出缺失权限与因此不能调用的功能；
- * - 手机控制：所有文件访问 / 无障碍 / Shizuku / Root 真实检测与系统授权跳转、权限模式；
- * - 逆向与系统控制：内置能力（无需启动服务/不是外部 MCP），按分组校验权限，无权限不可开启；
- * - 全部权限与开关均为真实设备能力校验（BuiltinPermissions / PhoneControl）。
+ * 设备控制与权限（v0.1.36 布局重构）：
+ * 1. 最上层：启用手机控制 + 启用内置逆向与系统能力 两个总开关；
+ * 2. 权限与授权状态（融合权限模式）：权限模式按钮在最上面，下面紧接四项权限真实状态；
+ * 3. 缺少权限检测：列出缺少权限与因此不能调用的功能；
+ * 4. 能力分组与工具（合并原手机控制工具与内置分组，不重复造轮子）：权限符合时自动开启默认分组。
  */
 @Composable
 fun SettingsPhoneControlScreen(
@@ -110,7 +110,7 @@ fun SettingsPhoneControlScreen(
     LaunchedEffect(refresh) {
         snapshot = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(context, detectRoot = true) }
         detected = true
-        // 权限变化后同步内置能力分组：已开启但权限被收回的分组自动关闭
+        // 权限变化同步：收回→关闭分组；新满足→自动开启逆向分析/文件系统/系统控制/网络部署等默认分组
         vm.syncBuiltinPermissions()
     }
 
@@ -183,162 +183,42 @@ fun SettingsPhoneControlScreen(
         if (!snapshot.allFiles) add(
             MissingPermissionItem(
                 permission = "所有文件访问权限",
-                blocked = "逆向分析、文件系统",
-                detail = "APK/DEX/ELF/SO 解析、反编译、签名校验；文件读写、复制、移动、删除、搜索与哈希",
+                blocked = "逆向分析、文件系统 / 手机文件读取",
+                detail = "APK/DEX/ELF/SO 解析、反编译、签名校验；文件读写、复制、移动、删除、搜索、哈希与手机文件读取",
                 target = "files",
             ),
         )
         if (!snapshot.accessibility && !snapshot.root) add(
             MissingPermissionItem(
                 permission = "无障碍服务（或 Root 权限）",
-                blocked = "屏幕输入",
-                detail = "截图录屏、UI 树读取、坐标点击 / 滑动、文本输入",
+                blocked = "屏幕输入、手机全局动作",
+                detail = "截图录屏、UI 树读取、坐标点击 / 滑动、文本输入与返回/主页/最近任务/通知栏",
                 target = "accessibility",
             ),
         )
         if (!snapshot.root && !snapshot.shizuku) add(
             MissingPermissionItem(
                 permission = "Root 权限或 Shizuku",
-                blocked = "系统控制",
-                detail = "Shell 脚本、进程与系统设置、系统属性、应用启停管理",
+                blocked = "系统控制 / Shell",
+                detail = "Shell 脚本、进程与系统设置、系统属性、应用启停管理与手机 Shell 命令",
                 target = "system",
             ),
         )
     }
 
+    val capability = when {
+        (features.phoneMode == "root" || features.phoneMode == "auto") && snapshot.root -> "Root"
+        features.phoneMode == "shizuku" && snapshot.shizuku -> "Shizuku"
+        snapshot.accessibility -> "无障碍"
+        else -> "应用权限"
+    }
+
     SettingsPage(
         title = "设备控制与权限",
-        subtitle = "权限检测 · 手机控制 · 内置逆向与系统能力（AI 直接调用）",
+        subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 能力分组（权限满足自动开启）",
         onBack = onBack,
     ) {
-        // —— 1. 缺少权限检测：明确缺什么权限、哪些功能因此不可调用 ——
-        SettingsGroupLabel("缺少权限检测")
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("权限检测结果", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = when {
-                            !detected -> "正在检测设备权限…"
-                            missingItems.isEmpty() -> "权限齐全：当前已开启的功能均可被 AI 调用"
-                            else -> "缺少 ${missingItems.size} 项权限，以下功能无法开启或调用"
-                        },
-                        color = when {
-                            !detected -> palette.textSub
-                            missingItems.isEmpty() -> palette.success
-                            else -> palette.danger
-                        },
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-                if (detected) {
-                    SettingsStatusPill(
-                        text = if (missingItems.isEmpty()) "权限齐全" else "缺 ${missingItems.size} 项",
-                        active = missingItems.isEmpty(),
-                    )
-                }
-            }
-            if (detected && missingItems.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                missingItems.forEachIndexed { index, item ->
-                    if (index > 0) Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(palette.hairline),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(palette.danger),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "缺少「${item.permission}」→ 不可调用：${item.blocked}",
-                                color = palette.text,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = item.detail,
-                                color = palette.textFaint,
-                                fontSize = 10.5.sp,
-                                lineHeight = 15.sp,
-                            )
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        PillChip(
-                            text = "去授权",
-                            selected = true,
-                            onClick = { grantFor(item.target) },
-                        )
-                    }
-                }
-            }
-            if (detected) {
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (missingItems.isEmpty()) "无障碍 / 文件访问 / Root / Shizuku 均已检测" else "授权后返回本页会自动重新检测并同步可用功能",
-                        color = palette.textFaint,
-                        fontSize = 10.5.sp,
-                        lineHeight = 15.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PillChip(
-                        text = "重新检测",
-                        selected = false,
-                        onClick = { refresh++ },
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // —— 2. 手机控制总开关 ——
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("启用手机控制", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "允许 AI 调用手机控制工具：读取共享存储文件、打开应用、执行返回/主页等基础操作与 Shell",
-                        color = palette.textFaint,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                MiaoSwitch(checked = features.phoneControlEnabled, onCheckedChange = { on ->
-                    vm.updateFeatures { it.copy(phoneControlEnabled = on) }
-                })
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-
-        // —— 3. 权限与授权状态（真实检测 + 系统授权跳转） ——
-        SettingsGroupLabel("权限与授权状态")
+        // —— 1. 最上层：两个总开关 ——
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -346,10 +226,127 @@ fun SettingsPhoneControlScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("启用手机控制", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "AI 可读取手机文件、打开应用、执行全局动作与 Shell",
+                            color = palette.textFaint,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    MiaoSwitch(checked = features.phoneControlEnabled, onCheckedChange = { on ->
+                        vm.updateFeatures { it.copy(phoneControlEnabled = on) }
+                    })
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    builtinEnabled && locState.running -> palette.success
+                                    builtinEnabled -> palette.primary
+                                    else -> palette.textFaint
+                                },
+                            ),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("启用内置逆向与系统能力", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = when {
+                                !binaryAvailable -> "当前设备架构不支持（仅支持 arm64-v8a / x86_64）"
+                                builtinEnabled && locState.running -> "已就绪 · ${tools.size} 个工具，已启用 $enabledTools 个（AI 直接调用，无需启动服务）"
+                                builtinEnabled -> "正在初始化内置工具…"
+                                else -> "已关闭 · 开启后 AI 可直接调用，不作为外部 MCP 服务"
+                            },
+                            color = if (!binaryAvailable) palette.danger else palette.textSub,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MiaoSwitch(
+                        checked = builtinEnabled,
+                        onCheckedChange = { want ->
+                            if (want && !binaryAvailable) {
+                                vm.notify("当前设备架构不支持内置工具（仅支持 arm64-v8a / x86_64）")
+                            } else {
+                                vm.toggleLocAmcp(want)
+                            }
+                        },
+                    )
+                }
+                if (locState.lastError.isNotBlank() && builtinEnabled && !locState.running) {
+                    Text(
+                        text = "初始化失败：${locState.lastError}",
+                        color = palette.danger,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // —— 2. 权限与授权状态（融合权限模式：模式按钮放在授权状态上面） ——
+        SettingsGroupLabel("权限与授权状态")
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Column {
+                Text("权限模式", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf("auto" to "自动", "accessibility" to "无障碍", "shizuku" to "Shizuku", "root" to "Root").forEach { (key, label) ->
+                        PillChip(
+                            text = label,
+                            selected = features.phoneMode == key,
+                            onClick = { vm.updateFeatures { it.copy(phoneMode = key) } },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(5.dp))
+                val modeDesc = when (features.phoneMode) {
+                    "root" -> "优先使用 Root（su）执行 Shell 与全局操作；未授权时提示失败。"
+                    "shizuku" -> "使用 Shizuku 能力；未安装或未授权时降级为应用 shell。"
+                    "accessibility" -> "仅使用无障碍执行基础操作（返回/主页/最近任务/通知栏），不执行 Shell。"
+                    else -> "自动：有 Root 用 Root，否则可用无障碍；基础文件读取仅需「所有文件访问权限」。"
+                }
+                Text(
+                    text = "$modeDesc 当前能力：$capability" + if (detected) {
+                        if (missingItems.isEmpty()) " · 权限齐全" else " · 缺 ${missingItems.size} 项"
+                    } else " · 检测中…",
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+
                 PermissionRow(
                     title = "所有文件访问权限",
                     desc = if (snapshot.allFiles) "已授权：可读取 /storage/emulated/0 与逆向分析公共目录文件"
-                    else "未授权：无法列出/读取共享存储文件，逆向分析与文件系统不可开启",
+                    else "未授权：无法列出/读取共享存储文件，逆向分析、文件系统与手机文件读取不可用",
                     ok = snapshot.allFiles,
                     actionText = if (snapshot.allFiles) "已授权" else "去授权",
                     enabled = !snapshot.allFiles,
@@ -394,123 +391,94 @@ fun SettingsPhoneControlScreen(
                         }
                     },
                 )
+                SettingsDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (missingItems.isEmpty() && detected) "权限变化后自动同步；权限满足时自动开启逆向分析、文件系统等默认分组"
+                        else "授权后返回本页会自动重新检测并同步可用功能",
+                        color = palette.textFaint,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillChip(text = "重新检测", selected = false, onClick = { refresh++ })
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
 
-        // —— 4. 权限模式 ——
-        SettingsGroupLabel("权限模式")
+        // —— 3. 缺少权限检测：缺什么权限 → 哪些功能不可调用 ——
+        SettingsGroupLabel("缺少权限检测")
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf("auto" to "自动", "accessibility" to "无障碍", "shizuku" to "Shizuku", "root" to "Root").forEach { (key, label) ->
-                    PillChip(
-                        text = label,
-                        selected = features.phoneMode == key,
-                        onClick = { vm.updateFeatures { it.copy(phoneMode = key) } },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            val modeDesc = when (features.phoneMode) {
-                "root" -> "优先使用 Root（su）执行 Shell 与全局操作；未授权时提示失败。"
-                "shizuku" -> "使用 Shizuku 能力；未安装或未授权时降级为应用 shell。"
-                "accessibility" -> "仅使用无障碍执行基础操作（返回/主页/最近任务/通知栏），不执行 Shell。"
-                else -> "自动：有 Root 用 Root，否则可用无障碍；基础文件读取仅需「所有文件访问权限」。"
-            }
-            Text(text = modeDesc, color = palette.textSub, fontSize = 11.5.sp, lineHeight = 17.sp)
-            Spacer(Modifier.height(6.dp))
-            val capability = when {
-                (features.phoneMode == "root" || features.phoneMode == "auto") && snapshot.root -> "Root"
-                features.phoneMode == "shizuku" && snapshot.shizuku -> "Shizuku"
-                snapshot.accessibility -> "无障碍"
-                else -> "应用权限"
-            }
-            Text(
-                text = "当前能力：$capability",
-                color = palette.primary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // —— 5. 内置逆向与系统能力（原逆向与系统控制，已集成） ——
-        SettingsGroupLabel("内置逆向与系统能力")
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                builtinEnabled && locState.running -> palette.success
-                                builtinEnabled -> palette.primary
-                                else -> palette.textFaint
-                            },
-                        ),
-                )
-                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "启用内置逆向与系统能力",
-                        color = palette.text,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text("权限检测结果", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = when {
-                            !binaryAvailable -> "当前设备架构不支持（仅支持 arm64-v8a / x86_64）"
-                            builtinEnabled && locState.running -> "已就绪 · 已识别 ${tools.size} 个工具，已启用 $enabledTools 个"
-                            builtinEnabled -> "正在初始化内置工具…"
-                            else -> "已关闭 · 开启后 AI 直接调用，无需启动服务"
+                            !detected -> "正在检测设备权限…"
+                            missingItems.isEmpty() -> "权限齐全：当前已开启的功能均可被 AI 调用"
+                            else -> "缺少 ${missingItems.size} 项权限，以下功能无法开启或调用"
                         },
-                        color = if (!binaryAvailable) palette.danger else palette.textSub,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        color = when {
+                            !detected -> palette.textSub
+                            missingItems.isEmpty() -> palette.success
+                            else -> palette.danger
+                        },
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                MiaoSwitch(
-                    checked = builtinEnabled,
-                    onCheckedChange = { want ->
-                        if (want && !binaryAvailable) {
-                            vm.notify("当前设备架构不支持内置工具（仅支持 arm64-v8a / x86_64）")
-                        } else {
-                            vm.toggleLocAmcp(want)
-                        }
-                    },
-                )
+                if (detected) {
+                    SettingsStatusPill(
+                        text = if (missingItems.isEmpty()) "权限齐全" else "缺 ${missingItems.size} 项",
+                        active = missingItems.isEmpty(),
+                    )
+                }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "直接内置于本软件，AI 在对话中按需直接调用；不作为外部 MCP 服务配置。仅当对应分组已开启且权限满足时生效；无权限不可开启。",
-                color = palette.textFaint,
-                fontSize = 10.5.sp,
-                lineHeight = 15.sp,
-            )
-            if (locState.lastError.isNotBlank() && builtinEnabled && !locState.running) {
-                Spacer(Modifier.height(4.dp))
-                Text(text = "初始化失败：${locState.lastError}", color = palette.danger, fontSize = 10.5.sp, lineHeight = 15.sp)
+            if (detected && missingItems.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                missingItems.forEachIndexed { index, item ->
+                    if (index > 0) SettingsDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(palette.danger))
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "缺少「${item.permission}」→ 不可调用：${item.blocked}",
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = item.detail,
+                                color = palette.textFaint,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        PillChip(text = "去授权", selected = true, onClick = { grantFor(item.target) })
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
 
-        // 分组开关 + 所需权限（无权限禁用并提示）
+        // —— 4. 能力分组与工具（合并手机控制 + 系统控制 + 文件系统等能力，不重复展示） ——
+        SettingsGroupLabel("能力分组与工具（权限满足自动开启）")
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -535,7 +503,12 @@ fun SettingsPhoneControlScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     SettingsStatusPill(
-                                        text = if (!detected) "检测中" else if (access.granted) "权限已满足" else "权限不足",
+                                        text = when {
+                                            !detected -> "检测中"
+                                            !access.granted -> "权限不足"
+                                            catEnabled -> "已启用"
+                                            else -> "可开启"
+                                        },
                                         active = detected && access.granted,
                                     )
                                 }
@@ -543,10 +516,10 @@ fun SettingsPhoneControlScreen(
                                 Text(
                                     text = when (cat) {
                                         LocAmcpCatalog.REVERSE -> "APK/DEX/Smali/ARSC/AXML/ELF/SO 解析、反编译、签名与校验"
-                                        LocAmcpCatalog.FILES -> "文件读写、复制、移动、删除、搜索与哈希"
-                                        LocAmcpCatalog.SYSTEM -> "Shell 脚本、进程、应用管理、系统属性与设置"
-                                        LocAmcpCatalog.INPUT -> "截图录屏、UI 树、坐标点击、滑动与文本输入"
-                                        LocAmcpCatalog.NETDEPLOY -> "HTTP 请求、Ping、本地静态服务与远程站点发布部署"
+                                        LocAmcpCatalog.FILES -> "文件读写、复制、移动、删除、搜索与哈希；手机文件：phone_list_files / phone_read_file"
+                                        LocAmcpCatalog.SYSTEM -> "Shell 脚本、进程、应用管理、系统属性与设置；手机控制：phone_shell / phone_action / phone_open_app / phone_status"
+                                        LocAmcpCatalog.INPUT -> "截图录屏、UI 树、坐标点击、滑动与文本输入（手机全局动作 phone_action）"
+                                        LocAmcpCatalog.NETDEPLOY -> "HTTP 请求、Ping、本地静态服务与远程站点发布部署；浏览：browse / phone_open_url"
                                         else -> "其他扩展能力"
                                     },
                                     color = palette.textFaint,
@@ -600,51 +573,14 @@ fun SettingsPhoneControlScreen(
                 }
             }
         }
-        Spacer(Modifier.height(16.dp))
-
-        // —— 6. AI 可用的手机控制工具 ——
-        SettingsGroupLabel("AI 可用的手机控制工具")
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 4.dp,
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            val phoneTools = listOf(
-                "phone_list_files" to "列出手机共享存储目录（/storage/emulated/0）",
-                "phone_read_file" to "读取手机文本文件内容（支持 Markdown/TXT/JSON/代码等）",
-                "phone_open_app" to "按应用名或包名打开手机上的应用",
-                "phone_action" to "执行返回 / 主页 / 最近任务 / 通知栏（需无障碍或 Root）",
-                "phone_shell" to "以 Root / Shizuku（降级 shell）执行命令",
-                "phone_status" to "查看当前手机控制权限状态",
-                "phone_open_url" to "在内置浏览器打开网址或搜索词",
-                "browse" to "AI 直接调用内置浏览器：打开网页或读取网页正文",
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                phoneTools.forEach { (name, desc) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.primary.copy(alpha = 0.65f)),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(name, color = palette.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(desc, color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "所有路径限制在 /storage/emulated/0 内；无权限时工具会返回明确的授权提示，AI 不会伪造操作结果。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
-        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "说明：手机控制与内置逆向/系统能力共用同一套权限检测与分组开关（权限满足时自动开启逆向分析、文件系统、系统控制、网络与部署）；无权限不可开启，AI 调用时还会再次校验。所有手机路径限制在 /storage/emulated/0 内，无权限时工具会返回明确的授权提示，不会伪造操作结果。",
+            color = palette.textFaint,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+        )
+        SettingsGap(18)
     }
 }
 

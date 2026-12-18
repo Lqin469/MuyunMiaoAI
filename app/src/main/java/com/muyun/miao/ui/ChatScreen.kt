@@ -195,6 +195,12 @@ fun ChatScreen(
     var input by remember { mutableStateOf(vm.chatDraft) }
     LaunchedEffect(input) { vm.chatDraft = input }
     var attachOpen by remember { mutableStateOf(false) }
+    // v0.1.36：从已安装应用直接提取 APK（加号面板入口），加入引用后直接交给 AI 逆向分析
+    var apkSheetOpen by remember { mutableStateOf(false) }
+    var apkQuery by remember { mutableStateOf("") }
+    var apkApps by remember { mutableStateOf<List<InstalledApkInfo>>(emptyList()) }
+    var apkLoading by remember { mutableStateOf(false) }
+    var apkExtractingPkg by remember { mutableStateOf<String?>(null) }
     var fullScreenOpen by remember { mutableStateOf(false) }
     // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
@@ -234,12 +240,13 @@ fun ChatScreen(
     }
 
     // v0.1.28：底部弹层打开时联动顶部栏一起变暗
-    val anyBottomSheetOpen = attachOpen || refSheetOpen || projectSheetOpen || actionMessage != null
+    val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || projectSheetOpen || actionMessage != null
     SideEffect {
         SheetDimState.visible.value = anyBottomSheetOpen
         SheetDimState.onDismiss = when {
             actionMessage != null -> { { actionMessage = null } }
             attachOpen -> { { attachOpen = false } }
+            apkSheetOpen -> { { apkSheetOpen = false } }
             refSheetOpen -> { { refSheetOpen = false } }
             projectSheetOpen -> { { projectSheetOpen = false } }
             else -> null
@@ -254,6 +261,15 @@ fun ChatScreen(
         state.optimizedPrompt?.let { optimized ->
             input = optimized
             vm.consumeOptimizedPrompt()
+        }
+    }
+
+    LaunchedEffect(apkSheetOpen) {
+        if (apkSheetOpen) {
+            apkQuery = ""
+            apkLoading = true
+            apkApps = withContext(Dispatchers.IO) { loadInstalledApks(context) }
+            apkLoading = false
         }
     }
 
@@ -409,7 +425,9 @@ fun ChatScreen(
             }
             refs.forEach { ref ->
                 val body = when (ref.kind) {
-                    "file" -> runCatching {
+                    "file" -> if (ref.detail.endsWith(".apk", ignoreCase = true)) {
+                        "APK 文件已保存在工作区：${ref.detail}（请直接用内置逆向工具分析：apk_info / apk_analyze / apk_sign_v2 / dex_strings / axml_dump 等，不要把 APK 当文本读取）"
+                    } else runCatching {
                         val (root, _) = DevWorkspace.resolveRoot(context)
                         val file = java.io.File(root, ref.detail)
                         if (file.exists()) DevWorkspace.readText(file, 2000) else "（文件不存在）"
@@ -645,7 +663,77 @@ fun ChatScreen(
                     attachOpen = false
                     runCatching { fileLauncher.launch(arrayOf("*/*")) }.onFailure { vm.notify("无法打开文件选择器") }
                 },
+                onExtractApk = {
+                    attachOpen = false
+                    hideImeForSheet()
+                    apkSheetOpen = true
+                },
             )
+        }
+
+        // —— 提取已安装 APK 选择层（加号 → 提取APK安装包） ——
+        if (apkSheetOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 64.dp)
+                    .background(Color(0x52101420))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { apkSheetOpen = false },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+            ) {
+                ApkPickerSheet(
+                    query = apkQuery,
+                    onQueryChange = { apkQuery = it },
+                    apps = apkApps,
+                    loading = apkLoading,
+                    extractingPkg = apkExtractingPkg,
+                    onPick = { info ->
+                        if (apkExtractingPkg == null) {
+                            apkExtractingPkg = info.packageName
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                        val safe = info.label.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(28).ifBlank { info.packageName }
+                                        val target = DevWorkspace.resolveTarget(root, "应用/$safe.apk")
+                                            ?: error("写入路径无效")
+                                        target.parentFile?.mkdirs()
+                                        java.io.File(info.sourcePath).inputStream().use { input ->
+                                            target.outputStream().use { output -> input.copyTo(output) }
+                                        }
+                                        DevWorkspace.relPathOf(root, target)
+                                    }
+                                }
+                                apkExtractingPkg = null
+                                result.onSuccess { rel ->
+                                    references = references + ChatReference(
+                                        id = System.nanoTime(),
+                                        kind = "file",
+                                        label = rel,
+                                        detail = rel,
+                                        content = "",
+                                    )
+                                    if (input.isBlank()) {
+                                        input = "请逆向分析这个 APK（签名、权限、组件与关键代码），并整理分析报告。"
+                                    }
+                                    apkSheetOpen = false
+                                    vm.notify("已提取 APK 到 $rel，已加入引用；直接发送即可让 AI 逆向分析")
+                                }.onFailure { e ->
+                                    vm.notify("提取 APK 失败：${e.message ?: "未知错误"}")
+                                }
+                            }
+                        }
+                    },
+                    onDismiss = { apkSheetOpen = false },
+                )
+            }
         }
 
         // 全屏输入（150 字及以上出现展开按钮）
@@ -1080,6 +1168,7 @@ private fun AttachmentBottomSheet(
     onAlbum: () -> Unit,
     onFile: () -> Unit,
     onFolder: () -> Unit,
+    onExtractApk: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
@@ -1143,6 +1232,12 @@ private fun AttachmentBottomSheet(
             desc = "选择手机文件夹，读取其中内容给 AI",
             onClick = onFolder,
         )
+        AttachmentSheetRow(
+            icon = MiaoIcons.Shield,
+            title = "提取APK安装包",
+            desc = "从已安装应用提取 APK 到 Mychangwu，直接交给 AI 逆向分析",
+            onClick = onExtractApk,
+        )
     }
 }
 
@@ -1181,6 +1276,171 @@ private fun AttachmentSheetRow(
             Text(text = desc, color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
         }
     }
+}
+
+/** 已安装应用的 APK 信息（用于加号面板「提取APK安装包」）。 */
+private data class InstalledApkInfo(
+    val packageName: String,
+    val label: String,
+    val sourcePath: String,
+    val sizeBytes: Long,
+)
+
+private fun loadInstalledApks(context: Context): List<InstalledApkInfo> = runCatching {
+    val pm = context.packageManager
+    pm.getInstalledApplications(0).mapNotNull { ai ->
+        val src = runCatching { ai.sourceDir }.getOrNull() ?: return@mapNotNull null
+        val file = java.io.File(src)
+        if (!file.isFile) return@mapNotNull null
+        val label = runCatching { pm.getApplicationLabel(ai).toString() }.getOrDefault(ai.packageName)
+        InstalledApkInfo(ai.packageName, label, src, file.length())
+    }.sortedBy { it.label.lowercase() }
+}.getOrDefault(emptyList())
+
+@Composable
+private fun ApkPickerSheet(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    apps: List<InstalledApkInfo>,
+    loading: Boolean,
+    extractingPkg: String?,
+    onPick: (InstalledApkInfo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val filtered = remember(query, apps) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) apps else apps.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .shadow(
+                elevation = 24.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.24f),
+                spotColor = palette.primary.copy(alpha = 0.18f),
+            )
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.hairline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {}
+            .padding(horizontal = 20.dp)
+            .padding(top = 10.dp, bottom = 14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .size(width = 38.dp, height = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.16f)),
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("提取APK安装包", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "选择已安装应用，提取 APK 到 Mychangwu/应用 并加入引用，发送后 AI 可直接逆向分析",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            PillChip(text = "关闭", selected = false, onClick = onDismiss)
+        }
+        Spacer(Modifier.height(8.dp))
+        MiaoInput(
+            value = query,
+            onValueChange = { if (it.length <= 40) onQueryChange(it) },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = "搜索应用名或包名",
+            singleLine = true,
+            minHeight = 42.dp,
+            shape = RoundedCornerShape(14.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        when {
+            loading -> Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                Text("正在读取已安装应用…", color = palette.textSub, fontSize = 12.5.sp)
+            }
+            filtered.isEmpty() -> Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                Text("没有匹配的应用", color = palette.textSub, fontSize = 12.5.sp)
+            }
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                items(filtered, key = { it.packageName }) { info ->
+                    val busy = extractingPkg == info.packageName
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(
+                                onClick = { if (extractingPkg == null) onPick(info) },
+                                shape = RoundedCornerShape(12.dp),
+                                scaleDown = 0.985f,
+                            )
+                            .padding(horizontal = 6.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = info.label.take(1).uppercase().ifBlank { "A" },
+                                color = palette.primary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = info.label,
+                                color = palette.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${info.packageName} · ${formatFileSize(info.sizeBytes)}",
+                                color = palette.textFaint,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (busy) "提取中…" else if (extractingPkg != null) "请稍候" else "提取 ›",
+                            color = if (extractingPkg == null) palette.primary else palette.textFaint,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatFileSize(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes >= 1024L -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
 
 /** 引用项：文件（Mychangwu 内相对路径）或对话（已拼接摘要内容）。 */
@@ -1685,6 +1945,7 @@ private fun MessageBubble(
                         translateThinking = translateThinking,
                         onTranslate = onTranslate,
                         onOpenFile = onOpenFile,
+                        onLongPress = { onLongPress(message) },
                         modifier = Modifier.combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -2063,13 +2324,31 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
     }
 }
 
+/** 长 AI 输出折叠预览：按行/字数截断，并补齐未闭合的代码围栏，避免预览破坏 Markdown。 */
+private fun collapsedMarkdownPreview(raw: String): String {
+    val lines = raw.lines()
+    val sb = StringBuilder()
+    for (line in lines.take(12)) {
+        if (sb.isNotEmpty() && sb.length + line.length > 560) break
+        sb.appendLine(line)
+    }
+    var out = sb.toString().trimEnd()
+    if (out.length >= raw.trimEnd().length) return raw
+    val fences = Regex("^```", RegexOption.MULTILINE).findAll(out).count()
+    if (fences % 2 == 1) out += "\n```"
+    return out.trimEnd() + "\n\n…"
+}
+
 /**
  * 助手消息一体化卡片（v0.1.29 紧凑字号）：
  * - 正文 Markdown 14sp / 行高 21sp，标题 17/15.5/14.5sp，代码 12.25sp，块间距 4dp；
  * - 长代码块默认折叠 8 行，点击展开全部（不把大段源码糊在聊天里）；
  * - 纯思考/工具步骤的中间消息只显示一行紧凑「思考 · 摘要」条，不再出现空卡片或「（空响应）」；
- * - 思考区默认收起仅一行，点击展开完整思考链与翻译；交付文件卡片位于回复正文下方，汇总本轮全部产物。
+ * - 思考区默认收起仅一行，点击展开完整思考链与翻译，展开后点击内容即可收回；
+ * - 超长回复默认折叠预览，可点「展开全文」，展开后点击内容即可收回；
+ * - 交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssistantCard(
     message: ChatMessage,
@@ -2078,6 +2357,7 @@ private fun AssistantCard(
     onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -2109,6 +2389,9 @@ private fun AssistantCard(
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
     val showTyping = message.pending && message.content.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
+    // 长回复折叠：超过 14 行或 520 字默认收起预览；展开后点击内容可再次收回
+    val isLongContent = message.content.length > 520 || message.content.lines().size > 14
+    var bodyExpanded by remember(message.id, message.content) { mutableStateOf(false) }
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (hasSkill) {
@@ -2140,13 +2423,60 @@ private fun AssistantCard(
                         lineHeight = 16.sp,
                     )
                 }
-                message.content.isNotBlank() -> AssistantMarkdownText(
-                    text = message.content,
-                    error = message.error,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                message.content.isNotBlank() -> {
+                    val collapsed = isLongContent && !bodyExpanded
+                    val shownText = if (collapsed) collapsedMarkdownPreview(message.content) else message.content
+                    Box(
+                        modifier = if (!collapsed && isLongContent) {
+                            Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { bodyExpanded = false },
+                                    onLongClick = { onLongPress?.invoke() },
+                                )
+                        } else Modifier.fillMaxWidth(),
+                    ) {
+                        AssistantMarkdownText(
+                            text = shownText,
+                            error = message.error,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (isLongContent && !bodyExpanded) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .pressable(
+                                    onClick = { bodyExpanded = true },
+                                    shape = RoundedCornerShape(999.dp),
+                                    scaleDown = 0.96f,
+                                )
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "展开全文（共 ${message.content.length} 字）⌄",
+                                color = palette.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else if (isLongContent && bodyExpanded) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "点击内容可收起 ︿",
+                            color = palette.textFaint,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                }
                 else -> Text(
                     text = message.content.ifBlank { "（空响应）" },
                     color = if (message.error) palette.danger else palette.textSub,
@@ -2387,7 +2717,18 @@ private fun ReasoningStrip(
             ),
             exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
         ) {
-            Column(modifier = Modifier.padding(top = 4.dp, start = 27.dp, end = 2.dp, bottom = 2.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (!active) Modifier.pressable(
+                            onClick = { open = false },
+                            shape = RoundedCornerShape(10.dp),
+                            scaleDown = 1f,
+                        ) else Modifier,
+                    )
+                    .padding(top = 4.dp, start = 27.dp, end = 2.dp, bottom = 2.dp),
+            ) {
                 if (active) {
                     // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)
@@ -2437,6 +2778,14 @@ private fun ReasoningStrip(
                             lineHeight = 17.sp,
                         )
                     }
+                }
+                if (!active) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "点击内容可收起 ︿",
+                        color = palette.textFaint,
+                        fontSize = 9.5.sp,
+                    )
                 }
             }
         }

@@ -82,6 +82,7 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.HtmlUiConverter
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.model.ReasoningEffortOptions
 import com.muyun.miao.core.model.reasoningEffortLabel
@@ -97,6 +98,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -218,12 +220,16 @@ private const val PICKER_INSTALL_JS = """
     var payload = JSON.stringify({ selector: sel, tag: el.tagName.toLowerCase(), text: text });
     try { if(window.$BRIDGE_NAME && window.$BRIDGE_NAME.onPick) window.$BRIDGE_NAME.onPick(payload); } catch(err){}
   };
-  document.addEventListener('pointerdown', window.__muyunPickBlocker, true);
-  document.addEventListener('touchstart', window.__muyunPickBlocker, { capture: true, passive: false });
-  document.addEventListener('mousedown', window.__muyunPickBlocker, true);
+  // v0.1.36：点选模式不再拦截 pointerdown/touchstart/mousedown/pointerup，页面可正常滑动浏览；
+  // 只能通过 click（点按才触发）选中元素，滑动不会误选；触摸时仅收起输入框焦点避免软键盘。
+  window.__muyunPickTouch = function(e){
+    try {
+      if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();
+    } catch(err){}
+  };
+  document.addEventListener('touchstart', window.__muyunPickTouch, { capture: true, passive: true });
   document.addEventListener('focusin', window.__muyunPickFocus, true);
-  document.addEventListener('pointerup', window.__muyunPickHandler, true);
-  document.addEventListener('click', window.__muyunPickBlocker, true);
+  document.addEventListener('click', window.__muyunPickHandler, true);
   try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch(err){}
 })();
 """
@@ -232,12 +238,9 @@ private const val PICKER_UNINSTALL_JS = """
 (function(){
   window.__muyunPickInstalled = false;
   try {
-    document.removeEventListener('pointerdown', window.__muyunPickBlocker, true);
-    document.removeEventListener('touchstart', window.__muyunPickBlocker, true);
-    document.removeEventListener('mousedown', window.__muyunPickBlocker, true);
+    document.removeEventListener('touchstart', window.__muyunPickTouch, true);
     document.removeEventListener('focusin', window.__muyunPickFocus, true);
-    document.removeEventListener('pointerup', window.__muyunPickHandler, true);
-    document.removeEventListener('click', window.__muyunPickBlocker, true);
+    document.removeEventListener('click', window.__muyunPickHandler, true);
   } catch(err){}
   try {
     var marks = window.__muyunPickMarks || {};
@@ -255,6 +258,7 @@ private const val PICKER_UNINSTALL_JS = """
   window.__muyunPickMarks = {};
   window.__muyunSyncPicks = null;
   window.__muyunPickBlocker = null;
+  window.__muyunPickTouch = null;
   window.__muyunPickFocus = null;
   window.__muyunPickHandler = null;
 })();
@@ -312,6 +316,8 @@ fun WorkbenchPanel(
     onOpenManual: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenModelSheet: () -> Unit,
+    fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -375,6 +381,8 @@ fun WorkbenchPanel(
                 state = state,
                 vm = vm,
                 onBackToChat = onOpenChat,
+                fullscreen = fullscreen,
+                onToggleFullscreen = onToggleFullscreen,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
@@ -810,11 +818,16 @@ private fun WorkbenchLiveTab(
     state: MiaoUiState,
     vm: MiaoViewModel,
     onBackToChat: () -> Unit,
+    fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    var previewWebView by remember { mutableStateOf<WebView?>(null) }
+    var converting by remember { mutableStateOf(false) }
 
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -849,7 +862,7 @@ private fun WorkbenchLiveTab(
     val pickMode = mode == LiveMode.PICK
     val pickedSelectors = picks.map { it.selector }
 
-    /** 涂画笔迹摘要（按实际墨水颜色计数，供发给 AI 的文字说明）。 */
+    /** 涂画笔迹摘要：带颜色与每笔在预览页内的坐标范围，直接转成 AI 可理解的修改定位说明。 */
     fun brushPromptLine(): String {
         if (brush.strokeCount == 0) return ""
         val counts = LinkedHashMap<String, Int>()
@@ -858,7 +871,16 @@ private fun WorkbenchLiveTab(
             counts[label] = (counts[label] ?: 0) + 1
         }
         val detail = counts.entries.joinToString("、") { "${it.key} ${it.value} 笔" }
-        return "页面涂画标注：共 ${brush.strokeCount} 笔（$detail，请按标记位置修改）\n"
+        val ranges = brush.strokes.mapIndexed { index, st ->
+            val xs = st.points.map { it.x }
+            val ys = st.points.map { it.y }
+            val x1 = (xs.minOrNull() ?: 0f).roundToInt()
+            val x2 = (xs.maxOrNull() ?: 0f).roundToInt()
+            val y1 = (ys.minOrNull() ?: 0f).roundToInt()
+            val y2 = (ys.maxOrNull() ?: 0f).roundToInt()
+            "  第${index + 1}笔 ${brushColorLabel(st.color)}：位置 x=$x1~$x2, y=$y1~$y2（宽 ${x2 - x1}px × 高 ${y2 - y1}px）"
+        }.joinToString("\n")
+        return "【AI 可识别涂画标注】共 ${brush.strokeCount} 笔（$detail），页面坐标以预览左上角为原点：\n$ranges\n请按以上圈选区域定位并优化对应元素样式与布局。\n"
     }
 
     // 扫描工作区里可直显的 HTML 页面：优先当前绑定项目，其次全部；index.html 排第一
@@ -943,28 +965,42 @@ private fun WorkbenchLiveTab(
                     activePickId = existing.id
                     requestText = existing.request
                 } else if (!pickMulti) {
-                    // 单选：点其它元素直接替换为当前元素
+                    // 单选：点其它元素直接替换为当前元素；控件信息直接以 AI 可理解格式填入输入框
+                    val aiLine = buildString {
+                        append("【AI 可识别控件】selector=").append(selector)
+                        append(" 标签=<").append(selectedTag.ifBlank { "element" }).append(">")
+                        if (selectedText.isNotBlank()) append(" 文本=\"").append(selectedText.take(80)).append("\"")
+                        append("\n修改要求：")
+                    }
                     val kept = PickedDraft(
                         id = nextPickId,
                         selector = selector,
                         tag = selectedTag,
                         text = selectedText,
+                        request = aiLine,
                     )
                     nextPickId += 1
                     picks = listOf(kept)
                     activePickId = kept.id
-                    requestText = ""
+                    requestText = aiLine
                 } else {
+                    val aiLine = buildString {
+                        append("【AI 可识别控件】selector=").append(selector)
+                        append(" 标签=<").append(selectedTag.ifBlank { "element" }).append(">")
+                        if (selectedText.isNotBlank()) append(" 文本=\"").append(selectedText.take(80)).append("\"")
+                        append("\n修改要求：")
+                    }
                     val draft = PickedDraft(
                         id = nextPickId,
                         selector = selector,
                         tag = selectedTag,
                         text = selectedText,
+                        request = aiLine,
                     )
                     nextPickId += 1
                     picks = picks + draft
                     activePickId = draft.id
-                    requestText = ""
+                    requestText = aiLine
                 }
                 // 每次点选后收起键盘，方便继续在页面上点下一个元素
                 runCatching { focusManager.clearFocus(force = true) }
@@ -1009,6 +1045,15 @@ private fun WorkbenchLiveTab(
         if (mode != LiveMode.DRAW && pendingReload) {
             pendingReload = false
             reloadKey++
+        }
+    }
+    // 涂画完成一笔后，把 AI 可识别的涂画定位说明直接填入输入框（用户可继续补充修改要求）
+    LaunchedEffect(brush.strokeCount, mode) {
+        if (mode == LiveMode.DRAW && brush.strokeCount > 0) {
+            val auto = requestText.isBlank() ||
+                requestText.startsWith("【AI 可识别涂画标注】") ||
+                requestText.startsWith("页面涂画标注")
+            if (auto) requestText = brushPromptLine() + "修改要求："
         }
     }
 
@@ -1057,6 +1102,82 @@ private fun WorkbenchLiveTab(
             ) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "刷新页面", tint = palette.textSub, modifier = Modifier.size(17.dp))
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            PillChip(
+                text = if (fullscreen) "退出全屏" else "全屏查看",
+                selected = fullscreen,
+                onClick = onToggleFullscreen,
+            )
+            PillChip(
+                text = if (converting) "转换中…" else "转 Python",
+                selected = false,
+                onClick = {
+                    if (!converting && htmlFile != null) {
+                        val html = runCatching { htmlFile.readText(Charsets.UTF_8) }.getOrNull()
+                        if (html.isNullOrBlank()) {
+                            vm.notify("读取页面 HTML 失败")
+                        } else {
+                            converting = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val base = selectedFile?.name?.substringBeforeLast('.').orEmpty().ifBlank { "ui" }
+                                        val code = HtmlUiConverter.toPython(html, base)
+                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                        val file = DevWorkspace.writeText(root, "代码/转译/$base.py", code)
+                                            ?: error("写入工作区失败")
+                                        DevWorkspace.relPathOf(root, file) to code.length
+                                    }
+                                }
+                                converting = false
+                                res.onSuccess { (rel, len) ->
+                                    vm.notify("已转换并生成 Python：$rel（$len 字符，1:1 对应 HTML 结构/样式/动效）")
+                                }.onFailure { e ->
+                                    vm.notify("转换 Python 失败：${e.message ?: "未知错误"}")
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+            PillChip(
+                text = "转 C",
+                selected = false,
+                onClick = {
+                    if (!converting && htmlFile != null) {
+                        val html = runCatching { htmlFile.readText(Charsets.UTF_8) }.getOrNull()
+                        if (html.isNullOrBlank()) {
+                            vm.notify("读取页面 HTML 失败")
+                        } else {
+                            converting = true
+                            scope.launch {
+                                val res = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val base = selectedFile?.name?.substringBeforeLast('.').orEmpty().ifBlank { "ui" }
+                                        val code = HtmlUiConverter.toC(html, base)
+                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                        val file = DevWorkspace.writeText(root, "代码/转译/$base.c", code)
+                                            ?: error("写入工作区失败")
+                                        DevWorkspace.relPathOf(root, file) to code.length
+                                    }
+                                }
+                                converting = false
+                                res.onSuccess { (rel, len) ->
+                                    vm.notify("已转换并生成 C（GTK3）：$rel（$len 字符，1:1 对应 HTML 结构/样式/动效）")
+                                }.onFailure { e ->
+                                    vm.notify("转换 C 失败：${e.message ?: "未知错误"}")
+                                }
+                            }
+                        }
+                    }
+                },
+            )
         }
         if (files.size > 1) {
             Spacer(Modifier.height(6.dp))
@@ -1151,6 +1272,7 @@ private fun WorkbenchLiveTab(
                     pickMode = pickMode,
                     pickedSelectors = pickedSelectors,
                     bridge = bridge,
+                    onWebViewCreated = { previewWebView = it },
                     onPageState = { loadingNow, error ->
                         pageLoading = loadingNow
                         if (error != null) pageError = error
@@ -1196,6 +1318,7 @@ private fun WorkbenchLiveTab(
                                 state = brush,
                                 color = { currentBrushColor.color },
                                 widthPx = { with(density) { brushWidthDp(currentBrushWidth).dp.toPx() } },
+                                onScrollBy = { dy -> previewWebView?.scrollBy(0, dy.roundToInt()) },
                             ),
                     )
                 }
@@ -1468,9 +1591,14 @@ private fun WorkbenchLiveTab(
                                     append("请依次修改以下 ").append(count).append(" 个选中的页面元素：\n")
                                 }
                                 picks.forEachIndexed { idx, p ->
-                                    append(idx + 1).append(". 选中元素：").append(p.selector).append("（<").append(p.tag).append(">")
-                                    if (p.text.isNotBlank()) append(" 文本：").append(p.text.take(80))
-                                    append("）\n   修改要求：").append(p.request.trim()).append('\n')
+                                    val req = p.request.trim()
+                                    if (req.startsWith("【AI 可识别控件】")) {
+                                        append(idx + 1).append(". ").append(req).append('\n')
+                                    } else {
+                                        append(idx + 1).append(". 选中元素：").append(p.selector).append("（<").append(p.tag).append(">")
+                                        if (p.text.isNotBlank()) append(" 文本：").append(p.text.take(80))
+                                        append("）\n   修改要求：").append(req).append('\n')
+                                    }
                                 }
                                 append(brushPromptLine())
                             }
@@ -1495,8 +1623,13 @@ private fun WorkbenchLiveTab(
                         }
                         val prompt = buildString {
                             append("【开发工作台 · 开发直显】当前预览页面：").append(selectedRel.orEmpty()).append('\n')
-                            append(brushPromptLine())
-                            append("修改要求：").append(text.ifBlank { "请按涂画圈出的位置优化页面样式与布局" })
+                            val brushInfo = brushPromptLine()
+                            if (text.startsWith("【AI 可识别涂画标注】") || text.startsWith("页面涂画标注")) {
+                                append(text)
+                            } else {
+                                append(brushInfo)
+                                append("修改要求：").append(text.ifBlank { "请按涂画圈出的位置优化页面样式与布局" })
+                            }
                         }
                         vm.sendMessage(prompt)
                         requestText = ""
@@ -1631,6 +1764,7 @@ private fun MiaoLocalWebPreview(
     bridge: WorkbenchPickBridge,
     onPageState: (loading: Boolean, error: String?) -> Unit,
     modifier: Modifier = Modifier,
+    onWebViewCreated: (WebView) -> Unit = {},
 ) {
     val context = LocalContext.current
     val handler = remember { Handler(Looper.getMainLooper()) }
@@ -1763,5 +1897,5 @@ private fun MiaoLocalWebPreview(
             }
         }
     }
-    AndroidView(factory = { webView }, modifier = modifier)
+    AndroidView(factory = { webView.also { onWebViewCreated(it) } }, modifier = modifier)
 }
