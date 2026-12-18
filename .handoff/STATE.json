@@ -1,40 +1,44 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T01:20:00+08:00",
+  "updated_at": "2026-12-19T03:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "3d9d5dc",
+    "commit": "30300ef",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.44：修复 deepseek-flash 输出上限识别为 384K、修复工具解析旧重载导致占位名报错、去除自动续跑并按 Aiqyll/dsh-Go 修复流式未输出、完善内置 Android 构建环境；构建通过并推送发布 Release v0.1.44（待实机）",
+  "phase": "v0.1.45：多语言实时 UI 预览（Python/C/C++/C#/Kotlin）、模型选择与思考强度横向滑动、任务状态不再因交付文件判完成、灵动岛实时活动不显示修复；构建通过并推送发布 Release v0.1.45（待实机）",
   "now": {
-    "task": "修复模型最大输出识别（deepseek-flash 384K）、全部工具报错、去除自动续跑与未输出、内置 Android 构建环境",
-    "started_at": "2026-12-19T01:19:00+08:00",
+    "task": "多语言实时预览、模型/思考强度横向滑动、任务状态判定修复、灵动岛实时活动修复",
+    "started_at": "2026-12-19T02:20:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/CodeUiPreview.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
+      "app/src/main/java/com/muyun/miao/ui/ConversationModelSheet.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
-      "app/src/main/assets/docs/guide/builtin-env.md",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayFeed.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
+      "app/src/main/res/values/strings.xml",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
-      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/assets/docs/guide/thinking-delivery.md",
+      "app/src/main/assets/docs/guide/notifications.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.44 / versionCode 45；compileDebugKotlin、assembleDebug 通过；APK 33,750,454 字节 sha256 bbbfe7603f47a604d0f087a99de8b26171b75d365e5239a918f103f09c51cd20；归档 e开发产物/测试版/a沐云杪AI-v0.1.44-20261219测试版.apk（旧 v0.1.43 删除）；未实机"
+    "note": "0.1.45 / versionCode 46；compileDebugKotlin、assembleDebug 通过；APK 33,691,546 字节 sha256 e405ade4dbcce8f84d276dc2626c53b4f692195b7830f19bd50361f5cf57e65d；归档 e开发产物/测试版/a沐云杪AI-v0.1.45-20261219测试版.apk（旧 v0.1.44 删除）；未实机"
   },
   "next": [
-    "实机验证 deepseek-flash 自动识别：模型设置顶部应显示「上下文最高 1M · 输出最高 384K」，预设含 262K/384K；实际请求 max_tokens 为 393216，思考后能正常输出正文",
-    "实机验证工具：dev_call / dev_call_placeholder 带嵌套参数或缺 tool 名时可自动纠正为真实工具执行；不再出现占位工具报错；env_install name=android 也能安装",
-    "实机验证去除自动续跑：开发任务不再出现「自动续跑 · 未输出正文/仅有思考」行；流式仅思考或空流按 Aiqyll/dsh-Go 展示；未收到结束标记时提示中断并可重新对话",
-    "实机验证内置 Android 环境：env_install env=android 安装 JDK/SDK 36·35·34/build-tools 36·35·34/Gradle 8.11.1；env_call 构建长时间不被 3 分钟超时打断，输出保留尾部报错",
+    "实机验证多语言预览：点击 .py/.c/.cpp/.cs/.kt 交付文件显示 UI 画面（Tkinter/PyQt/Kivy/GTK/Win32/Qt/ImGui/WinForms/WPF/MAUI/Compose），无界面源码显示结构；改文件后 500ms 内自动刷新",
+    "实机验证模型选择与思考强度：长模型名可左右滑动看全、不再省略号截断；档位/默认强度行可横向滑动",
+    "实机验证任务状态：只交付文件、模型未声明完成时悬浮窗显示「已交付文件」、通知显示「本轮结束」；模型写「全部完成/已完成」才显示「已完成」；不再出现伪造的「已完成，共交付 N 个文件」",
+    "实机验证灵动岛：未授权时设置页提示并可一键授权；通知被划掉/超时后能自动补发；Android 16 机型上能进入状态栏胶囊/灵动岛（设置页可看 canPromote 状态）",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -49,7 +53,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T01:20:00+08:00"
+    "last_checked": "2026-12-19T03:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,5 +66,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.44"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.45"
 }

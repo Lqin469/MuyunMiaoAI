@@ -257,7 +257,11 @@
 | 工具占位名/嵌套参数/字段别名纠偏（删除旧重复解析器） | dev, ui | done | `DevSandbox.kt`、`ChatScreen.kt` | v0.1.44（未实机） |
 | 去除自动续跑 + 参考 Aiqyll/dsh-Go 的流式完整性/未输出修复 | ai, vm, ui | done | `MiaoViewModel.kt`、`CloudChatService.kt`、`CloudProtocols.kt`、`ChatScreen.kt` | v0.1.44（未实机） |
 | 内置 Android 构建环境完善（JDK/SDK 36·35·34/build-tools/Gradle/超时/尾部输出/ARM） | dev, vm | done | `DevEnvironment.kt`、`LinuxEnv.kt`、`MiaoViewModel.kt` | v0.1.44（未实机） |
-- 总计 238 项：done 232 / doing 0 / todo 4 / deferred 2 / broken 0
+| 多语言实时 UI 预览：Python / C / C++ / C# / Kotlin 界面解析渲染 + 结构兜底 + 500ms 自动刷新 | dev, ui | done | `core/dev/CodeUiPreview.kt`、`DevWorkspace.kt`、`DevSandbox.kt`、`ui/dev/DevPreview.kt` | v0.1.45（未实机） |
+| 模型选择与思考强度控件横向滑动（长模型名不再截断） | ui | done | `ui/ConversationModelSheet.kt`、`ui/settings/SettingsProviderEditScreen.kt`、`ui/settings/SettingsModelEditScreen.kt` | v0.1.45（未实机） |
+| 任务状态判定：交付文件不再等于任务完成（`isExplicitlyDone` + `OverlayPhase.DELIVERED`） | vm, ui | done | `MiaoViewModel.kt`、`core/device/overlay/OverlayFeed.kt`、`OverlayBubble.kt`、`strings.xml` | v0.1.45（未实机） |
+| 灵动岛实时活动修复：权限校验 / 发送后校验 / 被移除补发 / 渠道自愈 / 设置页状态与授权入口 | device, ui | done | `core/device/MiaoLiveActivity.kt`、`ui/settings/SettingsNotificationsScreen.kt` | v0.1.45（未实机） |
+- 总计 242 项：done 236 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.44 修复 deepseek-flash 输出上限识别为 384K、修复工具解析旧重载导致的占位名报错、去除自动续跑并按 Aiqyll/dsh-Go 修复流式未输出、完善内置 Android 构建环境；已推送 GitHub，Release v0.1.44（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.44-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.44
-- **GitHub**：v0.1.44 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.44 （资产 `MuyunMiaoAI-v0.1.44-test.apk`，sha256 `bbbfe760…cd20`）；旧 v0.1.43 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.45 多语言实时 UI 预览（Python/C/C++/C#/Kotlin）、模型选择与思考强度横向滑动、任务状态不再因交付文件判完成、灵动岛实时活动不显示修复；已推送 GitHub，Release v0.1.45（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.45-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.45
+- **GitHub**：v0.1.45 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.45 （资产 `MuyunMiaoAI-v0.1.45-test.apk`，sha256 `e405ade4…7e65d`）；旧 v0.1.44 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.45：新增 `core/dev/CodeUiPreview.kt`（Python Tkinter/ttk·PyQt·PySide·Kivy、C/C++ GTK·Win32·Qt·ImGui、C# WinForms/WPF/MAUI、Kotlin Compose → HTML 界面渲染，无界面回退类/函数结构）；`DevWorkspace.previewKind` 增 `codeui`（py/c/h/cpp/cc/cxx/hpp/hh/cs/kt）、`DevSandbox` 预览/运行分支与 `ui/dev/DevPreview.kt` `CodeUiPreviewView`（500ms 轮询文件改动自动刷新）；`ConversationModelSheet.kt`/`SettingsProviderEditScreen.kt` 模型行文本区改 `horizontalScroll`+`softWrap=false`（不再省略号截断）、`SettingsModelEditScreen.kt` 档位/默认强度行横向滚动；`MiaoViewModel.kt` 新增 `isExplicitlyDone`（仅状态标记，不续跑）、`finishAssistant`/`stopGeneration` 不再伪造「已完成，共交付 N 个文件」、开发轮次未声明完成时走 `OverlayPhase.DELIVERED`（新增，strings `overlay_state_delivered`=已交付文件）、通知标题改「本轮结束」、未配置云端早退不再报已完成；`MiaoLiveActivity.kt` 通知权限校验 + 发送后 `activeNotifications` 校验 + 被移除/超时后补发 + IMPORTANCE_MIN 渠道删除重建 + 锁屏 PUBLIC + `status()`/`openPromotionSettings()`，`SettingsNotificationsScreen.kt` 实时活动卡片显示状态与授权入口；guides `dev-sandbox.md`/`thinking-delivery.md`/`notifications.md` 同步。
   - v0.1.44：`ModelCatalog.kt` deepseek-flash→上下文 1M/输出 384K（393,216）支持思考；`CloudChatService.kt` `parseTokenNumber`（数字/字符串/K·M）、`findIntDeep` 深层元数据解析与缺 ctx 用自动识别（不再 128K 压回）；`SettingsModelEditScreen.kt` 输出预设加 262K/384K；`DevSandbox.kt` 删除旧单参 `parseCallJson` 重载、占位名/嵌套参数/缺 tool/字段别名/驼峰别名纠偏、env_install name 兼容、tools 加 data_list；`MiaoViewModel.kt` 删除自动续跑守卫/nudge 与相关常量正则、工具输出头尾截取、Android 构建命令提示；`ChatScreen.kt` 移除 nudge 标签/图标、加 data_list 标签；`CloudChatService.kt`/`CloudProtocols.kt` 流式完整性（[DONE]/finish_reason 必须、单行解析容错、delta/message 回退、异常 finish 不被覆盖、reasoning 算有效输出）；`DevEnvironment.kt`/`LinuxEnv.kt` android 环境改 openjdk17-jdk、Google 源回退、build-tools 36/35/34、ARM 全目录替换、JAVA_HOME/GRADLE_OPTS、15 分钟超时、输出保留头尾；guides `builtin-env.md`/`dev-sandbox.md`/`chat.md` 同步。
   - v0.1.43：`DevSandbox.kt` 协议纠偏（`PLACEHOLDER_TOOL_NAMES`/`KNOWN_TOOL_NAMES`；`parseCallJson` 解嵌套 arguments 并按 path/content/command 等推断真实工具；未知/占位工具统一返回白名单+合法 `<<<DEV_CALL>>>` 模板；DSML 占位名同纠偏；`tools` 增 append_file；`read_file` 支持 offset/limit 与截断提示；`write_file/append_file` 写入后内容完整性校验 `contentWarnings`）；`DevWorkspace.kt` 新增 `appendText`；`MiaoViewModel.kt` 计划句正则扩展（先…并/再写…、重写…并补齐…）、`unfinishedCall` 守卫与协议要求提示、系统提示新增【协议纠偏 · 强制真实工具执行】与 append_file/read_file 说明、计划模式/项目工具集加 append_file；`ChatScreen.kt`/`BackgroundTasksScreen.kt` 加 append_file 标签图标；`guide/dev-sandbox.md` 同步。
   - v0.1.42：`MiaoBackgroundServices.kt` 保活增强（`KeepAliveHelper` 开关持久化/15 分钟看门狗 Alarm/电池优化白名单/应用设置/流式唤醒锁；`MiaoKeepAliveService` WakeLock+WifiLock、`stopWithTask=false`、`onTaskRemoved` 1.2s 拉起、START_STICKY；`MiaoKeepAliveReceiver` 看门狗广播；Manifest 加 WAKE_LOCK/ACCESS_WIFI_STATE/CHANGE_WIFI_STATE/REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 与 receiver；`BackgroundTasksScreen` 保活增强卡与状态/按钮）；`MiaoViewModel.retryInterruptedTurn` + `ChatScreen` 失败消息下「重新对话」按钮；`MiaoViewModel` 自动续跑（`DEV_MAX_CALLS=120`、`MAX_DEV_AUTO_CONTINUES=8`、`isDevDoneText(body, heavy)` 强完成标记、`partialDelivered`/`apkUnfinished`/`progressOnly`/`remainingTodo`/`emptyInvalid` 判定、APK 工具输出 `.apk` 检测、提示词禁止分段交付与 APK 构建指引）；新增 `core/dev/JavaUiPreview.kt`（Android XML 布局/程序化控件、Swing、类结构 → HTML）+ `DevWorkspace.previewKind` 增 `java` + `DevSandbox` java 预览 + `DevPreview` 500ms 轮询实时刷新与 `JavaPreview` WebView；guides `keepalive` 相关 `chat.md`/`dev-sandbox.md`/`thinking-delivery.md` 同步。
@@ -49,11 +50,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.44（deepseek-flash 384K/1M、工具占位名自动纠错、无自动续跑/流式完整性、内置 Android 环境构建；逐项见 STATE.json next）
+1. 实机验收 v0.1.45（多语言实时预览、模型/思考强度横向滑动、任务状态判定、灵动岛实时活动；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 03:05 — v0.1.45：多语言实时预览 / 模型与思考强度横向滑动 / 任务状态判定 / 灵动岛修复（versionCode 46）
+- 多语言预览：新增 `CodeUiPreview.kt`；`previewKind` 增 `codeui`；预览弹窗 500ms 自动刷新。
+- 模型/思考强度：长模型名可左右滑动看全，档位与默认强度行横向滚动。
+- 任务状态：`isExplicitlyDone` 仅做标记；交付文件不再等于完成，新增 `OverlayPhase.DELIVERED`「已交付文件」，通知改「本轮结束」。
+- 灵动岛：权限校验、发送后校验、被移除补发、MIN 渠道自愈、设置页状态与授权入口。
+- 版本 0.1.45 / code 46；编译打包通过；APK 33,691,546 字节 sha256 `e405ade4dbcce8f84d276dc2626c53b4f692195b7830f19bd50361f5cf57e65d`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.45-20261219测试版.apk`（旧 v0.1.44 删除）。**未实机**。
+
 
 ### 2026-12-19 01:20 — v0.1.44：deepseek-flash 输出 384K 识别 / 工具解析纠错 / 去除自动续跑与未输出修复 / 内置 Android 构建环境（versionCode 45）
 - 模型上限：deepseek-flash 393,216（384K）/1M，支持思考；/models 深度解析与 K/M 单位；预设加 262K/384K。
