@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.41 修复假性停止（进度汇报被当完工→自动催促继续最多 2 次 + 提示词/任务清单约束）、占位工具容错、补全内置开发环境（compile+kotlinc、android+Gradle/SDK 35/34）、思考链滚动平滑；已推送 GitHub，Release v0.1.41（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.41-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.41
-- **GitHub**：v0.1.41 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.41 （资产 `MuyunMiaoAI-v0.1.41-test.apk`，sha256 `ac65db8b…d884ef`）；旧 v0.1.40 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.42 加强保活（WakeLock/WifiLock/划卡重启/看门狗/电池优化白名单）、被迫中断「重新对话」按钮、开发任务自动续跑一次开发完（工具上限 120/最多 8 次/APK 未交付继续）、Java 文件实时 UI 预览；已推送 GitHub，Release v0.1.42（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.42-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.42
+- **GitHub**：v0.1.42 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.42 （资产 `MuyunMiaoAI-v0.1.42-test.apk`，sha256 `0a37c285…5a46`）；旧 v0.1.41 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.42：`MiaoBackgroundServices.kt` 保活增强（`KeepAliveHelper` 开关持久化/15 分钟看门狗 Alarm/电池优化白名单/应用设置/流式唤醒锁；`MiaoKeepAliveService` WakeLock+WifiLock、`stopWithTask=false`、`onTaskRemoved` 1.2s 拉起、START_STICKY；`MiaoKeepAliveReceiver` 看门狗广播；Manifest 加 WAKE_LOCK/ACCESS_WIFI_STATE/CHANGE_WIFI_STATE/REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 与 receiver；`BackgroundTasksScreen` 保活增强卡与状态/按钮）；`MiaoViewModel.retryInterruptedTurn` + `ChatScreen` 失败消息下「重新对话」按钮；`MiaoViewModel` 自动续跑（`DEV_MAX_CALLS=120`、`MAX_DEV_AUTO_CONTINUES=8`、`isDevDoneText(body, heavy)` 强完成标记、`partialDelivered`/`apkUnfinished`/`progressOnly`/`remainingTodo`/`emptyInvalid` 判定、APK 工具输出 `.apk` 检测、提示词禁止分段交付与 APK 构建指引）；新增 `core/dev/JavaUiPreview.kt`（Android XML 布局/程序化控件、Swing、类结构 → HTML）+ `DevWorkspace.previewKind` 增 `java` + `DevSandbox` java 预览 + `DevPreview` 500ms 轮询实时刷新与 `JavaPreview` WebView；guides `keepalive` 相关 `chat.md`/`dev-sandbox.md`/`thinking-delivery.md` 同步。
   - v0.1.41：`MiaoViewModel.kt` 假性停止守卫（开发上下文无工具调用且正文命中进度汇报意图/未勾选 `- [ ]`/≤48 字冒号结尾，或仅思考/空正文且未交付文件 → 追加 `nudge`「自动续跑」tool 消息并继续，最多 2 次；明确完成/交付不触发；普通对话不触发）、系统提示【禁止只说不做·必须闭环】+ Markdown 任务清单 + 禁止 `dev_call_placeholder`、`DevSandbox.kt` 占位工具错误附可用工具与正确格式示例、`ChatScreen.kt` 加「自动续跑」工具行；`DevEnvironment.kt` compile 加 kotlinc 2.0.21、android 加 Gradle 8.11.1 + platforms 35/34 + build-tools 34.0.0、超时 1800s、`LinuxEnv.kt` verify 同步；`ChatScreen.kt` `ReasoningTickerWindow` 50ms 节流 + 640 字尾窗 + 180ms 线性动画、移除每 token 滚动协程、`labelPulse` 改 graphicsLayer 延迟读取、思考中跳过摘要计算；`guide/builtin-env.md`/`dev-sandbox.md` 同步。
   - v0.1.40：`MiaoViewModel.kt` `DEV_MAX_CALLS=72`（原 12）、移除 `calls.take(4)` 限制全部顺序执行、系统提示新增【项目路径规范】与「一次开发完」指引（相对项目根路径/不加分类前缀/可多调用块），`deriveProjectName` 宽泛词黑名单（应用/安卓应用/网页/继续…）+ 取英文项目标识（GHInstaller）、`executeDevCall` 强制以绑定项目名覆盖模型传入 project；`DevWorkspace.kt` `sanitizeSegment` 替换 `/`、`resolveTarget` 项目模式统一规范化 `<分类>/<项目名>/<相对路径>`（去首段分类与项目名、按扩展名归类）；`DevSandbox.kt` 移除 `pathWithProject`、新增 `resolveExisting` 读写同规则（读取/运行/预览/删除/cat/rm 全部接入）；`guide/dev-sandbox.md` 同步。
   - v0.1.39：`MiaoViewModel.kt` 删除 `emptyBodyRetries`/`continuations` 与全部「系统提示：继续输出…」重发（空正文补全 3 次、正文截断续写、开发工具截断续写全删），保留 DEV_CALL/MCP 工具执行循环；`finishAssistant`/`stopGeneration` 在仅有思考无正文时正文留空（沿用 `AssistantCard` 纯思考行展示），完全无内容回退「（模型没有返回内容）」；`CloudProtocols.kt` OpenAI 请求对齐 Aiqyll（o 系/gpt-5 → `developer` 角色 + `max_completion_tokens`；o 系/gpt-5/kimi-k3/deepseek-reasoner 不发送 `temperature`；Responses API 同步）；`ChatScreen.kt` 清理 `continue`「自动续写」标签/图标；`ModelCatalog.kt` 移除不再使用的 `MAX_OUTPUT_CEILING`；`guide/chat.md` 同步原样输出说明。
@@ -46,11 +47,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.41（假性停止自动续跑最多 2 次、占位工具容错、内置环境 kotlinc/Gradle/SDK 35·34、思考链匀速滚动不抖；逐项见 STATE.json next）
+1. 实机验收 v0.1.42（加强保活/息屏不断网/划卡重启、重新对话按钮、开发自动续跑一次开发完/APK 构建、Java 实时 UI 预览；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 00:50 — v0.1.42：加强保活 / 被迫中断重新对话 / 分段开发自动续跑 / Java 实时 UI 预览（versionCode 43）
+- 保活：前台服务 + WakeLock/WifiLock + stopWithTask=false + onTaskRemoved/看门狗拉起 + 电池优化白名单/应用设置入口；流式期间临时唤醒锁。
+- 重新对话：网络异常等错误消息下新增按钮，回滚失败轮次并按原消息重发。
+- 一次开发完：工具调用上限 120、自动续跑最多 8 次；强完成标记与 APK 未交付检测；提示词禁止分段交付。
+- Java 实时预览：Android XML/程序化控件、Swing、类结构三种 HTML 渲染；500ms 自动刷新。
+- 版本 0.1.42 / code 43；编译打包通过；APK 33,642,250 字节 sha256 `0a37c2853a7540a0e4957279692d60066933984c72e14eb22d0670b0ab435a46`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.42-20261219测试版.apk`（旧 v0.1.41 删除）。**未实机**。
+
 
 ### 2026-12-19 00:12 — v0.1.41：假性停止检测与自动催促 / 占位工具容错 / 补全内置开发环境 / 思考链滚动平滑（versionCode 42）
 - 核查结论：截图确为「汇报式假性停止」——Agent 循环在无 DEV_CALL 时直接结束，模型只输出「继续补齐服务、下载、Root 安装、通知与保活相关类。」即被当成完工；`dev_call_placeholder` 为模型幻觉工具名，错误已作为 tool 消息回传（非直接死因）。
