@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-18T10:18:00+08:00",
+  "updated_at": "2026-12-18T17:50:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
@@ -9,34 +9,41 @@
     "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.32：任务中插话带上下文续写、AI 消息长按复制/引用/再次回答/补充、每次开发自动项目文件夹与项目引用、可折叠且可绑定项目的会话文件夹、统一数据位置 MuyunData（旧环境迁移+设置增删）；构建通过并推送发布 Release v0.1.32（待实机）",
+  "phase": "v0.1.33：内置 LOCAmcp（逆向分析/系统控制/网络与部署 + MCP 适配 + 设置页）完成、长按 AI 输出弹层参考 dsh-Go/Aiqyll 改版、任务中发送「立即读/排队完成」双策略；构建通过并推送发布 Release v0.1.33（待实机）",
   "now": {
-    "task": "按用户 10:04 指令：任务中插入新对话读取当前上下文继续；AI 消息长按复制引用并可再次回答/补充；每次开发生成项目文件夹；输入框可引用项目提及 AI 继续开发；会话收纳文件夹（自定义/默认标题/默认收起/绑定项目）；Mychangwu 仅存产物，统一数据位置管理并在设置增删",
-    "started_at": "2026-12-18T10:04:00+08:00",
+    "task": "读取 LOCAmcp 源码并内置逆向分析/系统控制/网络部署等功能并适配本软件；优化长按 AI 输出弹层 UI（参考 Aiqyll/dshGo）；确认任务进行中发送新内容的行为（实现立即读/排队完成双策略）",
+    "started_at": "2026-12-18T17:37:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/DataWorkspace.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/jniLibs/arm64-v8a/liblocamcp.so",
+      "app/src/main/jniLibs/x86_64/liblocamcp.so",
+      "app/src/main/assets/licenses/LOCAmcp-LICENSE.txt",
+      "app/src/main/java/com/muyun/miao/core/dev/LocAmcpServer.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LocAmcpCatalog.kt",
       "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsLocAmcpScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsMcpScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
+      "app/src/main/assets/docs/guide/locamcp.md",
       "app/src/main/assets/docs/guide/chat.md",
-      "app/src/main/assets/docs/guide/storage.md",
-      "app/build.gradle.kts"
+      "app/build.gradle.kts",
+      "FUSION/PROVENANCE.md"
     ],
-    "note": "0.1.32 / versionCode 33；compileDebugKotlin、assembleDebug 通过；APK 23,196,904 字节 sha256 8b8f53fb…5c15；归档 e开发产物/测试版/a沐云杪AI-v0.1.32-20261218测试版.apk（旧 v0.1.31 测试包删除）；未实机"
+    "note": "0.1.33 / versionCode 34；compileDebugKotlin、assembleDebug 通过；APK 34,181,825 字节 sha256 6bfd7dc3…9aa9（含双 ABI liblocamcp.so）；归档 e开发产物/测试版/a沐云杪AI-v0.1.33-20261218测试版.apk（旧 v0.1.32 测试包删除）；APK 内 liblocamcp.so 大小与原始二进制一致（未被 strip）；未实机"
   },
   "next": [
-    "实机验收任务中插话：AI 思考/工具执行中发送新消息，旧任务结束且保留已完成工具行/产物，新回复能读取前文工具结果与文件继续操作；有输入时主色插话键 + 独立停止键可用",
-    "实机验收消息长按：复制到剪贴板；引用后输入框出现引用条，发送后气泡只显示「引用消息 · AI 回复」标签，AI 收到引用原文；再次回答/补充内容能基于原消息生成新回复（生成中会作为插话）",
-    "实机验收自动项目：新会话说「开发一个登录页面」→ 自动出现项目文件夹并绑定，write_file 落盘到 应用/登录页面/…，run/preview 能命中；旧对话无项目时首次写入也会自动创建；@ 面板项目区选中后绑定并继续开发",
-    "实机验收会话文件夹：默认收起、点击展开/收起；新建留空名称按项目/自动命名；编辑可改名/绑定项目/删除；绑定后其中会话继续开发项目；移动会话进绑定文件夹自动带项目",
-    "实机验收统一数据：MuyunData/环境/软件/数据/模型/配置 自动生成，旧 Mychangwu/环境 自动迁入；设置→存储空间可添加自定义数据项、删除自定义项并更新清单；AI data_list 返回数据清单；Mychangwu 不再出现 环境 目录",
+    "实机验收 LOCAmcp：设置→逆向与系统控制→启动服务后状态变为运行中，工具清单拉取 200+；分类开关生效；重启应用自动拉起（若上次启用）；日志可见 GO 服务输出",
+    "实机验收逆向工具：让 AI 对示例 APK/DEX/ELF 执行 apk_info/apk_analyze/dex_strings/axml_dump/elf_info 等，结果正确并写入项目报告；web_preview 打开内置浏览器、app_list/app_launch 走原生适配",
+    "实机确认权限边界：非 Root 设备上 shell_exec 为应用 UID、全局输入/截图录屏/内存修改可能失败，提示需如实说明；x86_64 二进制为非 PIE（模拟器若无法执行则仅 arm64 真机支持）",
+    "实机验收长按弹层：AI 消息长按出现底部玻璃面板（预览+图标+副标题），复制/引用/再次回答/补充均生效；顶栏联动变暗、返回键关闭；用户消息长按仅复制/引用",
+    "实机验收任务中发送：生成中有「任务中发送：立即读 / 排队完成」切换；立即读打断当前任务并保留上下文续写；排队完成显示已排队数量且当前完成后自动继续；停止生成清空队列",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -51,7 +58,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-18T10:18:00+08:00"
+    "last_checked": "2026-12-18T17:50:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -64,5 +71,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.32"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.33"
 }

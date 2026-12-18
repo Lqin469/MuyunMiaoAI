@@ -319,6 +319,8 @@ data class McpServer(
     /** 最近一次连接状态文案（如「已连接 · 3 个工具」/「连接失败：…」）。 */
     val lastStatus: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 内置服务标识（如 "locamcp"）：随包内置的本地 MCP 服务，由专用设置页管理、不参与普通删除/编辑。 */
+    val builtin: String = "",
 )
 
 /**

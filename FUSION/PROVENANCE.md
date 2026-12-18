@@ -142,3 +142,13 @@
 |---|---|---|
 | 涂画画笔（四色墨水 / 笔宽 / 光晕 / 单指画双指滚动 / 撤销清空 / 合成位图预留） | Aiqyll V2.22 `feature/livedev/presentation/LiveDevBrush.kt`（GPL-3.0） | **代码移植**：`ui/workbench/WorkbenchBrush.kt`（文件头保留 SPDX + Source + Modified；适配包名、宽度/颜色文案改为本地常量、去 `@StringRes` 依赖） |
 | 点选持久高亮思路（outline 画在元素自身，规避祖先 transform/zoom 偏移） | Aiqyll V2.22 `feature/livedev/presentation/LiveDevWebView.kt`（GPL-3.0） | 参考其 highlight 方案，JS 为自有实现并扩展为多选持久标记 + 宿主 `__muyunSyncPicks` 同步与刷新恢复 |
+
+
+## v0.1.33 补充（2026-12-18）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 内置 LOCAmcp（逆向分析/系统控制/网络与部署 215+ 工具） | `F:\AIzyqu\github项目源码\LOCAmcp`（社区开源版 2.0.61，MIT，Copyright (c) 2026 小鳄鱼） | **二进制原样随包**：`build/locamcp-{arm64,x86_64}` → `app/src/main/jniLibs/{arm64-v8a,x86_64}/liblocamcp.so`；许可全文 `assets/licenses/LOCAmcp-LICENSE.txt`、关于页与手册均标注；`core/dev/LocAmcpServer.kt`/`LocAmcpCatalog.kt` 与 `MiaoViewModel` 适配层为本项目自有 Kotlin 实现（本机 127.0.0.1 + 随机 Token、工作目录迁入 MuyunData/软件/LOCAmcp、MCP 接入、分类开关、web_preview/app_list/app_launch 原生替代） |
+| 长按消息菜单样式（消息预览 + 图标动作 + 副标题说明） | dsh-Go `app/lib/ui/chat/widgets/message_menu.dart`（AGPL-3.0）设计参考 | 仅参考菜单结构与交互思路，`ui/ChatScreen.kt` `MessageActionOverlay` 为自有 Compose 实现，未复制 Dart 代码 |
+| 底部操作面板交互 | Aiqyll `MessageActionsBottomSheet.kt`（GPL-3.0）设计参考 | 参考底部面板 + 图标行交互形态，自有 Compose 实现 |
+| 任务中发送策略（steer / queue） | dsh-Go `lib/ui/chat/chat_screen.dart` `SendMode` 设计参考 | 自有 `sendMessage(queue)` + `queuedSends` 队列实现 |

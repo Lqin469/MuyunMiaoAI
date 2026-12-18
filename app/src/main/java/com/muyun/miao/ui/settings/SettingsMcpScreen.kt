@@ -64,9 +64,10 @@ fun SettingsMcpScreen(
     onEdit: (Long) -> Unit,
 ) {
     val palette = MiaoColors.current
-    val connected = state.mcpServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
-    val globalServers = state.mcpServers.filter { it.scope != "project" }
-    val projectServers = state.mcpServers.filter { it.scope == "project" }
+    val customServers = state.mcpServers.filter { it.builtin.isBlank() }
+    val connected = customServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
+    val globalServers = customServers.filter { it.scope != "project" }
+    val projectServers = customServers.filter { it.scope == "project" }
 
     Column(
         modifier = Modifier
@@ -98,11 +99,11 @@ fun SettingsMcpScreen(
         }
         Spacer(Modifier.height(16.dp))
 
-        if (state.mcpServers.isEmpty()) {
+        if (customServers.isEmpty()) {
             EmptyHint(
                 icon = MiaoIcons.Layers,
-                title = "还没有 MCP 服务器",
-                description = "点右上角 ＋ 添加远程 MCP 服务，连接后其工具可在对话中被调用",
+                title = "还没有自定义 MCP 服务器",
+                description = "点右上角 ＋ 添加远程 MCP 服务；内置 LOCAmcp（逆向/系统/网络部署）请在「设置 → 逆向与系统控制」管理",
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {

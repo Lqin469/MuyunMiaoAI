@@ -92,6 +92,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -204,6 +205,10 @@ fun ChatScreen(
     var refProjects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
     // 长按消息引用草稿
     var quoted by remember { mutableStateOf<QuotedMessage?>(null) }
+    // 任务进行中发送新内容的策略：false=立即插话读取（默认），true=排队等当前任务完成后再读取
+    var queueSendMode by rememberSaveable { mutableStateOf(false) }
+    // 长按 AI/用户消息打开的操作弹层（参考 dsh-Go MessageMenuSheet + Aiqyll 底部操作面板）
+    var actionMessage by remember { mutableStateOf<ChatMessage?>(null) }
     // v0.1.22：输入框左下角项目绑定（开发主项目 → 自动归入侧边栏会话文件夹）
     var projectSheetOpen by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
@@ -227,10 +232,11 @@ fun ChatScreen(
     }
 
     // v0.1.28：底部弹层打开时联动顶部栏一起变暗
-    val anyBottomSheetOpen = attachOpen || refSheetOpen || projectSheetOpen
+    val anyBottomSheetOpen = attachOpen || refSheetOpen || projectSheetOpen || actionMessage != null
     SideEffect {
         SheetDimState.visible.value = anyBottomSheetOpen
         SheetDimState.onDismiss = when {
+            actionMessage != null -> { { actionMessage = null } }
             attachOpen -> { { attachOpen = false } }
             refSheetOpen -> { { refSheetOpen = false } }
             projectSheetOpen -> { { projectSheetOpen = false } }
@@ -426,13 +432,16 @@ fun ChatScreen(
         }
         val chosenSkill = activeSkill?.name
         val wasStreaming = state.streaming
+        val queueNow = wasStreaming && queueSendMode
         input = ""
         references = emptyList()
         attachments = emptyList()
         activeSkill = null
         quoted = null
-        vm.sendMessage(finalText, chosenSkill)
-        if (wasStreaming) vm.notify("已插话，将带上当前任务上下文继续处理")
+        vm.sendMessage(finalText, chosenSkill, queue = queueNow)
+        if (wasStreaming) {
+            vm.notify(if (queueNow) "已排队，当前任务完成后会自动读取并继续开发" else "已插话，将带上当前任务上下文继续处理")
+        }
     }
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
@@ -524,34 +533,7 @@ fun ChatScreen(
                         translateThinking = state.features.thinkingTranslate,
                         onTranslate = { raw, cb -> vm.translateText(raw, cb) },
                         onOpenFile = { previewPath = it },
-                        onMessageAction = { msg, action ->
-                            val msgText = msg.content.ifBlank { msg.reasoning }
-                            when (action) {
-                                MessageAction.COPY -> {
-                                    clipboard.setText(AnnotatedString(msgText))
-                                    vm.notify("已复制消息")
-                                }
-                                MessageAction.QUOTE -> {
-                                    quoted = QuotedMessage(
-                                        label = "AI 回复",
-                                        content = msgText.take(1800),
-                                    )
-                                    vm.notify("已引用该消息，输入修改要求后发送")
-                                }
-                                MessageAction.REGENERATE -> {
-                                    vm.sendMessage(
-                                        "请基于这条回复重新回答，给出更准确、完整的版本。\n\n[消息引用：AI 回复]\n" + msgText.take(2000),
-                                    )
-                                    vm.notify(if (state.streaming) "已插话：基于该消息再次回答" else "正在基于该消息再次回答")
-                                }
-                                MessageAction.SUPPLEMENT -> {
-                                    vm.sendMessage(
-                                        "请在这条回复基础上补充遗漏的细节与可执行的后续内容，不要重复已有内容。\n\n[消息引用：AI 回复]\n" + msgText.take(2000),
-                                    )
-                                    vm.notify(if (state.streaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
-                                }
-                            }
-                        },
+                        onLongPress = { msg -> actionMessage = msg },
                     )
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
@@ -611,6 +593,8 @@ fun ChatScreen(
                 onSend = { sendCurrent() },
                 onStop = { vm.stopGeneration() },
                 onExpand = { fullScreenOpen = true },
+                queueSendMode = queueSendMode,
+                onQueueSendModeChange = { queueSendMode = it },
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -813,6 +797,41 @@ fun ChatScreen(
                     onDismiss = { projectSheetOpen = false },
                 )
             }
+        }
+
+        // 消息长按操作弹层（复制 / 引用 / 再次回答 / 补充内容；参考 dsh-Go 菜单预览 + Aiqyll 底部面板）
+        actionMessage?.let { msg ->
+            MessageActionOverlay(
+                message = msg,
+                onDismiss = { actionMessage = null },
+                onAction = { target, action ->
+                    actionMessage = null
+                    val msgText = target.content.ifBlank { target.reasoning }
+                    val roleLabel = if (target.role == "user") "用户消息" else "AI 回复"
+                    when (action) {
+                        MessageAction.COPY -> {
+                            clipboard.setText(AnnotatedString(msgText))
+                            vm.notify("已复制消息")
+                        }
+                        MessageAction.QUOTE -> {
+                            quoted = QuotedMessage(label = roleLabel, content = msgText.take(1800))
+                            vm.notify("已引用该消息，输入修改要求后发送")
+                        }
+                        MessageAction.REGENERATE -> {
+                            vm.sendMessage(
+                                "请基于这条回复重新回答，给出更准确、完整的版本。\n\n[消息引用：$roleLabel]\n" + msgText.take(2000),
+                            )
+                            vm.notify(if (state.streaming) "已插话：基于该消息再次回答" else "正在基于该消息再次回答")
+                        }
+                        MessageAction.SUPPLEMENT -> {
+                            vm.sendMessage(
+                                "请在这条回复基础上补充遗漏的细节与可执行的后续内容，不要重复已有内容。\n\n[消息引用：$roleLabel]\n" + msgText.take(2000),
+                            )
+                            vm.notify(if (state.streaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
+                        }
+                    }
+                },
+            )
         }
 
         // 交付文件预览（HTML 在 WebView 沙盒运行 / 图片 / 文本）
@@ -1311,30 +1330,212 @@ private fun WelcomePane(
     }
 }
 
-/** 消息长按菜单（Material DropdownMenu，锚定在消息气泡上）。 */
+/** 菜单预览：去掉 Markdown 强调/代码记号与标题井号并折叠空行（参考 dsh-Go menuPreview）。 */
+private fun messageMenuPreview(raw: String): String = raw
+    .replace(Regex("\\*\\*|__|`+"), "")
+    .replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), "")
+    .replace(Regex("[ \\t]+\\n"), "\n")
+    .replace(Regex("\\n\\s*\\n+"), "\n")
+    .trim()
+
+private fun messageActionHint(action: MessageAction): String = when (action) {
+    MessageAction.COPY -> "复制全部文字到剪贴板"
+    MessageAction.QUOTE -> "引用到输入框，输入要求后随下一条消息发送"
+    MessageAction.REGENERATE -> "基于这条回复让 AI 重新回答更准确完整的版本"
+    MessageAction.SUPPLEMENT -> "在这条回复基础上补充细节与后续步骤"
+}
+
+/**
+ * 消息长按操作弹层（v0.1.33 改版）：
+ * 参考 dsh-Go 的 MessageMenu（顶部消息预览 + 分组图标行动作 + 提示副标题）与 Aiqyll 的底部面板交互，
+ * 取代原先简陋的 Material DropdownMenu；动效走 MiaoMotion，遮罩避开顶部栏（防毛玻璃采样发黑）。
+ */
 @Composable
-private fun MessageActionMenu(
-    expanded: Boolean,
+private fun MessageActionOverlay(
+    message: ChatMessage,
     onDismiss: () -> Unit,
-    onAction: (MessageAction) -> Unit,
+    onAction: (ChatMessage, MessageAction) -> Unit,
 ) {
     val palette = MiaoColors.current
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-    ) {
-        MessageAction.entries.forEach { action ->
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = action.label,
-                        color = palette.text,
-                        fontSize = 13.sp,
-                    )
-                },
-                onClick = { onAction(action) },
+    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val isAi = message.role != "user"
+    val preview = remember(message.id) {
+        messageMenuPreview(message.content.ifBlank { message.reasoning }).take(260).ifBlank { "（无正文）" }
+    }
+    val actions = remember(isAi) {
+        if (isAi) listOf(MessageAction.COPY, MessageAction.QUOTE, MessageAction.REGENERATE, MessageAction.SUPPLEMENT)
+        else listOf(MessageAction.COPY, MessageAction.QUOTE)
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 64.dp)
+                .background(Color(0x52101420))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 24.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = palette.primary.copy(alpha = 0.24f),
+                    spotColor = palette.primary.copy(alpha = 0.18f),
+                )
+                .clip(shape)
+                .background(palette.surface.copy(alpha = 0.985f))
+                .border(1.dp, palette.hairline, shape)
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 38.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.text.copy(alpha = 0.16f)),
             )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(palette.primary.copy(alpha = 0.11f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Spark,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (isAi) "AI 回复" else "我的消息",
+                    color = palette.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts)),
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                )
+            }
+            Spacer(Modifier.height(7.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.text.copy(alpha = 0.04f))
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = preview,
+                    color = palette.textSub,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            val listShape = RoundedCornerShape(18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(listShape)
+                    .background(palette.surface.copy(alpha = 0.94f))
+                    .border(1.dp, palette.hairline, listShape),
+            ) {
+                actions.forEachIndexed { index, action ->
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 48.dp)
+                                .height(1.dp)
+                                .background(palette.hairline),
+                        )
+                    }
+                    val icon: ImageVector = when (action) {
+                        MessageAction.COPY -> MiaoIcons.Copy
+                        MessageAction.QUOTE -> MiaoIcons.Layers
+                        MessageAction.REGENERATE -> MiaoIcons.Spark
+                        MessageAction.SUPPLEMENT -> Icons.Rounded.Edit
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(
+                                onClick = { onAction(message, action) },
+                                shape = RoundedCornerShape(12.dp),
+                                scaleDown = 0.985f,
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(palette.primary.copy(alpha = 0.10f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = action.label,
+                                color = palette.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = messageActionHint(action),
+                                color = palette.textFaint,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .pressable(onClick = onDismiss, shape = RoundedCornerShape(14.dp), scaleDown = 0.97f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.text.copy(alpha = 0.05f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "取消",
+                    color = palette.textSub,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }
@@ -1391,7 +1592,7 @@ private fun MessageBubble(
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
-    onMessageAction: (ChatMessage, MessageAction) -> Unit,
+    onLongPress: (ChatMessage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -1439,6 +1640,12 @@ private fun MessageBubble(
                         modifier = Modifier
                             // 带圆角的正方形气泡（四角统一 13dp，更紧凑小巧）
                             .clip(RoundedCornerShape(13.dp))
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onLongClick = { onLongPress(message) },
+                            )
                             .background(palette.primaryBrush())
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
@@ -1469,31 +1676,20 @@ private fun MessageBubble(
                         }
                     }
                 } else {
-                    // 助手消息：长按弹出 复制 / 引用 / 再次回答 / 补充内容 菜单（v0.1.32）
-                    var menuOpen by remember(message.id) { mutableStateOf(false) }
-                    Box {
-                        AssistantCard(
-                            message = message,
-                            showReasoning = showReasoning,
-                            translateThinking = translateThinking,
-                            onTranslate = onTranslate,
-                            onOpenFile = onOpenFile,
-                            modifier = Modifier.combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                                onLongClick = { menuOpen = true },
-                            ),
-                        )
-                        MessageActionMenu(
-                            expanded = menuOpen,
-                            onDismiss = { menuOpen = false },
-                            onAction = { action ->
-                                menuOpen = false
-                                onMessageAction(message, action)
-                            },
-                        )
-                    }
+                    // 助手消息：长按在 ChatScreen 根部弹出统一操作弹层（复制 / 引用 / 再次回答 / 补充内容）
+                    AssistantCard(
+                        message = message,
+                        showReasoning = showReasoning,
+                        translateThinking = translateThinking,
+                        onTranslate = onTranslate,
+                        onOpenFile = onOpenFile,
+                        modifier = Modifier.combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onLongClick = { onLongPress(message) },
+                        ),
+                    )
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
@@ -2334,7 +2530,7 @@ private fun StreamingStatusPill(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "$phase · 可直接插话",
+            text = "$phase · 可直接插话" + if (state.pendingQueueCount > 0) " · 已排队 ${state.pendingQueueCount} 条" else "",
             color = palette.text,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -2372,6 +2568,8 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onExpand: () -> Unit,
+    queueSendMode: Boolean,
+    onQueueSendModeChange: (Boolean) -> Unit,
 ) {
     val palette = MiaoColors.current
     val streaming = state.streaming
@@ -2456,6 +2654,36 @@ private fun Composer(
                     attachments.forEach { att ->
                         AttachmentChip(att = att, onRemove = { onRemoveAttachment(att.id) })
                     }
+                }
+            }
+            // 任务进行中发送方式：立即插话（AI 直接读取新内容） / 排队完成（等当前任务结束再读取继续开发）
+            if (streaming) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("任务中发送", color = palette.textFaint, fontSize = 10.5.sp)
+                    SendModeChip(
+                        label = "立即读",
+                        selected = !queueSendMode,
+                        onClick = { onQueueSendModeChange(false) },
+                    )
+                    SendModeChip(
+                        label = "排队完成",
+                        selected = queueSendMode,
+                        onClick = { onQueueSendModeChange(true) },
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (queueSendMode) "当前任务完成后自动继续" else "打断当前生成继续",
+                        color = palette.textFaint,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             // 上排：透明文本输入区（留出与视频一致的较高文本区，占位文字贴近左上）
@@ -2547,6 +2775,30 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+/** 任务中发送方式小胶囊（立即插话 / 排队完成，参考 dsh-Go SendMode 三态精简为两态）。 */
+@Composable
+private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .clip(shape)
+            .background(if (selected) palette.primary.copy(alpha = 0.14f) else palette.text.copy(alpha = 0.04f))
+            .border(1.dp, if (selected) palette.primary.copy(alpha = 0.35f) else palette.hairline, shape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) palette.primary else palette.textSub,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 

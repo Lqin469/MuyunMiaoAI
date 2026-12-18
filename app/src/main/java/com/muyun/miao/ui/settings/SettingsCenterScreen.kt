@@ -111,6 +111,7 @@ fun SettingsScreen(
             SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "AI 与扩展", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文"),
             SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "AI 与扩展", Screen.SettingsSkills, "插件 skills 技能 导入"),
             SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "AI 与扩展", Screen.SettingsMcp, "mcp 工具 服务器"),
+            SettingEntry(MiaoIcons.Grid, "逆向与系统控制", "内置 LOCAmcp · APK/DEX/ELF 逆向、系统控制、网络与部署", "AI 与扩展", Screen.SettingsLocAmcp, "逆向 locamcp apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器"),
             SettingEntry(Icons.Rounded.Phone, "手机控制", phoneSummary, "AI 与扩展", Screen.SettingsPhoneControl, "无障碍 shizuku root 手机 文件 控制 权限 shell"),
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
             SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
@@ -119,7 +120,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、金额、每日 AI 与应用使用时间（今天/昨天/本月/上月/全部）", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 内置环境 linux"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.32 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.33 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
         )
     }
 

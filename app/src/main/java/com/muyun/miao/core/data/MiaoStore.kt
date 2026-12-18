@@ -579,7 +579,8 @@ class MiaoStore(private val context: Context) {
                     .put("enabled", s.enabled)
                     .put("tools", tools)
                     .put("lastStatus", s.lastStatus)
-                    .put("updatedAt", s.updatedAt),
+                    .put("updatedAt", s.updatedAt)
+                    .put("builtin", s.builtin),
             )
         }
         context.miaoDataStore.edit { it[Keys.MCP_SERVERS] = arr.toString() }
@@ -947,6 +948,7 @@ class MiaoStore(private val context: Context) {
                 tools = tools,
                 lastStatus = o.optString("lastStatus"),
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+                builtin = o.optString("builtin"),
             )
         }.sortedBy { it.updatedAt }
     }

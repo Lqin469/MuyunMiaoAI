@@ -127,6 +127,12 @@ fun AllFeaturesScreen(
                     tint = palette.primary, onClick = { onOpen(Screen.SettingsEnv) },
                 ),
                 FeatureCell(
+                    key = "locamcp", icon = MiaoIcons.Grid, title = "逆向与系统控制",
+                    subtitle = "内置 LOCAmcp · APK/DEX/ELF 逆向 / Shell / 网络部署",
+                    keywords = "逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 locamcp 服务器",
+                    tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SettingsLocAmcp) },
+                ),
+                FeatureCell(
                     key = "exportSource", icon = MiaoIcons.FileDoc, title = "导出项目源码", subtitle = "选择项目打包为 zip 到 Mychangwu/导出",
                     keywords = "导出 源码 zip 项目 打包 下载 备份",
                     tint = Color(0xFFD97706), onClick = { showExportDialog = true },

@@ -210,7 +210,12 @@
 | @ 引用开发项目继续开发（选中即绑定） | ui, vm | done | `ChatScreen.kt` `SkillPickerSheet` 项目区、`bindConversationProject` | v0.1.32（未实机） |
 | 会话收纳文件夹（自定义/默认标题、默认收起展开、绑定项目、改名/删除） | ui, vm, data | done | `MainActivity.kt` `DrawerPanel`/`FolderEditorDialog`、`MiaoViewModel.kt` 文件夹 API、`Models.kt` `ChatFolder.boundProject`、`MiaoStore.kt` | v0.1.32（未实机） |
 | 统一开发数据位置 MuyunData（环境迁出/自动迁移/数据清单/data_list/设置添加删除） | core, ui, vm | done | `core/dev/DataWorkspace.kt`、`DevEnvironment.kt`、`DevSandbox.kt`、`SettingsDataScreen.kt`、`MainActivity.kt` MiaoApp | v0.1.32（未实机） |
-- 总计 190 项：done 184 / doing 0 / todo 4 / deferred 2 / broken 0
+| 内置 LOCAmcp 服务（逆向分析/文件/系统控制/屏幕输入/网络与部署 215+ 工具，本机127.0.0.1+Token+MuyunData工作目录） | core, data | done | `core/dev/LocAmcpServer.kt`、`LocAmcpCatalog.kt`、`jniLibs/{arm64-v8a,x86_64}/liblocamcp.so`、`assets/licenses/LOCAmcp-LICENSE.txt` | v0.1.33（未实机；x86_64 为非 PIE 静态二进制，主要支持 arm64） |
+| LOCAmcp MCP 接入与分类开关/原生适配（web_preview→内置浏览器，app_list/app_launch→原生） | vm, ai, ui | done | `MiaoViewModel.kt`（`ensureLocAmcpEntry`/`startLocAmcp`/`setLocAmcpCategoryEnabled`/`adaptedLocAmcpCall`）、`McpServer.builtin`、`MiaoStore.kt` | v0.1.33（未实机） |
+| 逆向与系统控制设置页 + 入口 + 手册 | ui, app | done | `ui/settings/SettingsLocAmcpScreen.kt`、`Navigation.kt`、`MainActivity.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`assets/docs/guide/locamcp.md`、`ManualCatalog.kt` | v0.1.33（未实机） |
+| 长按消息操作弹层改版（参考 dsh-Go/Aiqyll：预览+图标行+副标题+底部面板+顶栏联动变暗） | ui | done | `ui/ChatScreen.kt` `MessageActionOverlay`/`messageMenuPreview`/`messageActionHint` | v0.1.33（未实机） |
+| 任务中发送新内容双策略：立即读（插话）/ 排队完成（结束后自动继续） | vm, ui | done | `MiaoViewModel.kt` `sendMessage(queue)`/`queuedSends`/`pendingQueueCount`、`ChatScreen.kt` `queueSendMode`/`SendModeChip`/`StreamingStatusPill` | v0.1.33（未实机） |
+- 总计 195 项：done 189 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

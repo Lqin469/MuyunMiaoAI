@@ -20,6 +20,8 @@ import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.LocAmcpCatalog
+import com.muyun.miao.core.dev.LocAmcpServer
 import com.muyun.miao.core.dev.ReplyArtifacts
 import com.muyun.miao.core.dev.SubAgents
 import com.muyun.miao.core.dev.WebBrowser
@@ -154,6 +156,8 @@ data class MiaoUiState(
     val subAgentRuns: List<SubAgentRun> = emptyList(),
     /** AI 通过内置浏览器请求打开的地址（消费后进入浏览器页）。 */
     val pendingBrowserUrl: String? = null,
+    /** 任务进行中「排队完成后发送」的消息数量（v0.1.33）。 */
+    val pendingQueueCount: Int = 0,
     val toast: ToastMsg? = null,
 ) {
     /** 当前会话（未创建时返回 null）。 */
@@ -232,6 +236,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var steerAbortPending: Boolean = false
 
+    /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能）；当前任务正常结束后按序自动读取并继续开发。 */
+    private val queuedSends = ArrayDeque<Pair<String, String?>>()
+    private val queuedSendLock = Any()
+
+    private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
+
     /** 会落盘/修改项目的工具：无项目时首次调用自动创建项目文件夹。 */
     private val DEV_PROJECT_TOOLS = setOf("write_file", "make_dir")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
@@ -307,6 +317,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.userMemory
             }
             _ui.value = base.copy(userMemory = memory)
+            // 内置 LOCAmcp（逆向分析/系统控制/网络与部署）：确保内置 MCP 条目存在；若上次启用则自动拉起本机服务
+            runCatching {
+                val builtin = ensureLocAmcpEntry()
+                if (builtin.enabled) {
+                    viewModelScope.launch { startLocAmcp(auto = true) }
+                }
+            }
             // 迁移后的供应商配置落盘，后续启动直接读取新格式
             if (stored.providers.isNotEmpty()) {
                 store.saveProviders(stored.providers, stored.activeProviderId)
@@ -747,6 +764,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveMcpServer(server: McpServer, autoTest: Boolean = true): Boolean {
+        if (server.builtin == "locamcp") {
+            toast("LOCAmcp 为内置服务，请在「逆向与系统控制」页管理")
+            return false
+        }
         val name = server.name.trim().take(32)
         val url = server.url.trim()
         if (name.isBlank()) {
@@ -782,6 +803,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteMcpServer(id: Long) {
+        if (_ui.value.mcpServers.any { it.id == id && it.builtin == "locamcp" }) {
+            toast("LOCAmcp 为内置服务，不可删除，可在「逆向与系统控制」页关闭")
+            return
+        }
         val updated = _ui.value.mcpServers.filterNot { it.id == id }
         _ui.update { it.copy(mcpServers = updated) }
         persistMcpServers()
@@ -789,9 +814,172 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleMcpServer(id: Long, enabled: Boolean) {
+        if (_ui.value.mcpServers.any { it.id == id && it.builtin == "locamcp" }) {
+            toggleLocAmcp(enabled)
+            return
+        }
         updateMcpServer(id) { it.copy(enabled = enabled) }
         toast(if (enabled) "已启用 MCP 服务器" else "已停用 MCP 服务器")
         if (enabled) testMcpServer(id)
+    }
+
+    // ---------------- 内置 LOCAmcp（逆向分析 / 系统控制 / 网络与部署） ----------------
+
+    /** 从已保存请求头中读取 Bearer Token（沿用旧 Token，避免重启后配置失效）。 */
+    private fun bearerTokenOf(headers: String): String =
+        headers.lineSequence()
+            .firstOrNull { it.trim().startsWith("Authorization:", ignoreCase = true) }
+            ?.substringAfter("Bearer", "")
+            ?.trim()
+            .orEmpty()
+
+    /** 确保内置 LOCAmcp 的 MCP 服务条目存在并同步本机地址/鉴权头。 */
+    private fun ensureLocAmcpEntry(): McpServer {
+        val existing = _ui.value.mcpServers.firstOrNull { it.builtin == "locamcp" }
+        if (existing != null) {
+            val savedToken = bearerTokenOf(existing.headers)
+            if (savedToken.isNotBlank()) LocAmcpServer.adoptToken(savedToken)
+            val headers = LocAmcpServer.headerLine()
+            val fixed = existing.copy(
+                name = if (existing.name.isBlank()) "LOCAmcp（逆向·系统·网络部署）" else existing.name,
+                url = LocAmcpServer.baseUrl(),
+                headers = headers,
+                builtin = "locamcp",
+                scope = "global",
+            )
+            if (fixed != existing) {
+                _ui.update { st ->
+                    st.copy(mcpServers = st.mcpServers.map { if (it.id == fixed.id) fixed else it })
+                }
+                persistMcpServers()
+            }
+            return fixed
+        }
+        val headers = LocAmcpServer.headerLine()
+        val created = McpServer(
+            id = nextId(),
+            name = "LOCAmcp（逆向·系统·网络部署）",
+            url = LocAmcpServer.baseUrl(),
+            headers = headers,
+            scope = "global",
+            enabled = false,
+            lastStatus = "内置服务 · 未启动",
+            builtin = "locamcp",
+        )
+        _ui.update { it.copy(mcpServers = it.mcpServers + created) }
+        persistMcpServers()
+        return created
+    }
+
+    fun locamcpEntry(): McpServer? = _ui.value.mcpServers.firstOrNull { it.builtin == "locamcp" }
+
+    /** 启动内置 LOCAmcp 本机服务并拉取工具清单（标记为启用并注入 AI 工具）。 */
+    fun startLocAmcp(auto: Boolean = false) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val entry = ensureLocAmcpEntry()
+            updateMcpServer(entry.id) {
+                it.copy(
+                    enabled = true,
+                    url = LocAmcpServer.baseUrl(),
+                    headers = LocAmcpServer.headerLine(),
+                    lastStatus = "启动中…",
+                )
+            }
+            val started = withContext(Dispatchers.IO) { LocAmcpServer.start(app) }
+            started.onFailure { e ->
+                val msg = e.message ?: "未知错误"
+                updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "启动失败：$msg") }
+                if (!auto) toast("LOCAmcp 启动失败：$msg")
+                return@launch
+            }
+            val srv = ensureLocAmcpEntry()
+            val result = McpService.listTools(srv)
+            result.onSuccess { tools ->
+                updateMcpServer(entry.id) { cur ->
+                    val previous = cur.tools.associateBy { it.name }
+                    val merged = tools.map { t ->
+                        val keep = previous[t.name]?.enabled
+                        t.copy(enabled = keep ?: defaultLocAmcpEnabled(t.name))
+                    }
+                    cur.copy(
+                        enabled = true,
+                        tools = merged,
+                        lastStatus = "已连接 · ${merged.size} 个工具",
+                        url = LocAmcpServer.baseUrl(),
+                        headers = LocAmcpServer.headerLine(),
+                    )
+                }
+                if (!auto) toast("LOCAmcp 已启动，内置 ${tools.size} 个逆向/系统/网络工具")
+            }.onFailure { e ->
+                val msg = e.message ?: "未知错误"
+                updateMcpServer(entry.id) { it.copy(enabled = true, lastStatus = "已启动 · 工具拉取失败：$msg") }
+                if (!auto) toast("LOCAmcp 已启动，但工具列表拉取失败：$msg")
+            }
+        }
+    }
+
+    /** 默认分组启用策略：核心逆向、文件系统、系统控制、网络与部署默认启用；高风险屏幕输入/内存等默认需在设置中按需开启。 */
+    private fun defaultLocAmcpEnabled(toolName: String): Boolean = when (LocAmcpCatalog.categoryOf(toolName)) {
+        LocAmcpCatalog.REVERSE, LocAmcpCatalog.FILES, LocAmcpCatalog.SYSTEM, LocAmcpCatalog.NETDEPLOY -> true
+        else -> false
+    }
+
+    fun stopLocAmcp() {
+        LocAmcpServer.stop()
+        locamcpEntry()?.let { entry ->
+            updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "已停止（内置）") }
+        }
+        toast("LOCAmcp 已停止")
+    }
+
+    fun toggleLocAmcp(enabled: Boolean) {
+        ensureLocAmcpEntry()
+        if (enabled) startLocAmcp() else stopLocAmcp()
+    }
+
+    fun restartLocAmcp() {
+        ensureLocAmcpEntry()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { LocAmcpServer.stop() }
+            startLocAmcp()
+        }
+    }
+
+    /** 重新拉取内置 LOCAmcp 工具清单（保留已有分类开关状态）。 */
+    fun refreshLocAmcpTools() {
+        val entry = locamcpEntry() ?: ensureLocAmcpEntry()
+        viewModelScope.launch {
+            val srv = entry.copy(url = LocAmcpServer.baseUrl(), headers = LocAmcpServer.headerLine())
+            updateMcpServer(entry.id) { it.copy(lastStatus = "拉取工具中…") }
+            McpService.listTools(srv).onSuccess { tools ->
+                updateMcpServer(entry.id) { cur ->
+                    val previous = cur.tools.associateBy { it.name }
+                    val merged = tools.map { t -> t.copy(enabled = previous[t.name]?.enabled ?: defaultLocAmcpEnabled(t.name)) }
+                    cur.copy(tools = merged, lastStatus = "已连接 · ${merged.size} 个工具")
+                }
+                toast("已刷新 LOCAmcp 工具：${tools.size} 个")
+            }.onFailure { e ->
+                updateMcpServer(entry.id) { it.copy(lastStatus = "连接失败：${e.message ?: "未知错误"}") }
+                toast("LOCAmcp 工具拉取失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 按分类批量启用/停用内置 LOCAmcp 工具（逆向分析 / 文件系统 / 系统控制 / 屏幕输入 / 网络与部署 / 其他）。 */
+    fun setLocAmcpCategoryEnabled(category: String, enabled: Boolean) {
+        val entry = locamcpEntry() ?: return
+        var changed = 0
+        updateMcpServer(entry.id) { cur ->
+            val tools = cur.tools.map { t ->
+                if (LocAmcpCatalog.categoryOf(t.name) == category) {
+                    if (t.enabled != enabled) changed++
+                    t.copy(enabled = enabled)
+                } else t
+            }
+            cur.copy(tools = tools)
+        }
+        if (changed > 0) toast(if (enabled) "已启用「$category」相关 $changed 个工具" else "已停用「$category」相关 $changed 个工具")
     }
 
     /** 单独开关某个 MCP 工具（关掉后不注入提示，也不允许在对话中被调用）。 */
@@ -2301,10 +2489,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             sb.append("\n不需要工具时不要输出该标记块；拿到工具结果后请基于结果用自然语言回答用户。")
             mcpServers.forEach { srv ->
                 sb.append("\n- 服务器「").append(srv.name).append("」")
-                srv.tools.filter { it.enabled }.take(24).forEach { t ->
+                val enabledTools = srv.tools.filter { it.enabled }
+                val ordered = if (srv.builtin == "locamcp") {
+                    enabledTools.sortedBy { LocAmcpCatalog.priorityIndex(it.name) }
+                } else enabledTools
+                val listed = ordered.take(if (srv.builtin == "locamcp") 52 else 24)
+                listed.forEach { t ->
                     sb.append("\n  · ").append(t.name)
                     if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
                     if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
+                }
+                if (srv.builtin == "locamcp") {
+                    val rest = ordered.drop(listed.size).map { it.name }
+                    if (rest.isNotEmpty()) {
+                        sb.append("\n  · 其余已启用内置工具（可按名称直接以 MCP 标记调用）：").append(rest.joinToString("、"))
+                    }
+                    sb.append("\n  · LOCAmcp 适配说明：由本机内置服务提供（仅 127.0.0.1，无需外网）；统一工作目录在统一数据根 软件/LOCAmcp。APK/DEX/AXML/ARSC/ELF 逆向分析、文件、网络请求与站点部署在应用沙盒权限内可用；")
+                    sb.append("涉及 Root/系统级输入注入、截图录屏、内存修改、远程 SSH 部署等工具取决于设备权限与网络环境，失败时请如实告知用户原因，不要重复盲试。需要逆向分析时优先用 apk_analyze/apk_info/dex_*/axml_*/arsc_dump/elf_*/file_type 等，生成结果可按用户要求整理成报告写入项目文件夹。")
                 }
             }
         }
@@ -2367,11 +2568,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
-    fun sendMessage(raw: String, forcedSkillName: String? = null, steer: Boolean = false) {
+    fun sendMessage(raw: String, forcedSkillName: String? = null, steer: Boolean = false, queue: Boolean = false) {
         val text = raw.trim()
         if (text.isEmpty()) return
         if (_ui.value.streaming) {
-            // 任务进行中插话：结束当前生成（已完成的思考/工具/产物保留在会话里），再带着完整任务上下文继续新要求
+            // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
+            // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
+            // - queue=false（默认）：立即插话，结束当前生成但保留已完成步骤/产物，AI 立刻带着上下文读取新内容继续
+            if (queue) {
+                synchronized(queuedSendLock) { queuedSends.addLast(text to forcedSkillName) }
+                _ui.update { it.copy(pendingQueueCount = queuedCount()) }
+                toast("已排队，当前任务完成后会自动读取并继续开发")
+                return
+            }
             val oldJob = chatJob
             steerAbortPending = true
             chatJob = null
@@ -2734,7 +2943,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
                             val outcome = try {
-                                McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
+                                // v0.1.33：LOCAmcp 适配层——部分工具用沐云杪原生能力实现（内置浏览器预览/原生应用列表与启动）
+                                val adapted = if (server.builtin == "locamcp") adaptedLocAmcpCall(call.tool, call.arguments) else null
+                                adapted ?: McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
                                 }
                             } catch (e: CancellationException) {
@@ -2814,6 +3025,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 val cancelledRun = !isActive
+                var queuedNext: Pair<String, String?>? = null
                 withContext(NonCancellable) {
                     flushOverlay(force = true)
                     if (!localMode) {
@@ -2847,8 +3059,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     runCatching { MiaoLiveActivity.stop(getApplication()) }
+                    // 任务正常结束（非用户停止/非插话中断）：自动取出排队的下一条新内容，带着完整上下文继续开发
+                    if (!cancelledRun && !steerCut) {
+                        queuedNext = synchronized(queuedSendLock) { queuedSends.removeFirstOrNull() }
+                        _ui.update { it.copy(pendingQueueCount = queuedCount()) }
+                    }
                 }
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
+                queuedNext?.let { (qText, qSkill) ->
+                    sendMessage(qText, qSkill, steer = true)
+                }
             }
         }
     }
@@ -3037,6 +3257,60 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * 内置 LOCAmcp 工具的本软件适配（返回 null 时交给 LOCAmcp 二进制执行）：
+     * - web_preview：源码里通过 `am start shop.LOCAmcp.xyz/ui.WebActivity` 打开，本软件无该 Activity，
+     *   改为写入 pendingBrowserUrl 由 MainActivity 跳转沐云杪内置浏览器 WebView；
+     * - app_list：用 PackageManager 原生列出可启动应用（不依赖 shell pm 权限）；
+     * - app_launch：用 PhoneControl.openApp 原生启动（无需 shell am）。
+     */
+    private fun adaptedLocAmcpCall(tool: String, args: JSONObject): McpCallOutcome? {
+        val app = getApplication<Application>()
+        return when (tool) {
+            "web_preview" -> {
+                val raw = args.optString("path").trim()
+                if (raw.isBlank()) McpCallOutcome("缺少参数 path（要预览的 HTML 文件路径）", true)
+                else {
+                    val root = DevWorkspace.resolveRoot(app).first
+                    val file = if (raw.startsWith("/")) java.io.File(raw) else java.io.File(root, raw)
+                    if (file.isFile) {
+                        _ui.update { it.copy(pendingBrowserUrl = Uri.fromFile(file).toString()) }
+                        McpCallOutcome("已在沐云杪内置浏览器打开网页预览：${file.absolutePath}", false)
+                    } else {
+                        McpCallOutcome("文件不存在：$raw", true)
+                    }
+                }
+            }
+            "app_list" -> runCatching {
+                val pm = app.packageManager
+                val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                val rows = pm.queryIntentActivities(intent, 0)
+                    .map { ri ->
+                        val pkg = ri.activityInfo.packageName
+                        val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+                        pkg to label
+                    }
+                    .distinctBy { it.first }
+                    .sortedBy { it.second }
+                val text = buildString {
+                    append("共 ${rows.size} 个可启动应用：\n")
+                    rows.forEach { (pkg, label) -> append("- $label · $pkg\n") }
+                }.trim()
+                McpCallOutcome(text, false)
+            }.getOrNull()
+            "app_launch" -> {
+                val q = args.optString("package").ifBlank { args.optString("query") }.trim()
+                if (q.isBlank()) McpCallOutcome("app_launch 需要 package 参数", true)
+                else PhoneControl.openApp(app, q).fold(
+                    onSuccess = { McpCallOutcome("已通过沐云杪原生能力启动应用：$it", false) },
+                    onFailure = { McpCallOutcome("启动应用失败：${it.message ?: "未知错误"}", true) },
+                )
+            }
+            else -> null
+        }
+    }
+
     /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */
     private fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> =
         messages.mapNotNull { m ->
@@ -3206,6 +3480,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun stopGeneration() {
         chatJob?.cancel()
         chatJob = null
+        synchronized(queuedSendLock) { queuedSends.clear() }
+        if (_ui.value.pendingQueueCount != 0) _ui.update { it.copy(pendingQueueCount = 0) }
         runCatching { MiaoServices.overlayFeed.onTaskCancelled() }
         runCatching { MiaoLiveActivity.stop(getApplication()) }
         val stoppedId = _ui.value.conversations.asSequence()

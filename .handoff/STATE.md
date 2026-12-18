@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.32 任务中插话带上下文续写 / AI 消息长按复制·引用·再次回答·补充 / 开发自动项目文件夹与项目引用 / 可折叠可绑定项目的会话文件夹 / 统一数据位置 MuyunData（旧环境迁移+设置增删）；已推送 GitHub，Release v0.1.32（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.32-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.32
-- **GitHub**：v0.1.32 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.32 （资产 `MuyunMiaoAI-v0.1.32-test.apk`，sha256 `8b8f53fb…5c15`）；旧 v0.1.31 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.33 内置 LOCAmcp（逆向分析/系统控制/网络与部署 + MCP 接入与原生适配 + 设置页）/ 长按 AI 输出弹层参考 dsh-Go·Aiqyll 改版 / 任务中发送立即读·排队完成双策略；已推送 GitHub，Release v0.1.33（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.33-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.33
+- **GitHub**：v0.1.33 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.33 （资产 `MuyunMiaoAI-v0.1.33-test.apk`，sha256 `6bfd7dc3…9aa9`）；旧 v0.1.32 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -25,6 +25,7 @@
   - v0.1.30：`DevSandbox.kt` 新增 DSML invoke/parameter 解析（`parseDsmlCalls`，容忍竖线/空格/换行、XML 实体还原）、`stripCalls`/`stripStreamingCalls`/`hasUnfinishedCall` 隐藏并续写半截标签；`MiaoViewModel` 提示词兼容 DSML 并把交付摘要改为清晰分点；`AssistantMarkdown.kt` >12 行代码块默认完全收起且新增 `secondary`；`ChatScreen.kt` 思考链（参考 dsh-Go/Aiqyll）：active 自动展开三行实时窗口，streaming 结束自动收回首行摘要（剥 Markdown 记号），手动展开用次级 Markdown。
   - v0.1.31：`ui/workbench/WorkbenchBrush.kt` 移植 Aiqyll `LiveDevBrush.kt`（四色墨水 RED/BLUE/GREEN/YELLOW、黄垫深色 keyline、笔宽 2/4/7dp 循环、BrushState 撤销/清空、单指画双指滚、光晕双层、composeAnnotatedBitmap 预留）；`WorkbenchPanel.kt` 点选 JS 改 `__muyunPickMarks` 持久高亮 + `__muyunSyncPicks(selectors)` 同步（刷新/移除还原），新增 `pickMulti` 单选/多选切换、重复项去重、涂画工具条（四色/笔宽/撤销/清空）、涂画可仅标注发送并带颜色笔数；`ChatScreen.kt` 附件补漏（文本文件读取内容发送、图片占位、仅附件可发、气泡标签）、草稿存 `MiaoViewModel.chatDraft` 跨页保留。
   - v0.1.32：`MiaoViewModel.sendMessage(steer)` 任务中插话取消当前生成保留上下文续写；`ChatScreen` 长按 AI 消息菜单（复制/引用/再次回答/补充）、引用条、插话发送键、@ 面板开发项目区；自动项目文件夹（`deriveProjectName`/`ensureDevProject`/`projectOf` + `DevWorkspace.resolveTarget`/`DevSandbox.pathWithProject` 项目子目录）；`ChatFolder.boundProject` + 抽屉默认折叠文件夹/编辑弹窗/绑定项目；新增 `DataWorkspace`（MuyunData 环境/软件/数据/模型/配置 + 清单 + 增删）、环境从 Mychangwu 迁出并自动迁移、`data_list` 工具、存储页统一数据管理区。
+  - v0.1.33：内置 LOCAmcp MIT 二进制 `jniLibs/{arm64-v8a,x86_64}/liblocamcp.so` + `LocAmcpServer`（127.0.0.1:15399 随机 Token、MuyunData/软件/LOCAmcp 工作目录、日志/状态流）+ `LocAmcpCatalog`；`McpServer.builtin` + `ensureLocAmcpEntry/startLocAmcp/stopLocAmcp/refreshLocAmcpTools/setLocAmcpCategoryEnabled` + `adaptedLocAmcpCall`（web_preview→内置浏览器、app_list/app_launch→原生）；新增 `SettingsLocAmcpScreen`、路由/设置/更多功能入口与 `locamcp.md` 手册、许可证与 PROVENANCE；长按消息改底部 `MessageActionOverlay`（预览+图标+副标题，参考 dsh-Go/Aiqyll）；任务中发送新增 `queue` 模式（`queuedSends`/`pendingQueueCount`）与输入区「立即读/排队完成」切换。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -42,6 +43,13 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 17:50 — v0.1.33：内置 LOCAmcp + 长按弹层改版 + 任务中发送双策略（versionCode 34）
+- 读取 LOCAmcp 社区开源版（MIT）源码与预编译二进制，将 arm64/x86_64 `liblocamcp.so` 内置并随包携带许可；`LocAmcpServer` 本机启动（127.0.0.1:15399 + Bearer Token + 工作目录 MuyunData/软件/LOCAmcp）、`LocAmcpCatalog` 分类/优先级、MCP 全量拉取工具、默认启用逆向/文件/系统/网络部署、系统提示 52 个常用工具 Schema + 其余工具名、`adaptedLocAmcpCall` 原生替代 web_preview/app_list/app_launch；`SettingsLocAmcpScreen` 启停/重启/刷新/分类开关/日志 + 设置中心/更多功能/手册/关于页许可。
+- 长按弹层：`MessageActionOverlay` 底部面板（顶部消息预览、图标动作行+说明、取消），顶栏联动变暗，用户消息仅复制/引用。
+- 任务中发送：回答「直接读还是等完成」——实现两种可切换模式：立即读（默认插话打断当前生成带上下文继续）与排队完成（不打断，队列在任务结束后自动继续）；状态条显示排队数量，停止清队列。
+- 版本 0.1.33 / code 34；编译打包通过；APK 34,181,825 字节 sha256 `6bfd7dc32175b98966aceb3146c17b07f7a678317b9836c199983e2093879aa9`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.33-20261218测试版.apk`；推送 + Release v0.1.33，旧 v0.1.32 清理。**未实机**。
+
 
 ### 2026-12-18 10:18 — v0.1.32：任务中插话 / 长按复制引用再次回答补充 / 自动项目文件夹 / 可折叠文件夹绑定项目 / 统一数据 MuyunData（versionCode 33）
 - 插话：`sendMessage` 流式时取消旧任务并 join，`steerAbortPending` 让 `finishAssistant(interrupted)` 保留上下文不写占位，再带完整会话上下文续写；提示加「任务中插话」；Composer 生成中有输入时显示主色插话发送 + 独立停止键。
@@ -292,7 +300,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.32 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 10:18 |
+| 构建 | ✅ 通过（v0.1.33 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 17:50 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 
