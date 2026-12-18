@@ -25,7 +25,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,8 +46,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.JavaUiPreview
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.pressable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import java.io.File
 
 /** 统一文件类型徽标（4–5 字符）：WEB / IMG / MD / JSON / KT 等。 */
@@ -58,6 +65,7 @@ fun DevFileBadge(
     val tint = when (kind) {
         "web" -> palette.primary
         "image", "svg" -> Color(0xFF16A36A)
+        "java" -> Color(0xFFD97706)
         "text" -> Color(0xFF7C5CE6)
         else -> palette.textSub
     }
@@ -92,6 +100,16 @@ fun DevFilePreviewDialog(
     val name = file?.name ?: relPath.substringAfterLast('/')
     val kind = DevWorkspace.previewKind(name)
     val shape = RoundedCornerShape(24.dp)
+    // v0.1.42 实时预览：监听目标文件最后修改时间，文件一改动自动刷新 HTML / Java 界面画面
+    var fileVersion by remember(relPath) { mutableStateOf(file?.lastModified() ?: 0L) }
+    LaunchedEffect(relPath, root) {
+        while (isActive) {
+            delay(500L)
+            val latest = runCatching { File(root, relPath).lastModified() }.getOrDefault(0L)
+            if (latest != fileVersion) fileVersion = latest
+        }
+    }
+    val fileExistsNow = fileVersion > 0L || exists
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -120,7 +138,7 @@ fun DevFilePreviewDialog(
                     )
                     Text(
                         text = if (exists && file != null) {
-                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}"
+                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}${if (kind == "java" || kind == "web") " · 实时" else ""}"
                         } else {
                             relPath
                         },
@@ -149,16 +167,17 @@ fun DevFilePreviewDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (kind == "web" || kind == "image") 470.dp else 380.dp)
+                    .height(if (kind == "web" || kind == "image" || kind == "java") 470.dp else 380.dp)
                     .clip(contentShape)
                     .background(palette.text.copy(alpha = 0.04f))
                     .border(1.dp, palette.hairline, contentShape),
             ) {
                 when {
-                    !exists || file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    !fileExistsNow || file == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("文件不存在或已被删除", color = palette.textSub, fontSize = 13.sp)
                     }
-                    kind == "web" -> WebViewPreview(file = file)
+                    kind == "web" -> WebViewPreview(file = file, version = fileVersion)
+                    kind == "java" -> JavaPreview(file = file, version = fileVersion, root = root)
                     kind == "image" -> ImagePreview(file = file)
                     kind == "svg" || kind == "text" -> TextPreview(file = file)
                     else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -184,7 +203,14 @@ fun DevFilePreviewDialog(
             if (kind == "web") {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "已在内置沙盒 WebView 中运行 · 支持 HTML / CSS / JavaScript",
+                    text = "已在内置沙盒 WebView 中运行 · 支持 HTML / CSS / JavaScript · 文件改动自动刷新",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            } else if (kind == "java") {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Java 实时 UI 预览 · 自动解析 Android 布局/控件或 Swing 界面，文件改动自动刷新；服务类显示类结构与源码",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -194,11 +220,11 @@ fun DevFilePreviewDialog(
 }
 
 @Composable
-private fun WebViewPreview(file: File) {
-    val html = remember(file.path, file.lastModified()) {
+private fun WebViewPreview(file: File, version: Long = file.lastModified()) {
+    val html = remember(file.path, version) {
         runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
     }
-    val key = file.path + ":" + file.lastModified()
+    val key = file.path + ":" + version
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -210,6 +236,44 @@ private fun WebViewPreview(file: File) {
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 setBackgroundColor(android.graphics.Color.WHITE)
+                webChromeClient = WebChromeClient()
+                webViewClient = WebViewClient()
+                tag = key
+                loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            if (view.tag != key) {
+                view.tag = key
+                view.loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+    )
+}
+
+/** Java 实时界面预览：Java 源码 / 关联 XML 布局 → 简化 HTML 界面，由 WebView 渲染；文件变动刷新。 */
+@Composable
+private fun JavaPreview(file: File, version: Long, root: File) {
+    val html = remember(file.path, version) {
+        runCatching {
+            val source = file.readText(Charsets.UTF_8)
+            val layoutName = JavaUiPreview.findLayoutName(source)
+            val layoutXml = layoutName?.let { JavaUiPreview.layoutXmlFor(root, file, it) }
+            JavaUiPreview.render(source, file.name, layoutXml)
+        }.getOrElse { e ->
+            "<html><body style=\"font-family:sans-serif;padding:16px;color:#666\">Java 预览生成失败：${e.message}</body></html>"
+        }
+    }
+    val key = file.path + ":" + version
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = false
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                setBackgroundColor(android.graphics.Color.rgb(242, 244, 248))
                 webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
                 tag = key

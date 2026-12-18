@@ -290,13 +290,14 @@ object DevWorkspace {
         if (safe.isDirectory) safe.deleteRecursively() else safe.delete()
     }.getOrDefault(false)
 
-    /** 预览能力的简单判定：HTML 用 WebView 运行、图片直接显示、文本显示源码。 */
+    /** 预览能力的简单判定：HTML 用 WebView 运行、图片直接显示、Java 走实时 UI/类结构预览、文本显示源码。 */
     fun previewKind(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         return when {
             ext == "html" || ext == "htm" -> "web"
             ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
             ext == "svg" -> "svg"
+            ext == "java" -> "java"
             isTextLike(ext) -> "text"
             else -> "binary"
         }

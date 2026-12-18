@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 保活增强：CPU/网络唤醒锁、电池优化白名单 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 防烧屏服务 / 悬浮窗助手（Aiqyll 移植）使用 dataSync 前台服务类型 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -35,15 +40,21 @@
             </intent-filter>
         </activity>
 
-        <!-- 后台运行保活服务（参考 dsh-Go 后台任务保持在线） -->
+        <!-- 后台运行保活服务（参考 dsh-Go 后台任务保持在线；划掉任务不随任务停止） -->
         <service
             android:name=".core.device.MiaoKeepAliveService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="background_run" />
         </service>
+        <!-- 保活看门狗：周期/划卡后重新拉起前台保活服务 -->
+        <receiver
+            android:name=".core.device.MiaoKeepAliveReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <!-- 防烧屏（Aiqyll 移植）：扫描线 / 任务运行时黑屏 -->
         <service

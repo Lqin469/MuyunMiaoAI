@@ -553,7 +553,9 @@ object DevSandbox {
                     detail = rel,
                     output = "已写入 $rel\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · ${content.length} 字符\n位置：${target.absolutePath}",
                     files = listOf(rel),
-                    previewFile = rel.takeIf { DevWorkspace.previewKind(target.name) == "web" || DevWorkspace.previewKind(target.name) == "image" || DevWorkspace.previewKind(target.name) == "svg" }.orEmpty(),
+                    previewFile = rel.takeIf {
+                        DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java")
+                    }.orEmpty(),
                 )
             }
             "read_file" -> {
@@ -763,6 +765,11 @@ object DevSandbox {
                 "image", "svg" -> DevToolResult(
                     ok = true, tool = tool, title = title, detail = rel,
                     output = "已打开图片预览 $rel\n大小：${DevWorkspace.sizeLabel(file.length())}",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "java" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 Java 实时预览 $rel（解析界面布局/控件并在内置 WebView 渲染；无界面类显示类结构）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
                     files = listOf(rel), previewFile = rel,
                 )
                 "text" -> DevToolResult(

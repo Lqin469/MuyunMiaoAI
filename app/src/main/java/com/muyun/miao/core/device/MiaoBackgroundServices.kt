@@ -1,16 +1,24 @@
 package com.muyun.miao.core.device
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.muyun.miao.MainActivity
 import com.muyun.miao.R
 import com.muyun.miao.core.model.FeatureSettings
@@ -134,43 +142,233 @@ object MiaoNotificationCenter {
     }
 }
 
-/** 后台运行：前台保活服务（参考 dsh-Go 后台任务保持在线）。 */
+/** 保活增强（v0.1.42）：持久化开关、看门狗闹钟、电池优化白名单入口、流式任务唤醒锁。 */
+object KeepAliveHelper {
+    private const val PREFS = "miao_keepalive"
+    private const val KEY_ENABLED = "enabled"
+    private const val ALARM_REQUEST = 2041
+    private const val WATCHDOG_INTERVAL_MS = 15 * 60 * 1000L
+
+    fun isEnabled(context: Context): Boolean =
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
+        }.getOrDefault(false)
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        }
+    }
+
+    fun watchdogIntent(context: Context): PendingIntent {
+        val intent = Intent(context, MiaoKeepAliveReceiver::class.java).setAction(MiaoKeepAliveReceiver.ACTION_WATCHDOG)
+        return PendingIntent.getBroadcast(
+            context,
+            ALARM_REQUEST,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    /** 周期看门狗：间隔 15 分钟（Doze 下由系统合并唤醒）；每次触发后由广播/服务再次预约。 */
+    fun scheduleWatchdog(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = watchdogIntent(context)
+            val at = System.currentTimeMillis() + WATCHDOG_INTERVAL_MS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        }
+    }
+
+    fun cancelWatchdog(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            am.cancel(watchdogIntent(context))
+        }
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }.getOrDefault(false)
+
+    /** 打开系统的「忽略电池优化」授权（厂商定制系统没有该入口时退回电池优化列表/应用详情）。 */
+    fun requestIgnoreBatteryOptimization(context: Context) {
+        if (isIgnoringBatteryOptimizations(context)) return
+        val direct = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(direct) }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.onFailure { openAppSettings(context) }
+        }
+    }
+
+    fun openAppSettings(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    /** 流式对话期间临时持有 CPU 唤醒锁（最长 60 分钟，结束时主动释放），避免息屏后网络被挂起。 */
+    fun acquireStreamWakeLock(context: Context): PowerManager.WakeLock? = runCatching {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return null
+        val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miao:stream")
+        lock.setReferenceCounted(false)
+        lock.acquire(60 * 60 * 1000L)
+        lock
+    }.getOrNull()
+
+    fun releaseWakeLock(lock: PowerManager.WakeLock?) {
+        runCatching { if (lock?.isHeld == true) lock.release() }
+    }
+}
+
+/** 看门狗广播：保活开启时尝试重新拉起前台服务，并继续预约下一次唤醒。 */
+class MiaoKeepAliveReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (!KeepAliveHelper.isEnabled(context)) return
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MiaoKeepAliveService::class.java).setAction(ACTION_WATCHDOG),
+            )
+        }
+        // 即便本轮因后台启动限制未能拉起服务，也继续预约下一次唤醒等待系统放行或回到前台
+        KeepAliveHelper.scheduleWatchdog(context)
+    }
+
+    companion object {
+        const val ACTION_WATCHDOG = "com.muyun.miao.KEEP_ALIVE_WATCHDOG"
+    }
+}
+
+/** 后台运行：前台保活服务（参考 dsh-Go 后台任务保持在线；v0.1.42 加强 WakeLock / 划卡重启 / 看门狗）。 */
 class MiaoKeepAliveService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        startAsForeground()
+        ensureForeground()
+        acquireLocks()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startAsForeground()
+        if (intent?.action == ACTION_STOP) {
+            KeepAliveHelper.setEnabled(this, false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ensureForeground()
+        acquireLocks()
+        if (KeepAliveHelper.isEnabled(this)) KeepAliveHelper.scheduleWatchdog(this)
         return START_STICKY
     }
 
-    private fun startAsForeground() {
+    /** 用户从最近任务划掉应用时：仍保持服务（stopWithTask=false），并尽快预约一次看门狗拉起。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!KeepAliveHelper.isEnabled(this)) return
+        runCatching {
+            val am = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return@runCatching
+            val pi = KeepAliveHelper.watchdogIntent(this)
+            val at = System.currentTimeMillis() + 1200L
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            } else {
+                am.set(AlarmManager.RTC_WAKEUP, at, pi)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        releaseLocks()
+        if (KeepAliveHelper.isEnabled(this)) {
+            KeepAliveHelper.scheduleWatchdog(this)
+        } else {
+            KeepAliveHelper.cancelWatchdog(this)
+        }
+        super.onDestroy()
+    }
+
+    private fun ensureForeground() {
         MiaoNotificationCenter.ensureChannels(this)
         val n = MiaoNotificationCenter.serviceNotification(
             this,
             "沐云杪AI 正在后台运行",
-            "对话与任务保持在线，点按返回应用",
+            "已加强保活：对话与任务保持在线，点按返回应用",
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(MiaoNotificationCenter.ID_KEEP_ALIVE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(MiaoNotificationCenter.ID_KEEP_ALIVE, n)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(MiaoNotificationCenter.ID_KEEP_ALIVE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(MiaoNotificationCenter.ID_KEEP_ALIVE, n)
+            }
         }
+    }
+
+    private fun acquireLocks() {
+        if (wakeLock?.isHeld != true) {
+            runCatching {
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@runCatching
+                val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miao:keepalive")
+                lock.setReferenceCounted(false)
+                lock.acquire()
+                wakeLock = lock
+            }
+        }
+        if (wifiLock?.isHeld != true) {
+            runCatching {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return@runCatching
+                @Suppress("DEPRECATION")
+                val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "miao:keepalive-net")
+                lock.setReferenceCounted(false)
+                lock.acquire()
+                wifiLock = lock
+            }
+        }
+    }
+
+    private fun releaseLocks() {
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        wakeLock = null
+        runCatching { if (wifiLock?.isHeld == true) wifiLock?.release() }
+        wifiLock = null
+    }
+
+    companion object {
+        const val ACTION_STOP = "com.muyun.miao.KEEP_ALIVE_STOP"
     }
 }
 
 /** 按功能开关同步后台保活服务（悬浮球/悬浮窗已改由 Aiqyll 移植的 AgentOverlayService 承担）。 */
 object FeatureServices {
     fun setKeepAlive(context: Context, enabled: Boolean) {
+        KeepAliveHelper.setEnabled(context, enabled)
         val intent = Intent(context, MiaoKeepAliveService::class.java)
         runCatching {
             if (enabled) {
-                context.startForegroundService(intent)
+                ContextCompat.startForegroundService(context, intent)
+                KeepAliveHelper.scheduleWatchdog(context)
             } else {
+                KeepAliveHelper.cancelWatchdog(context)
                 context.stopService(intent)
             }
         }

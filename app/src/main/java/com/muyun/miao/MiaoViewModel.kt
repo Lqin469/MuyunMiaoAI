@@ -29,6 +29,7 @@ import com.muyun.miao.core.dev.ReplyArtifacts
 import com.muyun.miao.core.dev.SubAgents
 import com.muyun.miao.core.dev.WebBrowser
 import com.muyun.miao.core.device.FeatureServices
+import com.muyun.miao.core.device.KeepAliveHelper
 import com.muyun.miao.core.device.MiaoLiveActivity
 import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.device.MiaoServices
@@ -269,10 +270,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val DEV_PROJECT_TOOLS = setOf("write_file", "make_dir")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
     private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
-    /** 单次任务最多连续工具调用次数（v0.1.40：12 → 72，多文件项目可一次开发完）。 */
-    private val DEV_MAX_CALLS = 72
-    /** 假性停止自动催促的最大次数（v0.1.41；参考 hermes-agent：最多 2 次，之后交由用户决定）。 */
+    /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
+    private val DEV_MAX_CALLS = 120
+    /** 普通对话假性停止自动催促的最大次数（v0.1.41；最多 2 次后交还用户）。 */
     private val MAX_FALSE_STOP_NUDGES = 2
+    /** 开发任务自动续跑的最大次数（v0.1.42：分段开发/半途停下时程序自动接着干，最多 8 次）。 */
+    private val MAX_DEV_AUTO_CONTINUES = 8
 
     init {
         viewModelScope.launch {
@@ -2164,34 +2167,78 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return DEV_TASK_KEYWORDS.any { l.contains(it) }
     }
 
-    /** 明确完成/交付/阻塞类信号：出现这些时不算假性停止。 */
+    /** 明确完成/交付/阻塞类信号：出现这些时不再自动续跑开发。 */
     private val FALSE_STOP_DONE_MARKERS = listOf(
-        "全部完成", "已完成", "已全部", "全部写完", "已经完成", "所有文件已", "所有文件都", "任务完成",
-        "完成全部", "已完成所有", "搞定", "已交付", "可以运行", "可以预览", "请确认", "请提供",
+        "全部完成", "全部写完", "全部交付", "全部已", "已完成", "已全部", "已经完成", "所有文件已", "所有文件都",
+        "任务完成", "完成全部", "已完成所有", "全部构建完成", "构建完成", "已构建", "APK 已", "APK已",
+        "已生成 APK", "已生成APK", "搞定", "已交付", "可以运行", "可以预览", "请确认", "请提供",
         "无法继续", "被卡住", "遇到问题", "需要你",
     )
 
-    /** 「只说要继续/下一步」类进度汇报的强意图标记（v0.1.41 假性停止检测）。 */
+    /** 「只说要继续/下一步/还没做完」类进度汇报的强意图标记（v0.1.41/42：含「先…再写…」「还需要…」）。 */
     private val FALSE_STOP_INTENT = Regex(
-        "(继续(补齐|写|完成|实现|开发|添加|完善|处理|修改|创建|生成|读取|核对|检查|更新|补充|部署|构建|运行|编写|实施)" +
-            "|(接下来|下一步|下面|随后)(我|将|会|要|需要|先|继续)" +
-            "|正在(补齐|编写|实现|继续)" +
-            "|我将(继续|开始|编写|实现|补齐|创建|添加|生成))",
+        "(继续(补齐|写|完成|实现|开发|添加|完善|处理|修改|创建|生成|读取|核对|检查|更新|补充|部署|构建|编译|打包|运行|编写|实施)" +
+            "|(接下来|下一步|下面|随后|稍后|待会)(我|将|会|要|需要|先|继续|再)?(写|实现|补|完成|添加|创建|核对|构建|编译|打包|测试|处理)" +
+            "|(接下来|下一步|随后)(我|将|会|要|需要)" +
+            "|(再|然后|随后|接着)(写|实现|补齐|补全|补充|添加|创建|生成|处理|完成|核对|检查|构建|编译|打包|测试)(?!完|好|了)" +
+            "|先.{0,20}再(写|实现|补齐|补全|添加|创建|构建|编译|打包|测试|处理)" +
+            "|(还|仍)(需要|需|要|缺|未|没)(写|实现|补齐|补全|完成|添加|创建|处理|开发|构建|编译|打包|测试|生成|交付)" +
+            "|(未完|待续|待补|待写|待完成|尚未完成)" +
+            "|正在(补齐|编写|实现|继续))",
     )
     private val UNCHECKED_TODO_LINE = Regex("(?m)^\\s*[-*]\\s*\\[ \\]\\s*\\S")
 
+    /** 即使正文里出现了「已完成」类词，只要命中这些明显还想继续的短语，仍按未完成处理。 */
+    private val FALSE_STOP_PENDING_STRONG = Regex(
+        "(继续(补齐|写|完成|实现|开发|添加|完善|处理|修改|创建|生成|读取|核对|检查|更新|补充|部署|构建|编译|打包|运行|编写|实施)" +
+            "|(接下来|下一步|下面|随后|稍后|待会)(我|将|会|要|需要|先|继续|再)?(写|实现|补|完成|添加|创建|核对|构建|编译|打包|测试|处理)" +
+            "|(接下来|下一步)(我|将|会|要|需要)" +
+            "|先.{0,20}再(写|实现|补齐|补全|添加|创建|构建|编译|打包|测试|处理)" +
+            "|(还|仍)(需要|需|要|缺|未|没)(写|实现|补齐|补全|完成|添加|创建|处理|开发|构建|编译|打包|测试|生成|交付)" +
+            "|(未完|待续|待补|待写|待完成|尚未完成))",
+    )
+
+    /** 弱完成信号：写完了部分文件但没说全部完成；非大型任务需配合「完成/交付/可以运行」等词才算真完成。 */
+    private val DEV_WEAK_FINISH = Regex("(已|成功)(创建|写入|生成|保存|实现|更新|交付)|可以(运行|预览|打开)")
+    private val DEV_FINISH_WORD = Regex("(完成|交付|写好|写完|搞定|实现完毕|可以运行|可以预览|直接打开|预览)")
+    private val DEV_HEAVY_REQUEST = Regex("(apk|安装包|安卓|android|应用|app|项目|系统|完整|全部|所有|游戏|网站|网页|小程序|桌面|界面|页面|程序|软件|脚本)", RegexOption.IGNORE_CASE)
+    private val DEV_WANTS_APK = Regex("(apk|安装包|打包|构建|编译)", RegexOption.IGNORE_CASE)
+    /** 开发任务（尤其完整项目/APK）的真正完成信号：必须明确全部完成，不接受「已交付部分文件」这类弱结束。 */
+    private val DEV_STRONG_DONE = listOf(
+        "全部完成", "全部写完", "全部交付", "全部构建完成", "所有文件已", "所有文件都", "已完成所有", "完成全部",
+        "任务完成", "APK 已", "APK已", "已生成 APK", "已生成APK", "已生成APK", "已构建", "构建完成", "已打包",
+    )
+    /** 合法停下（阻塞/需用户决策/构建失败说明），不再自动催促。 */
+    private val DEV_TERMINAL_STOP = listOf(
+        "无法继续", "被卡住", "构建失败", "编译失败", "遇到问题", "需要你", "请确认", "请提供", "需要手动",
+    )
+
     /**
-     * 判断是否属于「汇报式假性停止」：模型输出进度/计划文字（如「继续补齐服务、下载、Root 安装…类。」）
-     * 但这一轮没有任何工具调用。明确写了完成/交付/阻塞说明的不算。
+     * 判断是否属于「汇报式假性停止 / 分段开发半途停下」：模型输出进度/计划文字（如「再写服务…」「接下来…」）
+     * 或未完成的任务清单，但这一轮没有任何工具调用。明确写了全部完成/交付/阻塞说明的不算。
      */
     private fun isFalseStopText(body: String): Boolean {
         val t = body.trim()
         if (t.isEmpty()) return false
-        if (FALSE_STOP_INTENT.containsMatchIn(t)) return true
         if (UNCHECKED_TODO_LINE.containsMatchIn(t)) return true
-        if (t.length <= 48 && (t.endsWith("：") || t.endsWith(":"))) return true
-        if (FALSE_STOP_DONE_MARKERS.any { t.contains(it) }) return false
-        return false
+        if (FALSE_STOP_PENDING_STRONG.containsMatchIn(t)) return true
+        if (!FALSE_STOP_INTENT.containsMatchIn(t)) {
+            // 短句以冒号结尾（如「接下来读取文件：」）且没有完成标记
+            return t.length <= 48 && (t.endsWith("：") || t.endsWith(":")) &&
+                !FALSE_STOP_DONE_MARKERS.any { t.contains(it) }
+        }
+        val done = FALSE_STOP_DONE_MARKERS.any { t.contains(it) }
+        return !done
+    }
+
+    /** 正文是否给出「真的做完了」的信号（供开发任务自动续跑判断；大型项目/APK 必须明确写全部完成）。 */
+    private fun isDevDoneText(body: String, heavy: Boolean): Boolean {
+        val t = body.trim()
+        if (t.isEmpty()) return false
+        if (FALSE_STOP_PENDING_STRONG.containsMatchIn(t) || UNCHECKED_TODO_LINE.containsMatchIn(t)) return false
+        if (DEV_STRONG_DONE.any { t.contains(it) } || DEV_TERMINAL_STOP.any { t.contains(it) }) return true
+        if (heavy) return false
+        return DEV_WEAK_FINISH.containsMatchIn(t) && DEV_FINISH_WORD.containsMatchIn(t)
     }
 
     /** 是否处于开发任务上下文（会话已绑定开发项目，且用户本轮是开发请求或「继续」类推进指令）。 */
@@ -2722,7 +2769,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n\n## 内置开发环境（本地沙盒 Mychangwu）")
         sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
         sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
-        sb.append("\n【禁止只说不做 · 必须把任务干完】这是长任务 Agent 模式：禁止只输出「继续补齐…」「接下来我将…」「下一步…」「然后…」等进度汇报/计划文字后就结束回合；只要任务还有任何未完成的文件或步骤，必须在本回合立即输出 <<<DEV_CALL>>> 工具调用继续干，不得停下来等用户催促。任务完成的唯一标准：所有必要文件/步骤都已通过工具真实执行成功，且任务清单里没有未完成的 [ ] 项；全部完成时请明确写「全部完成」并给出简短交付说明。开始多步骤开发前，先用 Markdown 任务清单列出要写的文件/类（每项写成 `- [ ] ...`，完成一项改为 `- [x] ...`），每轮保持清单最新。工具返回错误时（包括未知工具名）必须立即按错误提示改对参数/工具名重试，不得因此只回一段文字就放弃。")
+        sb.append("\n【禁止只说不做 · 必须一次开发完】这是长任务 Agent 模式：禁止只输出「继续补齐…」「接下来我将…」「下一步…」「然后…」「先确认…再写…」等进度汇报/计划文字后就结束回合；禁止分段交付（不要把任务拆成「这批先交付，剩下的下次/等用户说继续」），也不要在只写完一部分文件或只交付 3 个类时停下。只要任务还有任何未完成的文件、类、构建步骤，必须在本回合立即继续输出 <<<DEV_CALL>>> 工具调用，直到全部完成；系统会自动检测半途停下并催促你继续，不要浪费轮次。任务完成的唯一标准：所有必要文件/步骤都已通过工具真实执行成功，且任务清单里没有未完成的 [ ] 项；全部完成时请明确写「全部完成」并给出简短交付说明。开始多步骤开发前，先用 Markdown 任务清单列出要写的全部文件/类（每项写成 `- [ ] ...`，完成一项改为 `- [x] ...`），每轮保持清单最新。工具返回错误时（包括未知工具名）必须立即按错误提示改对参数/工具名重试，不得因此只回一段文字就放弃。若用户要求开发 APK / Android 应用：必须把完整项目源码（Gradle 配置、Manifest、全部 Java/Kotlin 类、res 资源）全部写完，再在内置 android 环境执行构建（env_install env=android → env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\"），把生成的 APK 交付给用户并说明位置；构建未完成前不要停下。Java 源码与 Android 界面文件支持在应用内直接实时预览 UI。")
         sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）。系统没有提供原生 function calling 工具清单，不要输出任何占位工具名（例如 dev_call_placeholder），只能调用下面列出的真实工具名：")
         sb.append("\n- write_file：写入/创建文件，参数 path（相对项目根的路径，或文件名）、content（完整文件内容）、project（项目名，会在各分类目录下建同名项目子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css/.xml/.gradle 等→代码。项目模式下不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名，否则会被当成多余子目录。")
         sb.append("\n- read_file：读取文件，参数 path。")
@@ -2737,7 +2784,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 MuyunData/环境/。编译 Android/Gradle 项目时：先 env_install env=android，再用 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\"（容器已含 JDK 17、Android SDK 36/35/34、Gradle 8.11.1；首次构建需联网拉依赖）。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。为了能一次把项目开发完：一轮回复可以连续输出多个调用块（小文件可一次批量写多个；大文件一次写一个，系统会按顺序执行并返回结果），拿到结果后继续补齐剩余文件，直到全部文件写完再结束；单次任务最多可连续调用 ${DEV_MAX_CALLS} 次工具，不要因为文件多而写一半停下。每轮结尾都要么带工具调用继续推进，要么在全部完成后写「全部完成」+交付说明；不要在中间只写一句「继续补齐…」就停。")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/Java/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML/Java 界面 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。为了能一次把项目开发完：一轮回复可以连续输出多个调用块（小文件可一次批量写多个；大文件一次写一个，系统会按顺序执行并返回结果），拿到结果后继续补齐剩余文件，直到全部文件写完、需要构建的构建完成再结束；单次任务最多可连续调用 ${DEV_MAX_CALLS} 次工具，不要因为文件多而写一半停下或分批交付。每轮结尾都要么带工具调用继续推进，要么在全部完成后写「全部完成」+交付说明；不要在中间只写一句「继续补齐…」「先确认…再写…」就停。")
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
@@ -2907,6 +2954,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val requestCfg = cfg
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
+        // v0.1.42 保活增强：流式/长任务期间临时持有 CPU 唤醒锁，息屏也不挂起网络；结束/取消在 finally 释放
+        val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         chatJob = viewModelScope.launch {
             val baseSystem = buildSystemPrompt(explicitSkill)
             val system = if (steer) {
@@ -3235,57 +3284,87 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         break
                     }
 
-                    // v0.1.41：假性停止守卫（false-stop detection）——开发/Agent 循环中模型只输出进度汇报
-                    // 「继续补齐…/接下来我将…」或仅思考/空正文、却不调用工具就 stop，不能当作任务完成；
-                    // 自动追加一条催促继续消息（最多 MAX_FALSE_STOP_NUDGES 次），其余普通对话仍保持原样输出。
-                    if (!localMode && !turnFailed && falseStopNudges < MAX_FALSE_STOP_NUDGES) {
+                    // v0.1.42：开发任务「一次性开发完」自动续跑 + 普通对话假性停止守卫
+                    // - 开发上下文（用过开发工具 / 绑定了项目 / 本轮交付过文件 / 开发指令）：
+                    //   正文命中进度意图（继续/再写/还需要…）、任务清单有未完成 [ ]、只交付部分文件就停下、
+                    //   或用户要求 APK/构建但还没交付 APK → 自动追加催促消息让模型接着开发，
+                    //   最多 MAX_DEV_AUTO_CONTINUES 次，直到全部完成；
+                    // - 普通对话：仅对明显的进度汇报/空正文最多催促 MAX_FALSE_STOP_NUDGES 次，其余保持原样输出。
+                    if (!localMode && !turnFailed) {
                         val finalMsg = _ui.value.conversations.firstOrNull { it.id == convId }
                             ?.messages?.firstOrNull { it.id == currentAiId }
                         val body = finalMsg?.content.orEmpty().trim()
                         val delivered = finalMsg?.files?.isNotEmpty() == true || turnFiles.isNotEmpty()
                         val devContext = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty() || isDevAgentContext(convId, text)
-                        val progressOnly = body.isNotEmpty() && isFalseStopText(body)
-                        val emptyInvalid = body.isEmpty() && !delivered
-                        if (devContext && (progressOnly || emptyInvalid)) {
-                            falseStopNudges++
+                        val nudgeLimit = if (devContext) MAX_DEV_AUTO_CONTINUES else MAX_FALSE_STOP_NUDGES
+                        if (falseStopNudges < nudgeLimit) {
                             val remainingTodo = Regex("(?m)^\\s*[-*]\\s*\\[ \\]\\s*(.+)$").findAll(body)
-                                .map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.take(8).toList()
-                            val quoted = body.replace(Regex("\\s+"), " ").take(180)
-                            val nudge = when {
-                                body.isEmpty() -> "上一轮没有输出正文，也没有发起任何工具调用（${if (finalMsg?.reasoning?.isNotBlank() == true) "只返回了思考内容" else "内容为空"}）。不要在这里结束任务：若还有未完成的文件或步骤，请立刻输出 <<<DEV_CALL>>> 工具调用继续；若确实全部完成，请直接给出简短的最终交付说明并明确写「全部完成」。"
-                                remainingTodo.isNotEmpty() -> "你的任务清单还有未完成项：${remainingTodo.joinToString("；")}。请继续做，立即输出对应的 <<<DEV_CALL>>> 工具调用把剩余项完成；若其中某项被卡住，请说明卡在哪里。"
-                                else -> "你刚才只输出了进度说明「$quoted」，没有发起任何工具调用。不要停在进度汇报或计划上：若任务尚未完成，请立刻继续输出 <<<DEV_CALL>>> 工具调用完成剩余文件；全部写完后请明确写「全部完成」并给出简短交付说明。"
+                                .map { it.groupValues[1].trim() }.filter { it.isNotBlank() }.take(10).toList()
+                            val progressOnly = body.isNotEmpty() && isFalseStopText(body)
+                            val emptyInvalid = body.isEmpty() && !delivered
+                            val heavyDevTask = isDevTaskRequest(text) &&
+                                (DEV_HEAVY_REQUEST.containsMatchIn(text) || text.length >= 36)
+                            val doneText = body.isNotEmpty() && isDevDoneText(body, heavyDevTask)
+                            // 用户要求 APK/打包：未明确交付 APK 且模型没被卡住时，继续推动完成构建
+                            val wantsApk = isDevTaskRequest(text) && DEV_WANTS_APK.containsMatchIn(text)
+                            val recentToolText = _ui.value.conversations.firstOrNull { it.id == convId }
+                                ?.messages.orEmpty().takeLast(16).filter { it.role == "tool" }
+                                .joinToString("\n") { it.content }.takeLast(4000)
+                            val apkDone = turnFiles.any { it.endsWith(".apk", true) } ||
+                                Regex("""\.apk\b""").containsMatchIn(recentToolText) ||
+                                listOf("APK 已", "APK已", "已生成 APK", "已生成APK", "构建完成", "APK 位于", "APK位于", "APK 文件", "APK 保存", "APK保存").any { body.contains(it) } ||
+                                DEV_TERMINAL_STOP.any { body.contains(it) }
+                            val partialDelivered = devContext && !doneText &&
+                                (turnFiles.size >= 2 || devRounds >= 3 || (turnFiles.isNotEmpty() && heavyDevTask))
+                            val apkUnfinished = devContext && wantsApk && !apkDone && (devRounds > 0 || turnFiles.isNotEmpty())
+                            val shouldContinue = if (devContext) {
+                                remainingTodo.isNotEmpty() || progressOnly || emptyInvalid || partialDelivered || apkUnfinished
+                            } else {
+                                progressOnly || emptyInvalid
                             }
-                            // 收尾旧的助手消息（保留已输出内容），追加催促 tool 消息与新的助手占位，继续同一任务循环
-                            updateMessage(currentAiId) { it.copy(pending = false) }
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = nextId(),
-                                    role = "tool",
-                                    content = nudge,
-                                    ts = System.currentTimeMillis(),
-                                    toolName = "nudge",
-                                    toolDetail = (if (body.isEmpty()) "未输出正文/仅有思考" else "仅输出进度汇报未调用工具") +
-                                        "，自动催促继续（第 $falseStopNudges/$MAX_FALSE_STOP_NUDGES 次）",
-                                    toolOutput = "程序检测到假性停止（说了要继续/下一步但未调用工具），已自动发送催促继续消息。",
-                                ),
-                            )
-                            currentAiId = nextId()
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = currentAiId,
-                                    role = "assistant",
-                                    content = "",
-                                    ts = System.currentTimeMillis() + 1,
-                                    pending = true,
-                                ),
-                            )
-                            liveStage = "think"
-                            publishLive("思考中", "继续执行任务…")
-                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
-                            continue
+                            if (shouldContinue) {
+                                falseStopNudges++
+                                val quoted = body.replace(Regex("\\s+"), " ").take(180)
+                                val todoText = if (remainingTodo.isNotEmpty()) "任务清单未完成项：" + remainingTodo.joinToString("；") + "。" else ""
+                                val originalTask = text.replace(Regex("\\s+"), " ").take(220)
+                                val nudge = when {
+                                    body.isEmpty() -> "上一轮没有输出正文，也没有发起任何工具调用（${if (finalMsg?.reasoning?.isNotBlank() == true) "只返回了思考内容" else "内容为空"}）。不要在这里结束任务：若还有未完成的文件或步骤，请立刻输出 <<<DEV_CALL>>> 工具调用继续；若确实全部完成，请直接给出简短的最终交付说明并明确写「全部完成」。"
+                                    devContext && apkUnfinished && todoText.isEmpty() -> "你还没有完成并交付 APK。原始需求：$originalTask。请立刻继续调用工具完成剩余源码与构建步骤：需要先 env_install env=android，再用 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\" 构建出 APK 并交付；不要只描述计划，也不要等用户催；只有真正交付 APK 或全部完成时才写「全部完成」。"
+                                    devContext && remainingTodo.isNotEmpty() -> "开发任务尚未完成：$todoText 请立即继续做，输出对应的 <<<DEV_CALL>>> 工具调用把剩余项全部完成，直到所有文件写完、需要构建的构建完成；若其中某项被卡住，请说明卡在哪里。"
+                                    devContext && partialDelivered -> "你刚才只完成了部分开发（已交付部分文件），还没有全部完成，且正文「$quoted」没有明确的全部完成说明。原始需求：$originalTask。请不要分段交付或中途停下：立刻继续输出 <<<DEV_CALL>>> 工具调用，把剩余全部文件/类/配置写完（若用户要求 APK/构建，继续完成构建并交付 APK）；全部完成时明确写「全部完成」并列出交付文件。"
+                                    else -> "你刚才只输出了进度说明「$quoted」，没有发起任何工具调用。不要停在进度汇报或计划上：若任务尚未完成，请立刻继续输出 <<<DEV_CALL>>> 工具调用完成剩余文件；全部写完后请明确写「全部完成」并给出简短交付说明。"
+                                }
+                                // 收尾旧的助手消息（保留已输出内容），追加催促 tool 消息与新的助手占位，继续同一任务循环
+                                updateMessage(currentAiId) { it.copy(pending = false) }
+                                appendMessage(
+                                    convId,
+                                    ChatMessage(
+                                        id = nextId(),
+                                        role = "tool",
+                                        content = nudge,
+                                        ts = System.currentTimeMillis(),
+                                        toolName = "nudge",
+                                        toolDetail = (if (body.isEmpty()) "未输出正文/仅有思考" else if (devContext) "分段开发未完成" else "仅输出进度汇报未调用工具") +
+                                            "，自动续跑（第 $falseStopNudges/$nudgeLimit 次）",
+                                        toolOutput = "程序检测到开发任务未完成/假性停止，已自动发送催促继续消息。",
+                                    ),
+                                )
+                                currentAiId = nextId()
+                                appendMessage(
+                                    convId,
+                                    ChatMessage(
+                                        id = currentAiId,
+                                        role = "assistant",
+                                        content = "",
+                                        ts = System.currentTimeMillis() + 1,
+                                        pending = true,
+                                    ),
+                                )
+                                liveStage = "think"
+                                publishLive("思考中", if (devContext) "自动继续开发…" else "继续执行任务…")
+                                runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
+                                continue
+                            }
                         }
                     }
 
@@ -3361,6 +3440,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                     }
                 }
+                KeepAliveHelper.releaseWakeLock(streamWakeLock)
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
                 queuedNext?.let { (qText, qSkill) ->
                     sendMessage(qText, qSkill, steer = true)
@@ -3775,6 +3855,43 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
             features.notifyComplete -> MiaoNotificationCenter.notifyTask(app, "回复完成 · 沐云杪AI", content.take(140).ifBlank { "AI 已完成本轮回复" })
         }
+    }
+
+    /**
+     * v0.1.42：被迫中断（网络异常 / Software caused connection abort / 请求失败）后的「重新对话」。
+     * 找到失败回复对应的用户消息，回滚这一轮（含本轮失败残留），再按原消息重新发起请求；
+     * 之前会话历史、项目绑定与已经落盘的文件都保留，模型可接着已有文件继续开发。
+     */
+    fun retryInterruptedTurn(convId: Long, aiMsgId: Long) {
+        if (_ui.value.streaming) {
+            toast("当前正在生成，请先停止后再重新对话")
+            return
+        }
+        val st = _ui.value
+        val conv = st.conversations.firstOrNull { it.id == convId } ?: return
+        val aiIdx = conv.messages.indexOfFirst { it.id == aiMsgId }
+        if (aiIdx < 0) return
+        var userIdx = -1
+        for (i in aiIdx - 1 downTo 0) {
+            if (conv.messages[i].role == "user") {
+                userIdx = i
+                break
+            }
+        }
+        if (userIdx < 0 || conv.messages[userIdx].content.isBlank()) {
+            toast("找不到对应的用户消息，无法重新对话")
+            return
+        }
+        val userText = conv.messages[userIdx].content
+        val skill = conv.messages[aiIdx].skillName.trim().takeIf { it.isNotBlank() }
+        val kept = conv.messages.take(userIdx)
+        val updated = st.conversations.map {
+            if (it.id == convId) it.copy(messages = kept, updatedAt = System.currentTimeMillis()) else it
+        }
+        _ui.update { it.copy(conversations = updated, lastTurnCost = null) }
+        persistConversations()
+        toast("正在重新对话…")
+        sendMessage(userText, forcedSkillName = skill)
     }
 
     fun stopGeneration() {

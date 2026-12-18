@@ -23,16 +23,26 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.device.KeepAliveHelper
+import com.muyun.miao.core.device.MiaoNotificationCenter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
@@ -110,6 +120,63 @@ fun BackgroundTasksScreen(
             if (state.promptOptimizing) {
                 Spacer(Modifier.height(8.dp))
                 Text("提示词优化请求进行中…", color = palette.primary, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // v0.1.42 保活增强：电池优化白名单 / 通知权限 / 前台服务与唤醒锁实时状态
+        val context = LocalContext.current
+        var batteryIgnored by remember { mutableStateOf(KeepAliveHelper.isIgnoringBatteryOptimizations(context)) }
+        var notifyOk by remember { mutableStateOf(MiaoNotificationCenter.canPostNotifications(context)) }
+        LaunchedEffect(Unit) {
+            while (isActive) {
+                delay(1200L)
+                val ignored = KeepAliveHelper.isIgnoringBatteryOptimizations(context)
+                val canNotify = MiaoNotificationCenter.canPostNotifications(context)
+                if (ignored != batteryIgnored) batteryIgnored = ignored
+                if (canNotify != notifyOk) notifyOk = canNotify
+            }
+        }
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("保活增强", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "常驻前台服务 + CPU/网络唤醒锁 + 划掉任务后自动拉起 + 15 分钟看门狗；流式对话期间临时持有唤醒锁避免息屏断网。建议同时加入电池优化白名单并允许自启动（部分机型需在系统管家中手动放行）。",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                KeepAliveStatusRow("前台保活服务", if (features.backgroundRun) "已开启" else "未开启", features.backgroundRun)
+                KeepAliveStatusRow("电池优化白名单", if (batteryIgnored) "已放行（不受省电限制）" else "未加入（可能被系统限制后台）", batteryIgnored)
+                KeepAliveStatusRow("通知权限", if (notifyOk) "已允许" else "未允许（保活通知不可见）", notifyOk)
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!batteryIgnored) {
+                        PillChip(
+                            text = "加入电池优化白名单",
+                            selected = true,
+                            onClick = {
+                                KeepAliveHelper.requestIgnoreBatteryOptimization(context)
+                                vm.notify("请在系统弹窗中选择「允许」")
+                            },
+                        )
+                    }
+                    PillChip(
+                        text = "系统应用设置",
+                        selected = false,
+                        onClick = {
+                            KeepAliveHelper.openAppSettings(context)
+                            vm.notify("可在系统设置中开启自启动 / 后台无限制")
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -265,5 +332,33 @@ private fun TaskToggleRow(
         }
         Spacer(Modifier.width(12.dp))
         MiaoSwitch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun KeepAliveStatusRow(label: String, value: String, ok: Boolean) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (ok) Color(0xFF16A36A) else palette.danger),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = palette.textSub, fontSize = 12.sp)
+        Spacer(Modifier.weight(1f))
+        Text(
+            value,
+            color = if (ok) Color(0xFF16A36A) else palette.danger,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 8.dp).weight(1.2f, fill = false),
+        )
     }
 }

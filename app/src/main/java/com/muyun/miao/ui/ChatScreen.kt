@@ -587,6 +587,7 @@ fun ChatScreen(
                         onTranslate = { raw, cb -> vm.translateText(raw, cb) },
                         onOpenFile = { previewPath = it },
                         onLongPress = { msg -> actionMessage = msg },
+                        onRetry = { msg -> vm.retryInterruptedTurn(state.currentConversationId, msg.id) },
                     )
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
@@ -1899,6 +1900,7 @@ private fun MessageBubble(
     onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
     onLongPress: (ChatMessage) -> Unit,
+    onRetry: (ChatMessage) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -1990,6 +1992,7 @@ private fun MessageBubble(
                         onTranslate = onTranslate,
                         onOpenFile = onOpenFile,
                         onLongPress = { onLongPress(message) },
+                        onRetry = { onRetry(message) },
                         modifier = Modifier.combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -2402,6 +2405,7 @@ private fun AssistantCard(
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
     onLongPress: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -2527,6 +2531,34 @@ private fun AssistantCard(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
+            }
+        }
+        // v0.1.42：请求被网络异常等被迫中断后，提供「重新对话」按钮（回滚失败轮次并按原消息重发）
+        if (message.error && !message.pending && onRetry != null) {
+            Spacer(Modifier.height(2.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                Row(
+                    modifier = Modifier
+                        .pressable(onClick = onRetry, shape = RoundedCornerShape(999.dp), scaleDown = 0.95f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "重新对话",
+                        tint = palette.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "重新对话",
+                        color = palette.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
         // 交付文件卡片统一显示在 AI 回复正文下方（本轮全部产物汇总）
