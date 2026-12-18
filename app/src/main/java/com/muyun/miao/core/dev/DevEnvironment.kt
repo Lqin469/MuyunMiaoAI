@@ -100,22 +100,37 @@ curl --version | head -n 1
         BuiltinEnv(
             key = "compile",
             name = "编译 APK 与其他内容环境",
-            subtitle = "OpenJDK 17 · javac · zip / unzip · shell",
-            desc = "在 Alpine Linux 容器内真实安装 OpenJDK 17（java / javac / jar）与 zip/unzip/bash，可编译 Java/Kotlin 等源码、打包内容；配合 Android 环境可完成 APK 编译链。",
-            tools = listOf("OpenJDK 17（java / javac / jar）", "bash", "zip / unzip", "curl"),
+            subtitle = "OpenJDK 17 · javac · kotlinc · zip / unzip · shell",
+            desc = "在 Alpine Linux 容器内真实安装 OpenJDK 17（java / javac / jar）、Kotlin 编译器（kotlinc / kotlin 2.0.21）与 zip/unzip/bash，可编译 Java/Kotlin 等源码、打包内容；配合 Android 环境可完成 APK 编译链。",
+            tools = listOf("OpenJDK 17（java / javac / jar）", "Kotlin 编译器（kotlinc / kotlin 2.0.21）", "bash", "zip / unzip", "curl"),
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 echo "== apk add bash openjdk17 curl unzip zip =="
 apk add --no-cache bash openjdk17 curl unzip zip
+echo "== 安装 Kotlin 编译器 kotlinc 2.0.21 =="
+if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
+  rm -rf /opt/kotlinc /tmp/kotlin.zip
+  mkdir -p /opt/kotlinc
+  curl -fL --retry 2 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+  unzip -q -o /tmp/kotlin.zip -d /opt/kotlinc
+fi
+if [ -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
+  printf '#!/bin/sh\nexec /opt/kotlinc/kotlinc/bin/kotlinc "§@"\n' > /usr/local/bin/kotlinc
+  printf '#!/bin/sh\nexec /opt/kotlinc/kotlinc/bin/kotlin "§@"\n' > /usr/local/bin/kotlin
+  chmod +x /usr/local/bin/kotlinc /usr/local/bin/kotlin
+else
+  echo "Kotlin 编译器下载或解压失败"; exit 1
+fi
 javac -version
+kotlinc -version 2>&1 | head -n 1
 java -version 2>&1 | head -n 2
 """,
             ),
-            defaultCommand = "javac -version; java -version 2>&1 | head -n 1; command -v zip unzip jar",
+            defaultCommand = "javac -version; kotlinc -version 2>&1 | head -n 1; java -version 2>&1 | head -n 1; command -v zip unzip jar kotlinc",
             prelude = "export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:\$PATH\"; ",
-            verifyCommand = "command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1",
-            approxSize = "约 180–260 MB",
+            verifyCommand = "command -v javac >/dev/null 2>&1 && command -v java >/dev/null 2>&1 && command -v kotlinc >/dev/null 2>&1",
+            approxSize = "约 260–360 MB",
         ),
         BuiltinEnv(
             key = "reverse",
@@ -164,9 +179,9 @@ java -version 2>&1 | head -n 1
         BuiltinEnv(
             key = "android",
             name = "Android 应用开发环境",
-            subtitle = "OpenJDK 17 · Android SDK 36 · build-tools · adb",
-            desc = "在 Alpine Linux 容器内安装 OpenJDK 17，并从腾讯云镜像下载 Android commandline-tools，用 sdkmanager 真实安装 platform-tools、platforms;android-36 与 build-tools;35.0.0（arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具）。体积较大，首次安装需要较长时间。",
-            tools = listOf("OpenJDK 17", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36", "build-tools;35.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle（可在容器内用 sdkmanager/gradle 安装）"),
+            subtitle = "OpenJDK 17 · Android SDK 36/35/34 · build-tools · Gradle · adb",
+            desc = "在 Alpine Linux 容器内安装 OpenJDK 17、Android commandline-tools，真实安装 platform-tools、platforms;android-36/35/34 与 build-tools;35.0.0/34.0.0，并安装 Gradle 8.11.1（镜像失败自动切官方源）；arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具。体积较大，首次安装需要较长时间。",
+            tools = listOf("OpenJDK 17", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36 / 35 / 34", "build-tools;35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -185,9 +200,9 @@ if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
 fi
 export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
 export PATH="§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
-echo "== sdkmanager 安装 platform-tools / platforms;android-36 / build-tools;35.0.0 =="
+echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 35·34 =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
-(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "build-tools;35.0.0"
+(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0" "build-tools;34.0.0"
 if [ "§(uname -m)" = "aarch64" ]; then
   echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
   curl -fL --retry 2 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
@@ -199,21 +214,42 @@ if [ "§(uname -m)" = "aarch64" ]; then
       if [ -n "§found" ]; then cp -f "§found" "§SDK/build-tools/35.0.0/§f" 2>/dev/null || true; fi
     done
     chmod +x "§SDK/build-tools/35.0.0/"* 2>/dev/null || true
+    chmod +x "§SDK/build-tools/34.0.0/"* 2>/dev/null || true
   fi
 fi
+echo "== 安装 Gradle 8.11.1 =="
+if [ ! -x /opt/gradle/bin/gradle ] && ! command -v gradle >/dev/null 2>&1; then
+  rm -rf /opt/gradle /tmp/gradle.zip
+  mkdir -p /opt/gradle
+  (curl -fL --retry 2 --connect-timeout 20 -o /tmp/gradle.zip https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip \
+    || curl -fL --retry 2 --connect-timeout 20 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip)
+  unzip -q -o /tmp/gradle.zip -d /opt/gradle
+  GDIR="§(find /opt/gradle -maxdepth 2 -type d -name 'gradle-8.11.1' | head -n 1)"
+  if [ -n "§GDIR" ] && [ -x "§GDIR/bin/gradle" ]; then
+    ln -sf "§GDIR/bin/gradle" /usr/local/bin/gradle
+  else
+    echo "Gradle 解压失败"; exit 1
+  fi
+fi
+if [ -x /opt/gradle/bin/gradle ]; then ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle; fi
 test -x "§SDK/platform-tools/adb"
 test -d "§SDK/platforms/android-36"
+test -d "§SDK/platforms/android-35"
+test -d "§SDK/platforms/android-34"
 test -d "§SDK/build-tools/35.0.0"
+test -d "§SDK/build-tools/34.0.0"
+command -v gradle >/dev/null 2>&1
 echo "--- 安装结果 ---"
 ls "§SDK"
-command -v sdkmanager adb javac || true
+command -v sdkmanager adb gradle javac || true
+gradle --version 2>/dev/null | head -n 3 || true
 java -version 2>&1 | head -n 1
 """,
             ),
-            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb java; java -version 2>&1 | head -n 1",
-            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:\$PATH\"; ",
-            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/build-tools/35.0.0 && command -v javac >/dev/null 2>&1",
-            approxSize = "约 600 MB–1 GB（首次安装较慢）",
+            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; ",
+            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
+            approxSize = "约 900 MB–1.4 GB（首次安装较慢）",
         ),
     )
 
@@ -396,7 +432,8 @@ java -version 2>&1 | head -n 1
         }
         val base = LinuxEnv.ensureInstalled(context)
         if (!base.ok) return EnvOpResult(false, base.output)
-        val result = LinuxEnv.run(context, workspaceRoot, env.installCommand, timeoutSec = 900L)
+        // v0.1.41：Android 环境新增 Gradle 与多版本 SDK，首次安装放宽到 30 分钟
+        val result = LinuxEnv.run(context, workspaceRoot, env.installCommand, timeoutSec = 1800L)
         if (!result.ok) {
             if (!wasReady) runCatching { LinuxEnv.envMarker(context, env.key).delete() }
             return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")

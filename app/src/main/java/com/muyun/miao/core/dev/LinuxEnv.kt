@@ -81,11 +81,15 @@ object LinuxEnv {
         }
         return when (key) {
             "quick" -> exists("usr/bin/node") && exists("usr/bin/npm") && exists("usr/bin/python3") && exists("usr/bin/git")
-            "compile" -> anyJvm("javac", "java")
+            "compile" -> anyJvm("javac", "java") && exists("usr/local/bin/kotlinc")
             "reverse" -> anyJvm("java") && exists("usr/local/bin/apktool") && resolve("opt/jadx/bin/jadx")?.isFile == true
             "android" -> exists("root/android/sdk/platform-tools/adb") &&
                 dir("root/android/sdk/platforms/android-36") &&
+                dir("root/android/sdk/platforms/android-35") &&
+                dir("root/android/sdk/platforms/android-34") &&
                 dir("root/android/sdk/build-tools/35.0.0") &&
+                dir("root/android/sdk/build-tools/34.0.0") &&
+                exists("usr/local/bin/gradle") &&
                 anyJvm("javac")
             else -> true
         }

@@ -89,6 +89,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -534,17 +535,14 @@ fun ChatScreen(
                 }
             }
     }
-    // 内容变化信号旁路：思考/正文长度变化的同一帧立即校准一次，弥补无动画帧间隙
-    val lastMessage = displayMessages.lastOrNull()
-    val streamTick = Triple(
-        displayMessages.size,
-        lastMessage?.let { it.content.length + it.reasoning.length + it.files.size } ?: 0,
-        lastMessage?.pending == true,
-    )
-    LaunchedEffect(streamTick) {
-        if (!followBottom || !listState.canScrollForward) return@LaunchedEffect
-        val lastIndex = listState.layoutInfo.totalItemsCount - 1
-        if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
+    // 新消息入列 / 流式结束（思考收起、正文定型）时补一次贴底校准；流式期间只由上面的逐帧跟随负责，避免每个 token 触发滚动协程造成抖动
+    LaunchedEffect(displayMessages.size, state.streaming) {
+        if (!followBottom) return@LaunchedEffect
+        withFrameNanos { }
+        if (listState.canScrollForward) {
+            val lastIndex = listState.layoutInfo.totalItemsCount - 1
+            if (lastIndex >= 0) listState.scrollToItem(lastIndex, Int.MAX_VALUE)
+        }
     }
     // 切换会话时回到最新位置
     LaunchedEffect(state.currentConversationId) {
@@ -2083,6 +2081,7 @@ private fun DevToolMessage(
         "env_install" -> "安装环境/工具"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
+        "nudge" -> "自动续跑"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -2101,6 +2100,7 @@ private fun DevToolMessage(
         "phone_shell" -> Icons.Rounded.PlayArrow
         "phone_status" -> MiaoIcons.Spark
         "env_list", "env_install", "env_call", "env_remove" -> MiaoIcons.Folder
+        "nudge" -> MiaoIcons.Spark
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -2575,14 +2575,21 @@ private fun attachDeliveredFilesToReply(messages: List<ChatMessage>): List<ChatM
 /** 流式思考实时窗口行数（参考 dsh-Go ThinkingTicker：恒高三行，文字从底部走进、写满一行平滑上滑一行）。 */
 private const val REASONING_WINDOW_LINES = 3
 
-/** 实时窗口只排尾部这么多字，思考再长也不会拖慢每帧排版。 */
-private const val REASONING_TAIL_CHARS = 1200
+/** 实时窗口只排尾部这么多字（v0.1.41：1200 → 640，降低每帧重排成本；配合 50ms 节流更平滑）。 */
+private const val REASONING_TAIL_CHARS = 640
 
 private val REASONING_BLANK_RUN = Regex("\\n{3,}")
 
-/** 实时窗口文字：掐掉首尾与加粗标记、压掉多余空行，并把截断点对齐到换行，避免每来一个字整段重新折行。 */
+/** 实时窗口文字：先截取尾部再清理标记（避免整段长思考重复复制），截断点对齐换行防止每个字整段重排。 */
 private fun reasoningTickerTail(text: String): String {
-    var tail = text.trimEnd()
+    val cut0 = (text.length - REASONING_TAIL_CHARS - 200).coerceAtLeast(0)
+    var tail = if (cut0 > 0) {
+        val nl0 = text.indexOf('\n', cut0)
+        if (nl0 in cut0 until text.length) text.substring(nl0 + 1) else text.substring(cut0)
+    } else {
+        text
+    }
+    tail = tail.trimEnd()
     if (tail.length > REASONING_TAIL_CHARS) {
         val cut = tail.length - REASONING_TAIL_CHARS
         val nl = tail.indexOf('\n', cut)
@@ -2606,11 +2613,21 @@ private fun ReasoningTickerWindow(
     val fontSize = 11.sp
     val lineHeight = 16.sp
     val windowPx = with(density) { (lineHeight.value * REASONING_WINDOW_LINES).sp.roundToPx() }
-    val shown = remember(text) { reasoningTickerTail(text) }
+    // v0.1.41 平滑优化：思考文本按 ~50ms 节流刷新排版（不再每个 token 重排整段），
+    // 相邻两次排版之间由 180ms 线性 translationY 动画连续上滑，视觉上是匀速滚动而不是一跳一跳。
+    val latestText = rememberUpdatedState(text)
+    var shown by remember { mutableStateOf(reasoningTickerTail(text)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(50L)
+            val next = reasoningTickerTail(latestText.value)
+            if (next != shown) shown = next
+        }
+    }
     var textHeightPx by remember { mutableIntStateOf(0) }
     val shift by animateFloatAsState(
         targetValue = (textHeightPx - windowPx).coerceAtLeast(0).toFloat(),
-        animationSpec = tween(durationMillis = 160, easing = LinearEasing),
+        animationSpec = tween(durationMillis = 180, easing = LinearEasing),
         label = "reasoningTickerShift",
     )
     // 自定义 Layout：窗口高度固定三行，但文本按无界高度完整排版（Box 会把子项高度也限制在三行，
@@ -2683,8 +2700,9 @@ private fun ReasoningStrip(
     var open by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
-    val clean = text.trim()
-    val snippet = remember(clean, active) { reasoningPreviewLine(clean, active) }.take(42)
+    val clean = remember(text) { text.trim() }
+    // 思考中不计算折叠摘要（标签固定为「思考中」），减少每个 token 的字符串扫描
+    val snippet = if (active) "" else remember(clean) { reasoningPreviewLine(clean, false) }.take(42)
     // 一轮结束（streaming true→false）时把手动展开的全文也收回（dsh-Go：过程收进摘要）
     var wasStreaming by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
@@ -2697,16 +2715,16 @@ private fun ReasoningStrip(
         open -> "思考"
         else -> "思考 · " + snippet + if (snippet.length >= 42) "…" else ""
     }
-    val labelAlpha: Float = if (active) {
+    // 进行中呼吸透明度：在 graphicsLayer 绘制阶段读取动画值，避免 60fps 重组整个思考行
+    val labelPulse: State<Float>? = if (active) {
         val transition = rememberInfiniteTransition(label = "thinkPulse")
-        val alpha by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.55f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(900), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse),
             label = "thinkPulseAlpha",
         )
-        alpha
-    } else 1f
+    } else null
     // v0.1.27：思考区去除边框/底色卡片，仅保留裸排思考行
     Column(
         modifier = modifier
@@ -2731,13 +2749,15 @@ private fun ReasoningStrip(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
-                color = if (active) palette.primary.copy(alpha = labelAlpha) else palette.textSub,
+                color = if (active) palette.primary else palette.textSub,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer { alpha = labelPulse?.value ?: 1f },
             )
             Spacer(Modifier.width(4.dp))
             val rotation by animateFloatAsState(

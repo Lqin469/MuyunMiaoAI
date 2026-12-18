@@ -726,10 +726,17 @@ object DevSandbox {
                     output = result.message,
                 )
             }
-            else -> DevToolResult(
-                false, tool, title, call.tool,
-                "未知沙盒工具「${call.tool}」。可用工具：" + tools.joinToString("、") { it.first },
-            )
+            else -> {
+                val available = tools.joinToString("、") { it.first }
+                val placeholderLike = call.tool.contains("placeholder", ignoreCase = true) ||
+                    call.tool.startsWith("dev_call") || call.tool == "tool_call" || call.tool == "tool"
+                val msg = if (placeholderLike) {
+                    "工具调用名无效：不存在占位工具「${call.tool}」。本次调用未执行——请立即改用真实工具名重新发起调用，不要因此只回一段文字就停下。可用工具：$available。\n正确格式示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>"
+                } else {
+                    "未知沙盒工具「${call.tool}」。可用工具：$available。请立即改用真实工具名重新调用，不要因此停止任务。"
+                }
+                DevToolResult(false, tool, title, call.tool, msg)
+            }
         }
     }
 

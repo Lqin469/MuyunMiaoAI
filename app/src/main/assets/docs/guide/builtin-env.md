@@ -13,12 +13,12 @@
 
 | key | 名称 | 容器内真实安装内容 |
 |---|---|---|
-| android | Android 应用开发环境 | OpenJDK 17、Android cmdline-tools（sdkmanager）、platform-tools（adb）、platforms;android-36、build-tools;35.0.0 |
+| android | Android 应用开发环境 | OpenJDK 17、Android cmdline-tools（sdkmanager）、platform-tools（adb）、platforms;android-36 / 35 / 34、build-tools;35.0.0 / 34.0.0、Gradle 8.11.1 |
 | quick | 快速开发工具环境 | Node.js / npm、Python 3 / pip、Git、curl、unzip / zip、bash |
 | reverse | 逆向开发环境 | OpenJDK 17 JRE、Python 3、unzip、apktool 2.11.1、jadx 1.5.1 |
-| compile | 编译 APK 与其他内容环境 | OpenJDK 17（java / javac / jar）、zip / unzip、bash |
+| compile | 编译 APK 与其他内容环境 | OpenJDK 17（java / javac / jar）、Kotlin 编译器 2.0.21（kotlinc / kotlin）、zip / unzip、bash |
 
-安装 = 在真实 Alpine Linux 容器内执行 `apk add` 与工具下载，不再生成宿主机自检脚本。Android 环境首次安装需要下载 SDK，耗时较长，请保持网络连接。
+安装 = 在真实 Alpine Linux 容器内执行 `apk add` 与工具下载，不再生成宿主机自检脚本。Android 环境首次安装需要下载 SDK 与 Gradle（镜像失败自动切换官方源），耗时较长（最长约 30 分钟），请保持网络连接。
 
 ## 统一目录与记录
 
