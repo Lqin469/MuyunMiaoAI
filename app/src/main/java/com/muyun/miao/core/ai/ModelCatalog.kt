@@ -24,8 +24,6 @@ data class RemoteModelInfo(val id: String, val spec: ModelSpec? = null)
 object ModelCatalog {
     const val FALLBACK_CONTEXT = 131_072
     const val FALLBACK_OUTPUT = 8_192
-    /** 补全空正文时输出上限的硬顶，避免超过服务商可接受范围。 */
-    const val MAX_OUTPUT_CEILING = 65_536
 
     private val BASIC_LEVELS = listOf("low", "medium", "high")
     private val FULL_LEVELS = listOf("low", "medium", "high", "xhigh", "max")

@@ -12,6 +12,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 
 /** 对话上下文里的一轮消息（role：user / assistant）。 */
 data class ChatTurn(val role: String, val content: String)
@@ -107,6 +108,29 @@ private fun anthropicBudget(raw: String): Int? = when (raw.trim().lowercase()) {
     else -> null
 }
 
+// ---- OpenAI 兼容请求兼容规则（参考 Aiqyll OpenAIAdapter：角色 / 温度 / max_tokens 字段口径） ----
+
+/** o 系列（o1/o3/o4…）与 gpt-5 系官方要求 system 角色改为 developer。 */
+private fun openAiSystemRole(model: String): String {
+    val m = model.trim().lowercase(Locale.ROOT)
+    return if (Regex("^o\\d").containsMatchIn(m) || m.startsWith("gpt-5")) "developer" else "system"
+}
+
+/** 固定温度模型（o 系 / gpt-5 / kimi-k3 / deepseek-reasoner）不发送 temperature，避免 400。 */
+private fun openAiOmitTemperature(model: String): Boolean {
+    val m = model.trim().lowercase(Locale.ROOT)
+    return Regex("^o\\d").containsMatchIn(m) ||
+        m.startsWith("gpt-5") ||
+        m.contains("kimi-k3") ||
+        m.contains("deepseek-reasoner")
+}
+
+/** o 系 / gpt-5 系使用 max_completion_tokens，其余兼容接口使用 max_tokens。 */
+private fun openAiMaxTokensField(model: String): String {
+    val m = model.trim().lowercase(Locale.ROOT)
+    return if (Regex("^o\\d").containsMatchIn(m) || m.startsWith("gpt-5")) "max_completion_tokens" else "max_tokens"
+}
+
 // ============================================================
 // OpenAI 兼容协议：POST {base}/chat/completions
 // ============================================================
@@ -137,7 +161,9 @@ private object OpenAiCodec : ProtocolCodec {
                 .put("stream", true)
                 .put("input", input)
             if (system.isNotBlank()) body.put("instructions", system)
-            if (config.temperature >= 0f) body.put("temperature", config.temperature)
+            if (config.temperature >= 0f && !openAiOmitTemperature(config.model)) {
+                body.put("temperature", config.temperature)
+            }
             if (config.maxTokens > 0) body.put("max_output_tokens", config.maxTokens)
             if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
             openAiEffort(config.reasoningEffort)?.let { effort ->
@@ -153,7 +179,7 @@ private object OpenAiCodec : ProtocolCodec {
         }
         val messages = JSONArray()
         if (system.isNotBlank()) {
-            messages.put(JSONObject().put("role", "system").put("content", system))
+            messages.put(JSONObject().put("role", openAiSystemRole(config.model)).put("content", system))
         }
         trimTurns(turns, budgetChars).forEach { turn ->
             messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
@@ -163,8 +189,10 @@ private object OpenAiCodec : ProtocolCodec {
             .put("stream", true)
             .put("stream_options", JSONObject().put("include_usage", true))
             .put("messages", messages)
-        if (config.temperature >= 0f) body.put("temperature", config.temperature)
-        if (config.maxTokens > 0) body.put("max_tokens", config.maxTokens)
+        if (config.temperature >= 0f && !openAiOmitTemperature(config.model)) {
+            body.put("temperature", config.temperature)
+        }
+        if (config.maxTokens > 0) body.put(openAiMaxTokensField(config.model), config.maxTokens)
         if (config.cacheKey) body.put("prompt_cache_key", "muyun-miao")
         openAiEffort(config.reasoningEffort)?.let { body.put("reasoning_effort", it) }
         val url = if (config.fullUrl) base else "$base/chat/completions"
@@ -287,7 +315,7 @@ private object OpenAiCodec : ProtocolCodec {
         val content = delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
             ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
         if (content != null) out.add(ChatChunk.Delta(content))
-        // v0.1.37：解析 finish_reason（此前被忽略导致截断/长度上限无法触发续写与空正文重试）。
+        // v0.1.37：解析 finish_reason（供协议完整性/用量结算使用，v0.1.39 起不再触发自动续写或补全重试）。
         // 正常 stop 仍由 [DONE] 兜底，避免提前中断丢失 usage 帧；只对 length/max_tokens/content_filter 等异常结束提前上报。
         val finish = choice.opt("finish_reason") as? String
         if (!finish.isNullOrBlank() && finish.lowercase() !in setOf("stop", "end_turn", "eos")) {
@@ -543,7 +571,7 @@ private object GeminiCodec : ProtocolCodec {
                 "MAX_TOKENS" -> "length"
                 else -> finish.lowercase()
             }
-            // 截断/异常结束即使本轮已有部分正文也要上报 finish_reason，供自动续写；STOP 仅在无内容时兜底
+            // 截断/异常结束即使本轮已有部分正文也要上报 finish_reason；STOP 仅在无内容时兜底
             if (reason != "stop" || out.isEmpty()) out.add(ChatChunk.Done(reason))
         }
         return out

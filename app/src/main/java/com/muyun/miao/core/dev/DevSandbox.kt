@@ -130,7 +130,7 @@ object DevSandbox {
         return s.trimEnd()
     }
 
-    /** 是否存在被截断/无法解析的调用（DEV_CALL 不完整、DSML invoke 未闭合、标签半截），用于自动续写并避免把半截代码当正文。 */
+    /** 是否存在被截断/无法解析的调用（DEV_CALL 不完整、DSML invoke 未闭合、标签半截），用于识别未执行调用并避免把半截代码当正文。 */
     fun hasUnfinishedCall(content: String): Boolean {
         val start = content.indexOf(START_MARKER)
         if (start >= 0) {

@@ -2843,9 +2843,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val localMode = state.engineMode == EngineMode.LOCAL
         // v0.1.38：请求输出上限直接使用模型配置/自动识别值（MiaoUiState.config），不再统一硬抬到 8192
         val requestCfg = cfg
-        // 补全/续写时允许提高到的最高输出上限（模型支持上限与硬顶之间的较小值）
-        val outputCap = maxOf(cfg.maxTokens, ModelCatalog.detect(cfg.model, cfg.provider).maxOutputTokens)
-            .coerceIn(8_192, ModelCatalog.MAX_OUTPUT_CEILING)
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         chatJob = viewModelScope.launch {
@@ -2866,10 +2863,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
-            var continuations = 0
-            // v0.1.28 / v0.1.38：思考成功但正文为空时自动补全正文（最多 3 次，逐步提高输出上限，末次要求停止思考直接作答）
-            var emptyBodyRetries = 0
-            var requestCfgNow = requestCfg
             // 每轮 token 即时结算状态：取消/插话打断时也能算出本轮已消耗费用，不再显示本轮无消耗
             var roundSettled = true
             var requestAttempted = false
@@ -2904,7 +2897,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     var outputTok = 0
                     val rawResponse = StringBuilder()
                     var lastVisible = ""
-                    var finishReason = ""
                     var roundReasoningChars = 0
                     roundSettled = false
                     requestAttempted = true
@@ -2912,7 +2904,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
-                        CloudChatService.stream(requestCfgNow, system, turns)
+                        CloudChatService.stream(requestCfg, system, turns)
                     }
                     try {
                         chunks.collect { chunk ->
@@ -2961,9 +2953,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
                                     outputTok = maxOf(outputTok, chunk.outputTokens)
                                 }
-                                is ChatChunk.Done -> {
-                                    if (chunk.reason.isNotBlank()) finishReason = chunk.reason
-                                }
+                                // 结束原因仅用于协议完整性判断，不再触发自动续写/补全
+                                is ChatChunk.Done -> Unit
                                 is ChatChunk.Failure -> {
                                     turnFailed = true
                                     updateMessage(currentAiId) { msg ->
@@ -3061,41 +3052,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "think"
                             publishLive("思考中", "正在思考…")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
-                        } else if (
-                            (DevSandbox.hasUnfinishedCall(rawFinal) ||
-                                (finishReason.equals("length", true) || finishReason.equals("max_tokens", true)) && rawFinal.isNotBlank()) &&
-                            continuations < 2 && devRounds < 12
-                        ) {
-                            // 输出被截断或调用 JSON 不完整：不显示半截内容，自动让模型续写
-                            updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
-                            continuations++
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = nextId(),
-                                    role = "tool",
-                                    content = "系统提示：上一条输出因长度限制被截断或工具调用格式不完整。请接着未完成处继续输出（若正在写文件/调用工具，请沿用你刚才使用的调用格式重新输出完整合法的工具调用，content 必须是完整文件内容；JSON 写法时换行与双引号要转义）；已完成的部分不要重复。",
-                                    ts = System.currentTimeMillis(),
-                                    toolName = "continue",
-                                    toolDetail = "上一条输出被截断（${finishReason.ifBlank { "length" }}），自动续写",
-                                    toolOutput = "输出截断：自动请求继续补全未完成的内容 / 完整的单个 DEV_CALL。",
-                                ),
-                            )
-                            currentAiId = nextId()
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = currentAiId,
-                                    role = "assistant",
-                                    content = "",
-                                    ts = System.currentTimeMillis() + 1,
-                                    pending = true,
-                                ),
-                            )
-                            devRounds++
-                            handled = true
-                            liveStage = "think"
-                            publishLive("思考中", "正在补全输出…")
                         }
                     } else if (!localMode) {
                         // v0.1.38：达到本次最多连续工具调用次数但模型仍输出调用 → 明确提示，避免剥掉调用后只剩空正文
@@ -3113,7 +3069,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             break
                         }
                     }
-                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
+                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并进入下一轮思考（最多 2 次）
                     if (!handled && rounds < 2 && !localMode) {
                         val call = parseMcpCall(rawFinal)
                         val server = call?.let { c ->
@@ -3216,81 +3172,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         break
                     }
 
-                    val strippedBody = DevSandbox.stripCalls(rawFinal).trim()
-                    val truncatedFinish = finishReason.equals("length", true) ||
-                        finishReason.equals("max_tokens", true) ||
-                        finishReason.equals("max_output_tokens", true)
-                    // v0.1.38（参考 dsh-Go / Aiqyll）：思考完成但正文为空 → 自动补全最多 3 次；
-                    // 逐次翻倍输出上限至模型上限，末次强制停止思考直接作答；不再受工具回合计数限制
-                    if (!localMode && !turnFailed && emptyBodyRetries < 3) {
-                        val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
-                            ?.messages?.firstOrNull { it.id == currentAiId }
-                        if (strippedBody.isEmpty() && curMsg != null && (curMsg.reasoning.isNotBlank() || truncatedFinish)) {
-                            emptyBodyRetries++
-                            val raised = (requestCfgNow.maxTokens * 2).coerceAtMost(outputCap)
-                            val finalTry = emptyBodyRetries >= 3
-                            requestCfgNow = requestCfgNow.copy(
-                                maxTokens = maxOf(requestCfgNow.maxTokens, raised),
-                                reasoningEffort = if (finalTry) "none" else requestCfgNow.reasoningEffort,
-                            )
-                            val hint = curMsg.reasoning.trim().takeLast(1400)
-                            val reasonText = if (truncatedFinish) "输出上限被思考内容耗尽" else "只返回了思考内容"
-                            val stopThinking = if (finalTry) "请停止思考，不要输出任何思考过程，" else ""
-                            appendMessage(
-                                convId,
-                                ChatMessage(
-                                    id = nextId(),
-                                    role = "tool",
-                                    content = "系统提示：上一轮思考已完成（$reasonText），但没有输出给用户的正文。${stopThinking}请立刻直接输出完整、面向用户的最终正文回复：不要只输出思考过程，不要输出空内容，不要调用工具；直接给出答案正文。" + hint,
-                                    ts = System.currentTimeMillis(),
-                                    toolName = "continue",
-                                    toolDetail = "思考完成但正文为空（第 $emptyBodyRetries/3 次补全，输出上限 ${requestCfgNow.maxTokens}）",
-                                    toolOutput = "已自动提高输出上限并请求模型直接输出正文回复。",
-                                ),
-                            )
-                            updateMessage(currentAiId) { it.copy(content = "", pending = true) }
-                            handled = true
-                            liveStage = "think"
-                            publishLive("思考中", "正在补全回复正文…")
-                            continue
-                        }
-                    }
-
-                    // v0.1.38（参考 Aiqyll isTruncated 自动续写）：已有正文但被输出上限截断 → 自动续写剩余内容（最多 2 次）
-                    if (!localMode && !turnFailed && !handled && strippedBody.isNotEmpty() && truncatedFinish &&
-                        continuations < 2 && devRounds < 12
-                    ) {
-                        updateMessage(currentAiId) { it.copy(content = strippedBody, pending = false) }
-                        continuations++
-                        appendMessage(
-                            convId,
-                            ChatMessage(
-                                id = nextId(),
-                                role = "tool",
-                                content = "系统提示：上一条回复因长度限制被截断。请从截断处直接继续输出剩余正文，不要重复已输出内容，也不要重新开始；若已经写完请只回复「完成」。",
-                                ts = System.currentTimeMillis(),
-                                toolName = "continue",
-                                toolDetail = "正文被长度截断（${finishReason.ifBlank { "length" }}），自动续写",
-                                toolOutput = "自动请求继续输出未完成的内容。",
-                            ),
-                        )
-                        currentAiId = nextId()
-                        appendMessage(
-                            convId,
-                            ChatMessage(
-                                id = currentAiId,
-                                role = "assistant",
-                                content = "",
-                                ts = System.currentTimeMillis() + 1,
-                                pending = true,
-                            ),
-                        )
-                        devRounds++
-                        handled = true
-                        liveStage = "think"
-                        publishLive("思考中", "正在继续输出…")
-                        continue
-                    }
+                    // v0.1.39：去除自动续写/补全（参考 dsh-Go / Aiqyll 的原样输出思路）：
+                    // 模型输出什么就展示什么，不再追加「系统提示：继续输出…」重发请求；空正文交由 UI 仅展示思考行 / 提示无内容
                     break
                 }
             } finally {
@@ -3730,8 +3613,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             val fallback = when {
                                 interrupted -> ""
                                 m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
-                                m.reasoning.isNotBlank() -> "（已思考完成，未返回正文）"
-                                else -> "（已停止生成）"
+                                // v0.1.39：只有思考没有正文时不再伪造「已思考完成，未返回正文」文案，只展示真实思考行
+                                m.reasoning.isNotBlank() -> ""
+                                else -> "（模型没有返回内容）"
                             }
                             m.copy(content = m.content.ifBlank { fallback }, pending = false)
                         } else m
@@ -3792,7 +3676,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (m.pending) {
                             val fallback = when {
                                 m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
-                                m.reasoning.isNotBlank() -> "（已思考完成，未返回正文）"
+                                // 停止时只有思考没有正文：保持正文为空，只展示真实思考行
+                                m.reasoning.isNotBlank() -> ""
                                 else -> "（已停止生成）"
                             }
                             m.copy(content = m.content.ifBlank { fallback }, pending = false)
