@@ -247,7 +247,11 @@
 | 一次性开发完：单次任务开发工具调用上限 12→72、单回复多调用全部执行、系统提示要求写完整个项目 | ai, vm | done | `MiaoViewModel.kt`（`DEV_MAX_CALLS=72`、移除 `take(4)`、prompt） | v0.1.40（未实机） |
 | 项目名不再误取「应用」等宽泛词（改取英文项目标识如 GHInstaller）+ 项目名始终以绑定项目为准 | vm | done | `MiaoViewModel.kt`（`deriveProjectName`/`GENERIC_PROJECT_NAMES`/`executeDevCall`） | v0.1.40（未实机） |
 | 项目路径规范化：写读运行删除统一 `<分类>/<项目名>/<相对路径>`，修复写完读取「文件不存在」与文件分散 | core, vm | done | `DevWorkspace.kt`（`resolveTarget`/`sanitizeSegment`）、`DevSandbox.kt`（`resolveExisting`） | v0.1.40（未实机） |
-- 总计 228 项：done 222 / doing 0 / todo 4 / deferred 2 / broken 0
+| 修复汇报式假性停止：开发任务只输出进度汇报/仅思考或空正文且未调用工具时自动催促继续（最多 2 次），提示词禁止只说不做 + `- [ ]` 任务清单 | ai, vm, ui | done | `MiaoViewModel.kt`（`isFalseStopText`/`isDevAgentContext`/`MAX_FALSE_STOP_NUDGES`、nudge tool、prompt）、`ChatScreen.kt`（自动续跑标签） | v0.1.41（未实机） |
+| 占位/未知工具调用容错：`dev_call_placeholder` 等返回可用工具清单与正确格式示例要求重试，提示词禁止占位工具名 | dev, ai | done | `core/dev/DevSandbox.kt`、`MiaoViewModel.kt` prompt | v0.1.41（未实机） |
+| 补全内置开发环境：compile 加 Kotlin 2.0.21（kotlinc）；android 加 Gradle 8.11.1 + platforms 35/34 + build-tools 34.0.0，安装超时 30 分钟 | core, docs | done | `core/dev/DevEnvironment.kt`、`core/dev/LinuxEnv.kt`、`guide/builtin-env.md` | v0.1.41（未实机） |
+| 思考链滚动平滑：实时窗口 50ms 节流 + 640 字尾窗 + 180ms 线性上滑、移除每 token 滚动协程、脉冲透明度绘制阶段读取 | ui | done | `ui/ChatScreen.kt`（`ReasoningTickerWindow`/`ReasoningStrip`/贴底跟随） | v0.1.41（未实机） |
+- 总计 232 项：done 226 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.40 解决不能一次性开发完（开发工具调用上限 12→72、单回复多调用全部执行、项目名不再误取「应用」、项目路径统一规范化与读写同规则）；已推送 GitHub，Release v0.1.40（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.40-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.40
-- **GitHub**：v0.1.40 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.40 （资产 `MuyunMiaoAI-v0.1.40-test.apk`，sha256 `47144b81…0eb3`）；旧 v0.1.39 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.41 修复假性停止（进度汇报被当完工→自动催促继续最多 2 次 + 提示词/任务清单约束）、占位工具容错、补全内置开发环境（compile+kotlinc、android+Gradle/SDK 35/34）、思考链滚动平滑；已推送 GitHub，Release v0.1.41（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.41-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.41
+- **GitHub**：v0.1.41 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.41 （资产 `MuyunMiaoAI-v0.1.41-test.apk`，sha256 `ac65db8b…d884ef`）；旧 v0.1.40 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.41：`MiaoViewModel.kt` 假性停止守卫（开发上下文无工具调用且正文命中进度汇报意图/未勾选 `- [ ]`/≤48 字冒号结尾，或仅思考/空正文且未交付文件 → 追加 `nudge`「自动续跑」tool 消息并继续，最多 2 次；明确完成/交付不触发；普通对话不触发）、系统提示【禁止只说不做·必须闭环】+ Markdown 任务清单 + 禁止 `dev_call_placeholder`、`DevSandbox.kt` 占位工具错误附可用工具与正确格式示例、`ChatScreen.kt` 加「自动续跑」工具行；`DevEnvironment.kt` compile 加 kotlinc 2.0.21、android 加 Gradle 8.11.1 + platforms 35/34 + build-tools 34.0.0、超时 1800s、`LinuxEnv.kt` verify 同步；`ChatScreen.kt` `ReasoningTickerWindow` 50ms 节流 + 640 字尾窗 + 180ms 线性动画、移除每 token 滚动协程、`labelPulse` 改 graphicsLayer 延迟读取、思考中跳过摘要计算；`guide/builtin-env.md`/`dev-sandbox.md` 同步。
   - v0.1.40：`MiaoViewModel.kt` `DEV_MAX_CALLS=72`（原 12）、移除 `calls.take(4)` 限制全部顺序执行、系统提示新增【项目路径规范】与「一次开发完」指引（相对项目根路径/不加分类前缀/可多调用块），`deriveProjectName` 宽泛词黑名单（应用/安卓应用/网页/继续…）+ 取英文项目标识（GHInstaller）、`executeDevCall` 强制以绑定项目名覆盖模型传入 project；`DevWorkspace.kt` `sanitizeSegment` 替换 `/`、`resolveTarget` 项目模式统一规范化 `<分类>/<项目名>/<相对路径>`（去首段分类与项目名、按扩展名归类）；`DevSandbox.kt` 移除 `pathWithProject`、新增 `resolveExisting` 读写同规则（读取/运行/预览/删除/cat/rm 全部接入）；`guide/dev-sandbox.md` 同步。
   - v0.1.39：`MiaoViewModel.kt` 删除 `emptyBodyRetries`/`continuations` 与全部「系统提示：继续输出…」重发（空正文补全 3 次、正文截断续写、开发工具截断续写全删），保留 DEV_CALL/MCP 工具执行循环；`finishAssistant`/`stopGeneration` 在仅有思考无正文时正文留空（沿用 `AssistantCard` 纯思考行展示），完全无内容回退「（模型没有返回内容）」；`CloudProtocols.kt` OpenAI 请求对齐 Aiqyll（o 系/gpt-5 → `developer` 角色 + `max_completion_tokens`；o 系/gpt-5/kimi-k3/deepseek-reasoner 不发送 `temperature`；Responses API 同步）；`ChatScreen.kt` 清理 `continue`「自动续写」标签/图标；`ModelCatalog.kt` 移除不再使用的 `MAX_OUTPUT_CEILING`；`guide/chat.md` 同步原样输出说明。
   - v0.1.38：`core/ai/ModelCatalog.kt`（模型上限自动识别 + 合并规则）；`CloudProtocols.kt`（`reasoning_details`、按 `contextTokens` 裁剪历史、Gemini 截断上报）；`CloudChatService.kt`（流读到 `[DONE]`/EOF 再结束保留尾包与 usage、`fetchModelInfos` 解析 `/models` 元数据）；`MiaoViewModel.kt`（请求输出上限取模型配置/识别值、空正文补全 3 次+末次停思考、正文截断续写、开发/MCP 上限与未启用工具明确提示、按轮即时结算 token+取消估算+插话带入、发新消息清旧成本、背景图开关 `setWallpaperExtractTheme`、移除 `applyThemeFromImage/applyThemeFromWallpaper`）；`CostEstimator.kt`（去 0 价行 + 默认价兜底）；`Models.kt`/`MiaoStore.kt`（`AiConfig.contextTokens`、`AiModelConfig.defaultEffort`、`WallpaperConfig.extractTheme` 持久化）；`ChatScreen.kt`（发送/插话 `palette.primary`、停止 `palette.danger`）；`SettingsAppearanceScreen.kt`（背景图与主题色单卡+开关）；`SettingsModelEditScreen.kt`（`ModelParamsForm`/`ModelConfigSheet` 共用表单与内联参数弹层、自动识别预设、默认思考强度）；`SettingsProviderEditScreen.kt`（点模型行开弹层、添加/拉取自动预填参数、模型行显示上限）；`SettingsProviderDetailScreen.kt`（列表显示识别值）；`MainActivity.kt`（移除 onEditModel 传参）。
@@ -45,11 +46,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.40（多文件项目一次开发完、调用上限 72、项目名 GHInstaller 不再误取「应用」、文件统一落 <分类>/<项目名>/<相对路径>、写完读取命中；回归 v0.1.39/v0.1.38；逐项见 STATE.json next）
+1. 实机验收 v0.1.41（假性停止自动续跑最多 2 次、占位工具容错、内置环境 kotlinc/Gradle/SDK 35·34、思考链匀速滚动不抖；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 00:12 — v0.1.41：假性停止检测与自动催促 / 占位工具容错 / 补全内置开发环境 / 思考链滚动平滑（versionCode 42）
+- 核查结论：截图确为「汇报式假性停止」——Agent 循环在无 DEV_CALL 时直接结束，模型只输出「继续补齐服务、下载、Root 安装、通知与保活相关类。」即被当成完工；`dev_call_placeholder` 为模型幻觉工具名，错误已作为 tool 消息回传（非直接死因）。
+- 假性停止守卫：`MiaoViewModel.kt` 在开发上下文无工具调用且 progressOnly（`FALSE_STOP_INTENT`/未勾选任务清单/短冒号结尾）或空正文仅思考（未交付文件）时，追加 `nudge`（ChatScreen「自动续跑」）催促消息并继续同一任务循环，最多 2 次；提示词新增禁止只说不做/任务清单/完成标准/禁止占位名；DevSandbox 未知工具错误附可用工具+格式示例。
+- 补全内置环境：compile + kotlinc 2.0.21；android + Gradle 8.11.1（镜像→官方回退）+ platforms 35/34 + build-tools 34.0.0；verify 与超时（1800s）同步。
+- 思考链平滑：Ticker 50ms 节流、640 字尾窗、180ms 线性；去每 token 滚动协程；脉冲 alpha 绘制阶段读取；仅思考无正文沿用原样展示。
+- 版本 0.1.41 / code 42；编译打包通过；APK 33,593,310 字节 sha256 `ac65db8bc0fce3411ea9e70921f70822c4abe12f259d2ce4c200b5d278d884ef`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.41-20261219测试版.apk`（旧 v0.1.40 删除）。**未实机**。
+
 
 ### 2026-12-18 23:45 — v0.1.40：解决不能一次性开发完（开发工具调用 12→72 / 批量调用 / 项目名与路径规范化 / 读写同规则）（versionCode 41）
 - 根因：① 开发工具累计调用硬上限 12 次，多文件项目（GHInstaller 等）写 8 个文件+读取即触顶被强制停止；② 自动项目名把「开发一个应用：GHInstaller」截成「应用」，模型按提示写 `应用/GHInstaller/...` 被再次套项目/分类 → 文件分散在 `代码/应用/GHInstaller`、`其他/应用/GHInstaller`，读取被拼成 `应用/应用/GHInstaller/...` 报文件不存在。
