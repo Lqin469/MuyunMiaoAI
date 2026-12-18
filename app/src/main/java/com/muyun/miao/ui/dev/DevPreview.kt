@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.muyun.miao.core.dev.CodeUiPreview
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.JavaUiPreview
 import com.muyun.miao.core.ui.MiaoColors
@@ -66,6 +67,7 @@ fun DevFileBadge(
         "web" -> palette.primary
         "image", "svg" -> Color(0xFF16A36A)
         "java" -> Color(0xFFD97706)
+        "codeui" -> Color(0xFF0E8A8A)
         "text" -> Color(0xFF7C5CE6)
         else -> palette.textSub
     }
@@ -138,7 +140,7 @@ fun DevFilePreviewDialog(
                     )
                     Text(
                         text = if (exists && file != null) {
-                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}${if (kind == "java" || kind == "web") " · 实时" else ""}"
+                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}${if (kind == "java" || kind == "web" || kind == "codeui") " · 实时" else ""}"
                         } else {
                             relPath
                         },
@@ -167,7 +169,7 @@ fun DevFilePreviewDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (kind == "web" || kind == "image" || kind == "java") 470.dp else 380.dp)
+                    .height(if (kind == "web" || kind == "image" || kind == "java" || kind == "codeui") 470.dp else 380.dp)
                     .clip(contentShape)
                     .background(palette.text.copy(alpha = 0.04f))
                     .border(1.dp, palette.hairline, contentShape),
@@ -178,6 +180,7 @@ fun DevFilePreviewDialog(
                     }
                     kind == "web" -> WebViewPreview(file = file, version = fileVersion)
                     kind == "java" -> JavaPreview(file = file, version = fileVersion, root = root)
+                    kind == "codeui" -> CodeUiPreviewView(file = file, version = fileVersion)
                     kind == "image" -> ImagePreview(file = file)
                     kind == "svg" || kind == "text" -> TextPreview(file = file)
                     else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -211,6 +214,13 @@ fun DevFilePreviewDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "Java 实时 UI 预览 · 自动解析 Android 布局/控件或 Swing 界面，文件改动自动刷新；服务类显示类结构与源码",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            } else if (kind == "codeui") {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "多语言实时 UI 预览 · Python(Tkinter/PyQt/Kivy)、C/C++(GTK/Qt/ImGui/Win32)、C#(WinForms/WPF/MAUI)、Kotlin(Compose)，文件改动自动刷新；无界面源码显示结构预览",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -263,6 +273,40 @@ private fun JavaPreview(file: File, version: Long, root: File) {
         }.getOrElse { e ->
             "<html><body style=\"font-family:sans-serif;padding:16px;color:#666\">Java 预览生成失败：${e.message}</body></html>"
         }
+    }
+    val key = file.path + ":" + version
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = false
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                setBackgroundColor(android.graphics.Color.rgb(242, 244, 248))
+                webChromeClient = WebChromeClient()
+                webViewClient = WebViewClient()
+                tag = key
+                loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            if (view.tag != key) {
+                view.tag = key
+                view.loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+    )
+}
+
+/** Python / C / C++ / C# / Kotlin 源码 UI 实时预览（WebView 渲染生成 HTML）。 */
+@Composable
+private fun CodeUiPreviewView(file: File, version: Long) {
+    val html = remember(file.path, version) {
+        runCatching { CodeUiPreview.render(file.readText(Charsets.UTF_8), file.name) }
+            .getOrElse { e ->
+                "<html><body style=\"font-family:sans-serif;padding:16px;color:#666\">界面预览生成失败：${e.message}</body></html>"
+            }
     }
     val key = file.path + ":" + version
     AndroidView(

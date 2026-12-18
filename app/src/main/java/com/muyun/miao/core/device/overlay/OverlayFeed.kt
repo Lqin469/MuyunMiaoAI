@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /** 悬浮窗要表达的阶段。决定状态点颜色、气泡标题词、以及"该不该自动收起"。 */
-enum class OverlayPhase { IDLE, THINKING, WORKING, WAITING_USER, DONE, FAILED, CANCELLED }
+enum class OverlayPhase { IDLE, THINKING, WORKING, WAITING_USER, DONE, FAILED, CANCELLED, DELIVERED }
 
 /** 待办进度：done/total + 当前项标题。 */
 data class OverlayProgress(val done: Int, val total: Int, val current: String?)
@@ -205,6 +205,16 @@ class OverlayFeed {
      */
     fun onTaskCancelled() {
         _state.update { it.copy(phase = OverlayPhase.CANCELLED, updatedAtMs = System.currentTimeMillis()) }
+    }
+
+    /**
+     * v0.1.45：本轮交付了文件/跑过工具，但模型没有明确声明任务完成。
+     *
+     * 交付代码文件不等于任务完成——不能标成「已完成」，也不能报「出错了」；
+     * 用中性终态「已交付文件」，由用户决定是否继续。
+     */
+    fun onTaskDelivered() {
+        _state.update { it.copy(phase = OverlayPhase.DELIVERED, updatedAtMs = System.currentTimeMillis()) }
     }
 
     fun clear() {

@@ -308,7 +308,12 @@ private fun ConfigPickRow(
             }
         }
         Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        // v0.1.45：长模型名/供应商名不再截断，文本区可左右滑动查看完整内容
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+        ) {
             Text(
                 text = title,
                 color = when {
@@ -319,14 +324,14 @@ private fun ConfigPickRow(
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
             Text(
                 text = subtitle,
                 color = palette.textFaint,
                 fontSize = 11.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }

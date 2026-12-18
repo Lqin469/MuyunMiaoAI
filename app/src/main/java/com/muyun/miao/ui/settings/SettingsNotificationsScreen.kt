@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,10 +30,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.device.MiaoLiveActivity
 import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.PillChip
 
 /**
  * 通知设置（参考 dsh-Go 通知设置页）：
@@ -48,11 +51,14 @@ fun SettingsNotificationsScreen(
     val context = LocalContext.current
     val features = state.features
     var systemAllowed by remember { mutableStateOf(MiaoNotificationCenter.canPostNotifications(context)) }
+    // v0.1.45：实时活动可用性（通知权限 / 系统是否支持 / 是否被允许提升为灵动岛）
+    var liveStatus by remember { mutableStateOf(MiaoLiveActivity.status(context)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         systemAllowed = MiaoNotificationCenter.canPostNotifications(context)
+        liveStatus = MiaoLiveActivity.status(context)
         vm.updateFeatures { it.copy(notifyEnabled = granted) }
         if (!granted) vm.notify("未获得通知权限，可到系统设置中开启")
     }
@@ -163,9 +169,50 @@ fun SettingsNotificationsScreen(
                     checked = features.liveActivity,
                     onCheckedChange = { on ->
                         vm.updateFeatures { it.copy(liveActivity = on) }
+                        liveStatus = MiaoLiveActivity.status(context)
                         vm.notify(if (on) "已开启实时活动（执行时在系统灵动岛 / 状态栏显示进度）" else "已关闭实时活动进度显示")
                     },
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            // v0.1.45：实时活动状态与引导（不显示时能直接看到卡在哪一层）
+            val statusText = when {
+                !liveStatus.notificationsEnabled -> "未获得通知权限：实时活动不会显示，请先开启通知权限"
+                !liveStatus.liveUpdateSupported -> "当前系统低于 Android 16：仅在通知栏显示常驻进度通知"
+                !liveStatus.canPromote -> "系统未允许本应用发布「实时活动」：只显示普通通知栏进度，不会进入灵动岛"
+                liveStatus.lastPromotable == false -> "最近一次通知未满足提升结构要求，已回退为普通进度通知"
+                else -> "实时活动已就绪：任务运行时会显示在状态栏 / 锁屏 / 系统灵动岛"
+            }
+            Text(
+                text = statusText,
+                color = if (liveStatus.notificationsEnabled && (!liveStatus.liveUpdateSupported || liveStatus.canPromote)) {
+                    palette.textSub
+                } else {
+                    palette.warning
+                },
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+            )
+            if (!liveStatus.notificationsEnabled || (liveStatus.liveUpdateSupported && !liveStatus.canPromote)) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!liveStatus.notificationsEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        PillChip(
+                            text = "开启通知权限",
+                            selected = true,
+                            onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        )
+                    }
+                    PillChip(
+                        text = "打开系统通知设置",
+                        selected = false,
+                        onClick = {
+                            val ok = MiaoLiveActivity.openPromotionSettings(context)
+                            liveStatus = MiaoLiveActivity.status(context)
+                            if (!ok) vm.notify("当前系统没有可用的通知设置页")
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

@@ -699,7 +699,7 @@ object DevSandbox {
                     output = "$action\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 ${runCatching { target.readLines().size }.getOrDefault(0)} 行\n位置：${target.absolutePath}$warn",
                     files = listOf(rel),
                     previewFile = rel.takeIf {
-                        DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java")
+                        DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
                     }.orEmpty(),
                 )
             }
@@ -972,6 +972,11 @@ object DevSandbox {
                 "java" -> DevToolResult(
                     ok = true, tool = tool, title = title, detail = rel,
                     output = "已载入 Java 实时预览 $rel（解析界面布局/控件并在内置 WebView 渲染；无界面类显示类结构）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "codeui" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入多语言实时 UI 预览 $rel（支持 Python / C / C++ / C# / Kotlin 常见 GUI 框架解析并渲染界面；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
                     files = listOf(rel), previewFile = rel,
                 )
                 "text" -> DevToolResult(

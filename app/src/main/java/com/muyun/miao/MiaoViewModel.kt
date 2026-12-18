@@ -273,6 +273,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
     private val DEV_MAX_CALLS = 120
 
+    /**
+     * v0.1.45：任务状态判定。交付了代码文件不等于任务完成——只有模型自己在正文里明确声明完成，
+     * 才把本轮标成「已完成」；否则用中性终态（已交付文件 / 本轮结束），不伪造完成结论。
+     * 仅用于状态标记与文案，不触发任何续跑或催促重发。
+     */
+    private val TASK_DONE_MARKERS = listOf(
+        "全部完成", "已完成", "已交付", "任务完成", "完成全部", "全部写完", "已经完成", "构建完成",
+        "APK 已生成", "APK已生成", "已生成 APK", "已生成APK", "搞定", "可以运行", "可以预览",
+    )
+    private val TASK_PENDING_MARKERS = listOf(
+        "未完成", "尚未完成", "还没完成", "待完成", "未全部", "部分完成", "未写完", "剩余", "还差", "稍后", "下次",
+    )
+
+    /** 模型正文是否明确声明本轮任务已完成。 */
+    private fun isExplicitlyDone(body: String): Boolean {
+        val t = body.trim()
+        if (t.isEmpty()) return false
+        if (TASK_PENDING_MARKERS.any { t.contains(it) }) return false
+        return TASK_DONE_MARKERS.any { t.contains(it) }
+    }
+
     init {
         viewModelScope.launch {
             val stored = store.load()
@@ -2863,7 +2884,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 finishAssistant(aiId)
-                runCatching { overlayFeed.onTaskFinished(true) }
+                // v0.1.45：未配置云端 AI 时任务根本没跑起来，不能标成「已完成」
+                runCatching { overlayFeed.onTaskFinished(false) }
             }
             return
         }
@@ -3264,11 +3286,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val steerCut = cancelledRun && steerAbortPending
                     finishAssistant(currentAiId, interrupted = steerCut)
+                    // v0.1.45：任务状态判定——交付了代码文件不等于任务完成。
+                    // 只有模型在正文里明确声明完成才标「已完成」；开发轮次（用过工具/交付了文件）否则用中性终态。
+                    val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
+                        ?.messages?.firstOrNull { it.id == currentAiId }?.content.orEmpty()
+                    val devTurn = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty()
+                    val explicitlyDone = isExplicitlyDone(finalBody)
                     runCatching {
                         when {
                             steerCut -> Unit
                             cancelledRun -> overlayFeed.onTaskCancelled()
-                            else -> overlayFeed.onTaskFinished(!turnFailed)
+                            turnFailed -> overlayFeed.onTaskFinished(false)
+                            devTurn && !explicitlyDone -> overlayFeed.onTaskDelivered()
+                            else -> overlayFeed.onTaskFinished(true)
                         }
                     }
                     runCatching { MiaoLiveActivity.stop(getApplication()) }
@@ -3649,7 +3679,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (m.id == aiId && m.pending) {
                             val fallback = when {
                                 interrupted -> ""
-                                m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
+                                // v0.1.45：交付文件不等于任务完成，不再伪造「已完成，共交付 N 个文件」
+                                m.files.isNotEmpty() -> "本轮写入了 ${m.files.size} 个文件（见下方交付文件）。"
                                 // v0.1.39：只有思考没有正文时不再伪造「已思考完成，未返回正文」文案，只展示真实思考行
                                 m.reasoning.isNotBlank() -> ""
                                 else -> "（模型没有返回内容）"
@@ -3691,7 +3722,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 MiaoNotificationCenter.notifyTask(app, "AI 向你提问 · 沐云杪AI", content.take(140))
             features.notifyConfirm && (content.contains("请确认") || content.contains("是否继续") || content.contains("需要批准") || content.contains("是否执行")) ->
                 MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
-            features.notifyComplete -> MiaoNotificationCenter.notifyTask(app, "回复完成 · 沐云杪AI", content.take(140).ifBlank { "AI 已完成本轮回复" })
+            features.notifyComplete -> {
+                // v0.1.45：只有模型明确声明完成才发「回复完成」，否则只说「本轮结束」
+                val done = isExplicitlyDone(content)
+                MiaoNotificationCenter.notifyTask(
+                    app,
+                    if (done) "回复完成 · 沐云杪AI" else "本轮结束 · 沐云杪AI",
+                    content.take(140).ifBlank { if (done) "AI 已完成本轮回复" else "AI 已结束本轮输出" },
+                )
+            }
         }
     }
 
@@ -3749,7 +3788,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     messages = c.messages.map { m ->
                         if (m.pending) {
                             val fallback = when {
-                                m.files.isNotEmpty() -> "已完成，共交付 ${m.files.size} 个文件（见下方交付文件）。"
+                                // v0.1.45：停止时交付了文件也不代表任务完成，只陈述事实
+                                m.files.isNotEmpty() -> "已停止生成，本轮写入了 ${m.files.size} 个文件（见下方交付文件）。"
                                 // 停止时只有思考没有正文：保持正文为空，只展示真实思考行
                                 m.reasoning.isNotBlank() -> ""
                                 else -> "（已停止生成）"

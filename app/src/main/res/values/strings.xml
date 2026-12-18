@@ -73,6 +73,7 @@
     <string name="overlay_state_done">已完成</string>
     <string name="overlay_state_failed">出错了</string>
     <string name="overlay_state_cancelled">已停止</string>
+    <string name="overlay_state_delivered">已交付文件</string>
     <string name="overlay_ack_continue">好的，继续～</string>
     <string name="overlay_answer_in_app">在应用里回答</string>
     <string name="overlay_confirm">确定</string>

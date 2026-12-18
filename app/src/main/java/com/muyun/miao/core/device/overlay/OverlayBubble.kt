@@ -603,6 +603,8 @@ private fun statusDotColor(phase: OverlayPhase): Color? {
         OverlayPhase.DONE, OverlayPhase.FAILED -> palette.primary
         // 主动停止不是"出问题"，用中性色：红色/强调色会让人以为任务异常结束
         OverlayPhase.CANCELLED -> palette.textFaint
+        // v0.1.45：交付了文件但模型没声明完成，同样用中性色（既不是完成也不是出错）
+        OverlayPhase.DELIVERED -> palette.textSub
         OverlayPhase.IDLE -> null
     }
 }
@@ -807,6 +809,8 @@ private fun phaseLabel(phase: OverlayPhase): String = stringResource(
         OverlayPhase.FAILED -> R.string.overlay_state_failed
         // 用户主动停止不能报「出错了」：任务是被叫停的，不是异常终止
         OverlayPhase.CANCELLED -> R.string.overlay_state_cancelled
+        // v0.1.45：交付了文件但模型没声明完成，不能标「已完成」
+        OverlayPhase.DELIVERED -> R.string.overlay_state_delivered
     }
 )
 

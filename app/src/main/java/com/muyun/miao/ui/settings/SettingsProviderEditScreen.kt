@@ -656,14 +656,19 @@ fun SettingsProviderEditScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
+                                // v0.1.45：长模型名/参数摘要不再截断，文本区可左右滑动查看完整内容
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .horizontalScroll(rememberScrollState()),
+                                ) {
                                     Text(
                                         text = cfg.displayName,
                                         color = if (selected) palette.primary else palette.text,
                                         fontSize = 14.sp,
                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        softWrap = false,
                                     )
                                     if (cfg.name.isNotBlank() && cfg.name != m) {
                                         Spacer(Modifier.height(1.dp))
@@ -672,7 +677,7 @@ fun SettingsProviderEditScreen(
                                             color = palette.textFaint,
                                             fontSize = 11.sp,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            softWrap = false,
                                         )
                                     }
                                     Spacer(Modifier.height(1.dp))
@@ -681,7 +686,7 @@ fun SettingsProviderEditScreen(
                                         color = palette.textSub,
                                         fontSize = 10.5.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        softWrap = false,
                                     )
                                 }
                                 // 右侧小胶囊负责设为当前模型；整行点击打开参数弹层

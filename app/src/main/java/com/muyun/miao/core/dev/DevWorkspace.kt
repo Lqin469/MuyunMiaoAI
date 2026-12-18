@@ -306,6 +306,7 @@ object DevWorkspace {
             ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
             ext == "svg" -> "svg"
             ext == "java" -> "java"
+            ext in setOf("py", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "cs", "kt") -> "codeui"
             isTextLike(ext) -> "text"
             else -> "binary"
         }
