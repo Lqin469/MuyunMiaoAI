@@ -281,8 +281,6 @@ private object OpenAiCodec : ProtocolCodec {
             if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
         }
         val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return out
-        // v0.1.28：兼容部分中转流：choices[0] 用 message 而非 delta、content 为文本分段数组、或旧式 choice.text
-        val delta = choice.optJSONObject("delta") ?: choice.optJSONObject("message")
         fun textValue(raw: Any?): String = when (raw) {
             is String -> raw
             is JSONArray -> buildString {
@@ -297,6 +295,17 @@ private object OpenAiCodec : ProtocolCodec {
             is JSONObject -> raw.opt("text") as? String ?: ""
             else -> ""
         }
+        // 流式分片：优先取 delta；部分中转把完整消息放在 message（或 delta 为空对象而 message 有内容）
+        val deltaObj = choice.optJSONObject("delta")
+        val messageObj = choice.optJSONObject("message")
+        fun hasPayload(o: JSONObject?): Boolean = o != null && (
+            textValue(o.opt("content")).isNotEmpty() ||
+                textValue(o.opt("reasoning_content")).isNotEmpty() ||
+                textValue(o.opt("reasoning")).isNotEmpty() ||
+                o.optJSONArray("reasoning_details") != null ||
+                o.opt("text") is String
+            )
+        val delta = if (hasPayload(deltaObj)) deltaObj else (messageObj ?: deltaObj)
         val reasoningRaw = delta?.opt("reasoning_content") ?: delta?.opt("reasoning") ?: delta?.opt("thinking")
         var reasoning = textValue(reasoningRaw).takeIf { it.isNotEmpty() }
         // v0.1.38（参考 Aiqyll OpenAIAdapter）：部分兼容服务（mimo / OpenRouter 等）把思考放在 reasoning_details 数组
@@ -312,14 +321,18 @@ private object OpenAiCodec : ProtocolCodec {
             }
         }
         if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
-        val content = delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
+        val content = (delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
+            ?: (delta?.opt("text") as? String)?.takeIf { it.isNotEmpty() })
             ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
         if (content != null) out.add(ChatChunk.Delta(content))
-        // v0.1.37：解析 finish_reason（供协议完整性/用量结算使用，v0.1.39 起不再触发自动续写或补全重试）。
-        // 正常 stop 仍由 [DONE] 兜底，避免提前中断丢失 usage 帧；只对 length/max_tokens/content_filter 等异常结束提前上报。
+        // 参考 Aiqyll / dsh-Go：记录任意 finish_reason（含 stop），供上流判断「是否收到结束信号」，避免 EOF 误判完成
         val finish = choice.opt("finish_reason") as? String
-        if (!finish.isNullOrBlank() && finish.lowercase() !in setOf("stop", "end_turn", "eos")) {
-            out.add(ChatChunk.Done(finish))
+        if (!finish.isNullOrBlank()) {
+            val reason = when (finish.lowercase()) {
+                "end_turn", "eos" -> "stop"
+                else -> finish.lowercase()
+            }
+            out.add(ChatChunk.Done(reason))
         }
         return out
     }
@@ -571,8 +584,8 @@ private object GeminiCodec : ProtocolCodec {
                 "MAX_TOKENS" -> "length"
                 else -> finish.lowercase()
             }
-            // 截断/异常结束即使本轮已有部分正文也要上报 finish_reason；STOP 仅在无内容时兜底
-            if (reason != "stop" || out.isEmpty()) out.add(ChatChunk.Done(reason))
+            // 参考 Aiqyll / dsh-Go：任意 finishReason（含 STOP）都上报结束信号，上流据此判断流完整性
+            out.add(ChatChunk.Done(reason))
         }
         return out
     }

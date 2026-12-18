@@ -106,8 +106,8 @@ curl --version | head -n 1
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash openjdk17 curl unzip zip =="
-apk add --no-cache bash openjdk17 curl unzip zip
+echo "== apk add bash openjdk17-jdk curl unzip zip =="
+apk add --no-cache bash openjdk17-jdk curl unzip zip
 echo "== 安装 Kotlin 编译器 kotlinc 2.0.21 =="
 if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
   rm -rf /opt/kotlinc /tmp/kotlin.zip
@@ -180,41 +180,47 @@ java -version 2>&1 | head -n 1
             key = "android",
             name = "Android 应用开发环境",
             subtitle = "OpenJDK 17 · Android SDK 36/35/34 · build-tools · Gradle · adb",
-            desc = "在 Alpine Linux 容器内安装 OpenJDK 17、Android commandline-tools，真实安装 platform-tools、platforms;android-36/35/34 与 build-tools;35.0.0/34.0.0，并安装 Gradle 8.11.1（镜像失败自动切官方源）；arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具。体积较大，首次安装需要较长时间。",
-            tools = listOf("OpenJDK 17", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36 / 35 / 34", "build-tools;35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
+            desc = "在 Alpine Linux 容器内安装 OpenJDK 17（JDK，含 javac）、Android commandline-tools，真实安装 platform-tools、platforms;android-36/35/34 与 build-tools;36.0.0/35.0.0/34.0.0，并安装 Gradle 8.11.1（镜像失败自动切官方源）；arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具。体积较大，首次安装需要较长时间。",
+            tools = listOf("OpenJDK 17 JDK（java / javac）", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36 / 35 / 34", "build-tools;36.0.0 / 35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash openjdk17 curl unzip =="
-apk add --no-cache bash openjdk17 curl unzip
+echo "== apk add bash openjdk17-jdk curl unzip =="
+apk add --no-cache bash openjdk17-jdk curl unzip
 SDK=/root/android/sdk
 mkdir -p "§SDK/cmdline-tools"
 if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   echo "== 下载 Android cmdline-tools =="
-  curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip
+  rm -f /tmp/clt.zip
+  (curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip \
+    || curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip)
   rm -rf /tmp/clt && mkdir -p /tmp/clt
   unzip -q -o /tmp/clt.zip -d /tmp/clt
   mkdir -p "§SDK/cmdline-tools/latest"
   mv /tmp/clt/cmdline-tools/* "§SDK/cmdline-tools/latest/"
   rm -rf /tmp/clt /tmp/clt.zip
+  test -x "§SDK/cmdline-tools/latest/bin/sdkmanager"
 fi
 export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
-export PATH="§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
-echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 35·34 =="
+export JAVA_HOME="§(dirname "§(dirname "§(readlink -f "§(command -v java)"))")"
+export PATH="§JAVA_HOME/bin:§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
+echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 36·35·34 =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
-(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "platforms;android-35" "platforms;android-34" "build-tools;35.0.0" "build-tools;34.0.0"
+(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "platforms;android-35" "platforms;android-34" "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
 if [ "§(uname -m)" = "aarch64" ]; then
   echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
   curl -fL --retry 2 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
   if [ -s /tmp/armtools.zip ]; then
     rm -rf /tmp/armtools && mkdir -p /tmp/armtools
     unzip -q -o /tmp/armtools.zip -d /tmp/armtools || true
-    for f in aapt2 zipalign apksigner d8; do
-      found="§(find /tmp/armtools -name "§f" -type f 2>/dev/null | head -n 1)"
-      if [ -n "§found" ]; then cp -f "§found" "§SDK/build-tools/35.0.0/§f" 2>/dev/null || true; fi
+    for dir in "§SDK"/build-tools/*; do
+      [ -d "§dir" ] || continue
+      for f in aapt2 zipalign apksigner d8; do
+        found="§(find /tmp/armtools -name "§f" -type f 2>/dev/null | head -n 1)"
+        if [ -n "§found" ]; then cp -f "§found" "§dir/§f" 2>/dev/null || true; fi
+      done
+      chmod +x "§dir/"* 2>/dev/null || true
     done
-    chmod +x "§SDK/build-tools/35.0.0/"* 2>/dev/null || true
-    chmod +x "§SDK/build-tools/34.0.0/"* 2>/dev/null || true
   fi
 fi
 echo "== 安装 Gradle 8.11.1 =="
@@ -236,9 +242,11 @@ test -x "§SDK/platform-tools/adb"
 test -d "§SDK/platforms/android-36"
 test -d "§SDK/platforms/android-35"
 test -d "§SDK/platforms/android-34"
+test -d "§SDK/build-tools/36.0.0"
 test -d "§SDK/build-tools/35.0.0"
 test -d "§SDK/build-tools/34.0.0"
 command -v gradle >/dev/null 2>&1
+command -v javac >/dev/null 2>&1
 echo "--- 安装结果 ---"
 ls "§SDK"
 command -v sdkmanager adb gradle javac || true
@@ -246,10 +254,10 @@ gradle --version 2>/dev/null | head -n 3 || true
 java -version 2>&1 | head -n 1
 """,
             ),
-            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
-            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; ",
-            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
-            approxSize = "约 900 MB–1.4 GB（首次安装较慢）",
+            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ",
+            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
+            approxSize = "约 1–1.6 GB（首次安装较慢，可重复执行 env_install 续装）",
         ),
     )
 
@@ -691,7 +699,9 @@ java -version 2>&1 | head -n 1
                 return CallResult(false, "内置环境「${builtin.name}」尚未安装：请先调用 env_install env=${builtin.key}（会在真实 Alpine Linux 容器中安装）")
             }
             val cmd = if (command.isBlank()) builtin.defaultCommand else builtin.prelude + command
-            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 180L)
+            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；其他环境保持 3 分钟
+            val timeout = if (builtin.key == "android") 900L else 180L
+            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = timeout)
             // 更新最近调用时间
             list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == builtin.key }?.let {
                 upsert(context, workspaceRoot, it.copy(lastUsedAt = System.currentTimeMillis()))

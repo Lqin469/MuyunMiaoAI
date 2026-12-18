@@ -146,7 +146,7 @@ internal fun ModelParamsForm(
         presetChoices(ctxLimit, listOf(8_192, 32_768, 65_536, 131_072, 262_144, 1_048_576))
     }
     val outputPresets = remember(outLimit) {
-        presetChoices(outLimit, listOf(4_096, 8_192, 16_384, 32_768, 65_536, 131_072))
+        presetChoices(outLimit, listOf(4_096, 8_192, 16_384, 32_768, 65_536, 131_072, 262_144, 393_216))
     }
     var name by remember(modelId, initial) {
         mutableStateOf(if (baseConfig.name.isNotBlank() && baseConfig.name != modelId) baseConfig.name else "")

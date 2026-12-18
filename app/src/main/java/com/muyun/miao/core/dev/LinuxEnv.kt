@@ -87,6 +87,7 @@ object LinuxEnv {
                 dir("root/android/sdk/platforms/android-36") &&
                 dir("root/android/sdk/platforms/android-35") &&
                 dir("root/android/sdk/platforms/android-34") &&
+                dir("root/android/sdk/build-tools/36.0.0") &&
                 dir("root/android/sdk/build-tools/35.0.0") &&
                 dir("root/android/sdk/build-tools/34.0.0") &&
                 exists("usr/local/bin/gradle") &&
@@ -235,10 +236,10 @@ object LinuxEnv {
             val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
             if (!finished) {
                 runCatching { process.destroyForcibly() }
-                val partial = runCatching { outFile.readText(Charsets.UTF_8).take(6000) }.getOrDefault("")
+                val partial = runCatching { clipOutputTail(outFile.readText(Charsets.UTF_8), 6000) }.getOrDefault("")
                 Result(false, "命令执行超时（${timeoutSec}s）已终止\n$partial", -1)
             } else {
-                val output = runCatching { outFile.readText(Charsets.UTF_8).take(12000) }.getOrDefault("")
+                val output = runCatching { clipOutputTail(outFile.readText(Charsets.UTF_8), 16_000) }.getOrDefault("")
                 val code = process.exitValue()
                 Result(code == 0, output.ifBlank { "（无输出）" }.trimEnd(), code)
             }
@@ -247,6 +248,14 @@ object LinuxEnv {
         } finally {
             runCatching { outFile.delete() }
         }
+    }
+
+    private fun clipOutputTail(raw: String, max: Int): String {
+        val text = raw.trimEnd()
+        if (text.length <= max) return text
+        val tail = max * 3 / 4
+        val head = max - tail
+        return text.take(head) + "\n…（中间 ${text.length - head - tail} 字符已省略）…\n" + text.takeLast(tail)
     }
 
     // ---------------- tar.gz 解压（纯 Kotlin，无额外依赖；支持目录/文件/符号链接/硬链接/GNU 长文件名/PAX） ----------------

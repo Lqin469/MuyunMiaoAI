@@ -2085,7 +2085,7 @@ private fun DevToolMessage(
         "env_install" -> "安装环境/工具"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
-        "nudge" -> "自动续跑"
+        "data_list" -> "统一数据清单"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -2103,8 +2103,7 @@ private fun DevToolMessage(
         "phone_action" -> Icons.Rounded.Edit
         "phone_shell" -> Icons.Rounded.PlayArrow
         "phone_status" -> MiaoIcons.Spark
-        "env_list", "env_install", "env_call", "env_remove" -> MiaoIcons.Folder
-        "nudge" -> MiaoIcons.Spark
+        "env_list", "env_install", "env_call", "env_remove", "data_list" -> MiaoIcons.Folder
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {

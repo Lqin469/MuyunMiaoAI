@@ -91,6 +91,7 @@ object CloudChatService {
                         return@use
                     }
                     var produced = false
+                    var producedReasoning = false
                     var doneReason: String? = null
                     var sawDone = false
                     var failureMessage: String? = null
@@ -104,15 +105,23 @@ object CloudChatService {
                             sawDone = true
                             break
                         }
-                        for (chunk in codec.decodeFrame(payload)) {
+                        // 参考 Aiqyll / dsh-Go：单行 SSE 解析异常只跳过该行，不打断整条流
+                        val frames = runCatching { codec.decodeFrame(payload) }.getOrDefault(emptyList())
+                        for (chunk in frames) {
                             when (chunk) {
                                 is ChatChunk.Delta -> {
                                     produced = true
                                     emit(chunk)
                                 }
-                                is ChatChunk.Reasoning -> emit(chunk)
+                                is ChatChunk.Reasoning -> {
+                                    producedReasoning = true
+                                    emit(chunk)
+                                }
                                 is ChatChunk.Usage -> emit(chunk)
-                                is ChatChunk.Done -> if (chunk.reason.isNotBlank()) doneReason = chunk.reason
+                                // 保留异常结束原因（如 length），不被随后的 message_stop/stop 覆盖
+                                is ChatChunk.Done -> if (chunk.reason.isNotBlank() &&
+                                    (chunk.reason != "stop" || doneReason == null)
+                                ) doneReason = chunk.reason
                                 is ChatChunk.Failure -> {
                                     failureMessage = chunk.message
                                     break
@@ -121,13 +130,17 @@ object CloudChatService {
                         }
                         if (failureMessage != null) break
                     }
-                    // v0.1.38：读到流结束/EOF 再统一结算结束帧，避免 finish_reason=length 提前中断丢失其后的 usage 与尾包
+                    // 参考 Aiqyll / dsh-Go：流结束必须收到 [DONE] 或 finish_reason 才算完整；否则提示中断而非静默伪装完成
                     val fail = failureMessage
                     when {
                         fail != null -> emit(ChatChunk.Failure(fail))
+                        !sawDone && doneReason == null ->
+                            emit(ChatChunk.Failure("流式传输中断：未收到结束标记（疑似网络断开），请重试或点「重新对话」"))
                         doneReason != null -> emit(ChatChunk.Done(doneReason!!))
-                        sawDone -> emit(ChatChunk.Done("stop"))
-                        produced -> emit(ChatChunk.Done("stop"))
+                        sawDone -> {
+                            if (produced || producedReasoning) emit(ChatChunk.Done("stop"))
+                            else emit(ChatChunk.Failure("服务商没有返回内容"))
+                        }
                         else -> emit(ChatChunk.Failure("服务商没有返回内容"))
                     }
                 }
@@ -303,16 +316,47 @@ object CloudChatService {
         throw lastError ?: IOException("获取模型列表失败")
     }
 
+    /** 宽松解析数值字段：支持数字、数字字符串以及 384K / 1M 这类带单位写法。 */
+    private fun parseTokenNumber(value: Any?): Int? = when (value) {
+        is Number -> value.toLong().takeIf { it > 0 && it <= Int.MAX_VALUE }?.toInt()
+        is String -> {
+            val s = value.trim().uppercase().replace(",", "").replace(" ", "")
+            val m = Regex("^(\\d+(?:\\.\\d+)?)([KM]?)$").find(s)
+            if (m != null) {
+                val num = m.groupValues[1].toDoubleOrNull()
+                val mult = when (m.groupValues[2]) {
+                    "K" -> 1024.0
+                    "M" -> 1_048_576.0
+                    else -> 1.0
+                }
+                num?.let { (it * mult).toLong().takeIf { v -> v > 0 && v <= Int.MAX_VALUE }?.toInt() }
+            } else {
+                s.toLongOrNull()?.takeIf { it > 0 && it <= Int.MAX_VALUE }?.toInt()
+            }
+        }
+        else -> null
+    }
+
     private fun parseIntField(obj: JSONObject?, keys: List<String>): Int? {
         if (obj == null) return null
         for (key in keys) {
             if (!obj.has(key) || obj.isNull(key)) continue
-            val n = when (val v = obj.opt(key)) {
-                is Number -> v.toInt()
-                is String -> v.trim().toIntOrNull()
-                else -> null
+            parseTokenNumber(obj.opt(key))?.let { return it }
+        }
+        return null
+    }
+
+    /** 深度查找模型元数据字段（兼容厂商把 limits / max_output_tokens 放在多层嵌套里）。 */
+    private fun findIntDeep(obj: JSONObject?, keys: List<String>, depth: Int = 0): Int? {
+        if (obj == null || depth > 4) return null
+        parseIntField(obj, keys)?.let { return it }
+        val it = obj.keys()
+        while (it.hasNext()) {
+            val key = it.next()
+            val value = obj.opt(key)
+            if (value is JSONObject) {
+                findIntDeep(value, keys, depth + 1)?.let { return it }
             }
-            if (n != null && n > 0) return n
         }
         return null
     }
@@ -335,30 +379,21 @@ object CloudChatService {
     }
 
     private fun parseRemoteSpec(item: JSONObject, modelId: String, provider: CloudProvider): ModelSpec? = runCatching {
-        val nested = listOfNotNull(
-            item.optJSONObject("top_provider"),
-            item.optJSONObject("limits"),
-            item.optJSONObject("limit"),
-            item.optJSONObject("meta"),
-            item.optJSONObject("info"),
-            item.optJSONObject("capabilities"),
-            item.optJSONObject("architecture"),
-        )
-        fun pick(vararg keys: String): Int? {
-            val list = keys.toList()
-            return parseIntField(item, list) ?: nested.firstNotNullOfOrNull { parseIntField(it, list) }
-        }
-        val ctx = pick(
+        val ctxKeys = listOf(
             "context_length", "max_context_length", "context_window", "max_input_tokens", "input_token_limit",
-            "context_tokens", "contextTokens", "inputTokenLimit",
+            "context_tokens", "contextTokens", "inputTokenLimit", "max_context_tokens", "contextSize",
         )
-        val out = pick(
+        val outKeys = listOf(
             "max_output_tokens", "max_completion_tokens", "output_token_limit", "max_output_length",
-            "maxOutputTokens", "outputTokenLimit",
+            "maxOutputTokens", "outputTokenLimit", "max_output", "output_tokens", "max_gen_tokens",
+            "max_new_tokens", "generation_token_limit", "maxResponseTokens", "max_tokens",
         )
+        val ctx = findIntDeep(item, ctxKeys)
+        val out = findIntDeep(item, outKeys)
         val image = item.optBoolean("supports_image", false) || item.optBoolean("vision", false) ||
             item.optBoolean("supports_vision", false) ||
             item.optJSONObject("capabilities")?.optBoolean("vision", false) == true ||
+            item.optBoolean("supports_vision_input", false) ||
             runCatching {
                 val modalities = item.optJSONObject("architecture")?.optJSONArray("input_modalities")
                     ?: item.optJSONArray("input_modalities")
@@ -368,13 +403,20 @@ object CloudChatService {
         val thinking = item.optBoolean("supports_reasoning", false) || item.optBoolean("reasoning", false) ||
             item.optBoolean("thinking", false) ||
             item.optJSONObject("capabilities")?.optBoolean("reasoning", false) == true ||
-            (params != null && (0 until params.length()).any { params.optString(it).contains("reasoning", ignoreCase = true) })
-        val context = ctx ?: if (out != null || image || thinking) ModelCatalog.FALLBACK_CONTEXT else return null
-        val output = out ?: ModelCatalog.detect(modelId, provider).maxOutputTokens
-        if (output <= 0 && ctx == null) return null
+            item.optJSONObject("capabilities")?.optBoolean("thinking", false) == true ||
+            (params != null && (0 until params.length()).any {
+                val p = params.optString(it)
+                p.contains("reasoning", ignoreCase = true) || p.contains("thinking", ignoreCase = true)
+            })
+        if (ctx == null && out == null && !image && !thinking) return null
+        val auto = ModelCatalog.detect(modelId, provider)
+        // 元数据缺上下文时用模型自动识别值（而非通用默认 128K），避免把 deepseek-flash 的 384K 输出误压回 128K
+        val context = ctx ?: maxOf(auto.contextTokens, ModelCatalog.FALLBACK_CONTEXT)
+        val output = (out ?: auto.maxOutputTokens).coerceAtMost(context)
+        if (output <= 0) return null
         ModelSpec(
             contextTokens = context,
-            maxOutputTokens = output.coerceAtMost(context),
+            maxOutputTokens = output,
             supportsImage = image,
             supportsThinking = thinking,
             thinkingLevels = if (thinking) listOf("low", "medium", "high") else emptyList(),

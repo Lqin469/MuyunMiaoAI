@@ -64,8 +64,16 @@ object ModelCatalog {
                 thinkingLevels = if (thinking) listOf("low", "medium", "high", "max") else emptyList(),
             )
         }
-        // DeepSeek 系
+        // DeepSeek 系（v0.1.44：deepseek-flash 最大输出 384K、上下文 1M；思考模型 64K）
         if (m.contains("deepseek")) {
+            if (m.contains("flash")) {
+                return ModelSpec(
+                    contextTokens = 1_048_576,
+                    maxOutputTokens = 393_216,
+                    supportsThinking = true,
+                    thinkingLevels = BASIC_LEVELS,
+                )
+            }
             val reasoning = m.contains("reasoner") || m.contains("r1") || m.contains("deepseek-r") || m.contains("thinking")
             return if (reasoning) {
                 ModelSpec(

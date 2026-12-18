@@ -53,6 +53,7 @@ object DevSandbox {
         "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
+        "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
@@ -180,7 +181,7 @@ object DevSandbox {
                     if (key.isNotBlank()) args.put(key, unescapeDsml(m.groupValues[2]))
                 }
                 val normalized = normalizeTool(rawTool)
-                val resolved = if (normalized in PLACEHOLDER_TOOL_NAMES) resolvePlaceholderCall(normalized, args, 0) else null
+                val resolved = if (isPlaceholderTool(normalized)) resolvePlaceholderCall(normalized, args, 0) else null
                 out += resolved ?: DevCall(normalized, args)
             }
             from = close.range.last + 1
@@ -284,24 +285,6 @@ object DevSandbox {
         return s.substring(0, lt).trimEnd()
     }
 
-    private fun parseCallJson(raw: String): DevCall? {
-        val cleaned = raw
-            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
-            .removeSuffix("```").trim()
-        val firstBrace = cleaned.indexOf('{')
-        val lastBrace = cleaned.lastIndexOf('}')
-        val candidate = if (firstBrace >= 0 && lastBrace > firstBrace) {
-            cleaned.substring(firstBrace, lastBrace + 1)
-        } else cleaned
-        val obj = runCatching { JSONObject(candidate) }.getOrNull()
-            ?: runCatching { JSONObject(repairJson(candidate)) }.getOrNull()
-            ?: parseFieldsLoose(candidate)
-            ?: return null
-        val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
-        if (rawTool.isBlank()) return null
-        return DevCall(normalizeTool(rawTool), obj)
-    }
-
     /** 修复模型常见非法 JSON：字符串内未转义的换行/制表符/控制字符，以及尾部多余逗号。 */
     private fun repairJson(raw: String): String {
         val sb = StringBuilder(raw.length + 32)
@@ -343,8 +326,6 @@ object DevSandbox {
     private fun parseFieldsLoose(raw: String): JSONObject? {
         val toolIdx = raw.indexOf("\"tool\"")
         val nameIdx = if (toolIdx < 0) raw.indexOf("\"name\"") else -1
-        val keyIdx = if (toolIdx >= 0) toolIdx else nameIdx
-        if (keyIdx < 0) return null
 
         fun readStringField(key: String): String? {
             val idx = raw.indexOf("\"$key\"")
@@ -426,7 +407,7 @@ object DevSandbox {
             return sb.toString()
         }
 
-        val toolRaw = readStringField(if (toolIdx >= 0) "tool" else "name") ?: return null
+        val toolRaw = readStringField(if (toolIdx >= 0) "tool" else "name").orEmpty()
         val obj = JSONObject()
         obj.put("tool", normalizeTool(toolRaw))
         // content 特殊处理：首引号到最后一个引号，容纳内部未转义引号（HTML/CSS 常见）
@@ -445,8 +426,9 @@ object DevSandbox {
             }
         }
         listOf(
-            "path", "file", "project", "command", "cmd", "category", "role", "task", "prompt",
-            "url", "action", "query", "env", "environment", "note", "args", "arg", "id", "name",
+            "path", "file", "file_path", "filePath", "filename", "target", "project", "command", "cmd",
+            "category", "role", "task", "prompt", "url", "action", "query", "env", "environment",
+            "note", "args", "arg", "id", "name", "text", "code", "tool_name", "append", "mode",
         ).forEach { key ->
             if (key == "name" && toolIdx >= 0) {
                 readStringField("name")?.takeIf { it.isNotBlank() }?.let { obj.put(key, it) }
@@ -474,39 +456,82 @@ object DevSandbox {
         tools.map { it.first }.toSet() + setOf("data_list")
     }
 
-    private fun normalizeTool(raw: String): String = when (raw.lowercase()) {
-        "write", "write_file", "create_file", "save_file", "写入", "写文件" -> "write_file"
-        "append", "append_file", "append_text", "add_file", "追加", "追加写入" -> "append_file"
-        "read", "read_file", "读取" -> "read_file"
-        "list", "ls", "list_files", "列出" -> "list_files"
-        "mkdir", "make_dir", "mkdir_p" -> "make_dir"
-        "run", "exec", "execute", "shell", "运行" -> "run"
-        "preview", "open_preview", "预览" -> "preview"
-        "delete", "delete_file", "rm", "删除" -> "delete_file"
-        else -> raw.lowercase()
+    private fun isPlaceholderTool(name: String): Boolean {
+        val n = name.trim().lowercase()
+        if (n.isBlank()) return false
+        return n in PLACEHOLDER_TOOL_NAMES || n.startsWith("dev_call") || n.startsWith("devcall") ||
+            n.contains("placeholder") || n.startsWith("tool_call") || n.startsWith("function_call") ||
+            n == "call_tool" || n == "calltool"
     }
 
-    /** 从字段推断真实工具（placehold 工具名 + 参数里已是 write_file 字段时自动纠正）。 */
+    private fun normalizeTool(raw: String): String {
+        val key = raw.trim().lowercase().substringAfterLast('.').substringAfterLast('/')
+        return when (key) {
+            "write", "write_file", "writefile", "create_file", "createfile", "save_file", "savefile", "写入", "写文件" -> "write_file"
+            "append", "append_file", "appendfile", "append_text", "add_file", "追加", "追加写入" -> "append_file"
+            "read", "read_file", "readfile", "读取" -> "read_file"
+            "list", "ls", "list_files", "listfiles", "列出" -> "list_files"
+            "mkdir", "make_dir", "makedir", "mkdir_p" -> "make_dir"
+            "run", "exec", "execute", "shell", "运行" -> "run"
+            "preview", "open_preview", "openpreview", "预览" -> "preview"
+            "delete", "delete_file", "deletefile", "rm", "删除" -> "delete_file"
+            else -> key
+        }
+    }
+
+    private fun firstString(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            val v = obj.optString(k).trim()
+            if (v.isNotBlank()) return v
+        }
+        return ""
+    }
+
+    /** 取原始文本字段（保留首尾换行/空白，用于 content 等代码正文）。 */
+    private fun firstStringRaw(obj: JSONObject, vararg keys: String): String {
+        for (k in keys) {
+            if (obj.has(k) && !obj.isNull(k)) {
+                val v = obj.optString(k)
+                if (v.isNotEmpty()) return v
+            }
+        }
+        return ""
+    }
+
+    /** 从字段推断真实工具（占位工具名 + 参数里已是 write_file 字段时自动纠正）。 */
     private fun inferToolFromArgs(obj: JSONObject): String? {
-        val hasContent = obj.has("content") || obj.has("text") || obj.has("code")
-        val path = obj.optString("path").ifBlank { obj.optString("file") }.trim()
-        val cmd = obj.optString("command").ifBlank { obj.optString("cmd") }.trim()
+        val hasContent = obj.has("content") || obj.has("text") || obj.has("code") || obj.has("body")
+        val path = firstString(obj, "path", "file", "file_path", "filePath", "filename", "file_name", "target")
+        val cmd = firstString(obj, "command", "cmd", "shell")
         val append = obj.optBoolean("append", false) ||
             obj.optString("mode").equals("append", true) ||
             obj.optString("action").equals("append", true)
+        val task = firstString(obj, "task", "prompt", "instruction")
+        val url = firstString(obj, "url", "uri", "href")
+        val query = firstString(obj, "query", "q", "keyword")
+        val category = firstString(obj, "category", "dir")
         return when {
             hasContent && path.isNotBlank() -> if (append) "append_file" else "write_file"
             cmd.isNotBlank() -> "run"
-            obj.optString("url").isNotBlank() || obj.optString("query").isNotBlank() -> "browse"
+            task.isNotBlank() -> "subagent"
+            url.isNotBlank() || query.isNotBlank() -> "browse"
             path.isNotBlank() -> "read_file"
-            obj.optString("category").isNotBlank() -> "list_files"
+            category.isNotBlank() -> "list_files"
             else -> null
         }
     }
 
-    /** 占位工具名纠偏：先尝试从 arguments/params 里解出真实调用，再按参数推断；失败则原样返回交给执行层返回格式模板。 */
+    /** 占位工具名纠偏：从同层真实工具字段 / 嵌套 arguments 参数 / 参数推断出真实调用。 */
     private fun resolvePlaceholderCall(rawTool: String, obj: JSONObject, depth: Int): DevCall? {
         if (depth > 2) return null
+        // 1) 同层携带真实工具名：{"tool":"dev_call_placeholder","name":"write_file",...}
+        listOf("name", "tool_name", "toolName", "function", "method").forEach { key ->
+            val alt = normalizeTool(obj.optString(key))
+            if (alt.isNotBlank() && !isPlaceholderTool(alt) && alt in KNOWN_TOOL_NAMES) {
+                return DevCall(alt, obj)
+            }
+        }
+        // 2) 嵌套 arguments/args/params 里的完整调用或参数
         val nestedKeys = listOf("arguments", "args", "params", "parameters", "payload", "input", "data")
         for (key in nestedKeys) {
             val nestedRaw = when (val v = obj.opt(key)) {
@@ -514,16 +539,30 @@ object DevSandbox {
                 is String -> v.takeIf { it.contains('{') && it.contains('}') }
                 else -> null
             } ?: continue
-            val nested = parseCallJson(nestedRaw, depth + 1) ?: continue
-            if (nested.tool !in PLACEHOLDER_TOOL_NAMES) {
+            val nested = parseCallJson(nestedRaw, depth + 1)
+            if (nested != null && !isPlaceholderTool(nested.tool)) {
                 val merged = JSONObject(nested.args.toString())
-                // 外层已有的 project/path 等补充进内层（内层优先）
-                obj.keys().forEach { k ->
+                // 外层 project/path 等补充进内层（内层优先）
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
                     if (k !in nestedKeys && k != "tool" && k != "name" && !merged.has(k)) merged.put(k, obj.opt(k))
                 }
                 return DevCall(normalizeTool(nested.tool), merged)
             }
+            // 嵌套 JSON 里只有参数没有工具名：合并外层后按字段推断
+            val nestedObj = runCatching { JSONObject(nestedRaw) }.getOrNull()
+            if (nestedObj != null) {
+                val mergedArgs = JSONObject(nestedObj.toString())
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    if (k !in nestedKeys && k != "tool" && k != "name" && !mergedArgs.has(k)) mergedArgs.put(k, obj.opt(k))
+                }
+                inferToolFromArgs(mergedArgs)?.let { return DevCall(it, mergedArgs) }
+            }
         }
+        // 3) 直接按当前层参数推断
         val inferred = inferToolFromArgs(obj) ?: return null
         return DevCall(inferred, obj)
     }
@@ -542,15 +581,19 @@ object DevSandbox {
             ?: parseFieldsLoose(candidate)
             ?: return null
         val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
-        if (rawTool.isBlank()) return null
-        val normalized = normalizeTool(rawTool)
-        if (normalized in PLACEHOLDER_TOOL_NAMES) {
-            resolvePlaceholderCall(normalized, obj, depth)?.let { return it }
+        val normalized = if (rawTool.isBlank()) "" else normalizeTool(rawTool)
+        if (rawTool.isBlank() || isPlaceholderTool(normalized)) {
+            if (isPlaceholderTool(normalized)) {
+                resolvePlaceholderCall(normalized, obj, depth)?.let { return it }
+            } else {
+                inferToolFromArgs(obj)?.let { return DevCall(it, obj) }
+            }
+            if (rawTool.isBlank()) return null
         }
-        // 未知工具名也先按参数推断一次（例如 tool 写错成 dev_call_x 但参数完整）
-        if (normalized !in KNOWN_TOOL_NAMES && normalized !in PLACEHOLDER_TOOL_NAMES) {
+        // 未知工具名也先按参数推断一次（例如 tool 写错成 dev_call_x / 拼写错误但参数完整）
+        if (!isPlaceholderTool(normalized) && normalized !in KNOWN_TOOL_NAMES) {
             inferToolFromArgs(obj)?.let { inferred ->
-                if (normalized.startsWith("dev") || normalized.contains("call") || normalized.contains("placeholder")) {
+                if (normalized.startsWith("dev") || normalized.contains("call") || normalized.contains("placeholder") || normalized.contains("tool")) {
                     return DevCall(inferred, obj)
                 }
             }
@@ -618,23 +661,22 @@ object DevSandbox {
         val args = call.args
         val tool = call.tool
         val title = titleOf(tool)
-        val rawPath = args.optString("path").ifBlank { args.optString("file") }.ifBlank { args.optString("name") }.trim()
+        val rawPath = firstString(args, "path", "file", "file_path", "filePath", "filename", "file_name", "target")
         val project = args.optString("project").trim()
         return when (tool) {
             "write_file", "create_file", "append_file" -> {
-                val content = args.optString("content")
-                    .ifEmpty { args.optString("text") }
-                    .ifEmpty { args.optString("code") }
+                val content = firstStringRaw(args, "content", "text", "code", "body")
                 if (rawPath.isBlank()) {
                     return DevToolResult(false, tool, title, "（缺少 path）", "write_file/append_file 需要 path 与 content 参数")
                 }
-                if (!args.has("content") && content.isEmpty()) {
+                if (!listOf("content", "text", "code", "body").any { args.has(it) }) {
                     return DevToolResult(false, tool, title, rawPath, "write_file/append_file 缺少 content 内容字段")
                 }
                 val append = tool == "append_file" ||
                     args.optBoolean("append", false) ||
                     args.optString("mode").equals("append", true) ||
-                    args.optString("action").equals("append", true)
+                    args.optString("action").equals("append", true) ||
+                    args.optString("append").equals("true", true)
                 val existedBefore = resolveExisting(root, rawPath, project)?.exists() == true
                 val target = if (append) {
                     DevWorkspace.appendText(root, rawPath, content, project)
@@ -792,16 +834,22 @@ object DevSandbox {
                 )
             }
             "env_install" -> {
-                val envKey = args.optString("env").ifBlank { args.optString("environment") }.trim()
-                val toolName = args.optString("name").ifBlank { args.optString("tool_name") }.trim()
+                val rawEnv = args.optString("env").ifBlank { args.optString("environment") }
+                    .ifBlank { args.optString("envKey") }.ifBlank { args.optString("target") }.trim()
+                val toolName = args.optString("name").ifBlank { args.optString("tool_name") }.ifBlank { args.optString("toolName") }.trim()
                 val url = args.optString("url").trim()
                 val path = args.optString("path").ifBlank { args.optString("file") }.trim()
                 val note = args.optString("note").trim()
+                // 兼容 {"tool":"env_install","name":"android"} 写法：name 恰好是内置环境 key 时按 env 安装
+                val envKey = rawEnv.ifBlank {
+                    if (url.isBlank() && path.isBlank() && DevEnvironment.builtinEnvs.any { it.key.equals(toolName, true) }) toolName else ""
+                }
+                val downloadName = if (url.isNotBlank() || path.isNotBlank()) toolName else ""
                 val result = when {
-                    toolName.isNotBlank() && url.isNotBlank() ->
-                        DevEnvironment.installFromUrl(context, root, toolName, url, envKey.ifBlank { "custom" }, note)
-                    toolName.isNotBlank() && path.isNotBlank() ->
-                        DevEnvironment.registerLocal(context, root, toolName, path, envKey.ifBlank { "custom" }, note)
+                    downloadName.isNotBlank() && url.isNotBlank() ->
+                        DevEnvironment.installFromUrl(context, root, downloadName, url, envKey.ifBlank { "custom" }, note)
+                    downloadName.isNotBlank() && path.isNotBlank() ->
+                        DevEnvironment.registerLocal(context, root, downloadName, path, envKey.ifBlank { "custom" }, note)
                     path.isNotBlank() ->
                         DevEnvironment.registerLocal(context, root, envKey.ifBlank { "custom" }, path, envKey.ifBlank { "custom" }, note)
                     envKey.isNotBlank() -> {
@@ -834,8 +882,8 @@ object DevSandbox {
                 )
             }
             "env_call" -> {
-                val target = args.optString("name").ifBlank { args.optString("tool") }.ifBlank { args.optString("env") }.ifBlank { args.optString("id") }.trim()
-                val command = args.optString("command").ifBlank { args.optString("args") }.ifBlank { args.optString("arg") }.trim()
+                val target = firstString(args, "name", "tool", "tool_name", "env", "environment", "id")
+                val command = firstString(args, "command", "cmd", "args", "arg", "script")
                 if (context == null) {
                     DevToolResult(false, tool, title, target, "当前环境无法调用内置 Linux 容器（缺少 context）")
                 } else {
@@ -858,9 +906,7 @@ object DevSandbox {
             }
             else -> {
                 val available = tools.joinToString("、") { it.first }
-                val placeholderLike = call.tool in PLACEHOLDER_TOOL_NAMES ||
-                    call.tool.contains("placeholder", ignoreCase = true) ||
-                    call.tool.startsWith("dev_call") || call.tool.startsWith("tool_call")
+                val placeholderLike = isPlaceholderTool(call.tool)
                 val example = "正确格式示例（唯一合法调用语法，标签内是 JSON，标签外不要解释）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>"
                 val msg = if (placeholderLike) {
                     "工具名无效：不存在占位工具「${call.tool}」，本次调用未执行。禁止再用 dev_call/dev_call_placeholder 等占位名，也不得改为纯文字计划或结束回合——请立即用白名单里的真实工具名重新发起同一操作。\n可用工具白名单：$available。\n$example\n大文件请先 write_file 写前半，再用 append_file 追加剩余分段，最后 read_file 校验。"
