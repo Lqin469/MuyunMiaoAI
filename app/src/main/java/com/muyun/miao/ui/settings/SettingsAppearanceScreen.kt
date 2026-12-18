@@ -163,118 +163,13 @@ fun SettingsAppearanceScreen(
         }
         Spacer(Modifier.height(20.dp))
 
-        // ---------------- 图片主题（v0.1.28：识别图片颜色，主题色随图片改变） ----------------
-        SettingsGroupLabel("图片主题")
-        ImageThemeCard(state = state, vm = vm, palette = palette)
-        Spacer(Modifier.height(20.dp))
-
-        // ---------------- 自定义背景图（参考 dsh-Go 壁纸） ----------------
-        SettingsGroupLabel("自定义背景图")
+        // ---------------- 背景图与主题色（v0.1.38：背景图更换与提取主题色一体化） ----------------
+        SettingsGroupLabel("背景图与主题色")
         WallpaperSettingsCard(state = state, vm = vm, palette = palette)
     }
 }
 
-/** 图片主题卡：从相册图片或当前背景图识别颜色，自动生成并按图片改变主题配色。 */
-@Composable
-private fun ImageThemeCard(
-    state: MiaoUiState,
-    vm: MiaoViewModel,
-    palette: MiaoPalette,
-) {
-    val imageTheme = state.imageTheme
-    val active = state.themeId == "image" && imageTheme.active
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) vm.applyThemeFromImage(uri)
-    }
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        elevation = 4.dp,
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (active) "图片主题 · 已启用" else "图片主题",
-                    color = palette.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (imageTheme.active) {
-                        "已识别图片颜色：主色、强调色与背景渐变随图片变化；更换背景图会自动重新取色"
-                    } else {
-                        "选择图片或添加背景图后自动识别颜色，主题配色随图片变化"
-                    },
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                )
-            }
-            if (active) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                ) {
-                    Text("生效中", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        if (imageTheme.active) {
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "主色" to Color(imageTheme.primary.toInt()),
-                    "强调色" to Color(imageTheme.accent.toInt()),
-                    "背景顶" to Color(imageTheme.bgTop.toInt()),
-                    "背景底" to Color(imageTheme.bgBottom.toInt()),
-                ).forEach { (label, color) ->
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(34.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(color)
-                                .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(label, color = palette.textSub, fontSize = 10.sp)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            WallpaperButton(
-                text = "选择图片取色",
-                primary = true,
-                onClick = {
-                    runCatching { picker.launch("image/*") }
-                        .onFailure { vm.notify("无法打开图片选择器") }
-                },
-            )
-            if (state.wallpaper.hasImage) {
-                WallpaperButton(
-                    text = "按背景图取色",
-                    primary = false,
-                    onClick = { vm.applyThemeFromWallpaper() },
-                )
-            }
-        }
-    }
-}
-
-/** 自定义背景图设置卡：实时预览 + 启停 / 选图 / 更换 / 移除 + 模糊、缩放、取景、提亮压暗、文字清晰保护。 */
+/** 一体化背景图设置卡：实时预览 + 更换背景图 + 「使用背景图提取主题色」开关 + 取景/模糊/提亮压暗/文字清晰保护。 */
 @Composable
 private fun WallpaperSettingsCard(
     state: MiaoUiState,
@@ -282,6 +177,7 @@ private fun WallpaperSettingsCard(
     palette: MiaoPalette,
 ) {
     val wp = state.wallpaper
+    val imageTheme = state.imageTheme
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) vm.importWallpaper(uri)
     }
@@ -400,7 +296,11 @@ private fun WallpaperSettingsCard(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (wp.hasImage) "已选图片 · 自动识别图片颜色并同步图片主题" else "从相册选择图片（≤15MB），添加后自动识别颜色并改变主题",
+                    text = when {
+                        !wp.hasImage -> "从相册选择图片（≤15MB）铺在首页、对话和抽屉后面"
+                        wp.extractTheme -> "已选图片 · 开启提取主题色：更换背景图会自动识别颜色并应用图片主题"
+                        else -> "已选图片 · 未开启提取主题色：更换背景图不会改变当前配色"
+                    },
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -430,6 +330,88 @@ private fun WallpaperSettingsCard(
                     primary = false,
                     onClick = { vm.removeWallpaper() },
                 )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.hairline),
+        )
+        Spacer(Modifier.height(12.dp))
+        // —— 一体化开关：是否使用背景图提取主题色 ——
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "使用背景图提取主题色",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (wp.extractTheme) {
+                        "开启：选择/更换背景图时自动提取主色与强调色并应用主题配色；手动选择其他配色会关闭此开关"
+                    } else {
+                        "关闭：仅更换或显示背景图，主题配色保持手动选择的预设/自定义色"
+                    },
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            MiaoSwitch(
+                checked = wp.extractTheme,
+                onCheckedChange = { vm.setWallpaperExtractTheme(it) },
+            )
+        }
+        if (imageTheme.active) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "主色" to Color(imageTheme.primary.toInt()),
+                    "强调色" to Color(imageTheme.accent.toInt()),
+                    "背景顶" to Color(imageTheme.bgTop.toInt()),
+                    "背景底" to Color(imageTheme.bgBottom.toInt()),
+                ).forEach { (label, color) ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(color)
+                                .border(1.dp, palette.hairline, RoundedCornerShape(10.dp)),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(label, color = palette.textSub, fontSize = 10.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (state.themeId == "image") "已提取配色 · 当前正在使用图片主题"
+                    else "已提取配色 · 当前使用手动配色",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.themeId != "image") {
+                    WallpaperButton(
+                        text = "应用图片主题",
+                        primary = false,
+                        onClick = { vm.setTheme("image") },
+                    )
+                }
             }
         }
 

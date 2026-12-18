@@ -70,6 +70,8 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.ai.ModelCatalog
+import com.muyun.miao.core.ai.ModelSpec
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.AiModelConfig
@@ -101,7 +103,6 @@ fun SettingsProviderEditScreen(
     vm: MiaoViewModel,
     providerId: Long?,
     onBack: () -> Unit,
-    onEditModel: ((String) -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     val existing = remember(providerId) {
@@ -121,6 +122,10 @@ fun SettingsProviderEditScreen(
             ),
         )
     }
+    // 内联模型参数弹层（初次配置供应商时即可编辑上下文/输出/思考等参数）
+    var editingModel by remember { mutableStateOf<String?>(null) }
+    // 拉取模型时接口附带的规格（上下文/输出/识图/思考）
+    var remoteSpecs by remember { mutableStateOf<Map<String, ModelSpec>>(emptyMap()) }
     var presetApplied by remember { mutableStateOf(false) }
     var apiKeyVisible by remember { mutableStateOf(false) }
     var showHeaders by remember { mutableStateOf(false) }
@@ -139,11 +144,23 @@ fun SettingsProviderEditScreen(
     var sheetQuery by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
+    /** 添加模型并自动预填参数配置（接口元数据 > 内置识别），已配置过的模型参数保持不变。 */
     fun addModel(raw: String) {
         val m = raw.trim()
         if (m.isEmpty()) return
         val merged = (form.models + m).distinct()
-        form = form.copy(models = merged, model = form.model.ifBlank { m })
+        val cfg = ModelCatalog.mergeConfig(
+            m,
+            form.protocol,
+            form.modelConfigs.firstOrNull { it.id == m },
+            remoteSpecs[m],
+        )
+        val configs = form.modelConfigs.filterNot { it.id == m } + cfg
+        form = form.copy(
+            models = merged,
+            model = form.model.ifBlank { m },
+            modelConfigs = configs,
+        )
     }
 
     fun openFetch() {
@@ -183,12 +200,14 @@ fun SettingsProviderEditScreen(
             proxy = form.proxy.trim(),
         )
         scope.launch {
-            val result = CloudChatService.fetchModels(cfg)
+            val result = CloudChatService.fetchModelInfos(cfg)
             fetching = false
-            result.onSuccess { list ->
-                fetched = list
+            result.onSuccess { infos ->
+                fetched = infos.map { it.id }
+                remoteSpecs = remoteSpecs + infos.mapNotNull { info -> info.spec?.let { info.id to it } }
                 // 拉取模型后自动移除无效模型（不在最新清单中的已保存模型与模型配置）
                 if (state.features.autoPruneModels) {
+                    val list = infos.map { it.id }
                     val valid = list.toSet()
                     val removedModels = form.models.filter { it !in valid }
                     val removedConfigs = form.modelConfigs.filter { it.id !in valid }
@@ -226,7 +245,11 @@ fun SettingsProviderEditScreen(
     }
 
     BackHandler {
-        if (sheetOpen) sheetOpen = false else saveAndBack()
+        when {
+            sheetOpen -> sheetOpen = false
+            editingModel != null -> editingModel = null
+            else -> saveAndBack()
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -559,9 +582,9 @@ fun SettingsProviderEditScreen(
                         )
                     }
                 }
-                if (providerId != null && form.models.isNotEmpty()) {
+                if (form.models.isNotEmpty()) {
                     Text(
-                        text = "点击模型可编辑名称、Token 上限与能力；右侧「使用」切换当前模型",
+                        text = "点模型行配置名称、上下文/输出上限与思考强度；右侧「使用」切换当前模型",
                         color = palette.textFaint,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
@@ -603,20 +626,23 @@ fun SettingsProviderEditScreen(
                     ) {
                         form.models.forEachIndexed { index, m ->
                             val selected = form.model == m
-                            val cfg = form.modelConfigs.firstOrNull { it.id == m } ?: AiModelConfig(id = m, name = m)
-                            val canEditModel = providerId != null && onEditModel != null
+                            val cfg = ModelCatalog.mergeConfig(
+                                m,
+                                form.protocol,
+                                form.modelConfigs.firstOrNull { it.id == m },
+                                remoteSpecs[m],
+                            )
+                            val cfgInfo = buildList {
+                                add("上下文 ${formatTokensShort(cfg.contextTokens).ifBlank { "—" }}")
+                                add("输出 ${formatTokensShort(cfg.maxOutputTokens).ifBlank { "—" }}")
+                                add(if (cfg.supportsImage) "识图" else "文本")
+                                if (cfg.thinking) add("思考")
+                            }.joinToString(" · ")
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .pressable(
-                                        onClick = {
-                                            if (canEditModel) {
-                                                onEditModel?.invoke(m)
-                                            } else {
-                                                form = form.copy(model = m)
-                                                makeActive = true
-                                            }
-                                        },
+                                        onClick = { editingModel = m },
                                         shape = RoundedCornerShape(14.dp),
                                         scaleDown = 0.99f,
                                     )
@@ -649,45 +675,42 @@ fun SettingsProviderEditScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                }
-                                if (canEditModel) {
-                                    // 点整行进入模型编辑；右侧小胶囊负责设为当前模型
-                                    Box(
-                                        modifier = Modifier
-                                            .pressable(
-                                                onClick = {
-                                                    form = form.copy(model = m)
-                                                    makeActive = true
-                                                },
-                                                shape = RoundedCornerShape(999.dp),
-                                                scaleDown = 0.92f,
-                                            )
-                                            .background(
-                                                if (selected) palette.primary.copy(alpha = 0.12f)
-                                                else palette.text.copy(alpha = 0.05f),
-                                                RoundedCornerShape(999.dp),
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = if (selected) "当前" else "使用",
-                                            color = if (selected) palette.primary else palette.textSub,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                if (selected && !canEditModel) {
+                                    Spacer(Modifier.height(1.dp))
                                     Text(
-                                        text = "当前",
-                                        color = palette.primary,
+                                        text = cfgInfo,
+                                        color = palette.textSub,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                // 右侧小胶囊负责设为当前模型；整行点击打开参数弹层
+                                Box(
+                                    modifier = Modifier
+                                        .pressable(
+                                            onClick = {
+                                                form = form.copy(model = m)
+                                                makeActive = true
+                                            },
+                                            shape = RoundedCornerShape(999.dp),
+                                            scaleDown = 0.92f,
+                                        )
+                                        .background(
+                                            if (selected) palette.primary.copy(alpha = 0.12f)
+                                            else palette.text.copy(alpha = 0.05f),
+                                            RoundedCornerShape(999.dp),
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = if (selected) "当前" else "使用",
+                                        color = if (selected) palette.primary else palette.textSub,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    Spacer(Modifier.width(4.dp))
                                 }
+                                Spacer(Modifier.width(4.dp))
                                 Box(
                                     modifier = Modifier
                                         .size(30.dp)
@@ -876,9 +899,8 @@ fun SettingsProviderEditScreen(
                                 modifier = Modifier
                                     .pressable(
                                         onClick = {
-                                            val merged = (form.models + newAvailable).distinct()
-                                            form = form.copy(models = merged, model = form.model.ifBlank { newAvailable.first() })
-                                            vm.notify("已添加 ${newAvailable.size} 个模型")
+                                            newAvailable.forEach { addModel(it) }
+                                            vm.notify("已添加 ${newAvailable.size} 个模型，并已自动识别模型参数")
                                         },
                                         shape = RoundedCornerShape(10.dp),
                                         scaleDown = 0.93f,
@@ -1053,6 +1075,27 @@ fun SettingsProviderEditScreen(
                     }
                 }
             }
+        }
+
+        // ---------------- 模型参数内联弹层（初次配置供应商时即可设置上下文/输出/思考强度等） ----------------
+        val editing = editingModel
+        if (editing != null) {
+            ModelConfigSheet(
+                modelId = editing,
+                protocol = form.protocol,
+                initial = form.modelConfigs.firstOrNull { it.id == editing },
+                onDismiss = { editingModel = null },
+                onMessage = { vm.notify(it) },
+                onSave = { cfg ->
+                    val clean = vm.normalizeModelConfig(form.protocol, cfg)
+                    form = form.copy(
+                        modelConfigs = form.modelConfigs.filterNot { it.id == editing } + clean,
+                        model = if (form.model.isBlank()) editing else form.model,
+                    )
+                    editingModel = null
+                    vm.notify("已保存「$editing」的模型参数")
+                },
+            )
         }
     }
 }

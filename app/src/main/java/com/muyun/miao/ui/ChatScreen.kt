@@ -3944,7 +3944,7 @@ private fun FullScreenInputDialog(
     }
 }
 
-/** 视频同款 Aiqyll 发送键：36dp 素圆键（无外圈用量弧），空闲浅灰底深色上箭，发送绿 / 停止红。 */
+/** 视频同款 Aiqyll 发送键：36dp 素圆键（无外圈用量弧），空闲浅灰底深色上箭，发送/插话跟随主题主色，停止固定红色不随主题。 */
 @Composable
 private fun SendButton(
     state: MiaoUiState,
@@ -3962,9 +3962,9 @@ private fun SendButton(
         else -> "idle"
     }
     val buttonColor = when (mode) {
+        // v0.1.38：发送键跟随主题主色；终止键保持固定警示红，不跟随主题
         "stop" -> palette.danger
-        "steer" -> palette.primary
-        "send" -> palette.success
+        "steer", "send" -> palette.primary
         else -> palette.text.copy(alpha = 0.08f)
     }
     val iconTint = when (mode) {

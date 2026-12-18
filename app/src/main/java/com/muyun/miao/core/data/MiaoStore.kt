@@ -111,6 +111,7 @@ class MiaoStore(private val context: Context) {
         val WALLPAPER_LIGHTEN = doublePreferencesKey("wallpaper_lighten")
         val WALLPAPER_DIM = doublePreferencesKey("wallpaper_dim")
         val WALLPAPER_GUARD = stringPreferencesKey("wallpaper_guard")
+        val WALLPAPER_EXTRACT_THEME = stringPreferencesKey("wallpaper_extract_theme")
         val SKILLS = stringPreferencesKey("skills_json")
         val MCP_SERVERS = stringPreferencesKey("mcp_servers_json")
         val LOCAL_MODEL = stringPreferencesKey("local_model_json")
@@ -221,6 +222,7 @@ class MiaoStore(private val context: Context) {
                 lighten = (prefs[Keys.WALLPAPER_LIGHTEN]?.toFloat() ?: 0.2f).coerceIn(0f, 1f),
                 dim = (prefs[Keys.WALLPAPER_DIM]?.toFloat() ?: 0.2f).coerceIn(0f, 1f),
                 guard = prefs[Keys.WALLPAPER_GUARD] != "0",
+                extractTheme = prefs[Keys.WALLPAPER_EXTRACT_THEME] != "0",
             ),
             skills = runCatching { decodeSkills(prefs[Keys.SKILLS].orEmpty()) }.getOrDefault(emptyList()),
             mcpServers = runCatching { decodeMcpServers(prefs[Keys.MCP_SERVERS].orEmpty()) }.getOrDefault(emptyList()),
@@ -357,6 +359,7 @@ class MiaoStore(private val context: Context) {
                         .put("inputTypes", c.inputTypes)
                         .put("thinking", c.thinking)
                         .put("thinkingLevels", levels)
+                        .put("defaultEffort", c.defaultEffort)
                         .put("updatedAt", c.updatedAt),
                 )
             }
@@ -454,6 +457,7 @@ class MiaoStore(private val context: Context) {
             it[Keys.WALLPAPER_LIGHTEN] = config.lighten.toDouble()
             it[Keys.WALLPAPER_DIM] = config.dim.toDouble()
             it[Keys.WALLPAPER_GUARD] = if (config.guard) "1" else "0"
+            it[Keys.WALLPAPER_EXTRACT_THEME] = if (config.extractTheme) "1" else "0"
         }
     }
 
@@ -753,6 +757,7 @@ class MiaoStore(private val context: Context) {
                                 inputTypes = c.optString("inputTypes", "text"),
                                 thinking = c.optBoolean("thinking", false),
                                 thinkingLevels = levels,
+                                defaultEffort = c.optString("defaultEffort", ""),
                                 updatedAt = c.optLong("updatedAt", 0L),
                             ),
                         )

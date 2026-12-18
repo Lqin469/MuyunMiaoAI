@@ -82,6 +82,15 @@ internal fun trimTurns(turns: List<ChatTurn>, budgetChars: Int): List<ChatTurn> 
     return kept.toList()
 }
 
+/** 按模型上下文窗口计算可用于历史消息的字符预算（预留输出上限与系统提示；0 = 不裁剪）。 */
+internal fun contextBudgetChars(config: AiConfig, system: String): Int {
+    val ctx = config.contextTokens
+    if (ctx <= 0) return 0
+    val totalChars = (ctx * 1.6).toInt()
+    val reserved = (config.maxTokens.coerceAtLeast(0) * 1.6).toInt() + system.length + 256
+    return (totalChars - reserved).coerceAtLeast(2048)
+}
+
 /** OpenAI 系思考强度归一：none/minimal 不发字段；xhigh/max 归一到 high（参考 Aiqyll OpenAIAdapter）。 */
 private fun openAiEffort(raw: String): String? = when (raw.trim().lowercase()) {
     "", "none", "minimal" -> null
@@ -105,11 +114,12 @@ private object OpenAiCodec : ProtocolCodec {
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
         val base = config.baseUrl.trim().trimEnd('/')
+        val budgetChars = contextBudgetChars(config, system)
         // Response API（新版，/responses）：input 为消息数组，system 走 instructions
         if (config.responseApi) {
             val url = if (config.fullUrl) base else "$base/responses"
             val input = JSONArray()
-            trimTurns(turns, 0).forEach { turn ->
+            trimTurns(turns, budgetChars).forEach { turn ->
                 val isAssistant = turn.role == "assistant"
                 val content = JSONArray().put(
                     JSONObject()
@@ -145,7 +155,7 @@ private object OpenAiCodec : ProtocolCodec {
         if (system.isNotBlank()) {
             messages.put(JSONObject().put("role", "system").put("content", system))
         }
-        trimTurns(turns, 0).forEach { turn ->
+        trimTurns(turns, budgetChars).forEach { turn ->
             messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
         }
         val body = JSONObject()
@@ -260,7 +270,19 @@ private object OpenAiCodec : ProtocolCodec {
             else -> ""
         }
         val reasoningRaw = delta?.opt("reasoning_content") ?: delta?.opt("reasoning") ?: delta?.opt("thinking")
-        val reasoning = textValue(reasoningRaw).takeIf { it.isNotEmpty() }
+        var reasoning = textValue(reasoningRaw).takeIf { it.isNotEmpty() }
+        // v0.1.38（参考 Aiqyll OpenAIAdapter）：部分兼容服务（mimo / OpenRouter 等）把思考放在 reasoning_details 数组
+        if (reasoning == null) {
+            val details = delta?.optJSONArray("reasoning_details")
+            if (details != null) {
+                val sb = StringBuilder()
+                for (i in 0 until details.length()) {
+                    val part = details.optJSONObject(i) ?: continue
+                    (part.opt("text") as? String)?.let { sb.append(it) }
+                }
+                reasoning = sb.toString().takeIf { it.isNotEmpty() }
+            }
+        }
         if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
         val content = delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
             ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
@@ -304,7 +326,7 @@ private object AnthropicCodec : ProtocolCodec {
         // Anthropic 要求 user/assistant 交替出现：把相邻同角色合并
         data class Merged(val role: String, val text: StringBuilder)
         val merged = mutableListOf<Merged>()
-        trimTurns(turns, 0).forEach { turn ->
+        trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->
             val role = if (turn.role == "assistant") "assistant" else "user"
             val last = merged.lastOrNull()
             if (last != null && last.role == role) {
@@ -423,7 +445,7 @@ private object GeminiCodec : ProtocolCodec {
         val model = config.model.trim().removePrefix("models/")
         val url = if (config.fullUrl) base else "$base/models/$model:streamGenerateContent?alt=sse"
         val contents = JSONArray()
-        trimTurns(turns, 0).forEach { turn ->
+        trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->
             val role = if (turn.role == "assistant") "model" else "user"
             val parts = JSONArray().put(JSONObject().put("text", turn.content))
             contents.put(JSONObject().put("role", role).put("parts", parts))
@@ -515,13 +537,14 @@ private object GeminiCodec : ProtocolCodec {
             }
         }
         val finish = candidate.opt("finishReason") as? String
-        if (!finish.isNullOrBlank() && out.isEmpty()) {
+        if (!finish.isNullOrBlank()) {
             val reason = when (finish.uppercase()) {
                 "STOP" -> "stop"
                 "MAX_TOKENS" -> "length"
                 else -> finish.lowercase()
             }
-            out.add(ChatChunk.Done(reason))
+            // 截断/异常结束即使本轮已有部分正文也要上报 finish_reason，供自动续写；STOP 仅在无内容时兜底
+            if (reason != "stop" || out.isEmpty()) out.add(ChatChunk.Done(reason))
         }
         return out
     }

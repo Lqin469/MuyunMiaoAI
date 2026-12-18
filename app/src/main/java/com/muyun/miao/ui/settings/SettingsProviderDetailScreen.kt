@@ -48,6 +48,7 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.ui.GlassCard
@@ -376,7 +377,11 @@ fun SettingsProviderDetailScreen(
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 provider.models.forEachIndexed { index, modelId ->
-                    val config = provider.modelConfig(modelId)
+                    val config = ModelCatalog.mergeConfig(
+                        modelId,
+                        provider.protocol,
+                        provider.modelConfigs.firstOrNull { it.id == modelId },
+                    )
                     val parts = buildList {
                         if (config.name.isNotBlank() && config.name != modelId) add(modelId)
                         if (config.contextTokens > 0) add("上下文 ${formatTokensShort(config.contextTokens)}")

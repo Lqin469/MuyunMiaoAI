@@ -11,6 +11,7 @@ import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
@@ -186,13 +187,21 @@ data class MiaoUiState(
             val p = effectiveProvider
             val c = currentConversation
             val model = c?.model?.takeIf { it.isNotBlank() } ?: p?.model.orEmpty()
+            val protocol = p?.protocol ?: CloudProvider.OPENAI
+            // v0.1.38：模型上限（上下文/最大输出/识图/思考）取模型配置，未设置时按模型名自动识别补齐
+            val savedModelCfg = p?.modelConfigs?.firstOrNull { it.id == model }
+            val merged = if (model.isNotBlank()) ModelCatalog.mergeConfig(model, protocol, savedModelCfg) else null
+            val effort = c?.reasoningEffort?.takeIf { it.isNotBlank() }
+                ?: savedModelCfg?.defaultEffort?.takeIf { it.isNotBlank() }
+                ?: ""
             return AiConfig(
-                provider = p?.protocol ?: CloudProvider.OPENAI,
+                provider = protocol,
                 baseUrl = p?.baseUrl.orEmpty(),
                 apiKey = p?.apiKey.orEmpty(),
                 model = model,
                 temperature = temperature,
-                maxTokens = maxTokens,
+                maxTokens = merged?.maxOutputTokens?.takeIf { it > 0 } ?: maxTokens,
+                contextTokens = merged?.contextTokens ?: 0,
                 customPrompt = customPrompt,
                 fullUrl = p?.fullUrl ?: false,
                 responseApi = p?.responseApi ?: false,
@@ -200,7 +209,7 @@ data class MiaoUiState(
                 fallbackKeys = if (p?.multiKey == true) parseKeyLines(p.multiKeys) else emptyList(),
                 customHeaders = parseHeaderLines(p?.customHeaders.orEmpty()),
                 proxy = p?.proxy.orEmpty(),
-                reasoningEffort = c?.reasoningEffort.orEmpty(),
+                reasoningEffort = effort,
             )
         }
 
@@ -248,6 +257,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能）；当前任务正常结束后按序自动读取并继续开发。 */
     private val queuedSends = ArrayDeque<Pair<String, String?>>()
     private val queuedSendLock = Any()
+    /** 插话打断时上一段生成已消耗的 token，带入下一次 sendMessage 合并计费。 */
+    private var steerCarryIn = 0
+    private var steerCarryOut = 0
+    /** 最近一次非图片主题的配色 id（关闭背景图取色/移除背景图时回退）。 */
+    private var lastNonImageTheme: String = "mist"
 
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
@@ -326,6 +340,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.userMemory
             }
             _ui.value = base.copy(userMemory = memory)
+            lastNonImageTheme = stored.themeId.takeIf { it.isNotBlank() && it != "image" } ?: "mist"
             // 内置逆向与系统能力（逆向分析/系统控制/网络与部署）：自动准备，无需用户启动服务
             runCatching {
                 val builtin = ensureLocAmcpEntry()
@@ -392,6 +407,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------- 主题 / 偏好 / 上次页面 ----------------
 
     fun setTheme(id: String) {
+        if (id == "image" && !_ui.value.imageTheme.active) {
+            toast("请先选择背景图并开启「使用背景图提取主题色」")
+            return
+        }
+        if (id != "image") {
+            lastNonImageTheme = id
+            // 手动选择预设/自定义配色时，关闭「使用背景图提取主题色」，避免更换背景图时覆盖手动配色
+            if (_ui.value.wallpaper.extractTheme) updateWallpaper(_ui.value.wallpaper.copy(extractTheme = false))
+        }
         _ui.update { it.copy(themeId = id) }
         viewModelScope.launch {
             store.saveTheme(id)
@@ -411,6 +435,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 自定义主色（ARGB）：选中后自动切到自定义配色。 */
     fun setCustomColor(argb: Long) {
+        lastNonImageTheme = "custom"
+        if (_ui.value.wallpaper.extractTheme) updateWallpaper(_ui.value.wallpaper.copy(extractTheme = false))
         _ui.update { it.copy(themeId = "custom", customThemeColor = argb) }
         viewModelScope.launch {
             store.saveTheme("custom")
@@ -426,6 +452,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 从系统图片选择器导入背景图：复制到应用私有目录（≤15MB，校验可解码），并自动启用。 */
     fun importWallpaper(uri: Uri) {
+        val wantTheme = _ui.value.wallpaper.extractTheme
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -455,32 +482,31 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         target.delete()
                         throw IllegalStateException("不支持的图片格式")
                     }
-                    val extracted = ImageThemeExtractor.extract(target)
+                    // 仅当「使用背景图提取主题色」开启时取色；关闭时只更换背景图
+                    val extracted = if (wantTheme) ImageThemeExtractor.extract(target) else null
                     target to extracted
                 }
             }
             result.onSuccess { (file, extracted) ->
                 val oldPath = _ui.value.wallpaper.path
                 val next = _ui.value.wallpaper.copy(path = file.absolutePath, enabled = true)
-                // v0.1.28：背景图导入即识别图片颜色，自动切换到「图片主题」（底色/主色/强调色随图片变化）
-                _ui.update {
-                    it.copy(
-                        wallpaper = next,
-                        imageTheme = extracted ?: it.imageTheme,
-                        themeId = if (extracted != null) "image" else it.themeId,
-                    )
-                }
-                store.saveWallpaper(next)
-                if (oldPath.isNotBlank() && oldPath != file.absolutePath) {
-                    runCatching { File(oldPath).delete() }
-                }
-                if (extracted != null) {
+                if (wantTheme && extracted != null) {
+                    _ui.update { it.copy(wallpaper = next, imageTheme = extracted, themeId = "image") }
+                    store.saveWallpaper(next)
                     store.saveTheme("image")
                     store.saveImageTheme(extracted)
                     syncThemeState()
-                    toast("背景图已启用，已识别图片颜色并应用图片主题")
+                    toast("背景图已启用，已自动提取图片颜色并应用主题色")
                 } else {
-                    toast("背景图已启用，可在下方调整取景与模糊")
+                    _ui.update { it.copy(wallpaper = next) }
+                    store.saveWallpaper(next)
+                    toast(
+                        if (!wantTheme) "背景图已启用（主题色提取已关闭，保持当前配色）"
+                        else "背景图已启用，但未能识别图片颜色，保持当前配色",
+                    )
+                }
+                if (oldPath.isNotBlank() && oldPath != file.absolutePath) {
+                    runCatching { File(oldPath).delete() }
                 }
             }.onFailure { e ->
                 toast(e.message ?: "导入背景图失败")
@@ -488,65 +514,39 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 从相册任选一张图片提取主题配色（不更改背景图；主题自动切到「图片主题」）。 */
-    fun applyThemeFromImage(uri: Uri) {
-        viewModelScope.launch {
-            val extracted = withContext(Dispatchers.IO) {
-                runCatching {
-                    val tmp = File(getApplication<Application>().cacheDir, "theme_seed_${System.currentTimeMillis()}.img")
-                    try {
-                        getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
-                            tmp.outputStream().use { out ->
-                                val buf = ByteArray(64 * 1024)
-                                var total = 0L
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    total += n
-                                    if (total > 15L * 1024 * 1024) throw IllegalStateException("图片超过 15MB")
-                                    out.write(buf, 0, n)
-                                }
-                                if (total <= 0L) throw IllegalStateException("无法读取所选图片")
-                            }
-                        } ?: throw IllegalStateException("无法读取所选图片")
-                        ImageThemeExtractor.extract(tmp)
-                    } finally {
-                        runCatching { tmp.delete() }
-                    }
-                }.getOrNull()
+    /** 开关：是否使用背景图提取主题色（开启时立即按当前背景图取色并应用图片主题）。 */
+    fun setWallpaperExtractTheme(enabled: Boolean) {
+        val wp = _ui.value.wallpaper
+        if (wp.extractTheme == enabled) return
+        updateWallpaper(wp.copy(extractTheme = enabled))
+        if (enabled) {
+            val path = wp.path
+            if (path.isBlank()) {
+                toast("已开启：添加或更换背景图后会自动提取主题色")
+                return
             }
-            if (extracted != null && extracted.active) {
-                _ui.update { it.copy(imageTheme = extracted, themeId = "image") }
-                store.saveTheme("image")
-                store.saveImageTheme(extracted)
-                syncThemeState()
-                toast("已从图片提取主题配色")
-            } else {
-                toast("未能从图片识别颜色，请换一张图片")
+            viewModelScope.launch {
+                val extracted = withContext(Dispatchers.IO) { ImageThemeExtractor.extract(File(path)) }
+                if (extracted != null && extracted.active) {
+                    _ui.update { it.copy(imageTheme = extracted, themeId = "image") }
+                    store.saveTheme("image")
+                    store.saveImageTheme(extracted)
+                    syncThemeState()
+                    toast("已开启：已按背景图提取并应用主题色")
+                } else {
+                    toast("未能从背景图识别颜色，请更换图片")
+                }
             }
-        }
-    }
-
-    /** 用当前背景图重新取色并应用图片主题。 */
-    fun applyThemeFromWallpaper() {
-        val path = _ui.value.wallpaper.path
-        if (path.isBlank()) {
-            toast("请先添加背景图")
-            return
-        }
-        viewModelScope.launch {
-            val extracted = withContext(Dispatchers.IO) {
-                ImageThemeExtractor.extract(File(path))
+        } else {
+            if (_ui.value.themeId == "image") {
+                val fallback = lastNonImageTheme
+                _ui.update { it.copy(themeId = fallback) }
+                viewModelScope.launch {
+                    store.saveTheme(fallback)
+                    syncThemeState()
+                }
             }
-            if (extracted != null && extracted.active) {
-                _ui.update { it.copy(imageTheme = extracted, themeId = "image") }
-                store.saveTheme("image")
-                store.saveImageTheme(extracted)
-                syncThemeState()
-                toast("已按背景图更新图片主题")
-            } else {
-                toast("背景图取色失败")
-            }
+            toast("已关闭背景图提取主题色，保持当前配色")
         }
     }
 
@@ -597,6 +597,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         updateWallpaper(_ui.value.wallpaper.copy(path = "", enabled = false))
         if (oldPath.isNotBlank()) {
             viewModelScope.launch(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+        }
+        if (_ui.value.themeId == "image") {
+            val fallback = lastNonImageTheme
+            _ui.update { it.copy(themeId = fallback) }
+            viewModelScope.launch {
+                store.saveTheme(fallback)
+                syncThemeState()
+            }
         }
         toast("已移除自定义背景图")
     }
@@ -1618,6 +1626,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val mergedModels = if (model.isNotBlank() && model !in models) listOf(model) + models else models
+        // v0.1.38：为每个模型补齐参数配置（未配置的按模型名自动识别上下文/输出/识图/思考）
+        val configs = mergedModels.map { m ->
+            val saved = input.modelConfigs.firstOrNull { it.id == m }
+            val merged = ModelCatalog.mergeConfig(m, input.protocol, saved)
+            if (saved != null && saved.updatedAt > 0L) merged.copy(updatedAt = saved.updatedAt) else merged
+        }
         return input.copy(
             name = input.name.trim().ifBlank { input.protocol.label },
             protocol = input.protocol,
@@ -1625,6 +1639,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             apiKey = input.apiKey.trim(),
             model = model,
             models = mergedModels,
+            modelConfigs = configs,
             multiKeys = input.multiKeys.trim(),
             customHeaders = input.customHeaders.trim(),
             proxy = input.proxy.trim(),
@@ -1754,20 +1769,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("生成参数已保存")
     }
 
-    /** 保存某个模型的详细配置（名称 / Token 上限 / 输入类型 / 思考与档位）。 */
+    /** 保存某个模型的详细配置（名称 / Token 上限 / 输入类型 / 思考与档位 / 默认思考强度）。 */
     fun saveModelConfig(providerId: Long, config: AiModelConfig) {
         val st = _ui.value
         val provider = st.providers.firstOrNull { it.id == providerId } ?: return
-        val clean = config.copy(
-            id = config.id.trim(),
-            name = config.name.trim(),
-            contextTokens = config.contextTokens.coerceAtLeast(0),
-            maxOutputTokens = config.maxOutputTokens.coerceAtLeast(0),
-            inputTypes = if (config.supportsImage) "text_image" else "text",
-            thinkingLevels = config.thinkingLevels.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
-            updatedAt = System.currentTimeMillis(),
+        val modelId = config.id.trim()
+        if (modelId.isEmpty()) return
+        val clean = ModelCatalog.normalizeSaved(
+            modelId,
+            provider.protocol,
+            config.copy(id = modelId, name = config.name.trim()),
         )
-        if (clean.id.isEmpty()) return
         val configs = if (provider.modelConfigs.any { it.id == clean.id }) {
             provider.modelConfigs.map { if (it.id == clean.id) clean else it }
         } else {
@@ -1779,6 +1791,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveProviders(list, st.activeProviderId) }
         toast("模型设置已保存")
     }
+
+    /** 保存供应商表单里的模型参数（新建供应商尚未保存时，先更新本地表单用）。 */
+    fun normalizeModelConfig(providerProtocol: CloudProvider, config: AiModelConfig): AiModelConfig =
+        ModelCatalog.normalizeSaved(config.id.trim(), providerProtocol, config.copy(id = config.id.trim(), name = config.name.trim()))
 
     /** 兼容旧入口：把单个配置写回当前供应商与全局参数（v0.1.4 及之前使用）。 */
     fun saveConfig(config: AiConfig) {
@@ -2726,6 +2742,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val state = _ui.value
         val cfg = state.config
+        if (!steer) {
+            steerCarryIn = 0
+            steerCarryOut = 0
+        }
         val now = System.currentTimeMillis()
 
         // 确保存在当前会话（首次发送自动建会话）
@@ -2773,6 +2793,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 streaming = true,
                 taskStartedAt = now,
                 lastTaskDurationMs = 0L,
+                lastTurnCost = null,
             )
         }
         persistConversations()
@@ -2820,8 +2841,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localMode = state.engineMode == EngineMode.LOCAL
-        // 开发类长内容（整份 HTML/代码）需要足够输出上限；旧配置 2048 容易截断导致 DEV_CALL 不完整
-        val requestCfg = if (!localMode && cfg.maxTokens < 8192) cfg.copy(maxTokens = 8192) else cfg
+        // v0.1.38：请求输出上限直接使用模型配置/自动识别值（MiaoUiState.config），不再统一硬抬到 8192
+        val requestCfg = cfg
+        // 补全/续写时允许提高到的最高输出上限（模型支持上限与硬顶之间的较小值）
+        val outputCap = maxOf(cfg.maxTokens, ModelCatalog.detect(cfg.model, cfg.provider).maxOutputTokens)
+            .coerceIn(8_192, ModelCatalog.MAX_OUTPUT_CEILING)
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         chatJob = viewModelScope.launch {
@@ -2831,14 +2855,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             } else baseSystem
             var totalInputTok = 0
             var totalOutputTok = 0
+            // 插话续写：接续上一段被打断生成已消耗的 token，最终合并显示在本轮费用里
+            if (steer) {
+                totalInputTok = steerCarryIn
+                totalOutputTok = steerCarryOut
+                steerCarryIn = 0
+                steerCarryOut = 0
+            }
             var currentAiId = aiId
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
             var continuations = 0
-            // v0.1.28 / v0.1.37：思考成功但正文为空时自动补全正文（最多 2 次，并逐步提高输出上限防止思考耗尽预算）
+            // v0.1.28 / v0.1.38：思考成功但正文为空时自动补全正文（最多 3 次，逐步提高输出上限，末次要求停止思考直接作答）
             var emptyBodyRetries = 0
             var requestCfgNow = requestCfg
+            // 每轮 token 即时结算状态：取消/插话打断时也能算出本轮已消耗费用，不再显示本轮无消耗
+            var roundSettled = true
+            var requestAttempted = false
+            var inflightInputChars = 0
             // 本轮交付文件统一汇总，结束时挂到最终 AI 回复消息上（回复下方展示全部产物）
             val turnFiles = LinkedHashSet<String>()
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
@@ -2870,6 +2905,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val rawResponse = StringBuilder()
                     var lastVisible = ""
                     var finishReason = ""
+                    var roundReasoningChars = 0
+                    roundSettled = false
+                    requestAttempted = true
+                    inflightInputChars = system.length + turns.sumOf { it.content.length } + 8
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
@@ -2909,6 +2948,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     updateMessage(currentAiId) { it.copy(content = visible) }
                                 }
                                 is ChatChunk.Reasoning -> {
+                                    roundReasoningChars += chunk.text.length
                                     pendingThink.append(chunk.text)
                                     flushOverlay()
                                     if (liveStage != "think") {
@@ -2946,6 +2986,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     if (turnFailed) break
+
+                    // v0.1.38：每轮结束立即结算 token（usage 缺失时按字符估算），后续取消/插话/重试都不会丢失已消耗费用
+                    if (!localMode) {
+                        if (inputTok <= 0) inputTok = CostEstimator.estimateTokens(inflightInputChars)
+                        if (outputTok <= 0) {
+                            outputTok = CostEstimator.estimateTokens(rawResponse.length + roundReasoningChars)
+                        }
+                        totalInputTok += inputTok
+                        totalOutputTok += outputTok
+                        if (inputTok > 0 || outputTok > 0) {
+                            runCatching { overlayFeed.onTokens(inputTok, outputTok) }
+                        }
+                    }
+                    roundSettled = true
 
                     var handled = false
                     val rawFinal = rawResponse.toString()
@@ -3043,6 +3097,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "think"
                             publishLive("思考中", "正在补全输出…")
                         }
+                    } else if (!localMode) {
+                        // v0.1.38：达到本次最多连续工具调用次数但模型仍输出调用 → 明确提示，避免剥掉调用后只剩空正文
+                        val overCalls = DevSandbox.parseCalls(rawFinal)
+                        if (overCalls.isNotEmpty() || DevSandbox.hasUnfinishedCall(rawFinal)) {
+                            val stripped = DevSandbox.stripCalls(rawFinal)
+                            val notice = "（已达到本次最多连续 $devRounds 次工具调用，新的调用已跳过。已完成的文件见下方交付列表，可继续发送「继续」完成剩余步骤。）"
+                            updateMessage(currentAiId) {
+                                it.copy(
+                                    content = listOf(it.content.trim(), stripped, notice).filter { s -> s.isNotBlank() }.joinToString("\n\n"),
+                                    pending = false,
+                                )
+                            }
+                            flushOverlay(force = true)
+                            break
+                        }
                     }
                     // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并自动续写（最多 2 次）
                     if (!handled && rounds < 2 && !localMode) {
@@ -3128,37 +3197,58 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (handled) continue
 
-                    // v0.1.37：思考完成但正文为空根因修复
-                    // 1) 原实现只重试 1 次且请求配置不变：若模型思考耗尽 max_tokens（finish_reason=length）或中转只回 reasoning_content，
-                    //    第二次仍会只输出思考 → 落成「已思考完成，未返回正文」；
-                    // 2) 同时补齐 OpenAI finish_reason=length 的解析与续写触发；
-                    // 3) 现在最多重试 2 次，每次翻倍输出上限，并明确要求直接输出正文、保留原 AI 消息承接正文。
-                    if (!localMode && !turnFailed && emptyBodyRetries < 2 && devRounds < 12) {
-                        val strippedBody = DevSandbox.stripCalls(rawFinal).trim()
+                    // v0.1.38：模型输出了 MCP 调用标记但未被执行（未启用/未知服务器或已达次数上限）→ 明确说明，避免正文被剥空
+                    if (!localMode && rawFinal.contains("<<<MCP_CALL>>>")) {
+                        val pendingMcp = parseMcpCall(rawFinal)
+                        val stripped = stripMcpCall(rawFinal).trim()
+                        val notice = when {
+                            rounds >= 2 -> "（已达到单次任务最多连续 2 次外部工具调用，新的调用已跳过，可继续发送「继续」完成剩余步骤。）"
+                            pendingMcp != null -> "（未能执行请求的外部工具「${pendingMcp.tool}」：服务器未添加、未启用或该工具已关闭，请检查工具设置后重试。）"
+                            else -> "（工具调用格式不完整，未执行；请重新描述需求或检查工具说明。）"
+                        }
+                        updateMessage(currentAiId) {
+                            it.copy(
+                                content = listOf(it.content.trim(), stripped, notice).filter { s -> s.isNotBlank() }.joinToString("\n\n"),
+                                pending = false,
+                            )
+                        }
+                        flushOverlay(force = true)
+                        break
+                    }
+
+                    val strippedBody = DevSandbox.stripCalls(rawFinal).trim()
+                    val truncatedFinish = finishReason.equals("length", true) ||
+                        finishReason.equals("max_tokens", true) ||
+                        finishReason.equals("max_output_tokens", true)
+                    // v0.1.38（参考 dsh-Go / Aiqyll）：思考完成但正文为空 → 自动补全最多 3 次；
+                    // 逐次翻倍输出上限至模型上限，末次强制停止思考直接作答；不再受工具回合计数限制
+                    if (!localMode && !turnFailed && emptyBodyRetries < 3) {
                         val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
                             ?.messages?.firstOrNull { it.id == currentAiId }
-                        val truncated = finishReason.equals("length", true) || finishReason.equals("max_tokens", true)
-                        if (strippedBody.isEmpty() && curMsg != null && (curMsg.reasoning.isNotBlank() || truncated)) {
+                        if (strippedBody.isEmpty() && curMsg != null && (curMsg.reasoning.isNotBlank() || truncatedFinish)) {
                             emptyBodyRetries++
+                            val raised = (requestCfgNow.maxTokens * 2).coerceAtMost(outputCap)
+                            val finalTry = emptyBodyRetries >= 3
                             requestCfgNow = requestCfgNow.copy(
-                                maxTokens = (requestCfgNow.maxTokens * 2).coerceAtMost(65536),
+                                maxTokens = maxOf(requestCfgNow.maxTokens, raised),
+                                reasoningEffort = if (finalTry) "none" else requestCfgNow.reasoningEffort,
                             )
                             val hint = curMsg.reasoning.trim().takeLast(1400)
-                            val reasonText = if (truncated) "输出上限被思考内容耗尽" else "只返回了思考内容"
+                            val reasonText = if (truncatedFinish) "输出上限被思考内容耗尽" else "只返回了思考内容"
+                            val stopThinking = if (finalTry) "请停止思考，不要输出任何思考过程，" else ""
                             appendMessage(
                                 convId,
                                 ChatMessage(
                                     id = nextId(),
                                     role = "tool",
-                                    content = "系统提示：上一轮思考已完成（$reasonText），但没有输出给用户的正文。请立刻直接输出完整、面向用户的最终正文回复：不要只输出思考过程，不要输出空内容，不要调用工具，也不要重复思考；直接给出答案正文。上次思考要点参考：" + hint,
+                                    content = "系统提示：上一轮思考已完成（$reasonText），但没有输出给用户的正文。${stopThinking}请立刻直接输出完整、面向用户的最终正文回复：不要只输出思考过程，不要输出空内容，不要调用工具；直接给出答案正文。" + hint,
                                     ts = System.currentTimeMillis(),
                                     toolName = "continue",
-                                    toolDetail = "思考完成但正文为空（第 ${emptyBodyRetries}/2 次补全，输出上限 ${requestCfgNow.maxTokens}）",
+                                    toolDetail = "思考完成但正文为空（第 $emptyBodyRetries/3 次补全，输出上限 ${requestCfgNow.maxTokens}）",
                                     toolOutput = "已自动提高输出上限并请求模型直接输出正文回复。",
                                 ),
                             )
                             updateMessage(currentAiId) { it.copy(content = "", pending = true) }
-                            devRounds++
                             handled = true
                             liveStage = "think"
                             publishLive("思考中", "正在补全回复正文…")
@@ -3166,21 +3256,40 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    // 本轮正常结束：累计 usage 并做字符数兜底估算
-                    val finalMsg = _ui.value.conversations.firstOrNull { it.id == convId }
-                        ?.messages?.firstOrNull { it.id == currentAiId }
-                    if (!localMode) {
-                        if (inputTok <= 0 && outputTok <= 0) {
-                            val inChars = system.length + turns.sumOf { it.content.length } + 8
-                            val outChars = finalMsg?.content?.length ?: 0
-                            inputTok = CostEstimator.estimateTokens(inChars)
-                            outputTok = CostEstimator.estimateTokens(outChars)
-                        }
-                        totalInputTok += inputTok
-                        totalOutputTok += outputTok
-                        if (inputTok > 0 || outputTok > 0) {
-                            runCatching { overlayFeed.onTokens(inputTok, outputTok) }
-                        }
+                    // v0.1.38（参考 Aiqyll isTruncated 自动续写）：已有正文但被输出上限截断 → 自动续写剩余内容（最多 2 次）
+                    if (!localMode && !turnFailed && !handled && strippedBody.isNotEmpty() && truncatedFinish &&
+                        continuations < 2 && devRounds < 12
+                    ) {
+                        updateMessage(currentAiId) { it.copy(content = strippedBody, pending = false) }
+                        continuations++
+                        appendMessage(
+                            convId,
+                            ChatMessage(
+                                id = nextId(),
+                                role = "tool",
+                                content = "系统提示：上一条回复因长度限制被截断。请从截断处直接继续输出剩余正文，不要重复已输出内容，也不要重新开始；若已经写完请只回复「完成」。",
+                                ts = System.currentTimeMillis(),
+                                toolName = "continue",
+                                toolDetail = "正文被长度截断（${finishReason.ifBlank { "length" }}），自动续写",
+                                toolOutput = "自动请求继续输出未完成的内容。",
+                            ),
+                        )
+                        currentAiId = nextId()
+                        appendMessage(
+                            convId,
+                            ChatMessage(
+                                id = currentAiId,
+                                role = "assistant",
+                                content = "",
+                                ts = System.currentTimeMillis() + 1,
+                                pending = true,
+                            ),
+                        )
+                        devRounds++
+                        handled = true
+                        liveStage = "think"
+                        publishLive("思考中", "正在继续输出…")
+                        continue
                     }
                     break
                 }
@@ -3190,8 +3299,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(NonCancellable) {
                     flushOverlay(force = true)
                     if (!localMode) {
+                        // v0.1.38：未结算的在途轮次（用户停止 / 插话打断）按已生成字符估算，避免余额已扣却显示本轮无消耗
+                        if (!roundSettled && requestAttempted && !turnFailed) {
+                            val cur = _ui.value.conversations.firstOrNull { it.id == convId }
+                                ?.messages?.firstOrNull { it.id == currentAiId }
+                            val inEst = CostEstimator.estimateTokens(inflightInputChars)
+                            val outEst = CostEstimator.estimateTokens((cur?.content?.length ?: 0) + (cur?.reasoning?.length ?: 0))
+                            if (inEst > 0 || outEst > 0) {
+                                totalInputTok += inEst
+                                totalOutputTok += outEst
+                                runCatching { overlayFeed.onTokens(inEst, outEst) }
+                            }
+                            roundSettled = true
+                        }
+                        // 真正发出过请求就至少计入输入估算，保证本轮费用不为 0
+                        if (!turnFailed && requestAttempted && totalInputTok <= 0 && totalOutputTok <= 0) {
+                            totalInputTok = CostEstimator.estimateTokens(inflightInputChars)
+                        }
                         val cost = CostEstimator.buildTurnCost(convId, cfg.model, totalInputTok, totalOutputTok)
-                        if (!turnFailed) _ui.update { it.copy(lastTurnCost = cost) }
+                        val steerCutNow = cancelledRun && steerAbortPending
+                        if (!turnFailed) {
+                            if (steerCutNow) {
+                                // 插话：已消耗 token 带入下一条消息，最终合并显示在本轮费用里
+                                steerCarryIn = totalInputTok
+                                steerCarryOut = totalOutputTok
+                                _ui.update { it.copy(lastTurnCost = null) }
+                            } else {
+                                _ui.update { it.copy(lastTurnCost = cost) }
+                            }
+                        }
                         recordUsage(
                             model = cfg.model,
                             inputTokens = totalInputTok,

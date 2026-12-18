@@ -85,8 +85,10 @@ data class AiConfig(
     val model: String = CloudProvider.OPENAI.defaultModel,
     /** 采样温度（0~2，越低越稳，越高越发散）。 */
     val temperature: Float = 0.7f,
-    /** 单次回复最大输出 tokens。 */
+    /** 单次回复最大输出 tokens（来自模型配置/自动识别，未设置时回退全局默认）。 */
     val maxTokens: Int = 8192,
+    /** 模型上下文窗口 tokens（0 = 未知，不裁剪历史；由模型配置/自动识别填充）。 */
+    val contextTokens: Int = 0,
     /** 用户自定义系统提示词（追加在内置人设之后）。 */
     val customPrompt: String = "",
     /** Base URL 即完整请求地址，不再拼接默认协议路径。 */
@@ -129,6 +131,8 @@ data class AiModelConfig(
     val thinking: Boolean = false,
     /** 可选档位（low / medium / high / xhigh / max）。 */
     val thinkingLevels: List<String> = listOf("low", "medium", "high", "xhigh", "max"),
+    /** 该模型的默认思考强度（空 = 不指定；会话内设置优先）。 */
+    val defaultEffort: String = "",
     val updatedAt: Long = 0L,
 ) {
     val displayName: String get() = name.ifBlank { id }
@@ -270,6 +274,8 @@ data class WallpaperConfig(
     val dim: Float = 0.2f,
     /** 自动保证文字清晰：开启时至少保留一层页面色薄纱，保证文字对比度。 */
     val guard: Boolean = true,
+    /** 使用背景图提取主题色：开启后选择/更换背景图自动识别颜色并应用图片主题；关闭则保持当前配色。 */
+    val extractTheme: Boolean = true,
 ) {
     val hasImage: Boolean get() = path.isNotBlank()
     val active: Boolean get() = enabled && path.isNotBlank()

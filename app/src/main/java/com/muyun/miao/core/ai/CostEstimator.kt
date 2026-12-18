@@ -28,7 +28,6 @@ object CostEstimator {
         "flash" to Price(0.15, 0.60, "USD"),
         "gemini" to Price(1.25, 10.0, "USD"),
         "moonshot" to Price(12.0, 12.0, "CNY"),
-        "glm-4-flash" to Price(0.0, 0.0, "CNY"),
         "glm" to Price(0.5, 0.5, "CNY"),
         "qwen-plus" to Price(0.8, 2.0, "CNY"),
         "qwen" to Price(0.8, 2.0, "CNY"),
@@ -41,12 +40,19 @@ object CostEstimator {
         return table.firstOrNull { (key, _) -> m.contains(key) }?.second ?: defaultPrice
     }
 
-    /** 依据模型与 token 用量估算费用（返回币种与金额）。 */
+    /** 依据模型与 token 用量估算费用（返回币种与金额）；有 token 消耗时不会算出 0 元。 */
     fun estimate(model: String, inputTokens: Int, outputTokens: Int): Pair<Double, String> {
         val price = priceFor(model)
-        val cost = (inputTokens.coerceAtLeast(0) * price.inputPerM +
-            outputTokens.coerceAtLeast(0) * price.outputPerM) / 1_000_000.0
-        return cost to price.currency
+        val inTok = inputTokens.coerceAtLeast(0)
+        val outTok = outputTokens.coerceAtLeast(0)
+        var cost = (inTok * price.inputPerM + outTok * price.outputPerM) / 1_000_000.0
+        var currency = price.currency
+        if (cost <= 0.0 && (inTok > 0 || outTok > 0)) {
+            // 价格表缺失/误配为 0 时回退默认价，避免「余额已扣却显示本轮 -¥0.00」
+            cost = (inTok * defaultPrice.inputPerM + outTok * defaultPrice.outputPerM) / 1_000_000.0
+            currency = defaultPrice.currency
+        }
+        return cost to currency
     }
 
     /** 没有任何 usage 字段时的兜底估算：约 1.6 字符 / token。 */

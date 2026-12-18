@@ -739,9 +739,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             vm = vm,
                             providerId = screen.providerId,
                             onBack = { back() },
-                            onEditModel = { modelId ->
-                                screen.providerId?.let { pid -> push(Screen.SettingsModelEdit(pid, modelId)) }
-                            },
                         )
                         is Screen.SettingsProviderDetail -> SettingsProviderDetailScreen(
                             state = state,

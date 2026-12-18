@@ -91,7 +91,9 @@ object CloudChatService {
                         return@use
                     }
                     var produced = false
-                    var terminal = false
+                    var doneReason: String? = null
+                    var sawDone = false
+                    var failureMessage: String? = null
                     while (!source.exhausted()) {
                         currentCoroutineContext().ensureActive()
                         val line = source.readUtf8Line() ?: break
@@ -99,8 +101,7 @@ object CloudChatService {
                         val payload = line.removePrefix("data:").trim()
                         if (payload.isEmpty()) continue
                         if (codec.isEndFrame(payload)) {
-                            emit(ChatChunk.Done("stop"))
-                            terminal = true
+                            sawDone = true
                             break
                         }
                         for (chunk in codec.decodeFrame(payload)) {
@@ -111,21 +112,23 @@ object CloudChatService {
                                 }
                                 is ChatChunk.Reasoning -> emit(chunk)
                                 is ChatChunk.Usage -> emit(chunk)
-                                is ChatChunk.Done -> {
-                                    terminal = true
-                                    emit(chunk)
-                                }
+                                is ChatChunk.Done -> if (chunk.reason.isNotBlank()) doneReason = chunk.reason
                                 is ChatChunk.Failure -> {
-                                    terminal = true
-                                    emit(chunk)
+                                    failureMessage = chunk.message
+                                    break
                                 }
                             }
                         }
-                        if (terminal) break
+                        if (failureMessage != null) break
                     }
-                    if (!terminal) {
-                        if (produced) emit(ChatChunk.Done("stop"))
-                        else emit(ChatChunk.Failure("服务商没有返回内容"))
+                    // v0.1.38：读到流结束/EOF 再统一结算结束帧，避免 finish_reason=length 提前中断丢失其后的 usage 与尾包
+                    val fail = failureMessage
+                    when {
+                        fail != null -> emit(ChatChunk.Failure(fail))
+                        doneReason != null -> emit(ChatChunk.Done(doneReason!!))
+                        sawDone -> emit(ChatChunk.Done("stop"))
+                        produced -> emit(ChatChunk.Done("stop"))
+                        else -> emit(ChatChunk.Failure("服务商没有返回内容"))
                     }
                 }
             } catch (e: CancellationException) {
@@ -142,7 +145,11 @@ object CloudChatService {
     }.flowOn(Dispatchers.IO)
 
     /** 拉取模型清单（按协议分派地址与解析规则）。 */
-    suspend fun fetchModels(config: AiConfig): Result<List<String>> = withContextIo {
+    suspend fun fetchModels(config: AiConfig): Result<List<String>> =
+        fetchModelInfos(config).map { infos -> infos.map { it.id } }
+
+    /** 拉取模型清单及其附带规格（上下文/输出/识图/思考等字段存在时解析）。 */
+    suspend fun fetchModelInfos(config: AiConfig): Result<List<RemoteModelInfo>> = withContextIo {
         try {
             Result.success(doFetchModels(config))
         } catch (e: CancellationException) {
@@ -256,11 +263,10 @@ object CloudChatService {
         return null
     }
 
-    private fun doFetchModels(config: AiConfig): List<String> {
+    private fun doFetchModels(config: AiConfig): List<RemoteModelInfo> {
         val base = config.baseUrl.trim().trimEnd('/')
         if (base.isEmpty()) throw IOException("请先填写 Base URL")
         if (config.apiKey.trim().isEmpty()) throw IOException("请先填写 API Key")
-        val codec = Codecs.forProvider(config.provider)
         val http = clientFor(config)
         val urls = when (config.provider) {
             CloudProvider.OPENAI, CloudProvider.ANTHROPIC -> buildList {
@@ -271,7 +277,7 @@ object CloudChatService {
         }
         var lastError: Exception? = null
         for ((index, url) in urls.withIndex()) {
-            val req: Request = codec.modelsRequest(url, config.apiKey)
+            val req: Request = Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
                 .newBuilder()
                 .withCustomHeaders(config)
                 .build()
@@ -284,9 +290,9 @@ object CloudChatService {
                         if (resp.code == 404 && index < urls.lastIndex) return@use
                         throw err
                     }
-                    val ids = codec.parseModelIds(body).distinct().sorted()
-                    if (ids.isEmpty()) throw IOException("该服务商没有返回模型")
-                    return ids
+                    val infos = parseModelInfos(body, config.provider).sortedBy { it.id }
+                    if (infos.isEmpty()) throw IOException("该服务商没有返回模型")
+                    return infos
                 }
             } catch (e: IOException) {
                 lastError = e
@@ -296,6 +302,85 @@ object CloudChatService {
         }
         throw lastError ?: IOException("获取模型列表失败")
     }
+
+    private fun parseIntField(obj: JSONObject?, keys: List<String>): Int? {
+        if (obj == null) return null
+        for (key in keys) {
+            if (!obj.has(key) || obj.isNull(key)) continue
+            val n = when (val v = obj.opt(key)) {
+                is Number -> v.toInt()
+                is String -> v.trim().toIntOrNull()
+                else -> null
+            }
+            if (n != null && n > 0) return n
+        }
+        return null
+    }
+
+    /** 解析 /models 返回：兼容 data[]（OpenAI/Anthropic 兼容）与 models[]（Gemini）；附带字段存在时识别规格。 */
+    private fun parseModelInfos(body: String, provider: CloudProvider): List<RemoteModelInfo> {
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+        val out = mutableListOf<RemoteModelInfo>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val rawId = when (provider) {
+                CloudProvider.GEMINI -> item.optString("name").removePrefix("models/")
+                else -> item.optString("id").ifBlank { item.optString("name") }
+            }.trim()
+            if (rawId.isBlank()) continue
+            out.add(RemoteModelInfo(rawId, parseRemoteSpec(item, rawId, provider)))
+        }
+        return out.distinctBy { it.id }
+    }
+
+    private fun parseRemoteSpec(item: JSONObject, modelId: String, provider: CloudProvider): ModelSpec? = runCatching {
+        val nested = listOfNotNull(
+            item.optJSONObject("top_provider"),
+            item.optJSONObject("limits"),
+            item.optJSONObject("limit"),
+            item.optJSONObject("meta"),
+            item.optJSONObject("info"),
+            item.optJSONObject("capabilities"),
+            item.optJSONObject("architecture"),
+        )
+        fun pick(vararg keys: String): Int? {
+            val list = keys.toList()
+            return parseIntField(item, list) ?: nested.firstNotNullOfOrNull { parseIntField(it, list) }
+        }
+        val ctx = pick(
+            "context_length", "max_context_length", "context_window", "max_input_tokens", "input_token_limit",
+            "context_tokens", "contextTokens", "inputTokenLimit",
+        )
+        val out = pick(
+            "max_output_tokens", "max_completion_tokens", "output_token_limit", "max_output_length",
+            "maxOutputTokens", "outputTokenLimit",
+        )
+        val image = item.optBoolean("supports_image", false) || item.optBoolean("vision", false) ||
+            item.optBoolean("supports_vision", false) ||
+            item.optJSONObject("capabilities")?.optBoolean("vision", false) == true ||
+            runCatching {
+                val modalities = item.optJSONObject("architecture")?.optJSONArray("input_modalities")
+                    ?: item.optJSONArray("input_modalities")
+                modalities != null && (0 until modalities.length()).any { modalities.optString(it).equals("image", true) }
+            }.getOrDefault(false)
+        val params = item.optJSONArray("supported_parameters")
+        val thinking = item.optBoolean("supports_reasoning", false) || item.optBoolean("reasoning", false) ||
+            item.optBoolean("thinking", false) ||
+            item.optJSONObject("capabilities")?.optBoolean("reasoning", false) == true ||
+            (params != null && (0 until params.length()).any { params.optString(it).contains("reasoning", ignoreCase = true) })
+        val context = ctx ?: if (out != null || image || thinking) ModelCatalog.FALLBACK_CONTEXT else return null
+        val output = out ?: ModelCatalog.detect(modelId, provider).maxOutputTokens
+        if (output <= 0 && ctx == null) return null
+        ModelSpec(
+            contextTokens = context,
+            maxOutputTokens = output.coerceAtMost(context),
+            supportsImage = image,
+            supportsThinking = thinking,
+            thinkingLevels = if (thinking) listOf("low", "medium", "high") else emptyList(),
+            source = "接口识别",
+        )
+    }.getOrNull()
 
     private fun errorText(code: Int): String = when (code) {
         401, 403 -> "API Key 无效或无权限（HTTP $code）"
