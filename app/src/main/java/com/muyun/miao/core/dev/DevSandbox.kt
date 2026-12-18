@@ -48,7 +48,7 @@ object DevSandbox {
         "phone_action" to "手机全局动作：back/home/recents/notifications（需无障碍或 Root）",
         "phone_shell" to "以 Root/Shizuku（降级 shell）执行手机 Shell 命令",
         "phone_status" to "查看手机控制权限与能力状态",
-        "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 Mychangwu/环境，manifest.json + 工具清单.md）",
+        "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
@@ -493,7 +493,23 @@ object DevSandbox {
         "env_install" -> "安装环境/工具"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
+        "data_list" -> "统一数据清单"
         else -> "工具"
+    }
+
+    /** 已有文件读取/运行/删除时把 project 注入类别路径（与 writeText 的落盘规则保持一致）。 */
+    private fun pathWithProject(rawPath: String, project: String): String {
+        val proj = project.trim()
+        if (proj.isBlank()) return rawPath
+        val raw = rawPath.trim().replace('\\', '/').trimStart('/')
+            .removePrefix("${DevWorkspace.ROOT_NAME}/").removePrefix("storage/emulated/0/${DevWorkspace.ROOT_NAME}/")
+        val segs = raw.split('/').filter { it.isNotBlank() }
+        if (segs.size < 2) return rawPath
+        val catDirs = DevCategories.map { it.dir }
+        if (segs.first() in catDirs && !segs[1].equals(proj, true)) {
+            return (listOf(segs.first(), proj) + segs.drop(1)).joinToString("/")
+        }
+        return rawPath
     }
 
     /** 解析工作区内的已有文件（允许「分类/子目录/文件名」相对路径）。 */
@@ -518,6 +534,8 @@ object DevSandbox {
         val title = titleOf(tool)
         val rawPath = args.optString("path").ifBlank { args.optString("file") }.ifBlank { args.optString("name") }.trim()
         val project = args.optString("project").trim()
+        // 读取/运行/删除已有文件时：如果 AI 给了类别路径但实际在项目子目录下，自动补项目段
+        val existingPath = pathWithProject(rawPath, project)
         return when (tool) {
             "write_file", "create_file" -> {
                 val content = args.optString("content")
@@ -542,7 +560,7 @@ object DevSandbox {
                 )
             }
             "read_file" -> {
-                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
                 val text = DevWorkspace.readText(file, 12_000)
                 DevToolResult(
                     ok = true,
@@ -590,7 +608,7 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
             }
             "preview" -> {
-                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
                 val rel = DevWorkspace.relPathOf(root, file)
                 val kind = DevWorkspace.previewKind(file.name)
                 if (kind == "binary") {
@@ -599,12 +617,24 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(rel), previewFile = rel)
             }
             "delete_file" -> {
-                val file = findExisting(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
                 val rel = DevWorkspace.relPathOf(root, file)
                 val ok = DevWorkspace.delete(root, file)
                 DevToolResult(ok, tool, title, rel, if (ok) "已删除 $rel" else "删除失败：$rel")
             }
-            "run" -> runInSandbox(root, tool, title, rawPath, project, args)
+            "run" -> runInSandbox(root, tool, title, existingPath, project, args)
+            "data_list" -> {
+                val dataRoot = if (context != null) DataWorkspace.resolveRoot(context).first else DataWorkspace.rootNear(root)
+                val entries = DataWorkspace.listItems(dataRoot)
+                val out = buildString {
+                    appendLine("统一开发数据根：${dataRoot.absolutePath}（Mychangwu 仅存放开发产物）")
+                    appendLine("数据清单：${java.io.File(dataRoot, DataWorkspace.INDEX_NAME).absolutePath}")
+                    entries.forEach { e ->
+                        appendLine("- ${e.name} [${e.kind}] ${e.relPath} · ${DevWorkspace.sizeLabel(e.sizeBytes)} · ${if (e.builtin) "内置" else "自定义"}")
+                    }
+                }.trim()
+                DevToolResult(true, tool, title, dataRoot.absolutePath, out)
+            }
             "env_list" -> {
                 val installed = DevEnvironment.refreshSizes(context, root)
                 val sb = StringBuilder()

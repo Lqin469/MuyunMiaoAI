@@ -54,7 +54,7 @@ import java.util.Locale
  * 内置真实开发环境（v0.1.22）：
  * - 底层是 APK 内置的 Alpine Linux 3.21（PRoot，离线释放），可运行真实 apk / shell / java / node / python；
  * - 四套环境（Android 应用开发 / 快速开发工具 / 逆向开发 / 编译 APK 与其他内容）在真实 Linux 容器内安装；
- * - 统一目录 Mychangwu/环境 记录 manifest.json 与 工具清单.md，支持逐项自定义删除。
+ * - 统一目录 MuyunData/环境 记录 manifest.json 与 工具清单.md，支持逐项自定义删除。
  */
 @Composable
 fun SettingsEnvScreen(
@@ -201,7 +201,7 @@ fun SettingsEnvScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "环境记录目录：${envRootPath.ifBlank { "Mychangwu/环境" }}（manifest.json + 工具清单.md）",
+                text = "环境记录目录：${envRootPath.ifBlank { "MuyunData/环境" }}（manifest.json + 工具清单.md）",
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -310,7 +310,7 @@ fun SettingsEnvScreen(
         }
         Spacer(Modifier.height(14.dp))
         Text(
-            text = "内置环境安装在共享 Alpine Linux 基础环境中，安装记录与下载工具记录统一保存在 Mychangwu/环境；删除某项只清理它自己的文件/标记与记录，也可在「存储空间」中逐项自定义删除。",
+            text = "内置环境安装在共享 Alpine Linux 基础环境中，安装记录与下载工具记录统一保存在 MuyunData/环境；删除某项只清理它自己的文件/标记与记录，也可在「存储空间」中逐项自定义删除。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

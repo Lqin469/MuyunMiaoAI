@@ -28,6 +28,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +79,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -116,6 +120,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
@@ -181,6 +186,7 @@ fun ChatScreen(
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
     var input by remember { mutableStateOf(vm.chatDraft) }
@@ -195,6 +201,9 @@ fun ChatScreen(
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
     var refFiles by remember { mutableStateOf<List<DevFile>>(emptyList()) }
+    var refProjects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
+    // 长按消息引用草稿
+    var quoted by remember { mutableStateOf<QuotedMessage?>(null) }
     // v0.1.22：输入框左下角项目绑定（开发主项目 → 自动归入侧边栏会话文件夹）
     var projectSheetOpen by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
@@ -242,12 +251,14 @@ fun ChatScreen(
 
     LaunchedEffect(refSheetOpen) {
         if (refSheetOpen) {
-            refFiles = withContext(Dispatchers.IO) {
+            val (files, projects) = withContext(Dispatchers.IO) {
                 runCatching {
                     val (root, _) = DevWorkspace.resolveRoot(context)
-                    DevWorkspace.listFiles(root).take(40)
-                }.getOrDefault(emptyList())
+                    DevWorkspace.listFiles(root).take(40) to DevWorkspace.listProjects(root)
+                }.getOrDefault(emptyList<DevFile>() to emptyList<DevProject>())
             }
+            refFiles = files
+            refProjects = projects
         }
     }
 
@@ -357,11 +368,12 @@ fun ChatScreen(
     }
 
     fun sendCurrent() {
-        val base = input.trim()
-        if (state.streaming) return
+        val rawBase = input.trim()
         val refs = references
         val allAtts = attachments
-        if (base.isEmpty() && refs.isEmpty() && allAtts.isEmpty()) return
+        val quote = quoted
+        if (rawBase.isEmpty() && refs.isEmpty() && allAtts.isEmpty() && quote == null) return
+        val base = if (rawBase.isEmpty() && quote != null) "请参考这条消息继续处理。" else rawBase
         val finalText = buildString {
             if (base.isNotEmpty()) append(base)
             allAtts.forEach { att ->
@@ -394,19 +406,33 @@ fun ChatScreen(
                         val file = java.io.File(root, ref.detail)
                         if (file.exists()) DevWorkspace.readText(file, 2000) else "（文件不存在）"
                     }.getOrDefault("（读取失败）")
+                    "project" -> "继续开发项目「${ref.label}」文件夹内的内容，沿用该项目已有文件与结构（写入文件时 project 参数使用「${ref.label}」）。"
                     else -> ref.content
                 }
                 if (isNotEmpty()) append("\n\n")
-                append("[引用").append(if (ref.kind == "file") "文件" else "对话").append("：").append(ref.label).append("]\n")
+                val kindLabel = when (ref.kind) {
+                    "file" -> "文件"
+                    "project" -> "项目"
+                    else -> "对话"
+                }
+                append("[引用").append(kindLabel).append("：").append(ref.label).append("]\n")
                 append(body.take(2000))
+            }
+            if (quote != null) {
+                if (isNotEmpty()) append("\n\n")
+                append("[消息引用：").append(quote.label).append("]\n")
+                append(quote.content.take(2000))
             }
         }
         val chosenSkill = activeSkill?.name
+        val wasStreaming = state.streaming
         input = ""
         references = emptyList()
         attachments = emptyList()
         activeSkill = null
+        quoted = null
         vm.sendMessage(finalText, chosenSkill)
+        if (wasStreaming) vm.notify("已插话，将带上当前任务上下文继续处理")
     }
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
@@ -498,6 +524,34 @@ fun ChatScreen(
                         translateThinking = state.features.thinkingTranslate,
                         onTranslate = { raw, cb -> vm.translateText(raw, cb) },
                         onOpenFile = { previewPath = it },
+                        onMessageAction = { msg, action ->
+                            val msgText = msg.content.ifBlank { msg.reasoning }
+                            when (action) {
+                                MessageAction.COPY -> {
+                                    clipboard.setText(AnnotatedString(msgText))
+                                    vm.notify("已复制消息")
+                                }
+                                MessageAction.QUOTE -> {
+                                    quoted = QuotedMessage(
+                                        label = "AI 回复",
+                                        content = msgText.take(1800),
+                                    )
+                                    vm.notify("已引用该消息，输入修改要求后发送")
+                                }
+                                MessageAction.REGENERATE -> {
+                                    vm.sendMessage(
+                                        "请基于这条回复重新回答，给出更准确、完整的版本。\n\n[消息引用：AI 回复]\n" + msgText.take(2000),
+                                    )
+                                    vm.notify(if (state.streaming) "已插话：基于该消息再次回答" else "正在基于该消息再次回答")
+                                }
+                                MessageAction.SUPPLEMENT -> {
+                                    vm.sendMessage(
+                                        "请在这条回复基础上补充遗漏的细节与可执行的后续内容，不要重复已有内容。\n\n[消息引用：AI 回复]\n" + msgText.take(2000),
+                                    )
+                                    vm.notify(if (state.streaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
+                                }
+                            }
+                        },
                     )
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
@@ -536,7 +590,9 @@ fun ChatScreen(
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
-                projectName = state.currentConversation?.boundDirName.orEmpty(),
+                quoted = quoted,
+                onRemoveQuote = { quoted = null },
+                projectName = (state.currentConversation?.let { c -> c.boundDirName.ifBlank { state.folders.firstOrNull { it.id == c.folderId }?.boundProject.orEmpty() } }).orEmpty(),
                 activeSkillName = activeSkill?.name,
                 onProject = {
                     hideImeForSheet()
@@ -653,8 +709,21 @@ fun ChatScreen(
                     refSheetOpen = false
                 },
                 files = refFiles,
+                projects = refProjects,
                 conversations = state.conversations,
                 currentConversationId = state.currentConversationId,
+                onPickProject = { project ->
+                    vm.bindConversationProject(state.currentConversationId, project.name, project.name)
+                    references = references + ChatReference(
+                        id = System.nanoTime(),
+                        kind = "project",
+                        label = project.name,
+                        detail = project.relPaths.joinToString(" · "),
+                        content = "",
+                    )
+                    refSheetOpen = false
+                    vm.notify("已引用并绑定项目「${project.name}」，发送后继续开发该项目文件夹")
+                },
                 onPickFile = { file ->
                     references = references + ChatReference(
                         id = System.nanoTime(),
@@ -1102,6 +1171,20 @@ private data class ChatReference(
     val content: String,
 )
 
+/** 长按 AI 消息后引用的草稿（发送时附在消息末尾交给 AI，气泡只显示标签）。 */
+private data class QuotedMessage(
+    val label: String,
+    val content: String,
+)
+
+/** AI 消息长按菜单动作。 */
+private enum class MessageAction(val label: String) {
+    COPY("复制"),
+    QUOTE("引用"),
+    REGENERATE("再次回答"),
+    SUPPLEMENT("补充内容"),
+}
+
 @Composable
 private fun ReferenceChip(ref: ChatReference, onRemove: () -> Unit) {
     val palette = MiaoColors.current
@@ -1228,6 +1311,79 @@ private fun WelcomePane(
     }
 }
 
+/** 消息长按菜单（Material DropdownMenu，锚定在消息气泡上）。 */
+@Composable
+private fun MessageActionMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onAction: (MessageAction) -> Unit,
+) {
+    val palette = MiaoColors.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+    ) {
+        MessageAction.entries.forEach { action ->
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = action.label,
+                        color = palette.text,
+                        fontSize = 13.sp,
+                    )
+                },
+                onClick = { onAction(action) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuotedChip(quoted: QuotedMessage, onRemove: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.09f))
+            .padding(start = 8.dp, end = 3.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "引用 · ${quoted.label}",
+            color = palette.primary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = quoted.content.replace("\n", " ").take(26),
+            color = palette.textSub,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 150.dp),
+        )
+        Spacer(Modifier.width(3.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.84f),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "移除引用消息",
+                tint = palette.textSub,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
     message: ChatMessage,
@@ -1235,6 +1391,7 @@ private fun MessageBubble(
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
+    onMessageAction: (ChatMessage, MessageAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -1265,13 +1422,13 @@ private fun MessageBubble(
             ) {
                 if (isUser) {
                     // 引用/附件上下文随消息发送给 AI，气泡内只显示正文 + 标签，避免整段内容撑爆气泡
-                    val refMarker = listOf("\n\n[引用", "\n\n[文件附件：", "\n\n[图片附件：", "\n\n[手机文件夹：")
+                    val refMarker = listOf("\n\n[引用", "\n\n[消息引用：", "\n\n[文件附件：", "\n\n[图片附件：", "\n\n[手机文件夹：")
                         .map { message.content.indexOf(it) }
                         .filter { it >= 0 }
                         .minOrNull() ?: -1
                     val bodyText = if (refMarker >= 0) message.content.substring(0, refMarker).trim() else message.content
                     val refLabels = if (refMarker >= 0) {
-                        Regex("\\[(引用(?:文件|对话)|文件附件|图片附件|手机文件夹)：([^\\]]+)\\]")
+                        Regex("\\[(引用(?:文件|对话|项目)|消息引用|文件附件|图片附件|手机文件夹)：([^\\]]+)\\]")
                             .findAll(message.content.substring(refMarker))
                             .map { it.groupValues[1] to it.groupValues[2] }
                             .toList()
@@ -1298,7 +1455,11 @@ private fun MessageBubble(
                                 if (bodyText.isNotEmpty()) Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = refLabels.joinToString("  ") { (kind, label) ->
-                                        if (kind.startsWith("引用")) "@$kind · $label" else "$kind · $label"
+                                        when {
+                                            kind == "消息引用" -> "引用消息 · $label"
+                                            kind.startsWith("引用") -> "@$kind · $label"
+                                            else -> "$kind · $label"
+                                        }
                                     },
                                     color = Color.White.copy(alpha = 0.85f),
                                     fontSize = 11.sp,
@@ -1308,14 +1469,31 @@ private fun MessageBubble(
                         }
                     }
                 } else {
-                    // 助手消息一体化卡片：思考区（含使用技能）与回复正文同卡、淡色底 + 发丝线区分
-                    AssistantCard(
-                        message = message,
-                        showReasoning = showReasoning,
-                        translateThinking = translateThinking,
-                        onTranslate = onTranslate,
-                        onOpenFile = onOpenFile,
-                    )
+                    // 助手消息：长按弹出 复制 / 引用 / 再次回答 / 补充内容 菜单（v0.1.32）
+                    var menuOpen by remember(message.id) { mutableStateOf(false) }
+                    Box {
+                        AssistantCard(
+                            message = message,
+                            showReasoning = showReasoning,
+                            translateThinking = translateThinking,
+                            onTranslate = onTranslate,
+                            onOpenFile = onOpenFile,
+                            modifier = Modifier.combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onLongClick = { menuOpen = true },
+                            ),
+                        )
+                        MessageActionMenu(
+                            expanded = menuOpen,
+                            onDismiss = { menuOpen = false },
+                            onAction = { action ->
+                                menuOpen = false
+                                onMessageAction(message, action)
+                            },
+                        )
+                    }
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(
@@ -2181,6 +2359,8 @@ private fun Composer(
     onRemoveAttachment: (Long) -> Unit,
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
+    quoted: QuotedMessage?,
+    onRemoveQuote: () -> Unit,
     projectName: String,
     activeSkillName: String?,
     onProject: () -> Unit,
@@ -2252,6 +2432,15 @@ private fun Composer(
                     references.forEach { ref ->
                         ReferenceChip(ref = ref, onRemove = { onRemoveReference(ref.id) })
                     }
+                }
+            }
+            // 长按消息引用草稿：显示在输入区上方可移除
+            if (quoted != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    QuotedChip(quoted = quoted, onRemove = onRemoveQuote)
                 }
             }
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
@@ -2326,6 +2515,15 @@ private fun Composer(
                             onClick = onSkill,
                             tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
                         )
+                        if (streaming && hasText) {
+                            // 任务进行中且有输入：保留独立停止键，发送键变为「插话发送」
+                            ComposerRoundButton(
+                                icon = MiaoIcons.Stop,
+                                contentDescription = "停止生成",
+                                onClick = onStop,
+                                tint = palette.danger,
+                            )
+                        }
                         ComposerRoundButton(
                             icon = MiaoIcons.Bulb,
                             contentDescription = if (optimizing) "正在优化提示词" else "优化提示词",
@@ -2585,9 +2783,11 @@ private fun SkillPickerSheet(
     onPick: (SkillItem) -> Unit,
     onClear: () -> Unit,
     files: List<DevFile>,
+    projects: List<DevProject>,
     conversations: List<Conversation>,
     currentConversationId: Long,
     onPickFile: (DevFile) -> Unit,
+    onPickProject: (DevProject) -> Unit,
     onPickConversation: (Conversation) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2605,6 +2805,12 @@ private fun SkillPickerSheet(
     val filteredFiles = remember(files, keyword) {
         if (keyword.isBlank()) files else files.filter {
             it.name.contains(keyword, ignoreCase = true) || it.relPath.contains(keyword, ignoreCase = true)
+        }
+    }
+    val filteredProjects = remember(projects, keyword) {
+        if (keyword.isBlank()) projects else projects.filter { p ->
+            p.name.contains(keyword, ignoreCase = true) ||
+                p.relPaths.any { it.contains(keyword, ignoreCase = true) }
         }
     }
     val sortedConvs = remember(conversations, currentConversationId, keyword) {
@@ -2646,7 +2852,7 @@ private fun SkillPickerSheet(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Skills", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "选择技能执行本次消息，或引用文件 / 对话 / 手机文件夹作为上下文",
+                    "选择技能执行本次消息，或 @ 引用文件 / 项目 / 对话（直接提及 AI 也可继续开发项目）",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -2789,6 +2995,44 @@ private fun SkillPickerSheet(
                             Text(file.relPath, color = palette.textFaint, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text("引用 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            SectionDivider()
+            SectionLabel("开发项目 · 引用并继续开发")
+            if (filteredProjects.isEmpty()) {
+                EmptyHint(if (projects.isEmpty()) "还没有开发项目。发起开发任务后会自动生成项目文件夹，也可在输入框左下角「项目」新建。" else "没有匹配的项目。")
+            } else {
+                filteredProjects.forEach { project ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressable(onClick = { onPickProject(project) }, shape = RoundedCornerShape(12.dp), scaleDown = 0.985f)
+                            .padding(horizontal = 4.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.primary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MiaoIcons.Folder, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(project.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${project.relPaths.joinToString(" · ").ifBlank { "Mychangwu 项目" }} · ${DevWorkspace.sizeLabel(project.sizeBytes)}",
+                                color = palette.textFaint,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("继续开发 ›", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -3013,18 +3257,21 @@ private fun SendButton(
     onStop: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    // v0.1.32：任务进行中且有输入时，发送键变「插话发送」（带上当前任务上下文继续）；无输入时仍为停止键
     val mode = when {
+        streaming && canSend -> "steer"
         streaming -> "stop"
         canSend -> "send"
         else -> "idle"
     }
     val buttonColor = when (mode) {
         "stop" -> palette.danger
+        "steer" -> palette.primary
         "send" -> palette.success
         else -> palette.text.copy(alpha = 0.08f)
     }
     val iconTint = when (mode) {
-        "stop", "send" -> Color.White
+        "stop", "send", "steer" -> Color.White
         else -> palette.textSub
     }
     Box(
@@ -3036,7 +3283,7 @@ private fun SendButton(
                 onClick = {
                     when (mode) {
                         "stop" -> onStop()
-                        "send" -> onSend()
+                        "send", "steer" -> onSend()
                         else -> Unit
                     }
                 },
@@ -3063,6 +3310,12 @@ private fun SendButton(
                 "send" -> Icon(
                     imageVector = MiaoIcons.ArrowUp,
                     contentDescription = "发送",
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+                "steer" -> Icon(
+                    imageVector = MiaoIcons.ArrowUp,
+                    contentDescription = "插话发送（继续当前任务）",
                     tint = iconTint,
                     modifier = Modifier.size(20.dp),
                 )

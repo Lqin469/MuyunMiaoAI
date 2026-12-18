@@ -148,7 +148,13 @@ object DevWorkspace {
         if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
         val catDirs = DevCategories.map { it.dir }
         val rel: String = if (segments.first() in catDirs) {
-            segments.joinToString("/") { seg ->
+            // v0.1.32：类别路径 + project 时也归入该项目子目录（如 应用/登录页面.html + 项目「登录页」→ 应用/登录页/登录页面.html）
+            val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
+            val rest = segments.drop(1)
+            val withProj = if (proj.isNotBlank() && rest.isNotEmpty() && rest.first() != proj) {
+                listOf(segments.first(), proj) + rest
+            } else segments
+            withProj.joinToString("/") { seg ->
                 if (seg == segments.first()) seg else sanitizeSegment(seg)
             }
         } else {

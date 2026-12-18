@@ -98,6 +98,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -209,7 +210,23 @@ class MiaoApp : Application() {
         runCatching { MiaoNotificationCenter.ensureChannels(this) }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         val app = this
-        Thread { runCatching { DevWorkspace.ensureRoot(app) } }.start()
+        Thread {
+            runCatching { DevWorkspace.ensureRoot(app) }
+            // 统一开发数据管理位置（MuyunData）：环境/软件/数据/模型/配置（Mychangwu 仅存产物）
+            runCatching {
+                val wsRoot = DevWorkspace.resolveRoot(app).first
+                val dataRoot = com.muyun.miao.core.dev.DataWorkspace.ensureRoot(app).first
+                // 迁移旧版放在 Mychangwu/环境 的环境与工具目录到 MuyunData/环境
+                val oldEnv = java.io.File(wsRoot, com.muyun.miao.core.dev.DataWorkspace.ENV_DIR)
+                val newEnv = java.io.File(dataRoot, com.muyun.miao.core.dev.DataWorkspace.ENV_DIR)
+                if (oldEnv.isDirectory && (oldEnv.listFiles()?.isNotEmpty() == true) && (newEnv.listFiles()?.isEmpty() != false)) {
+                    if (!oldEnv.renameTo(newEnv)) {
+                        oldEnv.copyRecursively(newEnv, overwrite = false)
+                        oldEnv.deleteRecursively()
+                    }
+                }
+            }
+        }.start()
     }
 
     companion object {
@@ -878,6 +895,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     },
                     onRequestMoveSelected = { if (selectedIds.isNotEmpty()) moveIds = selectedIds },
                     onRequestDeleteSelected = { if (selectedIds.isNotEmpty()) batchDeleteIds = selectedIds },
+                    onCreateFolder = { name, project -> vm.createChatFolder(name, project) },
+                    onUpdateFolder = { id, name, project -> vm.updateChatFolder(id, name, project) },
+                    onDeleteFolder = { id -> vm.deleteChatFolder(id) },
                 )
             }
         }
@@ -1420,23 +1440,23 @@ private fun DrawerPanel(
     onExitSelection: () -> Unit,
     onRequestMoveSelected: () -> Unit,
     onRequestDeleteSelected: () -> Unit,
+    onCreateFolder: (name: String, project: String) -> Unit,
+    onUpdateFolder: (id: Long, name: String, project: String) -> Unit,
+    onDeleteFolder: (id: Long) -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     var query by remember { mutableStateOf("") }
     var moreOpen by remember { mutableStateOf(false) }
-    var folderFilter by remember { mutableStateOf<Long?>(null) }
+    // v0.1.32：会话文件夹默认为空 = 全部收起，点击文件夹头才展开
+    var expandedFolders by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var folderEditor by remember { mutableStateOf<FolderEditorState?>(null) }
 
-    // 置顶在前、其余按最近更新倒序；搜索按标题/消息内容过滤；可选按文件夹筛选
-    val filtered = remember(state.conversations, query, folderFilter, state.folders) {
-        val activeFolder = folderFilter?.takeIf { fid -> fid == 0L || state.folders.any { it.id == fid } }
+    // 置顶在前、其余按最近更新倒序；搜索按标题/消息内容过滤
+    val filtered = remember(state.conversations, query) {
         state.conversations
             .sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
-            .filter { conv ->
-                val queryOk = query.isBlank() || conversationMatches(conv, query.trim())
-                val folderOk = activeFolder == null || conv.folderId == activeFolder
-                queryOk && folderOk
-            }
+            .filter { conv -> query.isBlank() || conversationMatches(conv, query.trim()) }
     }
 
     Column(
@@ -1747,40 +1767,6 @@ private fun DrawerPanel(
                     onClick = { onNavigate(Screen.AllFeatures) },
                 )
             }
-            if (state.folders.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = MiaoIcons.Folder,
-                        contentDescription = null,
-                        tint = palette.textFaint,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    PillChip(
-                        text = "全部",
-                        selected = folderFilter == null,
-                        onClick = { folderFilter = null },
-                    )
-                    PillChip(
-                        text = "未分组",
-                        selected = folderFilter == 0L,
-                        onClick = { folderFilter = 0L },
-                    )
-                    state.folders.forEach { folder ->
-                        PillChip(
-                            text = folder.name,
-                            selected = folderFilter == folder.id,
-                            onClick = { folderFilter = folder.id },
-                        )
-                    }
-                }
-            }
             Spacer(Modifier.height(4.dp))
         }
 
@@ -1814,47 +1800,244 @@ private fun DrawerPanel(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.weight(1f))
+                if (!selecting) {
+                    Row(
+                        modifier = Modifier
+                            .pressable(
+                                onClick = {
+                                    val currentProject = state.currentConversation?.let { c ->
+                                        c.boundDirName.ifBlank {
+                                            state.folders.firstOrNull { it.id == c.folderId }?.boundProject.orEmpty()
+                                        }
+                                    }.orEmpty()
+                                    folderEditor = FolderEditorState(
+                                        folder = null,
+                                        name = "",
+                                        project = currentProject,
+                                    )
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                scaleDown = 0.93f,
+                            )
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(MiaoIcons.Folder, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("新建文件夹", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
-                    text = if (selecting) "${selectedIds.size} / ${filtered.size} 已选" else "${filtered.size} 个会话 · 长按可管理",
+                    text = if (selecting) "${selectedIds.size} / ${filtered.size} 已选" else "${filtered.size} 个会话",
                     color = palette.textFaint,
                     fontSize = 10.sp,
                 )
             }
 
-            if (filtered.isEmpty()) {
-                if (query.isNotBlank()) {
-                    EmptyHint(
-                        icon = Icons.Rounded.Search,
-                        title = "没有找到匹配的对话",
-                        description = "换个关键词，或清空搜索查看全部会话",
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
+            val flatMode = selecting || query.isNotBlank()
+            val folderIds = state.folders.map { it.id }.toSet()
+            val ungrouped = filtered.filter { it.folderId !in folderIds }
+
+            if (flatMode) {
+                if (filtered.isEmpty()) {
+                    if (query.isNotBlank()) {
+                        EmptyHint(
+                            icon = Icons.Rounded.Search,
+                            title = "没有找到匹配的对话",
+                            description = "换个关键词，或清空搜索查看全部会话",
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    } else {
+                        EmptyHint(
+                            icon = MiaoIcons.Spark,
+                            title = "还没有对话",
+                            description = "点右上角「新对话」开始第一次聊天",
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
                 } else {
+                    filtered.forEach { conv ->
+                        ConversationItem(
+                            conversation = conv,
+                            active = conv.id == state.currentConversationId && current is Screen.Chat,
+                            query = query.trim(),
+                            onClick = {
+                                if (selecting) onToggleSelect(conv.id) else onSwitchConversation(conv.id)
+                            },
+                            onLongPress = {
+                                if (selecting) onToggleSelect(conv.id) else onLongPressConversation(conv)
+                            },
+                            onDelete = { onDeleteConversation(conv.id) },
+                            selectionMode = selecting,
+                            selected = conv.id in selectedIds,
+                            folderName = state.folders.firstOrNull { it.id == conv.folderId }?.name,
+                            boundDirName = conv.boundDirName,
+                        )
+                    }
+                }
+            } else {
+                if (ungrouped.isEmpty() && state.folders.isEmpty()) {
                     EmptyHint(
                         icon = MiaoIcons.Spark,
                         title = "还没有对话",
-                        description = "点右上角「新对话」开始第一次聊天",
+                        description = "点右上角「新对话」开始第一次聊天；开发任务会自动生成项目文件夹",
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
-            } else {
-                filtered.forEach { conv ->
+                ungrouped.forEach { conv ->
                     ConversationItem(
                         conversation = conv,
                         active = conv.id == state.currentConversationId && current is Screen.Chat,
-                        query = query.trim(),
-                        onClick = {
-                            if (selecting) onToggleSelect(conv.id) else onSwitchConversation(conv.id)
-                        },
-                        onLongPress = {
-                            if (selecting) onToggleSelect(conv.id) else onLongPressConversation(conv)
-                        },
+                        query = "",
+                        onClick = { onSwitchConversation(conv.id) },
+                        onLongPress = { onLongPressConversation(conv) },
                         onDelete = { onDeleteConversation(conv.id) },
-                        selectionMode = selecting,
-                        selected = conv.id in selectedIds,
-                        folderName = state.folders.firstOrNull { it.id == conv.folderId }?.name,
+                        selectionMode = false,
+                        selected = false,
+                        folderName = null,
                         boundDirName = conv.boundDirName,
                     )
+                }
+                // 会话收纳文件夹：默认收起，点击展开查看历史会话（绑定项目后其中会话默认继续开发该项目）
+                state.folders.sortedBy { it.createdAt }.forEach { folder ->
+                    val children = filtered.filter { it.folderId == folder.id }
+                    val expanded = folder.id in expandedFolders
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                            .pressable(
+                                onClick = {
+                                    expandedFolders = if (expanded) expandedFolders - folder.id else expandedFolders + folder.id
+                                },
+                                shape = rowShape,
+                                scaleDown = 0.985f,
+                            )
+                            .background(
+                                if (expanded) palette.primary.copy(alpha = 0.07f) else palette.text.copy(alpha = 0.035f),
+                                rowShape,
+                            )
+                            .border(1.dp, if (expanded) palette.primary.copy(alpha = 0.22f) else palette.hairline, rowShape)
+                            .padding(start = 9.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = MiaoIcons.Folder,
+                            contentDescription = null,
+                            tint = if (expanded) palette.primary else palette.textSub,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = folder.name,
+                                    color = palette.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (folder.boundProject.isNotBlank()) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        text = "项目 · ${folder.boundProject}",
+                                        color = palette.primary,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(palette.primary.copy(alpha = 0.10f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${children.size} 个会话" +
+                                    (if (folder.boundProject.isNotBlank()) " · 继续开发「${folder.boundProject}」" else "") +
+                                    " · ${if (expanded) "点击收起" else "点击展开"}",
+                                color = palette.textFaint,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        val rotation by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            animationSpec = androidx.compose.animation.core.tween(MiaoMotion.QUICK_MS),
+                            label = "folderArrow",
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowRight,
+                            contentDescription = if (expanded) "收起文件夹" else "展开文件夹",
+                            tint = palette.textFaint,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .rotate(rotation),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .pressable(
+                                    onClick = {
+                                        folderEditor = FolderEditorState(
+                                            folder = folder,
+                                            name = folder.name,
+                                            project = folder.boundProject,
+                                        )
+                                    },
+                                    shape = CircleShape,
+                                    scaleDown = 0.84f,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "编辑文件夹",
+                                tint = palette.textFaint,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = fadeIn(androidx.compose.animation.core.tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                            animationSpec = androidx.compose.animation.core.tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                        ),
+                        exit = fadeOut(androidx.compose.animation.core.tween(MiaoMotion.QUICK_MS)) +
+                            shrinkVertically(androidx.compose.animation.core.tween(MiaoMotion.QUICK_MS)),
+                    ) {
+                        Column {
+                            if (children.isEmpty()) {
+                                Text(
+                                    text = "该文件夹暂无会话，可在会话长按菜单或批量选择中移动到此处",
+                                    color = palette.textFaint,
+                                    fontSize = 10.5.sp,
+                                    modifier = Modifier.padding(start = 26.dp, top = 6.dp, bottom = 2.dp, end = 12.dp),
+                                )
+                            } else {
+                                children.forEach { conv ->
+                                    ConversationItem(
+                                        conversation = conv,
+                                        active = conv.id == state.currentConversationId && current is Screen.Chat,
+                                        query = "",
+                                        onClick = { onSwitchConversation(conv.id) },
+                                        onLongPress = { onLongPressConversation(conv) },
+                                        onDelete = { onDeleteConversation(conv.id) },
+                                        selectionMode = false,
+                                        selected = false,
+                                        folderName = folder.name,
+                                        boundDirName = conv.boundDirName.ifBlank { folder.boundProject },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -1877,7 +2060,133 @@ private fun DrawerPanel(
                 MenuRow(icon = Icons.Rounded.Settings, title = "设置") { onOpenSettings() }
             }
         }
+        folderEditor?.let { editor ->
+            FolderEditorDialog(
+                editor = editor,
+                suggestions = (
+                    state.conversations.map { it.boundDirName } +
+                        state.folders.map { it.boundProject } +
+                        state.conversations.map { it.title }
+                    ).filter { it.isNotBlank() && it != "新对话" }.distinct().take(6),
+                onDismiss = { folderEditor = null },
+                onSave = { name, project ->
+                    val target = editor.folder
+                    if (target == null) onCreateFolder(name, project) else onUpdateFolder(target.id, name, project)
+                    folderEditor = null
+                },
+                onDelete = {
+                    editor.folder?.let { onDeleteFolder(it.id) }
+                    folderEditor = null
+                },
+            )
+        }
     }
+}
+
+private data class FolderEditorState(
+    val folder: ChatFolder?,
+    val name: String,
+    val project: String,
+)
+
+/** 会话文件夹新建/编辑弹窗：自定义名称 + 绑定开发项目（留空名称时默认取绑定项目名/自动标题）。 */
+@Composable
+private fun FolderEditorDialog(
+    editor: FolderEditorState,
+    suggestions: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (name: String, project: String) -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    var name by remember(editor) { mutableStateOf(editor.name) }
+    var project by remember(editor) { mutableStateOf(editor.project) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = if (editor.folder == null) "新建会话文件夹" else "编辑文件夹",
+                color = palette.text,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "文件夹内历史会话默认收起，点击可展开；留空名称时默认用绑定项目名或自动生成标题。",
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+                MiaoInput(
+                    value = name,
+                    onValueChange = { if (it.length <= 20) name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "文件夹名称（留空自动生成）",
+                    singleLine = true,
+                    minHeight = 44.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = palette.glassSoft,
+                )
+                MiaoInput(
+                    value = project,
+                    onValueChange = { if (it.length <= 24) project = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "绑定开发项目名（可选）",
+                    singleLine = true,
+                    minHeight = 44.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = palette.glassSoft,
+                )
+                if (suggestions.isNotEmpty()) {
+                    Text("快速选择项目 / 内容：", color = palette.textFaint, fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        suggestions.forEach { item ->
+                            PillChip(
+                                text = item.take(10),
+                                selected = project == item,
+                                onClick = {
+                                    project = item
+                                    if (name.isBlank()) name = item.take(20)
+                                },
+                            )
+                        }
+                    }
+                }
+                if (project.isNotBlank()) {
+                    Text(
+                        text = "绑定后：文件夹内会话默认继续开发项目「${project.trim()}」，发送消息会归入该项目文件夹保存产物。",
+                        color = palette.primary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(name.trim(), project.trim()) }) {
+                Text(if (editor.folder == null) "创建" else "保存", color = palette.primary, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (editor.folder != null) {
+                    TextButton(onClick = onDelete) {
+                        Text("删除文件夹", color = palette.danger, fontWeight = FontWeight.Medium)
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("取消", color = palette.textSub)
+                }
+            }
+        },
+    )
 }
 
 @Composable

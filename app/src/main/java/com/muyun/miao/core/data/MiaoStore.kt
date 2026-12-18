@@ -320,7 +320,8 @@ class MiaoStore(private val context: Context) {
                 JSONObject()
                     .put("id", f.id)
                     .put("name", f.name)
-                    .put("createdAt", f.createdAt),
+                    .put("createdAt", f.createdAt)
+                    .put("boundProject", f.boundProject),
             )
         }
         context.miaoDataStore.edit { it[Keys.CHAT_FOLDERS] = arr.toString() }
@@ -682,6 +683,7 @@ class MiaoStore(private val context: Context) {
                 id = o.optLong("id"),
                 name = name,
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                boundProject = o.optString("boundProject").trim(),
             )
         }.sortedBy { it.createdAt }
     }

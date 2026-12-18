@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
  * - 基础是内置的 Alpine Linux（PRoot，见 [LinuxEnv]），离线释放、可运行真实 apk / shell / java / node / python 命令；
  * - 四套环境（android / quick / reverse / compile）的安装 = 在真实 Linux 容器内执行 apk add 与工具下载，
  *   安装状态以容器内标记文件为准，不再生成宿主机自检脚本；
- * - 所有 AI 下载/登记的工具仍统一存放在 Mychangwu/环境/ 并记录到 manifest.json 与 工具清单.md，
+ * - 所有 AI 下载/登记的工具仍统一存放在 MuyunData/环境/ 并记录到 manifest.json 与 工具清单.md，
  *   已存在直接复用不重复下载；空间管理与开发环境页可逐项自定义删除。
  */
 data class BuiltinEnv(
@@ -219,7 +219,8 @@ java -version 2>&1 | head -n 1
 
     fun builtin(key: String): BuiltinEnv? = builtinEnvs.firstOrNull { it.key == key }
 
-    fun envRoot(workspaceRoot: File): File = File(workspaceRoot, ENV_DIR_NAME)
+    /** v0.1.32：环境统一目录迁出 Mychangwu，改为 MuyunData/环境（Mychangwu 仅存开发产物）。 */
+    fun envRoot(workspaceRoot: File): File = DataWorkspace.envRootFor(workspaceRoot)
 
     fun manifestFile(workspaceRoot: File): File = File(envRoot(workspaceRoot), MANIFEST_NAME)
 
@@ -322,7 +323,7 @@ java -version 2>&1 | head -n 1
             }
             val json = JSONObject()
                 .put("schema", 1)
-                .put("root", "Mychangwu/$ENV_DIR_NAME")
+                .put("root", "${DataWorkspace.ROOT_NAME}/$ENV_DIR_NAME")
                 .put("realEnvironment", "Alpine Linux (PRoot) @ ${context?.let { LinuxEnv.rootfsDir(it).absolutePath } ?: "filesDir/linux/rootfs"}")
                 .put("updatedAt", System.currentTimeMillis())
                 .put("items", arr)
@@ -340,13 +341,14 @@ java -version 2>&1 | head -n 1
     private fun buildIndexMarkdown(context: Context?, workspaceRoot: File, items: List<EnvRecord>): String = buildString {
         appendLine("# 内置环境与工具清单（AI 统一目录）")
         appendLine()
-        appendLine("- 统一目录：`${envRoot(workspaceRoot).absolutePath}`（即 `Mychangwu/$ENV_DIR_NAME`）")
+        appendLine("- 统一目录：`${envRoot(workspaceRoot).absolutePath}`（即 `${DataWorkspace.ROOT_NAME}/$ENV_DIR_NAME`）")
         if (context != null) {
             appendLine("- 真实 Linux 基础环境：内置 Alpine Linux（PRoot），rootfs：`${LinuxEnv.rootfsDir(context).absolutePath}`，状态：${if (LinuxEnv.isInstalled(context)) "已就绪" else "未初始化"}")
         }
         appendLine("- 记录文件：`$MANIFEST_NAME`（JSON，机器读取）与 `$INDEX_NAME`（本文件，人工查看）")
         appendLine("- 更新时间：${nowLabel()}")
         appendLine("- AI 约定：先用 `env_list` 查记录；内置环境直接 `env_call` 在真实 Linux 容器内执行；工具已存在则复用，不重复下载。")
+        appendLine("- 统一数据根：`${DataWorkspace.rootNear(workspaceRoot).absolutePath}`（环境/ 软件/ 数据/ 模型/ 配置/；数据清单见 数据清单.md，AI 可用 data_list 查看）")
         appendLine()
         if (items.isEmpty()) {
             appendLine("（尚未安装任何环境或工具）")

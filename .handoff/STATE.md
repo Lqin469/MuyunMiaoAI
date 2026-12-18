@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.31 直显多选选择框持久与刷新恢复 / 点选单选多选切换 / 涂画移植 Aiqyll 四色·笔宽·撤销·清空 / 附件文本发送与草稿保留 / 全功能审计补漏；已推送 GitHub，Release v0.1.31（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.31-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.31
-- **GitHub**：v0.1.31 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.31 （资产 `MuyunMiaoAI-v0.1.31-test.apk`，sha256 `9c04643b…792f`）；旧 v0.1.30 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.32 任务中插话带上下文续写 / AI 消息长按复制·引用·再次回答·补充 / 开发自动项目文件夹与项目引用 / 可折叠可绑定项目的会话文件夹 / 统一数据位置 MuyunData（旧环境迁移+设置增删）；已推送 GitHub，Release v0.1.32（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.32-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.32
+- **GitHub**：v0.1.32 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.32 （资产 `MuyunMiaoAI-v0.1.32-test.apk`，sha256 `8b8f53fb…5c15`）；旧 v0.1.31 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -24,6 +24,7 @@
   - v0.1.29：`AssistantMarkdown.kt` 正文缩到 14sp/行高 21sp、标题 17/15.5/14.5sp、代码 12.25sp、块间距 4dp，超 12 行代码块折叠为前 8 行可展开；`ChatScreen.kt` `AssistantCard`/`ReasoningStrip`/`ReasoningTickerWindow`/`SkillUsedRow`/`DevToolMessage`/`ToolResultBubble` 同步缩小，`DeliveredFilesCard` 参考 dsh-Go ArtifactCard 超 4 个折叠并显示路径·大小；`buildSystemPrompt` 精简回复规则与开发流程；新增 `core/dev/ReplyArtifacts.kt` + `MiaoViewModel.autoDeliverReplyArtifacts` 把回复里完整 HTML/SVG 围栏块自动写入 Mychangwu（绑定项目时进项目子目录，已存在覆盖更新）并替换为一行产物提示。
   - v0.1.30：`DevSandbox.kt` 新增 DSML invoke/parameter 解析（`parseDsmlCalls`，容忍竖线/空格/换行、XML 实体还原）、`stripCalls`/`stripStreamingCalls`/`hasUnfinishedCall` 隐藏并续写半截标签；`MiaoViewModel` 提示词兼容 DSML 并把交付摘要改为清晰分点；`AssistantMarkdown.kt` >12 行代码块默认完全收起且新增 `secondary`；`ChatScreen.kt` 思考链（参考 dsh-Go/Aiqyll）：active 自动展开三行实时窗口，streaming 结束自动收回首行摘要（剥 Markdown 记号），手动展开用次级 Markdown。
   - v0.1.31：`ui/workbench/WorkbenchBrush.kt` 移植 Aiqyll `LiveDevBrush.kt`（四色墨水 RED/BLUE/GREEN/YELLOW、黄垫深色 keyline、笔宽 2/4/7dp 循环、BrushState 撤销/清空、单指画双指滚、光晕双层、composeAnnotatedBitmap 预留）；`WorkbenchPanel.kt` 点选 JS 改 `__muyunPickMarks` 持久高亮 + `__muyunSyncPicks(selectors)` 同步（刷新/移除还原），新增 `pickMulti` 单选/多选切换、重复项去重、涂画工具条（四色/笔宽/撤销/清空）、涂画可仅标注发送并带颜色笔数；`ChatScreen.kt` 附件补漏（文本文件读取内容发送、图片占位、仅附件可发、气泡标签）、草稿存 `MiaoViewModel.chatDraft` 跨页保留。
+  - v0.1.32：`MiaoViewModel.sendMessage(steer)` 任务中插话取消当前生成保留上下文续写；`ChatScreen` 长按 AI 消息菜单（复制/引用/再次回答/补充）、引用条、插话发送键、@ 面板开发项目区；自动项目文件夹（`deriveProjectName`/`ensureDevProject`/`projectOf` + `DevWorkspace.resolveTarget`/`DevSandbox.pathWithProject` 项目子目录）；`ChatFolder.boundProject` + 抽屉默认折叠文件夹/编辑弹窗/绑定项目；新增 `DataWorkspace`（MuyunData 环境/软件/数据/模型/配置 + 清单 + 增删）、环境从 Mychangwu 迁出并自动迁移、`data_list` 工具、存储页统一数据管理区。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -41,6 +42,15 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 10:18 — v0.1.32：任务中插话 / 长按复制引用再次回答补充 / 自动项目文件夹 / 可折叠文件夹绑定项目 / 统一数据 MuyunData（versionCode 33）
+- 插话：`sendMessage` 流式时取消旧任务并 join，`steerAbortPending` 让 `finishAssistant(interrupted)` 保留上下文不写占位，再带完整会话上下文续写；提示加「任务中插话」；Composer 生成中有输入时显示主色插话发送 + 独立停止键。
+- 长按消息：`MessageBubble` 助手区域 `combinedClickable` + `DropdownMenu`（复制/引用/再次回答/补充内容）；引用条 `QuotedChip`，发送附 `[消息引用：AI 回复]`，气泡只显示标签；空正文回退思考。
+- 项目：`deriveProjectName`/`ensureDevProject`/`projectOf` 自动建项目文件夹与绑定会话；`resolveTarget` 项目子目录、`pathWithProject` 补项目段；@ 面板项目区引用并绑定。
+- 文件夹：`ChatFolder.boundProject` 持久化；`createChatFolder(name, project)` 留空自动命名、`updateChatFolder`、`deleteChatFolder`、`moveConversations` 带项目绑定；`DrawerPanel` 分组默认收起、点击展开、铅笔编辑。
+- 数据：`DataWorkspace`（MuyunData + 清单）、`DevEnvironment.envRoot` 指向 MuyunData/环境 + 启动迁移旧目录、`data_list`、系统提示、`SettingsDataScreen` 统一数据管理区添加/删除自定义项。
+- 版本 0.1.32 / code 33；编译打包通过；APK 23,196,904 字节 sha256 `8b8f53fb820ed979cac3183c040b7e94012429e9b390becd5567ab24278d5c15`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.32-20261218测试版.apk`；推送 + Release v0.1.32，旧 v0.1.31 Release/tag 清理。**未实机**。
+
 
 ### 2026-12-17 15:52 — v0.1.31：直显选择框持久/单选多选/涂画 Aiqyll 画笔移植 / 全功能审计补漏（versionCode 32）
 - 选择框消失：原 `PICKER_INSTALL_JS` 点选后 650ms 恢复 outline。改为 `__muyunPickMarks` 持久高亮（outline 画元素自身，参考 Aiqyll LiveDevWebView highlight），`__muyunSyncPicks` 按已选集合同步；`MiaoLocalWebPreview` 接收 `pickedSelectors`，`onPageFinished` 与 `LaunchedEffect(pickMode, pickedSelectors)` 同步（刷新恢复、单选仅 1 框、多选全保留、移除/离开还原）。
@@ -282,7 +292,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.31 compileDebugKotlin / assembleDebug 通过） | 2026-12-17 15:52 |
+| 构建 | ✅ 通过（v0.1.32 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 10:18 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

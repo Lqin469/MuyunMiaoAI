@@ -204,7 +204,13 @@
 | 涂画四色 / 笔宽循环 / 撤销 / 清空（移植 Aiqyll LiveDevBrush）+ 涂画可仅标注发送 | ui | done | `ui/workbench/WorkbenchBrush.kt`、`ui/workbench/WorkbenchPanel.kt`、`FUSION/PROVENANCE.md` | v0.1.31（未实机） |
 | 修复附件附件被静默丢弃：文本文件随消息附带内容、图片占位说明、仅附件可发、气泡隐藏附件正文 | ui, vm | done | `ui/ChatScreen.kt`（`fileLauncher`、`sendCurrent`、`MessageBubble`）、`readTextFile` | v0.1.31（未实机） |
 | 聊天输入草稿跨 Tab/页面保留 | ui, vm | done | `MiaoViewModel.kt` `chatDraft`、`ChatScreen.kt` | v0.1.31（未实机；不持久化重启后清空） |
-- 总计 184 项：done 178 / doing 0 / todo 4 / deferred 2 / broken 0
+| 任务进行中插话（保留已完成上下文继续执行，生成中可输入并插话发送/独立停止键） | vm, ui | done | `MiaoViewModel.kt` `sendMessage(steer)`、`finishAssistant(interrupted)`、`ChatScreen.kt` `SendButton`/`sendCurrent` | v0.1.32（未实机） |
+| AI 消息长按菜单：复制 / 引用 / 再次回答 / 补充内容 | ui, vm | done | `ChatScreen.kt` `MessageBubble`/`MessageActionMenu`/`QuotedChip`、`MiaoViewModel.kt` sendMessage | v0.1.32（未实机） |
+| 开发任务自动生成项目文件夹并绑定会话（首次写入兜底），产物落项目目录 | vm, core | done | `MiaoViewModel.kt` `deriveProjectName`/`ensureDevProject`/`projectOf`、`DevWorkspace.resolveTarget`、`DevSandbox.pathWithProject` | v0.1.32（未实机） |
+| @ 引用开发项目继续开发（选中即绑定） | ui, vm | done | `ChatScreen.kt` `SkillPickerSheet` 项目区、`bindConversationProject` | v0.1.32（未实机） |
+| 会话收纳文件夹（自定义/默认标题、默认收起展开、绑定项目、改名/删除） | ui, vm, data | done | `MainActivity.kt` `DrawerPanel`/`FolderEditorDialog`、`MiaoViewModel.kt` 文件夹 API、`Models.kt` `ChatFolder.boundProject`、`MiaoStore.kt` | v0.1.32（未实机） |
+| 统一开发数据位置 MuyunData（环境迁出/自动迁移/数据清单/data_list/设置添加删除） | core, ui, vm | done | `core/dev/DataWorkspace.kt`、`DevEnvironment.kt`、`DevSandbox.kt`、`SettingsDataScreen.kt`、`MainActivity.kt` MiaoApp | v0.1.32（未实机） |
+- 总计 190 项：done 184 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -70,6 +70,8 @@ data class ChatFolder(
     val id: Long = 0L,
     val name: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** 绑定的开发项目名：文件夹内会话默认继续开发该项目（对应 Mychangwu 项目文件夹）。 */
+    val boundProject: String = "",
 )
 
 /**
