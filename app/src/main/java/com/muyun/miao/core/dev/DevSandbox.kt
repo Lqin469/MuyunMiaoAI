@@ -497,19 +497,18 @@ object DevSandbox {
         else -> "工具"
     }
 
-    /** 已有文件读取/运行/删除时把 project 注入类别路径（与 writeText 的落盘规则保持一致）。 */
-    private fun pathWithProject(rawPath: String, project: String): String {
-        val proj = project.trim()
-        if (proj.isBlank()) return rawPath
-        val raw = rawPath.trim().replace('\\', '/').trimStart('/')
-            .removePrefix("${DevWorkspace.ROOT_NAME}/").removePrefix("storage/emulated/0/${DevWorkspace.ROOT_NAME}/")
-        val segs = raw.split('/').filter { it.isNotBlank() }
-        if (segs.size < 2) return rawPath
-        val catDirs = DevCategories.map { it.dir }
-        if (segs.first() in catDirs && !segs[1].equals(proj, true)) {
-            return (listOf(segs.first(), proj) + segs.drop(1)).joinToString("/")
+    /**
+     * 解析已有文件（v0.1.40）：优先按与写入一致的规范化路径（分类/项目/相对路径）查找；
+     * 兼容模型直接给出分类路径、项目内相对路径或旧路径的情况，保证「写完再读」一定对得上。
+     */
+    private fun resolveExisting(root: File, rawPath: String, project: String): File? {
+        val raw = rawPath.trim()
+        if (raw.isBlank()) return null
+        DevWorkspace.resolveTarget(root, raw, project)?.takeIf { it.exists() }?.let { return it }
+        if (project.isNotBlank()) {
+            DevWorkspace.resolveTarget(root, raw, "")?.takeIf { it.exists() }?.let { return it }
         }
-        return rawPath
+        return findExisting(root, raw)?.takeIf { it.exists() }
     }
 
     /** 解析工作区内的已有文件（允许「分类/子目录/文件名」相对路径）。 */
@@ -534,8 +533,6 @@ object DevSandbox {
         val title = titleOf(tool)
         val rawPath = args.optString("path").ifBlank { args.optString("file") }.ifBlank { args.optString("name") }.trim()
         val project = args.optString("project").trim()
-        // 读取/运行/删除已有文件时：如果 AI 给了类别路径但实际在项目子目录下，自动补项目段
-        val existingPath = pathWithProject(rawPath, project)
         return when (tool) {
             "write_file", "create_file" -> {
                 val content = args.optString("content")
@@ -560,7 +557,8 @@ object DevSandbox {
                 )
             }
             "read_file" -> {
-                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
+                val file = resolveExisting(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val text = DevWorkspace.readText(file, 12_000)
                 DevToolResult(
                     ok = true,
@@ -608,7 +606,8 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
             }
             "preview" -> {
-                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
+                val file = resolveExisting(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, file)
                 val kind = DevWorkspace.previewKind(file.name)
                 if (kind == "binary") {
@@ -617,12 +616,13 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(rel), previewFile = rel)
             }
             "delete_file" -> {
-                val file = findExisting(root, existingPath) ?: return DevToolResult(false, tool, title, existingPath, "文件不存在：$existingPath")
+                val file = resolveExisting(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, file)
                 val ok = DevWorkspace.delete(root, file)
                 DevToolResult(ok, tool, title, rel, if (ok) "已删除 $rel" else "删除失败：$rel")
             }
-            "run" -> runInSandbox(root, tool, title, existingPath, project, args)
+            "run" -> runInSandbox(root, tool, title, rawPath, project, args)
             "data_list" -> {
                 val dataRoot = if (context != null) DataWorkspace.resolveRoot(context).first else DataWorkspace.rootNear(root)
                 val entries = DataWorkspace.listItems(dataRoot)
@@ -743,7 +743,7 @@ object DevSandbox {
     ): DevToolResult {
         // 1) run path：运行/预览已有文件
         if (rawPath.isNotBlank()) {
-            val file = findExisting(root, rawPath) ?: DevWorkspace.resolveTarget(root, rawPath, project)?.takeIf { it.exists() }
+            val file = resolveExisting(root, rawPath, project)
                 ?: return DevToolResult(false, tool, title, rawPath, "要运行的文件不存在：$rawPath")
             val rel = DevWorkspace.relPathOf(root, file)
             val kind = DevWorkspace.previewKind(file.name)
@@ -804,7 +804,8 @@ object DevSandbox {
             }
             "cat", "type" -> {
                 val target = rest.lastOrNull() ?: return DevToolResult(false, tool, title, detail, "cat 需要文件路径")
-                val file = findExisting(root, target) ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                val file = resolveExisting(root, target, project)
+                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
                 DevToolResult(true, tool, title, detail, DevWorkspace.readText(file, 6000).ifBlank { "（空文件）" })
             }
             "echo" -> {
@@ -822,7 +823,8 @@ object DevSandbox {
             }
             "rm", "del" -> {
                 val target = rest.lastOrNull { !it.startsWith("-") } ?: return DevToolResult(false, tool, title, detail, "rm 需要文件路径")
-                val file = findExisting(root, target) ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                val file = resolveExisting(root, target, project)
+                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
                 val rel = DevWorkspace.relPathOf(root, file)
                 val ok = DevWorkspace.delete(root, file)
                 DevToolResult(ok, tool, title, detail, if (ok) "已删除 $rel" else "删除失败：$rel")

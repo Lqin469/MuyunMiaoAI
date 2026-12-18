@@ -122,7 +122,7 @@ object DevWorkspace {
 
     fun sanitizeSegment(raw: String): String =
         raw.trim()
-            .replace(Regex("[\\\\:*?\"<>|\\u0000-\\u001f]"), "_")
+            .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_")
             .trim('.', ' ')
             .ifBlank { "未命名" }
             .take(80)
@@ -136,8 +136,10 @@ object DevWorkspace {
 
     /**
      * 解析 AI / 用户给出的文件路径为 Mychangwu 内的安全目标文件：
-     * - path 以分类目录名开头（如「应用/xx.html」）→ 直接使用；
-     * - 否则按扩展名归类，可再套一层项目子目录（project）；
+     * - 带 project（项目模式，v0.1.40 规范化）：去掉可能自带的首段分类目录（应用/代码/…）与首段项目名，
+     *   剩余相对项目根的路径按扩展名归入分类目录，统一落为 `<分类>/<项目名>/<相对路径>`；
+     *   写入、读取、运行、删除共用同一规则，避免同一项目文件分散或路径对不上；
+     * - 无 project：path 以分类目录名开头则直接使用，否则按扩展名归类；
      * - 任何越界路径（.. / 绝对路径）都拒绝，返回 null。
      */
     fun resolveTarget(root: File, rawPath: String, project: String = ""): File? {
@@ -147,21 +149,25 @@ object DevWorkspace {
         val segments = raw.split('/').filter { it.isNotBlank() }
         if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
         val catDirs = DevCategories.map { it.dir }
-        val rel: String = if (segments.first() in catDirs) {
-            // v0.1.32：类别路径 + project 时也归入该项目子目录（如 应用/登录页面.html + 项目「登录页」→ 应用/登录页/登录页面.html）
-            val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
+        val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
+        val rel: String = if (proj.isNotBlank()) {
+            var rest = segments
+            if (rest.first() in catDirs) rest = rest.drop(1)
+            if (rest.size > 1 && rest.first().equals(proj, ignoreCase = true)) rest = rest.drop(1)
+            if (rest.isEmpty()) return null
+            val safe = rest.joinToString("/") { sanitizeSegment(it) }
+            val category = categoryByKey(categoryKeyFor(rest.last()))
+            "${category.dir}/$proj/$safe"
+        } else if (segments.first() in catDirs) {
             val rest = segments.drop(1)
-            val withProj = if (proj.isNotBlank() && rest.isNotEmpty() && rest.first() != proj) {
-                listOf(segments.first(), proj) + rest
-            } else segments
-            withProj.joinToString("/") { seg ->
+            if (rest.isEmpty()) return null
+            segments.joinToString("/") { seg ->
                 if (seg == segments.first()) seg else sanitizeSegment(seg)
             }
         } else {
             val category = categoryByKey(categoryKeyFor(segments.last()))
             val safeName = segments.joinToString("/") { sanitizeSegment(it) }
-            val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
-            if (proj.isNotBlank()) "${category.dir}/$proj/$safeName" else "${category.dir}/$safeName"
+            "${category.dir}/$safeName"
         }
         return inside(root, File(root, rel))
     }

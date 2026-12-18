@@ -269,6 +269,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val DEV_PROJECT_TOOLS = setOf("write_file", "make_dir")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
     private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
+    /** 单次任务最多连续工具调用次数（v0.1.40：12 → 72，多文件项目可一次开发完）。 */
+    private val DEV_MAX_CALLS = 72
 
     init {
         viewModelScope.launch {
@@ -2160,7 +2162,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return DEV_TASK_KEYWORDS.any { l.contains(it) }
     }
 
-    /** 根据开发内容生成默认项目/文件夹名（去掉「帮我开发一个…」等口语前缀与标点）。 */
+    /** 过于宽泛、不能作为项目名的词（v0.1.40：避免把「开发一个应用：GHInstaller」绑定成项目「应用」）。 */
+    private val GENERIC_PROJECT_NAMES = setOf(
+        "应用", "安卓应用", "安卓", "app", "android", "网页", "页面", "网站", "web", "小工具", "工具",
+        "脚本", "程序", "代码", "项目", "软件", "插件", "游戏", "小游戏", "组件", "接口", "功能",
+        "系统", "平台", "demo", "示例", "东西", "作品", "继续", "继续开发", "接着做", "接着开发",
+        "完善", "补充", "优化", "修改", "修复", "开始", "你好", "test",
+    )
+
+    /** 根据开发内容生成默认项目/文件夹名（去掉「帮我开发一个…」等口语前缀与标点；过于宽泛时取文本里的英文项目标识）。 */
     private fun deriveProjectName(raw: String, folders: List<ChatFolder>): String {
         val s = raw.replace(Regex("\\s+"), " ").trim()
             .replace(
@@ -2170,7 +2180,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             .replace(Regex("[，。！？,.!?；;：:\\n].*$"), "")
             .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
             .trim('_', '.')
-        val base = (if (s.isBlank()) "项目_${java.text.SimpleDateFormat("HHmm", java.util.Locale.US).format(java.util.Date())}" else s).take(12)
+        val generic = s.isBlank() || s.length < 2 || s.lowercase() in GENERIC_PROJECT_NAMES
+        val identifier = Regex("[A-Za-z][A-Za-z0-9_\\-]{2,}").find(raw)?.value?.take(24)
+            ?.takeIf { it.lowercase() !in GENERIC_PROJECT_NAMES }
+        val fallbackTime = java.text.SimpleDateFormat("HHmm", java.util.Locale.US).format(java.util.Date())
+        val base = when {
+            !generic -> s.take(24)
+            identifier != null -> identifier
+            else -> "项目_$fallbackTime"
+        }
         var name = base
         var n = 2
         while (folders.any { it.name.equals(name, true) || it.boundProject.equals(name, true) }) {
@@ -2557,6 +2575,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val boundProject = projectOf(state.currentConversation, state.folders)
         if (boundProject.isNotBlank()) {
             sb.append("\n\n【开发主项目】当前会话已绑定开发主项目「").append(boundProject).append("」（对应 Mychangwu 下各类目中的「").append(boundProject).append("」子目录）。用户要求开发、修改、补充项目内容时，写入文件请把 project 参数设为 \"").append(boundProject).append("\"，优先读取和修改该项目目录里的文件，保持与已有项目文件一致。")
+            sb.append("\n项目路径规则：write_file/read_file/run/preview/delete_file 的 path 只写「相对项目根的路径」（如 settings.gradle、app/build.gradle、app/src/main/AndroidManifest.xml），不要在 path 前加 应用/代码/文档/其他 等分类目录，也不要重复项目名；系统会按扩展名自动归到 <分类>/").append(boundProject).append("/ 下，读取时用同一相对路径即可命中。")
         }
         if (state.planMode) {
             sb.append("\n\n【计划模式】当前处于计划模式：先给出清晰的实现方案/步骤与文件清单，不要调用 write_file / make_dir / delete_file / run 等修改或执行类工具；等用户确认关闭计划模式后再实施。")
@@ -2662,7 +2681,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
         sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
         sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）：")
-        sb.append("\n- write_file：写入/创建文件，参数 path（文件名或「分类/路径」）、content（完整文件内容）、project（可选项目名，会在分类目录下建同名子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css 等→代码。")
+        sb.append("\n- write_file：写入/创建文件，参数 path（相对项目根的路径，或文件名）、content（完整文件内容）、project（项目名，会在各分类目录下建同名项目子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css/.xml/.gradle 等→代码。项目模式下不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名，否则会被当成多余子目录。")
         sb.append("\n- read_file：读取文件，参数 path。")
         sb.append("\n- list_files：列出工作区文件，参数 category（可选：应用/代码/文档/图片/数据/其他）。")
         sb.append("\n- make_dir：创建目录，参数 path。")
@@ -2674,8 +2693,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_call：直接在真实 Linux 容器内调用已安装环境/工具，参数 name（环境 key 或工具名）、command（可选：例如 command=\"node -v\" 或 \"javac Hello.java\"，会真实执行），无需重新下载/安装。")
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 MuyunData/环境/。")
-        sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"应用/待办清单.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。一次回复优先只输出一个调用块；如需连续写入多个文件可输出多个调用块，拿到工具结果后继续下一步；最多连续调用 12 次。")
+        sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
+        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML 应用 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。为了能一次把项目开发完：一轮回复可以连续输出多个调用块（小文件可一次批量写多个；大文件一次写一个，系统会按顺序执行并返回结果），拿到结果后继续补齐剩余文件，直到全部文件写完再结束；单次任务最多可连续调用 ${DEV_MAX_CALLS} 次工具，不要因为文件多而写一半停下。")
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
@@ -2995,7 +3014,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     var handled = false
                     val rawFinal = rawResponse.toString()
                     // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 12 次）
-                    if (devRounds < 12 && !localMode) {
+                    if (devRounds < DEV_MAX_CALLS && !localMode) {
                         val calls = DevSandbox.parseCalls(rawFinal)
                         if (calls.isNotEmpty()) {
                             val stripped = DevSandbox.stripCalls(rawFinal)
@@ -3005,8 +3024,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
                             // 一次回复可能包含多个调用块：顺序执行并分别写入工具行
-                            for (devCall in calls.take(4)) {
-                                if (devRounds >= 12) break
+                            for (devCall in calls) {
+                                if (devRounds >= DEV_MAX_CALLS) break
                                 val result: DevToolResult = executeDevCall(cfg, devCall, convId)
                                 turnFiles.addAll(result.files)
                                 val toolMsgId = nextId()
@@ -3358,9 +3377,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             ?.let { projectOf(it, _ui.value.folders) }.orEmpty()
                         else -> ""
                     }
-                    val callArgs = if (projectName.isNotBlank() && args.optString("project").isBlank()) {
+                    // v0.1.40：项目名始终以会话/文件夹绑定的项目为准，避免模型自带错误项目名导致同一项目文件被分散
+                    val callArgs = if (projectName.isNotBlank()) {
                         JSONObject(args.toString()).put("project", projectName)
-                    } else args
+                    } else {
+                        args
+                    }
                     withContext(Dispatchers.IO) {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
                         DevSandbox.execute(root, DevCall(devCall.tool, callArgs), getApplication())
