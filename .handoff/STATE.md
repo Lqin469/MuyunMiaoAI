@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.38 修复思考完成未返回正文（3 次补全/截断续写/流尾 usage/工具上限提示）/ 本轮费用即时结算 / 背景图与主题色一体化开关 / 发送键随主题 / 模型上限自动识别与初次配置内联参数；已推送 GitHub，Release v0.1.38（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.38-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.38
-- **GitHub**：v0.1.38 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.38 （资产 `MuyunMiaoAI-v0.1.38-test.apk`，sha256 `9e0d8684…c541`）；旧 v0.1.37 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.39 去除自动续写/空正文补全（模型输出原样展示，仅思考无正文只显示思考行）+ OpenAI 兼容口径对齐 Aiqyll/dsh-Go（developer 角色 / 固定温度不传 temperature / max_completion_tokens）；已推送 GitHub，Release v0.1.39（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.39-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.39
+- **GitHub**：v0.1.39 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.39 （资产 `MuyunMiaoAI-v0.1.39-test.apk`，sha256 `1c0ed60d…f409`）；旧 v0.1.38 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.39：`MiaoViewModel.kt` 删除 `emptyBodyRetries`/`continuations` 与全部「系统提示：继续输出…」重发（空正文补全 3 次、正文截断续写、开发工具截断续写全删），保留 DEV_CALL/MCP 工具执行循环；`finishAssistant`/`stopGeneration` 在仅有思考无正文时正文留空（沿用 `AssistantCard` 纯思考行展示），完全无内容回退「（模型没有返回内容）」；`CloudProtocols.kt` OpenAI 请求对齐 Aiqyll（o 系/gpt-5 → `developer` 角色 + `max_completion_tokens`；o 系/gpt-5/kimi-k3/deepseek-reasoner 不发送 `temperature`；Responses API 同步）；`ChatScreen.kt` 清理 `continue`「自动续写」标签/图标；`ModelCatalog.kt` 移除不再使用的 `MAX_OUTPUT_CEILING`；`guide/chat.md` 同步原样输出说明。
   - v0.1.38：`core/ai/ModelCatalog.kt`（模型上限自动识别 + 合并规则）；`CloudProtocols.kt`（`reasoning_details`、按 `contextTokens` 裁剪历史、Gemini 截断上报）；`CloudChatService.kt`（流读到 `[DONE]`/EOF 再结束保留尾包与 usage、`fetchModelInfos` 解析 `/models` 元数据）；`MiaoViewModel.kt`（请求输出上限取模型配置/识别值、空正文补全 3 次+末次停思考、正文截断续写、开发/MCP 上限与未启用工具明确提示、按轮即时结算 token+取消估算+插话带入、发新消息清旧成本、背景图开关 `setWallpaperExtractTheme`、移除 `applyThemeFromImage/applyThemeFromWallpaper`）；`CostEstimator.kt`（去 0 价行 + 默认价兜底）；`Models.kt`/`MiaoStore.kt`（`AiConfig.contextTokens`、`AiModelConfig.defaultEffort`、`WallpaperConfig.extractTheme` 持久化）；`ChatScreen.kt`（发送/插话 `palette.primary`、停止 `palette.danger`）；`SettingsAppearanceScreen.kt`（背景图与主题色单卡+开关）；`SettingsModelEditScreen.kt`（`ModelParamsForm`/`ModelConfigSheet` 共用表单与内联参数弹层、自动识别预设、默认思考强度）；`SettingsProviderEditScreen.kt`（点模型行开弹层、添加/拉取自动预填参数、模型行显示上限）；`SettingsProviderDetailScreen.kt`（列表显示识别值）；`MainActivity.kt`（移除 onEditModel 传参）。
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -43,11 +44,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.38（思考空正文补全/截断续写、本轮费用、背景图与主题色开关、发送键颜色、模型上限识别与初次配置内联参数；逐项见 STATE.json next）
+1. 实机验收 v0.1.39（原样输出：无系统提示续写/自动补全轮次；仅思考无正文只显示思考行；完全空回复显示模型没有返回内容；OpenAI o 系/gpt-5/deepseek-reasoner 请求正常；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 23:12 — v0.1.39：去除自动续写/空正文补全（原样输出）· OpenAI 兼容口径对齐 Aiqyll/dsh-Go（versionCode 40）
+- `MiaoViewModel.kt`：删除空正文补全 3 次（`emptyBodyRetries`）、正文截断自动续写（`continuations`）、开发工具截断/未完成调用续写分支及全部「系统提示：…继续输出」tool 消息；保留 DEV_CALL/MCP 工具执行循环（执行结果回填后续轮思考，不属续写）。输出多少展示多少。
+- 原样展示：`finishAssistant`/`stopGeneration` 仅有思考无正文时不再写入「（已思考完成，未返回正文）」，正文保持空，由 `AssistantCard` 既有「纯思考行」样式展示；完全空响应回退「（模型没有返回内容）」。
+- `CloudProtocols.kt`：OpenAI 兼容请求按 Aiqyll 口径——o 系（`^o\d`）/gpt-5 系 system 改 `developer`、改发 `max_completion_tokens`；o 系/gpt-5/kimi-k3/deepseek-reasoner 不发送 `temperature`（Responses API 同样跳过）；保留 v0.1.38 的 `reasoning_details` 解析与流尾 usage 保留。
+- 清理：`ChatScreen.kt` 移除 `continue` 工具标签/图标；`ModelCatalog.kt` 移除 `MAX_OUTPUT_CEILING`；`DevSandbox.kt` 注释更新；`guide/chat.md` 同步。
+- 版本 0.1.39 / code 40；编译打包通过；APK 33,584,186 字节 sha256 `1c0ed60dbe5e7a4e713d75f11d268b5a33366ff6cbbcc0af153e04530808f409`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.39-20261218测试版.apk`（旧 v0.1.38 删除）。**未实机**。
+
 
 ### 2026-12-18 22:50 — v0.1.38：修复思考完成未返回正文 / 本轮费用显示 / 背景图与取色一体化开关 / 发送键随主题 / 模型上限自动识别与初次配置内联参数（versionCode 39）
 - 思考未返回正文：`CloudProtocols.kt` 解析 `reasoning_details`、按上下文裁剪历史、Gemini 截断上报；`CloudChatService.kt` 不在 `Done` 提前 break，读到 `[DONE]`/EOF 后统一结束帧保留尾包与 usage；`MiaoViewModel.kt` 请求输出上限取模型配置/识别值（不再硬抬 8192）、空正文补全最多 3 次（翻倍至模型上限、末次 `reasoningEffort=none`）、正文截断自动续写最多 2 次、开发工具/MCP 达到上限或 MCP 未启用时明确说明（不再剥空成空正文）。

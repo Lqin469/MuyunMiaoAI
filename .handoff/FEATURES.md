@@ -241,7 +241,10 @@
 | 发送/插话按钮跟随主题主色，停止按钮固定红色 | ui | done | `ChatScreen.kt`（`SendButton`） | v0.1.38（未实机） |
 | 模型上限自动识别（模型名 + /models 元数据）并按上限给出可选预设 | ai, ui | done | `core/ai/ModelCatalog.kt`、`CloudChatService.kt`、`SettingsModelEditScreen.kt` | v0.1.38（未实机） |
 | 初次配置供应商即可内联配置模型参数/默认思考强度，请求实际使用模型输出上限与上下文裁剪 | ui, ai, vm | done | `SettingsProviderEditScreen.kt`、`SettingsModelEditScreen.kt`（`ModelConfigSheet`/`ModelParamsForm`）、`MiaoUiState.config`、`CloudProtocols.kt` | v0.1.38（未实机） |
-- 总计 221 项：done 215 / doing 0 / todo 4 / deferred 2 / broken 0
+| 去除自动续写/空正文补全：模型输出原样展示（删除全部继续输出提示与重试；保留工具执行循环） | ai, vm | done | `MiaoViewModel.kt`、`ChatScreen.kt`（移除 `continue` 标签） | v0.1.39（未实机） |
+| 仅思考无正文时只展示思考行、不伪造「已思考完成未返回正文」；完全空回复提示「模型没有返回内容」 | ui, vm | done | `MiaoViewModel.kt`（`finishAssistant`/`stopGeneration`） | v0.1.39（未实机） |
+| OpenAI 兼容请求口径对齐 Aiqyll：o 系/gpt-5 用 developer 角色与 max_completion_tokens、固定温度模型不传 temperature | ai | done | `core/ai/CloudProtocols.kt` | v0.1.39（未实机） |
+- 总计 224 项：done 218 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

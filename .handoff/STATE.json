@@ -1,41 +1,34 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-18T22:55:00+08:00",
+  "updated_at": "2026-12-18T23:16:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "99d0ccd",
+    "commit": "a39a5ad",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.38：修复思考完成未返回正文（3 次补全/截断续写/流尾 usage/工具上限提示）+ 本轮费用即时结算 + 背景图与主题色一体化开关 + 发送键随主题 + 模型上限自动识别与初次配置内联参数；构建通过并推送发布 Release v0.1.38（待实机）",
+  "phase": "v0.1.39：去除自动续写/空正文补全（模型输出原样展示，仅思考无正文只显示思考行）+ OpenAI 兼容口径对齐 Aiqyll/dsh-Go（developer 角色 / 固定温度模型不传 temperature / max_completion_tokens）；构建通过并推送发布 Release v0.1.39（待实机）",
   "now": {
-    "task": "修复 AI 思考完成未返回正文、余额已扣却显示本轮无消耗、背景图更换与提取主题色一体化并改开关、发送键跟随主题（终止键保持红）、模型上下文/输出上限自动识别并可选择且初次配置即可配置模型参数/思考强度",
-    "started_at": "2026-12-18T22:23:00+08:00",
+    "task": "去除自动续写功能（空正文补全 3 次、正文/工具截断续写全部删除），参考 dsh-Go / Aiqyll 原样输出，UI 样式不变；仅思考无正文不再伪造提示文案",
+    "started_at": "2026-12-18T23:08:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CostEstimator.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderDetailScreen.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/assets/docs/guide/chat.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.38 / versionCode 39；compileDebugKotlin、assembleDebug 通过；APK 33,589,238 字节 sha256 9e0d8684824f4f654cb41ae1c099cf6792a52405021ce72af8b3899bc673c541；归档 e开发产物/测试版/a沐云杪AI-v0.1.38-20261218测试版.apk（旧 v0.1.37 删除）；未实机"
+    "note": "0.1.39 / versionCode 40；compileDebugKotlin、assembleDebug 通过；APK 33,584,186 字节 sha256 1c0ed60dbe5e7a4e713d75f11d268b5a33366ff6cbbcc0af153e04530808f409；归档 e开发产物/测试版/a沐云杪AI-v0.1.39-20261218测试版.apk（旧 v0.1.38 删除）；未实机"
   },
   "next": [
-    "实机验证思考完成未返回正文修复：reasoning-only / finish_reason=length 场景自动补全最多 3 次并最终显示正文，长正文被截断自动续写，工具/MCP 达到上限显示说明而非空正文",
-    "实机验证本轮费用：正常完成、停止生成、任务中插话（立即读）三种情况都显示非零「本轮 -¥x」并与余额扣减方向一致",
-    "实机验证外观：背景图与主题色单卡；开/关「使用背景图提取主题色」选择与更换背景图行为符合预期；发送键随主题色、停止键固定红",
-    "实机验证模型参数：新建供应商拉取/添加模型后参数自动预填（上下文/输出/识图/思考）；点模型行内联修改并保存；默认思考强度在会话未指定时生效；请求按模型输出上限与上下文裁剪",
+    "实机验证原样输出：思考模型长回答/开发内容时思考区与正文区按模型实际输出展示，不再出现系统提示续写消息或自动补全轮次",
+    "实机验证仅思考无正文：只显示思考行，不出现「（已思考完成，未返回正文）」；完全空回复显示「（模型没有返回内容）」",
+    "实机验证 OpenAI 兼容口径：o 系/gpt-5 可正常请求（developer 角色 + max_completion_tokens，无 temperature 报错），DeepSeek reasoner 正常输出正文",
+    "回归 v0.1.38 已验收项：本轮费用非零显示、背景图与主题色开关、发送键随主题、模型上限识别与初次配置内联参数",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -50,7 +43,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-18T22:50:00+08:00"
+    "last_checked": "2026-12-18T23:12:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -63,5 +56,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.38"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.39"
 }
