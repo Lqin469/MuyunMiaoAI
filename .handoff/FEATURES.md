@@ -244,7 +244,10 @@
 | 去除自动续写/空正文补全：模型输出原样展示（删除全部继续输出提示与重试；保留工具执行循环） | ai, vm | done | `MiaoViewModel.kt`、`ChatScreen.kt`（移除 `continue` 标签） | v0.1.39（未实机） |
 | 仅思考无正文时只展示思考行、不伪造「已思考完成未返回正文」；完全空回复提示「模型没有返回内容」 | ui, vm | done | `MiaoViewModel.kt`（`finishAssistant`/`stopGeneration`） | v0.1.39（未实机） |
 | OpenAI 兼容请求口径对齐 Aiqyll：o 系/gpt-5 用 developer 角色与 max_completion_tokens、固定温度模型不传 temperature | ai | done | `core/ai/CloudProtocols.kt` | v0.1.39（未实机） |
-- 总计 224 项：done 218 / doing 0 / todo 4 / deferred 2 / broken 0
+| 一次性开发完：单次任务开发工具调用上限 12→72、单回复多调用全部执行、系统提示要求写完整个项目 | ai, vm | done | `MiaoViewModel.kt`（`DEV_MAX_CALLS=72`、移除 `take(4)`、prompt） | v0.1.40（未实机） |
+| 项目名不再误取「应用」等宽泛词（改取英文项目标识如 GHInstaller）+ 项目名始终以绑定项目为准 | vm | done | `MiaoViewModel.kt`（`deriveProjectName`/`GENERIC_PROJECT_NAMES`/`executeDevCall`） | v0.1.40（未实机） |
+| 项目路径规范化：写读运行删除统一 `<分类>/<项目名>/<相对路径>`，修复写完读取「文件不存在」与文件分散 | core, vm | done | `DevWorkspace.kt`（`resolveTarget`/`sanitizeSegment`）、`DevSandbox.kt`（`resolveExisting`） | v0.1.40（未实机） |
+- 总计 228 项：done 222 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
