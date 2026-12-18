@@ -261,7 +261,12 @@
 | 模型选择与思考强度控件横向滑动（长模型名不再截断） | ui | done | `ui/ConversationModelSheet.kt`、`ui/settings/SettingsProviderEditScreen.kt`、`ui/settings/SettingsModelEditScreen.kt` | v0.1.45（未实机） |
 | 任务状态判定：交付文件不再等于任务完成（`isExplicitlyDone` + `OverlayPhase.DELIVERED`） | vm, ui | done | `MiaoViewModel.kt`、`core/device/overlay/OverlayFeed.kt`、`OverlayBubble.kt`、`strings.xml` | v0.1.45（未实机） |
 | 灵动岛实时活动修复：权限校验 / 发送后校验 / 被移除补发 / 渠道自愈 / 设置页状态与授权入口 | device, ui | done | `core/device/MiaoLiveActivity.kt`、`ui/settings/SettingsNotificationsScreen.kt` | v0.1.45（未实机） |
-- 总计 242 项：done 236 / doing 0 / todo 4 / deferred 2 / broken 0
+| 开发读写/流式性能优化（路径缓存、单次写入、流式读取、标记剥离快路径、输入重组范围缩小） | dev, vm, ui | done | `DevWorkspace.kt`、`DevSandbox.kt`、`MiaoViewModel.kt`、`ChatScreen.kt` | v0.1.46（未实机） |
+| 逆向工具会话复用与适配（McpService 会话缓存/失效重建、分类与 Root 缓存、web_preview 工作区校验、合并权限开关逻辑） | ai, dev, device | done | `McpService.kt`、`LocAmcpCatalog.kt`、`PhoneControl.kt`、`MiaoViewModel.kt` | v0.1.46（未实机） |
+| 冗余工具清理（删除 parseCall/stripCall 别名、废弃 SettingsLocAmcp 路由、统一 dirSize） | dev, app | done | `DevSandbox.kt`、`Navigation.kt`、`MainActivity.kt`、`DevWorkspace.kt` | v0.1.46（未实机） |
+| 内置环境实时进度条与取消（进度 StateFlow、取消终止/断连、临时文件与半成品清理、状态恢复、后台预释放、lastUsedAt 节流） | dev, ui, vm | done | `DevEnvironment.kt`、`LinuxEnv.kt`、`SettingsEnvScreen.kt`、`MiaoViewModel.kt` | v0.1.46（未实机） |
+
+- 总计 246 项：done 240 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

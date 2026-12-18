@@ -1,44 +1,49 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T03:10:00+08:00",
+  "updated_at": "2026-12-19T03:45:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "30300ef",
+    "commit": "98217cd",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.45：多语言实时 UI 预览（Python/C/C++/C#/Kotlin）、模型选择与思考强度横向滑动、任务状态不再因交付文件判完成、灵动岛实时活动不显示修复；构建通过并推送发布 Release v0.1.45（待实机）",
+  "phase": "v0.1.46：开发读写/流式性能优化、逆向工具会话复用与适配、冗余清理、内置环境实时进度条与取消；构建通过并归档，待推送 Release v0.1.46（待实机）",
   "now": {
-    "task": "多语言实时预览、模型/思考强度横向滑动、任务状态判定修复、灵动岛实时活动修复",
-    "started_at": "2026-12-19T02:20:00+08:00",
+    "task": "开发输入/输出/写入性能优化 + 逆向工具重构适配 + 冗余清理 + 内置环境实时进度条与取消",
+    "started_at": "2026-12-19T03:24:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/CodeUiPreview.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
-      "app/src/main/java/com/muyun/miao/ui/ConversationModelSheet.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DataWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LocAmcpCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LocAmcpServer.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/McpService.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayFeed.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
-      "app/src/main/res/values/strings.xml",
-      "app/src/main/assets/docs/guide/dev-sandbox.md",
-      "app/src/main/assets/docs/guide/thinking-delivery.md",
-      "app/src/main/assets/docs/guide/notifications.md",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/assets/docs/guide/builtin-env.md",
+      "app/src/main/assets/docs/guide/reverse-control.md",
+      "docs/开发日志.md",
+      "docs/功能日志.md",
+      "docs/开发过程恢复.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.45 / versionCode 46；compileDebugKotlin、assembleDebug 通过；APK 33,691,546 字节 sha256 e405ade4dbcce8f84d276dc2626c53b4f692195b7830f19bd50361f5cf57e65d；归档 e开发产物/测试版/a沐云杪AI-v0.1.45-20261219测试版.apk（旧 v0.1.44 删除）；未实机"
+    "note": "0.1.46 / versionCode 47；compileDebugKotlin、assembleDebug 离线通过（36s）；APK 33,727,214 字节 sha256 9c817a687e31bceb0a7b90155304b26063ebb576f2a85adb54f5ee5b4dd4e6c8；归档 e开发产物/测试版/a沐云杪AI-v0.1.46-20261219测试版.apk（旧 v0.1.45 删除）；未实机"
   },
   "next": [
-    "实机验证多语言预览：点击 .py/.c/.cpp/.cs/.kt 交付文件显示 UI 画面（Tkinter/PyQt/Kivy/GTK/Win32/Qt/ImGui/WinForms/WPF/MAUI/Compose），无界面源码显示结构；改文件后 500ms 内自动刷新",
-    "实机验证模型选择与思考强度：长模型名可左右滑动看全、不再省略号截断；档位/默认强度行可横向滑动",
-    "实机验证任务状态：只交付文件、模型未声明完成时悬浮窗显示「已交付文件」、通知显示「本轮结束」；模型写「全部完成/已完成」才显示「已完成」；不再出现伪造的「已完成，共交付 N 个文件」",
-    "实机验证灵动岛：未授权时设置页提示并可一键授权；通知被划掉/超时后能自动补发；Android 16 机型上能进入状态栏胶囊/灵动岛（设置页可看 canPromote 状态）",
+    "实机验证内置环境：安装/下载显示实时进度条、取消后进程终止/临时文件清理/未安装状态恢复、可重新安装",
+    "实机验证性能与输入：聊天键入不再带动整页重组；长文件 read_file 截断/续读与 write_file 行数准确；流式输出工具标记仍正确隐藏",
+    "实机验证逆向工具：内置逆向连续调用复用 MCP 会话、引擎重启后自动重建会话、web_preview 仅工作区内文件、Root 缓存不误判",
+    "实机验证启动后台预释放 Alpine 基础环境与终端可用性",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -53,7 +58,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T03:10:00+08:00"
+    "last_checked": "2026-12-19T03:45:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -66,5 +71,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.45"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.46"
 }
