@@ -504,4 +504,34 @@ object MiaoIcons {
             }
         }.build()
     }
+    /** 盾牌对勾（「设备控制与权限」图标）：盾牌轮廓 + 内部对勾镂空。 */
+    val Shield: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "MiaoShield",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+                // 盾牌外轮廓
+                moveTo(12f, 2.2f)
+                lineTo(20f, 5.4f)
+                verticalLineTo(11.4f)
+                curveTo(20f, 16.1f, 16.7f, 20.4f, 12f, 22f)
+                curveTo(7.3f, 20.4f, 4f, 16.1f, 4f, 11.4f)
+                verticalLineTo(5.4f)
+                close()
+                // 内部对勾（镂空）
+                moveTo(10.7f, 15.3f)
+                lineTo(7.8f, 12.4f)
+                lineTo(6.7f, 13.5f)
+                lineTo(10.7f, 17.5f)
+                lineTo(17.4f, 10.8f)
+                lineTo(16.3f, 9.7f)
+                close()
+            }
+        }.build()
+    }
+
 }

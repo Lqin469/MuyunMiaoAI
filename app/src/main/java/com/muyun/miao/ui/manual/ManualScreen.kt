@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -53,16 +54,21 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.Screen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 内置使用手册（v0.1.21，参考 Aiqyll 手册结构）：
- * 离线读取 assets/docs/guide 下的 Markdown，支持分组目录、关键词搜索与正文阅读。
- * 目录 ↔ 正文由页面内部状态切换，返回键先回目录、再退出。
+ * 内置使用手册（v0.1.35，参考 Aiqyll 手册结构）：
+ * 离线读取 assets/docs/guide 下的 Markdown，支持分组目录、关键词搜索与正文阅读；
+ * 每个功能介绍关联对应功能页面：目录行带圈形「进入功能」、正文底部带圈形「打开该功能页面」与相关章节，
+ * 点击直接跳转到对应功能页面（目录 ↔ 正文由页面内部状态切换，返回键先回目录、再退出）。
  */
 @Composable
-fun ManualScreen(onBack: () -> Unit) {
+fun ManualScreen(
+    onBack: () -> Unit,
+    onNavigate: (Screen) -> Unit = {},
+) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     var selectedSlug by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,7 +103,7 @@ fun ManualScreen(onBack: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (selected != null) "离线手册 · 点击左上角返回目录" else "离线可用 · 共 ${ManualCatalog.all.size} 篇 · 支持搜索",
+                    text = if (selected != null) "离线手册 · 正文底部可直达功能页 · 左上角返回目录" else "离线可用 · 共 ${ManualCatalog.all.size} 篇 · 搜索或点圈形「进入功能」直达",
                     color = palette.textFaint,
                     fontSize = 11.5.sp,
                 )
@@ -106,12 +112,17 @@ fun ManualScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         if (selected != null) {
-            ManualReader(entry = selected)
+            ManualReader(
+                entry = selected,
+                onOpenEntry = { selectedSlug = it.slug },
+                onNavigate = onNavigate,
+            )
         } else {
             ManualIndex(
                 query = query,
                 onQueryChange = { if (it.length <= 40) query = it },
                 onOpen = { selectedSlug = it.slug },
+                onNavigate = onNavigate,
             )
         }
     }
@@ -122,6 +133,7 @@ private fun ManualIndex(
     query: String,
     onQueryChange: (String) -> Unit,
     onOpen: (ManualEntry) -> Unit,
+    onNavigate: (Screen) -> Unit,
 ) {
     val palette = MiaoColors.current
     val trimmed = query.trim()
@@ -186,7 +198,11 @@ private fun ManualIndex(
                     )
                 }
                 items(results, key = { it.slug }) { entry ->
-                    ManualRow(entry = entry, onClick = { onOpen(entry) })
+                    ManualRow(
+                        entry = entry,
+                        onClick = { onOpen(entry) },
+                        onJumpFeature = manualTargetOf(entry.slug)?.let { target -> { onNavigate(target.screen) } },
+                    )
                 }
             }
         }
@@ -210,7 +226,11 @@ private fun ManualIndex(
                 )
             }
             items(group.entries, key = { it.slug }) { entry ->
-                ManualRow(entry = entry, onClick = { onOpen(entry) })
+                ManualRow(
+                    entry = entry,
+                    onClick = { onOpen(entry) },
+                    onJumpFeature = manualTargetOf(entry.slug)?.let { target -> { onNavigate(target.screen) } },
+                )
             }
         }
         item(key = "footer") {
@@ -226,7 +246,11 @@ private fun ManualIndex(
 }
 
 @Composable
-private fun ManualRow(entry: ManualEntry, onClick: () -> Unit) {
+private fun ManualRow(
+    entry: ManualEntry,
+    onClick: () -> Unit,
+    onJumpFeature: (() -> Unit)? = null,
+) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(18.dp)
     Row(
@@ -272,6 +296,13 @@ private fun ManualRow(entry: ManualEntry, onClick: () -> Unit) {
                 )
             }
         }
+        if (onJumpFeature != null) {
+            Spacer(Modifier.width(6.dp))
+            CircledActionChip(
+                text = "进入功能",
+                onClick = onJumpFeature,
+            )
+        }
         Spacer(Modifier.width(6.dp))
         Icon(
             imageVector = Icons.Rounded.KeyboardArrowRight,
@@ -283,7 +314,11 @@ private fun ManualRow(entry: ManualEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ManualReader(entry: ManualEntry) {
+private fun ManualReader(
+    entry: ManualEntry,
+    onOpenEntry: (ManualEntry) -> Unit,
+    onNavigate: (Screen) -> Unit,
+) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     val doc by produceState<Result<String>?>(null, entry.slug) {
@@ -309,6 +344,15 @@ private fun ManualReader(entry: ManualEntry) {
         else -> {
             val body = current.getOrThrow()
             val blocks = remember(body) { parseManualBlocks(body) }
+            val target = manualTargetOf(entry.slug)
+            val related = remember(entry.slug) {
+                ManualCatalog.groups
+                    .firstOrNull { group -> group.entries.any { it.slug == entry.slug } }
+                    ?.entries
+                    ?.filter { it.slug != entry.slug }
+                    ?.take(4)
+                    .orEmpty()
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -317,8 +361,132 @@ private fun ManualReader(entry: ManualEntry) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 blocks.forEach { block -> ManualBlockView(block) }
+                if (target != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "功能入口",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
+                    CircledActionButton(
+                        text = "打开「${target.label}」页面",
+                        onClick = { onNavigate(target.screen) },
+                    )
+                    Text(
+                        text = "点击后直接跳转到该功能介绍对应的功能页面，可立即使用或配置。",
+                        color = palette.textFaint,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                    )
+                }
+                if (related.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "相关章节",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
+                    related.forEach { item ->
+                        CircledActionButton(
+                            text = item.title,
+                            onClick = { onOpenEntry(item) },
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+/** 手册条目的功能页映射：点击手册中的功能介绍可直接跳转到对应功能页面（参考 Aiqyll 相关章节跳转）。 */
+private data class ManualTarget(val screen: Screen, val label: String)
+
+private fun manualTargetOf(slug: String): ManualTarget? = when (slug) {
+    "quick-start", "chat", "thinking-delivery" -> ManualTarget(Screen.Chat, "聊天")
+    "overview", "export-source", "extension" -> ManualTarget(Screen.AllFeatures, "更多功能")
+    "dev-sandbox" -> ManualTarget(Screen.Workspace, "开发沙盒")
+    "builtin-env" -> ManualTarget(Screen.SettingsEnv, "内置环境")
+    "reverse-control" -> ManualTarget(Screen.SettingsPhoneControl, "设备控制与权限")
+    "overlay" -> ManualTarget(Screen.SettingsOverlay, "悬浮窗助手")
+    "anti-burn-in" -> ManualTarget(Screen.SettingsAntiBurn, "防烧屏")
+    "notifications" -> ManualTarget(Screen.SettingsNotifications, "通知与实时活动")
+    "storage" -> ManualTarget(Screen.SettingsData, "存储空间")
+    "faq" -> ManualTarget(Screen.Settings, "设置中心")
+    else -> null
+}
+
+/** 圈形操作按钮（主操作）：胶囊描边 + 主色文字 + 箭头，点击直达功能页。 */
+@Composable
+private fun CircledActionButton(text: String, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.985f)
+            .background(palette.primary.copy(alpha = 0.08f), shape)
+            .border(1.2.dp, palette.primary.copy(alpha = 0.55f), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MiaoIcons.FileDoc,
+                contentDescription = null,
+                tint = palette.primary,
+                modifier = Modifier.size(12.dp),
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(
+            text = text,
+            color = palette.primary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.primary,
+            modifier = Modifier.size(17.dp),
+        )
+    }
+}
+
+/** 圈形功能入口小胶囊（目录行内）：点击直接进入对应功能页面。 */
+@Composable
+private fun CircledActionChip(text: String, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.92f)
+            .background(palette.primary.copy(alpha = 0.07f), shape)
+            .border(1.dp, palette.primary.copy(alpha = 0.45f), shape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = palette.primary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

@@ -103,7 +103,7 @@ fun SettingsMcpScreen(
             EmptyHint(
                 icon = MiaoIcons.Layers,
                 title = "还没有自定义 MCP 服务器",
-                description = "点右上角 ＋ 添加远程 MCP 服务；内置的逆向与系统控制能力请在「设置 → 逆向与系统控制」管理",
+                description = "点右上角 ＋ 添加远程 MCP 服务；内置的逆向与系统控制能力请在「设置 → 设备控制与权限」管理",
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {

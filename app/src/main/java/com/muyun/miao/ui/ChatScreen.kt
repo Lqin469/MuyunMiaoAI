@@ -124,6 +124,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -2736,10 +2738,10 @@ private fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // v0.1.27：原「@ 引用文件和对话」与旧 Skills 按钮合并为一个 Skills 入口（技能 / 文件 / 对话）
-                        ComposerRoundButton(
-                            icon = MiaoIcons.Spark,
-                            contentDescription = if (activeSkillName.isNullOrBlank()) "Skills（技能 / 引用文件 / 引用对话）" else "已引用技能 $activeSkillName",
+                        // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
+                        ComposerGlyphButton(
+                            glyph = "@",
+                            label = if (activeSkillName.isNullOrBlank()) "Skills（技能 / 引用文件 / 引用项目 / 引用对话）" else "已引用技能 $activeSkillName",
                             onClick = onSkill,
                             tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
                         )
@@ -3397,6 +3399,33 @@ private fun ComposerRoundButton(
                 modifier = Modifier.size(22.dp),
             )
         }
+    }
+}
+
+/** 文字符号圆按钮（如输入框的「@」Skills 入口），与 ComposerRoundButton 同尺寸对齐。 */
+@Composable
+private fun ComposerGlyphButton(
+    glyph: String,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+) {
+    val palette = MiaoColors.current
+    Box(
+        modifier = modifier
+            .size(36.dp)
+            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = glyph,
+            color = tint ?: palette.textSub,
+            fontSize = 21.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { contentDescription = label },
+        )
     }
 }
 

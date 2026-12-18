@@ -219,7 +219,11 @@
 | 界面移除内部组件名称（仅文案与手册，功能不变） | ui, docs | done | `SettingsLocAmcpScreen.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`SettingsMcpScreen.kt`、`SettingsAboutScreen.kt`、`ManualCatalog.kt`、`assets/docs/guide/reverse-control.md` | v0.1.34（未实机） |
 | 内置逆向与系统能力免启动直接调用（自动就绪、工具行「内置工具」、独立提示词） | vm, core | done | `MiaoViewModel.kt`（`ensureLocAmcpReady`/`startLocAmcp`/内置提示词/工具标签）、`LocAmcpServer.kt` | v0.1.34（未实机） |
 | 各能力分组所需权限说明 + 开启校验 + 运行时校验 + 权限不足提示 | core, vm, ui | done | `core/dev/BuiltinPermissions.kt`、`MiaoViewModel.kt`（`setLocAmcpCategoryEnabled`/`syncBuiltinPermissions`/工具校验）、`SettingsLocAmcpScreen.kt` | v0.1.34（未实机） |
-- 总计 199 项：done 193 / doing 0 / todo 4 / deferred 2 / broken 0
+| 设备控制与权限：合并手机控制+逆向与系统控制，新增「缺少权限检测」（缺失权限→不可调用功能）、新图标 Shield、新命名 | ui, app | done | `SettingsPhoneControlScreen.kt`、`MiaoIcons.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`MainActivity.kt` | v0.1.35（未实机） |
+| 聊天输入框 Skills 按钮图标改为「@」 | ui | done | `ChatScreen.kt`（`ComposerGlyphButton`） | v0.1.35（未实机） |
+| 工作台删除 Agent 预设；模型/深度思考/真实权限打通；底部对话改为使用手册 | ui, vm | done | `WorkbenchPanel.kt`、`MainActivity.kt` | v0.1.35（未实机） |
+| 使用手册圈形功能页跳转 + 相关章节（参考 Aiqyll 跳转） | ui, docs | done | `ManualScreen.kt`、`ManualCatalog.kt`、`assets/docs/guide/*.md` | v0.1.35（未实机） |
+- 总计 203 项：done 197 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

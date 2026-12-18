@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.34 抽屉会话文件夹缩小 / 界面去除内部名称 / 内置逆向与系统能力免启动直接调用 / 能力分组权限说明与开启·运行时校验（无权限不可开启并提示）；已推送 GitHub，Release v0.1.34（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.34-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.34
-- **GitHub**：v0.1.34 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.34 （资产 `MuyunMiaoAI-v0.1.34-test.apk`，sha256 `03154bc6…7e3b`）；旧 v0.1.33 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.35 设备控制与权限合并（缺少权限检测 + 手机控制 + 内置逆向能力、新图标 Shield 与新命名）/ 聊天 Skills 改「@」/ 工作台去 Agent 预设并打通模型·深度思考·真实权限·底部使用手册 / 手册圈形跳转功能页；已推送 GitHub，Release v0.1.35（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.35-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.35
+- **GitHub**：v0.1.35 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.35 （资产 `MuyunMiaoAI-v0.1.35-test.apk`，sha256 `a7e39b68…5bb5`）；旧 v0.1.34 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
@@ -27,6 +27,7 @@
   - v0.1.32：`MiaoViewModel.sendMessage(steer)` 任务中插话取消当前生成保留上下文续写；`ChatScreen` 长按 AI 消息菜单（复制/引用/再次回答/补充）、引用条、插话发送键、@ 面板开发项目区；自动项目文件夹（`deriveProjectName`/`ensureDevProject`/`projectOf` + `DevWorkspace.resolveTarget`/`DevSandbox.pathWithProject` 项目子目录）；`ChatFolder.boundProject` + 抽屉默认折叠文件夹/编辑弹窗/绑定项目；新增 `DataWorkspace`（MuyunData 环境/软件/数据/模型/配置 + 清单 + 增删）、环境从 Mychangwu 迁出并自动迁移、`data_list` 工具、存储页统一数据管理区。
   - v0.1.33：内置 LOCAmcp MIT 二进制 `jniLibs/{arm64-v8a,x86_64}/liblocamcp.so` + `LocAmcpServer`（127.0.0.1:15399 随机 Token、MuyunData/软件/LOCAmcp 工作目录、日志/状态流）+ `LocAmcpCatalog`；`McpServer.builtin` + `ensureLocAmcpEntry/startLocAmcp/stopLocAmcp/refreshLocAmcpTools/setLocAmcpCategoryEnabled` + `adaptedLocAmcpCall`（web_preview→内置浏览器、app_list/app_launch→原生）；新增 `SettingsLocAmcpScreen`、路由/设置/更多功能入口与 `locamcp.md` 手册、许可证与 PROVENANCE；长按消息改底部 `MessageActionOverlay`（预览+图标+副标题，参考 dsh-Go/Aiqyll）；任务中发送新增 `queue` 模式（`queuedSends`/`pendingQueueCount`）与输入区「立即读/排队完成」切换。
   - v0.1.34：`MainActivity.kt` 会话文件夹行缩小（图标 13dp / 名称 11.5sp / 副标题 9sp / 徽标 8.5sp / 编辑按钮 24dp）；界面文案全面去内部名称（设置页、更多功能、设置中心、MCP 说明、关于页、手册 `reverse-control.md`），工作目录改 `MuyunData/软件/逆向工具`；`BuiltinPermissions.kt` 新增分组权限规则与缺权提示；`SettingsLocAmcpScreen.kt` 重写为内置能力页（总开关、权限授权状态区、分组所需权限/状态/去授权/禁用态）；`MiaoViewModel.kt` 自动就绪 `ensureLocAmcpReady`、默认启用策略按权限过滤、`setLocAmcpCategoryEnabled` 开启前校验、`syncBuiltinPermissions` 收回自动关闭、工具运行前 `denialForTool` 校验、提示词拆分「内置逆向与系统能力（直接调用）」、工具行「内置工具 · 工具名」。
+  - v0.1.35：`SettingsPhoneControlScreen.kt` 重写为「设备控制与权限」并合并原逆向与系统控制页（缺少权限检测列表/去授权/重新检测、手机控制四项权限真实检测与模式、内置逆向总开关与分组权限开关、手机控制工具）；`MiaoIcons.Shield` 盾牌图标；设置中心/更多功能合并入口、旧 `SettingsLocAmcp` 路由重定向；`ChatScreen.kt` Skills 按钮改「@」`ComposerGlyphButton`；`WorkbenchPanel.kt` 删 Agent 预设、模型点击开 `ConversationModelSheet`、深度思考点击切换 `setConversationReasoningEffort`、权限行真实检测并进权限页、底部对话改使用手册；`ManualScreen.kt` 圈形「进入功能」/「打开功能页面」/相关章节跳转（参考 Aiqyll），`ManualCatalog` 与五篇 guide 同步。
   - 后台运行 `MiaoKeepAliveService`（前台保活 + specialUse FGS）。
   - 防烧屏（Aiqyll 完整移植，v0.1.19）：`core/device/antburnin/`（`AntiBurnInService` 扫描线 / 任务运行时黑屏、`AntiBurnInBlackActivity`、`AntiBurnInSettingsRepository` DataStore 模式与参数、`AntiBurnInBlackState`、`TaskRuntimeState`）+ `ui/settings/AntiBurnInSection.kt`、`SettingsAntiBurnScreen.kt`；4 档模式（关闭/始终防烧屏/仅任务运行时/任务运行时黑屏），线宽/间隔/速度实时生效、预览、恢复默认、悬浮窗权限引导。
   - 悬浮窗助手 / 悬浮球（Aiqyll 完整移植，v0.1.19）：`core/device/overlay/`（`OverlayFeed` 状态总线、`OverlayWindowGeometry`、`OverlaySettingsRepository`、`OverlayController`、`AgentOverlayService` 双窗口 ComposeView、`OverlayBubble`、`OverlayAgentModels`）+ `assets/overlay/whale_girl.webp` + `ui/settings/OverlaySettingsSection.kt`/`OverlaySettingsViewModel.kt`/`SettingsOverlayScreen.kt`/`OverlayWidgets.kt`；`MiaoViewModel` 上报任务开始/思考/回复/工具阶段/token/余额/结束/取消；notification 渠道 `anti_burn_in_service`/`agent_overlay`；Manifest 新增 dataSync 服务与黑屏 Activity。
@@ -44,6 +45,14 @@
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 21:17 — v0.1.35：设备控制与权限合并 / Skills 改 @ / 工作台删 Agent 预设·打通模型深度思考权限·底部改手册 / 手册圈形跳功能页（versionCode 36）
+- 合并：`SettingsPhoneControlScreen.kt` 改名「设备控制与权限」并加入「缺少权限检测」（缺什么权限→哪些功能不可调用→去授权/重新检测）与原内置逆向能力全部区块；删除 `SettingsLocAmcpScreen.kt`；`MiaoIcons.Shield` 新图标；设置中心/更多功能单入口；路由重定向；引导文案统一。
+- 聊天：Skills 入口改「@」文字圆钮（`ComposerGlyphButton`）。
+- 工作台：删 Agent 预设；模型行→`ConversationModelSheet`；深度思考行循环切换 `ReasoningEffortOptions` 并调用 `setConversationReasoningEffort`；权限行 `produceState` 真实检测 `BuiltinPermissions` 显示能力/缺失项并跳权限页；底部「对话」→「使用手册」。
+- 手册：`ManualScreen` 增加 `onNavigate`，目录行圈形「进入功能」、正文底部圈形主操作 + 相关章节，参考 Aiqyll 相关章节跳转；指南同步（workbench/chat/extension/reverse-control/overview）。
+- 版本 0.1.35 / code 36；编译打包通过；APK 33,458,234 字节 sha256 `a7e39b68e4351a9806d49fbc25014c17827dfd9feb02a41c211ac76798645bb5`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.35-20261218测试版.apk`；推送 + Release v0.1.35，旧 v0.1.34 清理。**未实机**。
+
 
 ### 2026-12-18 19:45 — v0.1.34：抽屉会话文件夹缩小 / 界面去内部名称 / 内置能力免启动直调 / 权限说明与校验（versionCode 35）
 - 抽屉：`MainActivity.kt` 会话文件夹 Row 缩小（外 padding 2dp、内 8/2/4/4、图标 13dp、名称 11.5sp、副标题 9sp、项目徽标 8.5sp、箭头 14dp、编辑按钮 24dp/图标 11dp），空文件夹提示 9.5sp。
@@ -309,7 +318,7 @@
 | 项 | 状态 | 最后验证 |
 |---|---|---|
 | 安装 | 未做 | — |
-| 构建 | ✅ 通过（v0.1.34 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 19:45 |
+| 构建 | ✅ 通过（v0.1.35 compileDebugKotlin / assembleDebug 通过） | 2026-12-18 21:17 |
 | 测试 | 未授权 N/A | — |
 | 本地运行 | 未做（无设备授权） | — |
 

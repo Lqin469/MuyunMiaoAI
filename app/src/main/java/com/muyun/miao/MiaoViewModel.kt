@@ -767,7 +767,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveMcpServer(server: McpServer, autoTest: Boolean = true): Boolean {
         if (server.builtin == "locamcp") {
-            toast("逆向与系统控制为内置能力，请在「设置 → 逆向与系统控制」页管理")
+            toast("逆向与系统控制为内置能力，请在「设置 → 设备控制与权限」页管理")
             return false
         }
         val name = server.name.trim().take(32)
@@ -806,7 +806,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteMcpServer(id: Long) {
         if (_ui.value.mcpServers.any { it.id == id && it.builtin == "locamcp" }) {
-            toast("逆向与系统控制为内置能力，不可删除，可在「设置 → 逆向与系统控制」页关闭")
+            toast("逆向与系统控制为内置能力，不可删除，可在「设置 → 设备控制与权限」页关闭")
             return
         }
         val updated = _ui.value.mcpServers.filterNot { it.id == id }
@@ -2589,7 +2589,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 sb.append("\n  · 其余已启用内置工具（同样按上面的标记调用）：").append(rest.joinToString("、"))
             }
             sb.append("\n  · 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入需无障碍服务或 Root；网络与部署无需额外权限（远程发布需用户提供凭据）。")
-            sb.append("若工具返回「权限不足」，如实告知用户缺少的权限并提示到「设置 → 逆向与系统控制」授权，不要重复盲试；不要伪造执行结果。")
+            sb.append("若工具返回「权限不足」，如实告知用户缺少的权限并提示到「设置 → 设备控制与权限」授权，不要重复盲试；不要伪造执行结果。")
             sb.append("逆向分析优先用 apk_analyze / apk_info / dex_* / axml_* / arsc_dump / elf_* / file_type 等，结果可按用户要求整理成报告写入项目文件夹。")
         }
         // 外部 MCP：仅用户自行添加的远程 MCP 服务

@@ -36,7 +36,7 @@ object ManualCatalog {
                 ManualEntry("builtin-env", "内置环境与统一工具目录", "Alpine Linux PRoot 真实环境 Android 开发 快速开发 逆向 编译 apk 环境 工具 统一目录 下载 记录 manifest env_list env_install env_call env_remove"),
                 ManualEntry("workbench", "开发工作台与开发直显", "工作台 信息 直显 预览 WebView 点选 涂画 自动刷新 计划模式 上下文 步骤 tokens 用时 改动文件"),
                 ManualEntry("extension", "扩展玩法：浏览器 · 酒馆 · 子代理", "浏览器 酒馆 角色卡 子代理 手机控制 shizuku root"),
-                ManualEntry("reverse-control", "逆向与系统控制", "逆向 分析 apk dex elf arsc axml 反编译 签名 系统控制 shell 网络 部署 站点 权限 无障碍 root shizuku"),
+                ManualEntry("reverse-control", "设备控制与权限（逆向与系统控制）", "设备控制 权限 检测 缺少 手机控制 逆向 分析 apk dex elf arsc axml 反编译 签名 系统控制 shell 网络 部署 站点 无障碍 root shizuku"),
             ),
         ),
         ManualGroup(

@@ -56,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,8 +79,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.model.ReasoningEffortOptions
 import com.muyun.miao.core.model.reasoningEffortLabel
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
@@ -294,7 +298,7 @@ private fun contextWindowFor(model: String): Int {
 
 /**
  * 开发工作台（右侧滑出侧边栏，v0.1.23）：
- * - 信息 Tab：参考截图的工作台信息页（用时/步骤/改动文件/tokens 每秒、上下文占用、工作区/模型/思考深度/权限/计划模式/Agent 预设）；
+ * - 信息 Tab：参考截图的工作台信息页（用时/步骤/改动文件/tokens 每秒、上下文占用、工作区/模型/思考深度/权限/计划模式）；模型与思考深度已打通可点切换，权限为真实检测、点按进入设备控制与权限；
  * - 直显 Tab：移植 Aiqyll 开发直显能力并优化（实时预览 Mychangwu HTML 项目、自动刷新、点选元素、涂画标注、把修改要求发给 AI）。
  */
 @Composable
@@ -305,6 +309,9 @@ fun WorkbenchPanel(
     onOpenChat: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenManual: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenModelSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -358,6 +365,9 @@ fun WorkbenchPanel(
                 onOpenChat = onOpenChat,
                 onOpenFiles = onOpenFiles,
                 onOpenSettings = onOpenSettings,
+                onOpenManual = onOpenManual,
+                onOpenPermissions = onOpenPermissions,
+                onOpenModelSheet = onOpenModelSheet,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         } else {
@@ -404,9 +414,13 @@ private fun WorkbenchInfoTab(
     onOpenChat: () -> Unit,
     onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenManual: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenModelSheet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    val appContext = LocalContext.current
     val conv = state.currentConversation
     val messages = conv?.messages.orEmpty()
     val lastUserIndex = messages.indexOfLast { it.role == "user" }
@@ -441,6 +455,31 @@ private fun WorkbenchInfoTab(
 
     var renameOpen by remember { mutableStateOf(false) }
     var renameText by remember(conv?.id) { mutableStateOf(conv?.title.orEmpty()) }
+    // 真实权限检测（Root / Shizuku / 无障碍 / 所有文件访问）：用于工作台权限行展示
+    val permissionSummary by produceState(
+        initialValue = "检测权限…",
+        state.features.phoneMode,
+        state.features.phoneControlEnabled,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val snap = BuiltinPermissions.snapshot(appContext, detectRoot = true)
+            val missing = buildList {
+                if (!snap.allFiles) add("文件")
+                if (!snap.accessibility && !snap.root) add("无障碍")
+                if (!snap.root && !snap.shizuku) add("Root")
+            }
+            val cap = when {
+                (state.features.phoneMode == "root" || state.features.phoneMode == "auto") && snap.root -> "Root"
+                state.features.phoneMode == "shizuku" && snap.shizuku -> "Shizuku"
+                snap.accessibility -> "无障碍"
+                else -> "应用权限"
+            }
+            if (missing.isEmpty()) "$cap · 权限齐全" else "$cap · 缺 " + missing.joinToString("/")
+        }
+    }
+    val effortList = ReasoningEffortOptions
+    val effortValue = conv?.reasoningEffort.orEmpty().trim().lowercase()
+    val effortIndex = effortList.indexOfFirst { it.first == effortValue }.let { if (it < 0) 0 else it }
 
     Column(
         modifier = modifier
@@ -571,19 +610,22 @@ private fun WorkbenchInfoTab(
                 icon = MiaoIcons.Grid,
                 title = "模型",
                 value = state.config.model.ifBlank { "未配置" },
-                onClick = onOpenSettings,
+                onClick = onOpenModelSheet,
             )
             WorkbenchDivider()
+            val nextEffort = effortList[(effortIndex + 1) % effortList.size]
             WorkbenchSettingRow(
                 icon = MiaoIcons.Spark,
-                title = "思考深度",
-                value = reasoningEffortLabel(conv?.reasoningEffort.orEmpty()),
+                title = "深度思考",
+                value = "${reasoningEffortLabel(effortValue)} · 点击切换",
+                onClick = { vm.setConversationReasoningEffort(nextEffort.first) },
             )
             WorkbenchDivider()
             WorkbenchSettingRow(
-                icon = MiaoIcons.Layers,
+                icon = MiaoIcons.Shield,
                 title = "权限",
-                value = "工作区内修改",
+                value = permissionSummary,
+                onClick = onOpenPermissions,
             )
             WorkbenchDivider()
             Row(
@@ -611,16 +653,10 @@ private fun WorkbenchInfoTab(
                     onCheckedChange = { vm.setPlanMode(it) },
                 )
             }
-            WorkbenchDivider()
-            WorkbenchSettingRow(
-                icon = Icons.Rounded.Build,
-                title = "Agent 预设",
-                value = "标准模式",
-            )
         }
         Spacer(Modifier.height(12.dp))
 
-        // 底部快捷图标（对话 / 产物 / 设置）
+        // 底部快捷图标（使用手册 / 产物 / 设置）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -628,7 +664,7 @@ private fun WorkbenchInfoTab(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WorkbenchQuickAction(icon = MiaoIcons.Spark, label = "对话", onClick = onOpenChat)
+            WorkbenchQuickAction(icon = MiaoIcons.FileDoc, label = "使用手册", onClick = onOpenManual)
             WorkbenchQuickAction(icon = MiaoIcons.Folder, label = "产物", onClick = onOpenFiles)
             WorkbenchQuickAction(icon = Icons.Rounded.Settings, label = "设置", onClick = onOpenSettings)
         }

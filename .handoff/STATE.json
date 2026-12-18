@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-18T19:45:00+08:00",
+  "updated_at": "2026-12-18T21:17:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
@@ -9,31 +9,37 @@
     "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.34：抽屉会话文件夹缩小 / 界面去内部名称 / 内置逆向与系统能力免启动直接调用 / 权限说明与开启·运行时校验（无权限不可开启并提示）；构建通过并推送发布 Release v0.1.34（待实机）",
+  "phase": "v0.1.35：设备控制与权限合并（缺少权限检测+手机控制+内置逆向能力、新图标与命名）、Skills 改「@」、工作台去 Agent 预设并打通模型/深度思考/真实权限/底部使用手册、手册圈形跳转功能页；构建通过并推送发布 Release v0.1.35（待实机）",
   "now": {
-    "task": "抽屉会话文件夹调小；界面移除内部名称（不影响逻辑）；逆向与系统功能内置化（AI 直接调用、无需启动、不是 MCP）；补充各功能所需权限并加入校验与权限不足提示",
-    "started_at": "2026-12-18T19:20:00+08:00",
+    "task": "缺少权限检测与功能合并进手机控制并重命名换图标；聊天 Skills 图标改 @；工作台删 Agent 预设、真权限、打通深度思考与模型切换、底部对话改使用手册；手册点击圈形跳转功能页（参考 Aiqyll）",
+    "started_at": "2026-12-18T20:20:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LocAmcpServer.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsLocAmcpScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsMcpScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
+      "app/src/main/java/com/muyun/miao/ui/manual/ManualScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
+      "app/src/main/assets/docs/guide/workbench.md",
+      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/assets/docs/guide/extension.md",
       "app/src/main/assets/docs/guide/reverse-control.md",
+      "app/src/main/assets/docs/guide/overview.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.34 / versionCode 35；compileDebugKotlin、assembleDebug 通过；APK 33,445,146 字节 sha256 03154bc6…7e3b；归档 e开发产物/测试版/a沐云杪AI-v0.1.34-20261218测试版.apk（旧 v0.1.33 删除）；未实机"
+    "note": "0.1.35 / versionCode 36；compileDebugKotlin、assembleDebug 通过；APK 33,458,234 字节 sha256 a7e39b68…5bb5；归档 e开发产物/测试版/a沐云杪AI-v0.1.35-20261218测试版.apk（旧 v0.1.34 删除）；未实机"
   },
   "next": [
-    "实机验收 v0.1.34 抽屉：会话文件夹行更小更紧凑，展开/收起、编辑、绑定项目徽标正常显示不截断；语音/字体缩放无明显重叠",
-    "实机验收内置能力：设置 → 逆向与系统控制不再出现内部名称/服务地址/启动按钮；总开关开启后 AI 对话直接调用工具（工具行显示「内置工具 · 工具名」）；web_preview 仍打开内置浏览器",
-    "实机验收权限校验：未授予所有文件访问时逆向分析/文件系统显示权限不足且开关不可开启；无 Root/Shizuku 时系统控制不可开启；无无障碍/Root 时屏幕输入不可开启；去授权后返回状态刷新并允许开启；收回权限后自动关闭；AI 调用被拒时返回明确缺权说明",
-    "验证工作目录迁移到 MuyunData/软件/逆向工具 后内置工具可正常读写与运行、旧目录不影响",
+    "实机验收「设备控制与权限」：缺少权限检测列表正确（未授予所有文件访问→逆向/文件系统不可调用；无 Root/Shizuku→系统控制；无无障碍/Root→屏幕输入），去授权跳转、返回自动刷新与收回权限自动关闭分组；手机控制旧功能与内置逆向总开关/分组正常",
+    "实机验收新图标与入口：设置中心/更多功能显示盾牌图标与「设备控制与权限」，不再出现独立逆向入口；旧 settings_locamcp 恢复路由进入合并页",
+    "实机验收聊天输入框「@」按钮打开技能/文件/项目/对话面板；手册目录圈形「进入功能」与正文「打开功能页面」跳转正确、相关章节与返回正常",
+    "实机验收工作台：Agent 预设已移除；模型行打开模型面板切换生效；深度思考点击循环并随请求生效；权限行显示真实能力/缺失项；底部快捷为 使用手册/产物/设置",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -48,7 +54,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-18T19:45:00+08:00"
+    "last_checked": "2026-12-18T21:17:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -61,5 +67,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.34"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.35"
 }

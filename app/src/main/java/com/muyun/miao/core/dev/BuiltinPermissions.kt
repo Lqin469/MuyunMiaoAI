@@ -103,6 +103,6 @@ object BuiltinPermissions {
         val category = LocAmcpCatalog.categoryOf(toolName)
         val access = accessFor(category, snap)
         if (access.granted) return null
-        return "权限不足：工具 $toolName 属于「$category」，需要 ${access.required}。请提示用户到「设置 → 逆向与系统控制」完成授权后再试。"
+        return "权限不足：工具 $toolName 属于「$category」，需要 ${access.required}。请提示用户到「设置 → 设备控制与权限」完成授权后再试。"
     }
 }

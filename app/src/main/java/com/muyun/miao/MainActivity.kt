@@ -175,7 +175,6 @@ import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
 import com.muyun.miao.ui.settings.SettingsEnvScreen
 import com.muyun.miao.ui.settings.SettingsLocalModelScreen
-import com.muyun.miao.ui.settings.SettingsLocAmcpScreen
 import com.muyun.miao.ui.settings.SettingsMcpEditScreen
 import com.muyun.miao.ui.settings.SettingsMcpScreen
 import com.muyun.miao.ui.settings.SettingsModelEditScreen
@@ -401,7 +400,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAntiBurn -> "settings_anti_burn"
     Screen.SettingsOverlay -> "settings_overlay"
     Screen.SettingsEnv -> "settings_env"
-    Screen.SettingsLocAmcp -> "settings_locamcp"
+    Screen.SettingsLocAmcp -> "settings_phone_control"
     Screen.Manual -> "manual"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
@@ -430,7 +429,7 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_anti_burn" -> Screen.SettingsAntiBurn
     "settings_overlay" -> Screen.SettingsOverlay
     "settings_env" -> Screen.SettingsEnv
-    "settings_locamcp" -> Screen.SettingsLocAmcp
+    "settings_locamcp" -> Screen.SettingsPhoneControl
     "manual" -> Screen.Manual
     "settings_generation", "settings_local_model" -> Screen.SettingsLocalModel
     "settings_skills" -> Screen.SettingsSkills
@@ -468,7 +467,7 @@ private fun buildInitialStack(state: MiaoUiState): List<Screen> {
         "settings_anti_burn" -> listOf(top, Screen.Settings, Screen.SettingsAntiBurn)
         "settings_overlay" -> listOf(top, Screen.Settings, Screen.SettingsOverlay)
         "settings_env" -> listOf(top, Screen.Settings, Screen.SettingsEnv)
-        "settings_locamcp" -> listOf(top, Screen.Settings, Screen.SettingsLocAmcp)
+        "settings_locamcp" -> listOf(top, Screen.Settings, Screen.SettingsPhoneControl)
         "manual" -> listOf(top, Screen.Manual)
         else -> listOf(Screen.Chat)
     }
@@ -764,13 +763,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsAntiBurn -> SettingsAntiBurnScreen(state, vm, onBack = { back() })
                         Screen.SettingsOverlay -> SettingsOverlayScreen(state, vm, onBack = { back() })
                         Screen.SettingsEnv -> SettingsEnvScreen(vm = vm, onBack = { back() })
-                        Screen.SettingsLocAmcp -> SettingsLocAmcpScreen(
-                            state = state,
-                            vm = vm,
-                            onBack = { back() },
-                            onOpenPhoneControl = { push(Screen.SettingsPhoneControl) },
-                        )
-                        Screen.Manual -> ManualScreen(onBack = { back() })
+                        Screen.SettingsLocAmcp -> SettingsPhoneControlScreen(state, vm, onBack = { back() })
+                        Screen.Manual -> ManualScreen(onBack = { back() }, onNavigate = { push(it) })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
                         is Screen.Editor -> EditorScreen(
@@ -1183,6 +1177,18 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 onOpenSettings = {
                     workbenchOpen = false
                     push(Screen.Settings)
+                },
+                onOpenManual = {
+                    workbenchOpen = false
+                    push(Screen.Manual)
+                },
+                onOpenPermissions = {
+                    workbenchOpen = false
+                    push(Screen.SettingsPhoneControl)
+                },
+                onOpenModelSheet = {
+                    workbenchOpen = false
+                    modelSheetOpen = true
                 },
                 modifier = Modifier
                     .fillMaxHeight()

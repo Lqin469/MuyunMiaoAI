@@ -205,7 +205,7 @@ object PhoneControl {
             if (r.ok) return@runCatching "已执行$label（Root）"
             throw IllegalStateException("Root 执行失败：${r.output.ifBlank { "未知错误" }}")
         }
-        throw IllegalStateException("执行「$label」需要开启无障碍服务或 Root 权限（设置 → 手机控制）")
+        throw IllegalStateException("执行「$label」需要开启无障碍服务或 Root 权限（设置 → 设备控制与权限）")
     }
 
     fun statusSummary(context: Context, features: FeatureSettings): String = buildString {
@@ -230,7 +230,7 @@ object PhoneControl {
             else -> "手机控制"
         }
         if (!features.phoneControlEnabled) {
-            return DevToolResult(false, tool, fallbackTitle, tool, "手机控制未启用：请到「设置 → 手机控制」开启")
+            return DevToolResult(false, tool, fallbackTitle, tool, "手机控制未启用：请到「设置 → 设备控制与权限」开启")
         }
         return when (tool) {
             "phone_status" -> DevToolResult(true, tool, fallbackTitle, "权限状态", statusSummary(context, features))
@@ -239,7 +239,7 @@ object PhoneControl {
                 if (!hasAllFilesAccess(context)) {
                     return DevToolResult(
                         false, tool, fallbackTitle, raw,
-                        "没有「所有文件访问权限」，无法列出手机共享存储。请到「设置 → 手机控制」或「开发沙盒」页授权后再试。",
+                        "没有「所有文件访问权限」，无法列出手机共享存储。请到「设置 → 设备控制与权限」或「开发沙盒」页授权后再试。",
                     )
                 }
                 val dir = resolveSharedFile(context, raw)
@@ -258,7 +258,7 @@ object PhoneControl {
                 if (!hasAllFilesAccess(context)) {
                     return DevToolResult(
                         false, tool, fallbackTitle, raw,
-                        "没有「所有文件访问权限」，无法读取手机共享存储。请到「设置 → 手机控制」或「开发沙盒」页授权后再试。",
+                        "没有「所有文件访问权限」，无法读取手机共享存储。请到「设置 → 设备控制与权限」或「开发沙盒」页授权后再试。",
                     )
                 }
                 val file = resolveSharedFile(context, raw)
@@ -309,7 +309,7 @@ object PhoneControl {
                     )
                     else -> DevToolResult(
                         false, tool, fallbackTitle, cmd,
-                        "未检测到可用的 Root 权限（su 未授权）。请在「设置 → 手机控制」中检测 Root、安装并授权 Shizuku，或改用无障碍模式执行基础操作。",
+                        "未检测到可用的 Root 权限（su 未授权）。请在「设置 → 设备控制与权限」中检测 Root、安装并授权 Shizuku，或改用无障碍模式执行基础操作。",
                     )
                 }
             }
