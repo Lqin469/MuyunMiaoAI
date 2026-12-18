@@ -128,8 +128,8 @@ fun AllFeaturesScreen(
                 ),
                 FeatureCell(
                     key = "locamcp", icon = MiaoIcons.Grid, title = "逆向与系统控制",
-                    subtitle = "内置 LOCAmcp · APK/DEX/ELF 逆向 / Shell / 网络部署",
-                    keywords = "逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 locamcp 服务器",
+                    subtitle = "内置能力 · 逆向分析 / 系统控制 / 网络与部署（按权限开启）",
+                    keywords = "逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 服务器 权限",
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SettingsLocAmcp) },
                 ),
                 FeatureCell(

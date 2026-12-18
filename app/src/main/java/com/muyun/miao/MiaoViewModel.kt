@@ -19,6 +19,8 @@ import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
+import com.muyun.miao.core.dev.BuiltinPermissionSnapshot
+import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LocAmcpCatalog
 import com.muyun.miao.core.dev.LocAmcpServer
@@ -317,7 +319,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.userMemory
             }
             _ui.value = base.copy(userMemory = memory)
-            // 内置 LOCAmcp（逆向分析/系统控制/网络与部署）：确保内置 MCP 条目存在；若上次启用则自动拉起本机服务
+            // 内置逆向与系统能力（逆向分析/系统控制/网络与部署）：自动准备，无需用户启动服务
             runCatching {
                 val builtin = ensureLocAmcpEntry()
                 if (builtin.enabled) {
@@ -765,7 +767,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveMcpServer(server: McpServer, autoTest: Boolean = true): Boolean {
         if (server.builtin == "locamcp") {
-            toast("LOCAmcp 为内置服务，请在「逆向与系统控制」页管理")
+            toast("逆向与系统控制为内置能力，请在「设置 → 逆向与系统控制」页管理")
             return false
         }
         val name = server.name.trim().take(32)
@@ -804,7 +806,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteMcpServer(id: Long) {
         if (_ui.value.mcpServers.any { it.id == id && it.builtin == "locamcp" }) {
-            toast("LOCAmcp 为内置服务，不可删除，可在「逆向与系统控制」页关闭")
+            toast("逆向与系统控制为内置能力，不可删除，可在「设置 → 逆向与系统控制」页关闭")
             return
         }
         val updated = _ui.value.mcpServers.filterNot { it.id == id }
@@ -823,7 +825,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (enabled) testMcpServer(id)
     }
 
-    // ---------------- 内置 LOCAmcp（逆向分析 / 系统控制 / 网络与部署） ----------------
+    // ---------------- 内置逆向与系统控制（逆向分析 / 系统控制 / 网络与部署） ----------------
 
     /** 从已保存请求头中读取 Bearer Token（沿用旧 Token，避免重启后配置失效）。 */
     private fun bearerTokenOf(headers: String): String =
@@ -833,7 +835,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             ?.trim()
             .orEmpty()
 
-    /** 确保内置 LOCAmcp 的 MCP 服务条目存在并同步本机地址/鉴权头。 */
+    /** 确保内置能力条目存在并同步内部地址/鉴权头（仅内部实现，不作为 MCP 服务展示）。 */
     private fun ensureLocAmcpEntry(): McpServer {
         val existing = _ui.value.mcpServers.firstOrNull { it.builtin == "locamcp" }
         if (existing != null) {
@@ -841,7 +843,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (savedToken.isNotBlank()) LocAmcpServer.adoptToken(savedToken)
             val headers = LocAmcpServer.headerLine()
             val fixed = existing.copy(
-                name = if (existing.name.isBlank()) "LOCAmcp（逆向·系统·网络部署）" else existing.name,
+                name = "内置工具",
                 url = LocAmcpServer.baseUrl(),
                 headers = headers,
                 builtin = "locamcp",
@@ -858,12 +860,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val headers = LocAmcpServer.headerLine()
         val created = McpServer(
             id = nextId(),
-            name = "LOCAmcp（逆向·系统·网络部署）",
+            name = "内置工具",
             url = LocAmcpServer.baseUrl(),
             headers = headers,
             scope = "global",
-            enabled = false,
-            lastStatus = "内置服务 · 未启动",
+            enabled = true,
+            lastStatus = "内置 · 待初始化",
             builtin = "locamcp",
         )
         _ui.update { it.copy(mcpServers = it.mcpServers + created) }
@@ -873,64 +875,81 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun locamcpEntry(): McpServer? = _ui.value.mcpServers.firstOrNull { it.builtin == "locamcp" }
 
-    /** 启动内置 LOCAmcp 本机服务并拉取工具清单（标记为启用并注入 AI 工具）。 */
-    fun startLocAmcp(auto: Boolean = false) {
-        val app = getApplication<Application>()
-        viewModelScope.launch {
-            val entry = ensureLocAmcpEntry()
-            updateMcpServer(entry.id) {
-                it.copy(
-                    enabled = true,
-                    url = LocAmcpServer.baseUrl(),
-                    headers = LocAmcpServer.headerLine(),
-                    lastStatus = "启动中…",
-                )
-            }
-            val started = withContext(Dispatchers.IO) { LocAmcpServer.start(app) }
-            started.onFailure { e ->
-                val msg = e.message ?: "未知错误"
-                updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "启动失败：$msg") }
-                if (!auto) toast("LOCAmcp 启动失败：$msg")
-                return@launch
-            }
-            val srv = ensureLocAmcpEntry()
-            val result = McpService.listTools(srv)
-            result.onSuccess { tools ->
-                updateMcpServer(entry.id) { cur ->
-                    val previous = cur.tools.associateBy { it.name }
-                    val merged = tools.map { t ->
-                        val keep = previous[t.name]?.enabled
-                        t.copy(enabled = keep ?: defaultLocAmcpEnabled(t.name))
-                    }
-                    cur.copy(
-                        enabled = true,
-                        tools = merged,
-                        lastStatus = "已连接 · ${merged.size} 个工具",
-                        url = LocAmcpServer.baseUrl(),
-                        headers = LocAmcpServer.headerLine(),
-                    )
-                }
-                if (!auto) toast("LOCAmcp 已启动，内置 ${tools.size} 个逆向/系统/网络工具")
-            }.onFailure { e ->
-                val msg = e.message ?: "未知错误"
-                updateMcpServer(entry.id) { it.copy(enabled = true, lastStatus = "已启动 · 工具拉取失败：$msg") }
-                if (!auto) toast("LOCAmcp 已启动，但工具列表拉取失败：$msg")
-            }
+    private suspend fun builtinSnapshot(): BuiltinPermissionSnapshot =
+        withContext(Dispatchers.IO) {
+            BuiltinPermissions.snapshot(getApplication(), detectRoot = true)
         }
+
+    /** 内置能力默认启用策略：核心逆向/文件/系统/网络部署默认开启，但无权限的分组强制关闭。 */
+    private fun defaultLocAmcpEnabled(toolName: String, snap: BuiltinPermissionSnapshot): Boolean {
+        val cat = LocAmcpCatalog.categoryOf(toolName)
+        val base = cat == LocAmcpCatalog.REVERSE || cat == LocAmcpCatalog.FILES ||
+            cat == LocAmcpCatalog.SYSTEM || cat == LocAmcpCatalog.NETDEPLOY
+        return base && BuiltinPermissions.accessFor(cat, snap).granted
     }
 
-    /** 默认分组启用策略：核心逆向、文件系统、系统控制、网络与部署默认启用；高风险屏幕输入/内存等默认需在设置中按需开启。 */
-    private fun defaultLocAmcpEnabled(toolName: String): Boolean = when (LocAmcpCatalog.categoryOf(toolName)) {
-        LocAmcpCatalog.REVERSE, LocAmcpCatalog.FILES, LocAmcpCatalog.SYSTEM, LocAmcpCatalog.NETDEPLOY -> true
-        else -> false
+    /** 确保内置工具引擎已就绪并加载工具清单（自动启动与拉取，用户无需手动操作）。 */
+    private suspend fun ensureLocAmcpReady(): McpServer? {
+        val app = getApplication<Application>()
+        val entry = ensureLocAmcpEntry()
+        if (!LocAmcpServer.state.value.running) {
+            val started = withContext(Dispatchers.IO) { LocAmcpServer.start(app) }
+            if (started.isFailure) {
+                val msg = started.exceptionOrNull()?.message ?: "未知错误"
+                updateMcpServer(entry.id) { it.copy(lastStatus = "初始化失败：$msg") }
+                return null
+            }
+        }
+        val cur = locamcpEntry() ?: entry
+        if (cur.tools.isNotEmpty()) return cur
+        val srv = cur.copy(url = LocAmcpServer.baseUrl(), headers = LocAmcpServer.headerLine())
+        val tools = McpService.listTools(srv).getOrElse { e ->
+            updateMcpServer(entry.id) { it.copy(lastStatus = "工具加载失败：${e.message ?: "未知错误"}") }
+            return null
+        }
+        val snap = builtinSnapshot()
+        updateMcpServer(entry.id) { s ->
+            val previous = s.tools.associateBy { it.name }
+            val next = tools.map { t ->
+                val cat = LocAmcpCatalog.categoryOf(t.name)
+                val allowed = BuiltinPermissions.accessFor(cat, snap).granted
+                val keep = previous[t.name]?.enabled
+                t.copy(enabled = allowed && (keep ?: defaultLocAmcpEnabled(t.name, snap)))
+            }
+            s.copy(
+                enabled = true,
+                tools = next,
+                url = LocAmcpServer.baseUrl(),
+                headers = LocAmcpServer.headerLine(),
+                lastStatus = "已就绪 · ${next.size} 个工具",
+            )
+        }
+        return locamcpEntry()
+    }
+
+    /** 开启内置能力：自动准备引擎与工具清单（无需手动启动服务）。 */
+    fun startLocAmcp(auto: Boolean = false) {
+        viewModelScope.launch {
+            val entry = ensureLocAmcpEntry()
+            updateMcpServer(entry.id) { it.copy(enabled = true, lastStatus = "正在初始化内置工具…") }
+            val ready = ensureLocAmcpReady()
+            if (ready == null) {
+                val msg = locamcpEntry()?.lastStatus.orEmpty().ifBlank { "初始化失败" }
+                updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = msg) }
+                if (!auto) toast("内置能力初始化失败：$msg")
+                return@launch
+            }
+            val enabledCount = ready.tools.count { it.enabled }
+            if (!auto) toast("已启用内置能力：${ready.tools.size} 个工具，其中 $enabledCount 个已按权限开启")
+        }
     }
 
     fun stopLocAmcp() {
         LocAmcpServer.stop()
         locamcpEntry()?.let { entry ->
-            updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "已停止（内置）") }
+            updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "已关闭") }
         }
-        toast("LOCAmcp 已停止")
+        toast("已关闭内置逆向与系统能力")
     }
 
     fun toggleLocAmcp(enabled: Boolean) {
@@ -942,33 +961,81 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         ensureLocAmcpEntry()
         viewModelScope.launch {
             withContext(Dispatchers.IO) { LocAmcpServer.stop() }
-            startLocAmcp()
+            val entry = ensureLocAmcpEntry()
+            updateMcpServer(entry.id) { it.copy(enabled = true, lastStatus = "正在初始化内置工具…") }
+            ensureLocAmcpReady()
         }
     }
 
-    /** 重新拉取内置 LOCAmcp 工具清单（保留已有分类开关状态）。 */
+    /** 重新识别内置工具清单（保留已有分组开关状态，并按权限过滤）。 */
     fun refreshLocAmcpTools() {
-        val entry = locamcpEntry() ?: ensureLocAmcpEntry()
         viewModelScope.launch {
-            val srv = entry.copy(url = LocAmcpServer.baseUrl(), headers = LocAmcpServer.headerLine())
-            updateMcpServer(entry.id) { it.copy(lastStatus = "拉取工具中…") }
+            val entry = ensureLocAmcpEntry()
+            updateMcpServer(entry.id) { it.copy(lastStatus = "正在重新识别内置工具…") }
+            if (!LocAmcpServer.state.value.running) {
+                val started = withContext(Dispatchers.IO) { LocAmcpServer.start(getApplication()) }
+                if (started.isFailure) {
+                    val msg = started.exceptionOrNull()?.message ?: "未知错误"
+                    updateMcpServer(entry.id) { it.copy(lastStatus = "初始化失败：$msg") }
+                    toast("内置能力初始化失败：$msg")
+                    return@launch
+                }
+            }
+            val srv = (locamcpEntry() ?: entry).copy(url = LocAmcpServer.baseUrl(), headers = LocAmcpServer.headerLine())
             McpService.listTools(srv).onSuccess { tools ->
+                val snap = builtinSnapshot()
                 updateMcpServer(entry.id) { cur ->
                     val previous = cur.tools.associateBy { it.name }
-                    val merged = tools.map { t -> t.copy(enabled = previous[t.name]?.enabled ?: defaultLocAmcpEnabled(t.name)) }
-                    cur.copy(tools = merged, lastStatus = "已连接 · ${merged.size} 个工具")
+                    val merged = tools.map { t ->
+                        val cat = LocAmcpCatalog.categoryOf(t.name)
+                        val allowed = BuiltinPermissions.accessFor(cat, snap).granted
+                        val keep = previous[t.name]?.enabled
+                        t.copy(enabled = allowed && (keep ?: defaultLocAmcpEnabled(t.name, snap)))
+                    }
+                    cur.copy(
+                        tools = merged,
+                        url = LocAmcpServer.baseUrl(),
+                        headers = LocAmcpServer.headerLine(),
+                        lastStatus = "已就绪 · ${merged.size} 个工具",
+                    )
                 }
-                toast("已刷新 LOCAmcp 工具：${tools.size} 个")
+                toast("已重新识别内置工具：${tools.size} 个")
             }.onFailure { e ->
-                updateMcpServer(entry.id) { it.copy(lastStatus = "连接失败：${e.message ?: "未知错误"}") }
-                toast("LOCAmcp 工具拉取失败：${e.message ?: "未知错误"}")
+                updateMcpServer(entry.id) { it.copy(lastStatus = "工具加载失败：${e.message ?: "未知错误"}") }
+                toast("内置工具加载失败：${e.message ?: "未知错误"}")
             }
         }
     }
 
-    /** 按分类批量启用/停用内置 LOCAmcp 工具（逆向分析 / 文件系统 / 系统控制 / 屏幕输入 / 网络与部署 / 其他）。 */
+    /** 按分类批量开启/关闭内置能力分组（开启前校验所需权限：无权限不可开启并给出清晰提示）。 */
     fun setLocAmcpCategoryEnabled(category: String, enabled: Boolean) {
-        val entry = locamcpEntry() ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            if (enabled) {
+                val snap = withContext(Dispatchers.IO) {
+                    BuiltinPermissions.snapshot(app, detectRoot = BuiltinPermissions.needsRootProbe(category))
+                }
+                val reason = BuiltinPermissions.missingReason(category, snap)
+                if (reason != null) {
+                    applyLocAmcpCategory(category, false)
+                    toast(reason)
+                    return@launch
+                }
+            }
+            val entry = ensureLocAmcpEntry()
+            if (enabled && (entry.tools.isEmpty() || !LocAmcpServer.state.value.running)) {
+                val ready = ensureLocAmcpReady()
+                if (ready == null) {
+                    toast("内置工具初始化失败，请稍后重试")
+                    return@launch
+                }
+            }
+            applyLocAmcpCategory(category, enabled)
+        }
+    }
+
+    private fun applyLocAmcpCategory(category: String, enabled: Boolean): Int {
+        val entry = locamcpEntry() ?: return 0
         var changed = 0
         updateMcpServer(entry.id) { cur ->
             val tools = cur.tools.map { t ->
@@ -979,7 +1046,24 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             cur.copy(tools = tools)
         }
-        if (changed > 0) toast(if (enabled) "已启用「$category」相关 $changed 个工具" else "已停用「$category」相关 $changed 个工具")
+        if (changed > 0) toast(if (enabled) "已开启「$category」相关 $changed 个工具" else "已关闭「$category」相关 $changed 个工具")
+        return changed
+    }
+
+    /** 权限变化后同步：已开启但权限被收回的分组自动关闭，保证「无权限不可开启」。 */
+    fun syncBuiltinPermissions() {
+        val entry = locamcpEntry() ?: return
+        if (entry.tools.isEmpty()) return
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val snap = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(app, detectRoot = true) }
+            val cur = locamcpEntry() ?: return@launch
+            val next = cur.tools.map { t ->
+                val allowed = BuiltinPermissions.accessFor(LocAmcpCatalog.categoryOf(t.name), snap).granted
+                if (t.enabled && !allowed) t.copy(enabled = false) else t
+            }
+            if (next != cur.tools) updateMcpServer(cur.id) { it.copy(tools = next) }
+        }
     }
 
     /** 单独开关某个 MCP 工具（关掉后不注入提示，也不允许在对话中被调用）。 */
@@ -2478,34 +2562,49 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 sb.append("\n").append(k.instructions.trim())
             }
         }
-        // MCP：已启用且已拉到工具清单的服务器，注入工具说明与调用约定
+        // 内置能力与外部 MCP：已启用且已加载工具清单时才注入
         val mcpServers = state.mcpServers.filter { srv ->
             srv.enabled && srv.url.isNotBlank() && srv.tools.any { it.enabled }
         }
-        if (mcpServers.isNotEmpty()) {
+        val builtinServer = mcpServers.firstOrNull { it.builtin == "locamcp" }
+        val externalServers = mcpServers.filter { it.builtin != "locamcp" }
+        // 内置逆向与系统能力（软件内置、AI 直接调用，不是外部 MCP 服务）
+        if (builtinServer != null) {
+            val enabledTools = builtinServer.tools.filter { it.enabled }
+            val ordered = enabledTools.sortedBy { LocAmcpCatalog.priorityIndex(it.name) }
+            sb.append("\n\n## 内置逆向与系统能力（软件自带，直接调用，无需启动服务/配置/联网）")
+            sb.append("\n当用户需要 APK/DEX/ELF 逆向分析、文件处理、系统控制（Shell/应用管理/系统设置）、屏幕自动化或网络请求与站点部署时，可直接调用这些内置工具；仅按需调用，单次任务最多连续调用 2 次。")
+            sb.append("\n调用方式：在回复中单独输出以下标记块（JSON：server 固定填 \"").append(builtinServer.name)
+                .append("\"，tool 用工具原名，arguments 为参数对象），系统会直接执行并把结果返回给你：")
+            sb.append("\n<<<MCP_CALL>>>\n{\"server\":\"").append(builtinServer.name).append("\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
+            sb.append("\n不要把这段标记、工具参数或中间过程用自然语言复述给用户；拿到结果后用简洁中文说明结论。")
+            val listed = ordered.take(52)
+            listed.forEach { t ->
+                sb.append("\n  · ").append(t.name)
+                if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
+                if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
+            }
+            val rest = ordered.drop(listed.size).map { it.name }
+            if (rest.isNotEmpty()) {
+                sb.append("\n  · 其余已启用内置工具（同样按上面的标记调用）：").append(rest.joinToString("、"))
+            }
+            sb.append("\n  · 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入需无障碍服务或 Root；网络与部署无需额外权限（远程发布需用户提供凭据）。")
+            sb.append("若工具返回「权限不足」，如实告知用户缺少的权限并提示到「设置 → 逆向与系统控制」授权，不要重复盲试；不要伪造执行结果。")
+            sb.append("逆向分析优先用 apk_analyze / apk_info / dex_* / axml_* / arsc_dump / elf_* / file_type 等，结果可按用户要求整理成报告写入项目文件夹。")
+        }
+        // 外部 MCP：仅用户自行添加的远程 MCP 服务
+        if (externalServers.isNotEmpty()) {
             sb.append("\n\n以下是可调用的 MCP 外部工具。仅当用户问题确实需要外部工具时调用，最多连续调用 2 次。")
             sb.append("\n调用方式：在回复中单独输出以下标记块（中间是 JSON：server 用服务器名称，tool 用工具原名，arguments 为参数对象），系统会执行并把结果返回给你：")
             sb.append("\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
             sb.append("\n不需要工具时不要输出该标记块；拿到工具结果后请基于结果用自然语言回答用户。")
-            mcpServers.forEach { srv ->
+            externalServers.forEach { srv ->
                 sb.append("\n- 服务器「").append(srv.name).append("」")
                 val enabledTools = srv.tools.filter { it.enabled }
-                val ordered = if (srv.builtin == "locamcp") {
-                    enabledTools.sortedBy { LocAmcpCatalog.priorityIndex(it.name) }
-                } else enabledTools
-                val listed = ordered.take(if (srv.builtin == "locamcp") 52 else 24)
-                listed.forEach { t ->
+                enabledTools.take(24).forEach { t ->
                     sb.append("\n  · ").append(t.name)
                     if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
                     if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
-                }
-                if (srv.builtin == "locamcp") {
-                    val rest = ordered.drop(listed.size).map { it.name }
-                    if (rest.isNotEmpty()) {
-                        sb.append("\n  · 其余已启用内置工具（可按名称直接以 MCP 标记调用）：").append(rest.joinToString("、"))
-                    }
-                    sb.append("\n  · LOCAmcp 适配说明：由本机内置服务提供（仅 127.0.0.1，无需外网）；统一工作目录在统一数据根 软件/LOCAmcp。APK/DEX/AXML/ARSC/ELF 逆向分析、文件、网络请求与站点部署在应用沙盒权限内可用；")
-                    sb.append("涉及 Root/系统级输入注入、截图录屏、内存修改、远程 SSH 部署等工具取决于设备权限与网络环境，失败时请如实告知用户原因，不要重复盲试。需要逆向分析时优先用 apk_analyze/apk_info/dex_*/axml_*/arsc_dump/elf_*/file_type 等，生成结果可按用户要求整理成报告写入项目文件夹。")
                 }
             }
         }
@@ -2928,13 +3027,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             updateMessage(currentAiId) {
                                 it.copy(content = stripped.ifBlank { "正在调用工具「${call.tool}」…" }, pending = false)
                             }
+                            val isBuiltin = server.builtin == "locamcp"
+                            val toolLabel = if (isBuiltin) "内置工具 · ${call.tool}" else "MCP · ${server.name}/${call.tool}"
                             val toolMsgId = nextId()
                             appendMessage(
                                 convId,
                                 ChatMessage(
                                     id = toolMsgId,
                                     role = "tool",
-                                    content = "MCP · ${server.name}/${call.tool}\n正在执行…",
+                                    content = "$toolLabel\n正在执行…",
                                     ts = System.currentTimeMillis(),
                                 ),
                             )
@@ -2943,9 +3044,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
                             val outcome = try {
-                                // v0.1.33：LOCAmcp 适配层——部分工具用沐云杪原生能力实现（内置浏览器预览/原生应用列表与启动）
-                                val adapted = if (server.builtin == "locamcp") adaptedLocAmcpCall(call.tool, call.arguments) else null
-                                adapted ?: McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
+                                // v0.1.34：内置工具直接调用——先做权限校验与自动就绪（无需用户启动服务）
+                                val builtinOutcome: McpCallOutcome? = if (isBuiltin) {
+                                    val app = getApplication<Application>()
+                                    val snap = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(app, detectRoot = true) }
+                                    val denial = BuiltinPermissions.denialForTool(call.tool, snap)
+                                    if (denial != null) {
+                                        McpCallOutcome(denial, true)
+                                    } else {
+                                        val ready = ensureLocAmcpReady()
+                                        if (ready == null) {
+                                            McpCallOutcome(
+                                                "内置工具暂不可用：${locamcpEntry()?.lastStatus.orEmpty().ifBlank { "初始化失败" }}",
+                                                true,
+                                            )
+                                        } else {
+                                            adaptedLocAmcpCall(call.tool, call.arguments)
+                                                ?: McpService.callTool(ready, call.tool, call.arguments).getOrElse { e ->
+                                                    McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
+                                                }
+                                        }
+                                    }
+                                } else null
+                                builtinOutcome ?: McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
                                 }
                             } catch (e: CancellationException) {
@@ -2954,7 +3075,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
                             }
                             updateMessage(toolMsgId) {
-                                it.copy(content = "MCP · ${server.name}/${call.tool}\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
+                                it.copy(content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
                             }
                             currentAiId = nextId()
                             appendMessage(
@@ -3258,8 +3379,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 内置 LOCAmcp 工具的本软件适配（返回 null 时交给 LOCAmcp 二进制执行）：
-     * - web_preview：源码里通过 `am start shop.LOCAmcp.xyz/ui.WebActivity` 打开，本软件无该 Activity，
+     * 内置逆向与系统工具的本软件适配（返回 null 时交给内置引擎执行）：
+     * - web_preview：原生实现指向不适配本软件的页面跳转方式，
      *   改为写入 pendingBrowserUrl 由 MainActivity 跳转沐云杪内置浏览器 WebView；
      * - app_list：用 PackageManager 原生列出可启动应用（不依赖 shell pm 权限）；
      * - app_launch：用 PhoneControl.openApp 原生启动（无需 shell am）。

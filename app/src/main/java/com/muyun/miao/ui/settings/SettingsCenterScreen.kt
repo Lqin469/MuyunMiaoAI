@@ -94,11 +94,12 @@ fun SettingsScreen(
     val pluginCount = state.skills.count { it.kind != "skill" }
     val skillCount = state.skills.count { it.kind == "skill" }
     val skillSummary = "已启用 ${state.skills.count { it.enabled }} / ${state.skills.size} · 插件 $pluginCount · Skills $skillCount"
-    val enabledTools = state.mcpServers.filter { it.enabled }.sumOf { srv -> srv.tools.count { it.enabled } }
-    val mcpSummary = if (state.mcpServers.isEmpty()) {
+    val customServers = state.mcpServers.filter { it.builtin.isBlank() }
+    val enabledTools = customServers.filter { it.enabled }.sumOf { srv -> srv.tools.count { it.enabled } }
+    val mcpSummary = if (customServers.isEmpty()) {
         "添加全局或项目 MCP 服务"
     } else {
-        "全局 ${state.mcpServers.count { it.scope != "project" }} · 项目 ${state.mcpServers.count { it.scope == "project" }} · $enabledTools 个工具启用"
+        "全局 ${customServers.count { it.scope != "project" }} · 项目 ${customServers.count { it.scope == "project" }} · $enabledTools 个工具启用"
     }
     val features = state.features
     val phoneSummary = "手机控制${if (features.phoneControlEnabled) "已启用" else "已关闭"} · 模式 ${features.phoneMode} · 无障碍/Shizuku/Root"
@@ -111,7 +112,7 @@ fun SettingsScreen(
             SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "AI 与扩展", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文"),
             SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "AI 与扩展", Screen.SettingsSkills, "插件 skills 技能 导入"),
             SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "AI 与扩展", Screen.SettingsMcp, "mcp 工具 服务器"),
-            SettingEntry(MiaoIcons.Grid, "逆向与系统控制", "内置 LOCAmcp · APK/DEX/ELF 逆向、系统控制、网络与部署", "AI 与扩展", Screen.SettingsLocAmcp, "逆向 locamcp apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器"),
+            SettingEntry(MiaoIcons.Grid, "逆向与系统控制", "内置能力 · 逆向分析 / 系统控制 / 网络与部署（AI 直接调用）", "AI 与扩展", Screen.SettingsLocAmcp, "逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 服务器 权限"),
             SettingEntry(Icons.Rounded.Phone, "手机控制", phoneSummary, "AI 与扩展", Screen.SettingsPhoneControl, "无障碍 shizuku root 手机 文件 控制 权限 shell"),
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
             SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
@@ -120,7 +121,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、金额、每日 AI 与应用使用时间（今天/昨天/本月/上月/全部）", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 内置环境 linux"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.33 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.34 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
         )
     }
 

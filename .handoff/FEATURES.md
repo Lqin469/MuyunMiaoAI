@@ -215,7 +215,11 @@
 | 逆向与系统控制设置页 + 入口 + 手册 | ui, app | done | `ui/settings/SettingsLocAmcpScreen.kt`、`Navigation.kt`、`MainActivity.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`assets/docs/guide/locamcp.md`、`ManualCatalog.kt` | v0.1.33（未实机） |
 | 长按消息操作弹层改版（参考 dsh-Go/Aiqyll：预览+图标行+副标题+底部面板+顶栏联动变暗） | ui | done | `ui/ChatScreen.kt` `MessageActionOverlay`/`messageMenuPreview`/`messageActionHint` | v0.1.33（未实机） |
 | 任务中发送新内容双策略：立即读（插话）/ 排队完成（结束后自动继续） | vm, ui | done | `MiaoViewModel.kt` `sendMessage(queue)`/`queuedSends`/`pendingQueueCount`、`ChatScreen.kt` `queueSendMode`/`SendModeChip`/`StreamingStatusPill` | v0.1.33（未实机） |
-- 总计 195 项：done 189 / doing 0 / todo 4 / deferred 2 / broken 0
+| 抽屉会话文件夹显示尺寸缩小（图标 13dp / 标题 11.5sp / 副标题 9sp / 编辑 24dp） | ui | done | `MainActivity.kt` 会话文件夹 Row | v0.1.34（未实机） |
+| 界面移除内部组件名称（仅文案与手册，功能不变） | ui, docs | done | `SettingsLocAmcpScreen.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`、`SettingsMcpScreen.kt`、`SettingsAboutScreen.kt`、`ManualCatalog.kt`、`assets/docs/guide/reverse-control.md` | v0.1.34（未实机） |
+| 内置逆向与系统能力免启动直接调用（自动就绪、工具行「内置工具」、独立提示词） | vm, core | done | `MiaoViewModel.kt`（`ensureLocAmcpReady`/`startLocAmcp`/内置提示词/工具标签）、`LocAmcpServer.kt` | v0.1.34（未实机） |
+| 各能力分组所需权限说明 + 开启校验 + 运行时校验 + 权限不足提示 | core, vm, ui | done | `core/dev/BuiltinPermissions.kt`、`MiaoViewModel.kt`（`setLocAmcpCategoryEnabled`/`syncBuiltinPermissions`/工具校验）、`SettingsLocAmcpScreen.kt` | v0.1.34（未实机） |
+- 总计 199 项：done 193 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

@@ -63,7 +63,7 @@ object LocAmcpServer {
     fun headerLine(): String = "Authorization: Bearer $token"
 
     fun workDir(context: Context): File =
-        File(DataWorkspace.resolveRoot(context.applicationContext).first, "${DataWorkspace.SOFTWARE_DIR}/LOCAmcp")
+        File(DataWorkspace.resolveRoot(context.applicationContext).first, "${DataWorkspace.SOFTWARE_DIR}/逆向工具")
             .apply { runCatching { mkdirs() } }
 
     /** 当前设备 ABI 是否内置了可执行文件（nativeLibraryDir 中提取出的 liblocamcp.so）。 */
@@ -143,7 +143,7 @@ object LocAmcpServer {
             }
             val p = pb.start()
             process = p
-            appendLog("启动 LOCAmcp pid=${processPid(p)} port=$PORT")
+            appendLog("内置工具引擎就绪 pid=${processPid(p)} port=$PORT")
             Thread({
                 runCatching {
                     p.inputStream.bufferedReader().useLines { lines ->
@@ -223,7 +223,7 @@ object LocAmcpServer {
                 runCatching { if (!p.waitFor(1200, java.util.concurrent.TimeUnit.MILLISECONDS)) p.destroyForcibly() }
             }, "locamcp-stop").apply { isDaemon = true; start() }
         }
-        appendLog("手动停止 LOCAmcp")
+        appendLog("停止内置工具引擎")
         _state.value = _state.value.copy(running = false, starting = false, pid = 0L, statusText = "已停止")
     }
 }

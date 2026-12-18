@@ -764,7 +764,12 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsAntiBurn -> SettingsAntiBurnScreen(state, vm, onBack = { back() })
                         Screen.SettingsOverlay -> SettingsOverlayScreen(state, vm, onBack = { back() })
                         Screen.SettingsEnv -> SettingsEnvScreen(vm = vm, onBack = { back() })
-                        Screen.SettingsLocAmcp -> SettingsLocAmcpScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.SettingsLocAmcp -> SettingsLocAmcpScreen(
+                            state = state,
+                            vm = vm,
+                            onBack = { back() },
+                            onOpenPhoneControl = { push(Screen.SettingsPhoneControl) },
+                        )
                         Screen.Manual -> ManualScreen(onBack = { back() })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
@@ -1908,11 +1913,11 @@ private fun DrawerPanel(
                 state.folders.sortedBy { it.createdAt }.forEach { folder ->
                     val children = filtered.filter { it.folderId == folder.id }
                     val expanded = folder.id in expandedFolders
-                    val rowShape = RoundedCornerShape(14.dp)
+                    val rowShape = RoundedCornerShape(12.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                            .padding(start = 12.dp, end = 12.dp, top = 2.dp)
                             .pressable(
                                 onClick = {
                                     expandedFolders = if (expanded) expandedFolders - folder.id else expandedFolders + folder.id
@@ -1925,49 +1930,52 @@ private fun DrawerPanel(
                                 rowShape,
                             )
                             .border(1.dp, if (expanded) palette.primary.copy(alpha = 0.22f) else palette.hairline, rowShape)
-                            .padding(start = 9.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
+                            .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = MiaoIcons.Folder,
                             contentDescription = null,
                             tint = if (expanded) palette.primary else palette.textSub,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(13.dp),
                         )
-                        Spacer(Modifier.width(7.dp))
+                        Spacer(Modifier.width(5.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     text = folder.name,
                                     color = palette.text,
-                                    fontSize = 13.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (folder.boundProject.isNotBlank()) {
-                                    Spacer(Modifier.width(5.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "项目 · ${folder.boundProject}",
                                         color = palette.primary,
-                                        fontSize = 9.5.sp,
+                                        fontSize = 8.5.sp,
+                                        lineHeight = 11.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(palette.primary.copy(alpha = 0.10f))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            .padding(horizontal = 4.dp, vertical = 0.5.dp),
                                     )
                                 }
                             }
                             Text(
                                 text = "${children.size} 个会话" +
                                     (if (folder.boundProject.isNotBlank()) " · 继续开发「${folder.boundProject}」" else "") +
-                                    " · ${if (expanded) "点击收起" else "点击展开"}",
+                                    " · ${if (expanded) "收起" else "展开"}",
                                 color = palette.textFaint,
-                                fontSize = 10.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1982,12 +1990,12 @@ private fun DrawerPanel(
                             contentDescription = if (expanded) "收起文件夹" else "展开文件夹",
                             tint = palette.textFaint,
                             modifier = Modifier
-                                .size(16.dp)
+                                .size(14.dp)
                                 .rotate(rotation),
                         )
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(24.dp)
                                 .pressable(
                                     onClick = {
                                         folderEditor = FolderEditorState(
@@ -2005,7 +2013,7 @@ private fun DrawerPanel(
                                 imageVector = Icons.Rounded.Edit,
                                 contentDescription = "编辑文件夹",
                                 tint = palette.textFaint,
-                                modifier = Modifier.size(13.dp),
+                                modifier = Modifier.size(11.dp),
                             )
                         }
                     }
@@ -2022,8 +2030,9 @@ private fun DrawerPanel(
                                 Text(
                                     text = "该文件夹暂无会话，可在会话长按菜单或批量选择中移动到此处",
                                     color = palette.textFaint,
-                                    fontSize = 10.5.sp,
-                                    modifier = Modifier.padding(start = 26.dp, top = 6.dp, bottom = 2.dp, end = 12.dp),
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 13.sp,
+                                    modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 2.dp, end = 12.dp),
                                 )
                             } else {
                                 children.forEach { conv ->
