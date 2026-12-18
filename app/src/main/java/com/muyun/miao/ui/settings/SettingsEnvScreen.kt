@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.BuiltinEnv
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.EnvInstallProgress
 import com.muyun.miao.core.dev.EnvRecord
 import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.ui.GlassCard
@@ -76,6 +79,7 @@ fun SettingsEnvScreen(
     var lastOutput by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<EnvRecord?>(null) }
     var detailEnv by remember { mutableStateOf<BuiltinEnv?>(null) }
+    val envProgress by DevEnvironment.progress.collectAsState()
 
     LaunchedEffect(refresh) {
         loading = true
@@ -98,13 +102,18 @@ fun SettingsEnvScreen(
         linuxBusy = true
         lastOutput = ""
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { LinuxEnv.ensureInstalled(context) }.getOrNull()
+            var msg = "Linux 环境初始化失败"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { DevEnvironment.ensureLinuxBase(context) }.getOrNull()
+                }
+                msg = result?.message ?: "Linux 环境初始化失败"
+                lastOutput = msg
+            } finally {
+                linuxBusy = false
+                vm.notify(msg.lineSequence().firstOrNull()?.take(80) ?: "Linux 环境初始化失败")
+                refresh++
             }
-            linuxBusy = false
-            lastOutput = result?.output ?: "初始化失败"
-            vm.notify(result?.output?.lineSequence()?.firstOrNull() ?: "Linux 环境初始化失败")
-            refresh++
         }
     }
 
@@ -126,20 +135,25 @@ fun SettingsEnvScreen(
     fun installBuiltin(key: String, force: Boolean = false) {
         if (busyKey != null || linuxBusy) return
         busyKey = key
-        busyLabel = "正在真实 Linux 容器内安装（联网下载软件包，可能需数分钟，校验通过后才算安装完成）…"
+        busyLabel = "正在真实 Linux 容器内安装（实时进度见上方进度条，可随时取消）…"
         lastOutput = ""
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val ws = DevWorkspace.resolveRoot(context).first
-                    DevEnvironment.installBuiltin(context, ws, key, force)
-                }.getOrNull()
+            var msg = "安装失败"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ws = DevWorkspace.resolveRoot(context).first
+                        DevEnvironment.installBuiltin(context, ws, key, force)
+                    }.getOrNull()
+                }
+                msg = result?.message ?: "安装失败"
+                lastOutput = msg
+            } finally {
+                busyKey = null
+                busyLabel = ""
+                vm.notify(msg.lineSequence().firstOrNull()?.take(80) ?: "安装失败")
+                refresh++
             }
-            busyKey = null
-            busyLabel = ""
-            lastOutput = result?.message ?: "安装失败"
-            vm.notify(result?.message?.lineSequence()?.firstOrNull()?.take(80) ?: "安装失败")
-            refresh++
         }
     }
 
@@ -147,17 +161,22 @@ fun SettingsEnvScreen(
         if (busyKey != null || linuxBusy) return
         busyKey = record.id
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val ws = DevWorkspace.resolveRoot(context).first
-                    val target = if (record.kind == "environment") record.envKey else record.name
-                    DevEnvironment.call(context, ws, target)
-                }.getOrNull()
+            var msg = "调用失败"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ws = DevWorkspace.resolveRoot(context).first
+                        val target = if (record.kind == "environment") record.envKey else record.name
+                        DevEnvironment.call(context, ws, target)
+                    }.getOrNull()
+                }
+                msg = result?.message ?: "调用失败"
+                lastOutput = msg
+            } finally {
+                busyKey = null
+                vm.notify(msg.lineSequence().take(2).joinToString(" ").take(100))
+                refresh++
             }
-            busyKey = null
-            lastOutput = result?.message ?: "调用失败"
-            vm.notify(result?.message?.lineSequence()?.take(2)?.joinToString(" ")?.take(100) ?: "调用失败")
-            refresh++
         }
     }
 
@@ -253,6 +272,14 @@ fun SettingsEnvScreen(
                     )
                 }
             }
+        }
+        // 实时下载/安装进度卡：进度条 + 当前阶段 + 大文件字节数 + 取消按钮
+        if (envProgress.active) {
+            Spacer(Modifier.height(12.dp))
+            EnvProgressCard(
+                progress = envProgress,
+                onCancel = { DevEnvironment.cancelActiveTask() },
+            )
         }
         Spacer(Modifier.height(18.dp))
 
@@ -391,6 +418,92 @@ fun SettingsEnvScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun EnvProgressCard(
+    progress: EnvInstallProgress,
+    onCancel: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.07f))
+            .border(1.dp, palette.primary.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = progress.title.ifBlank { "内置环境任务" },
+                    color = palette.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Text(
+                    text = progress.stage.ifBlank { "处理中…" },
+                    color = palette.textSub,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            PillChip(
+                text = if (progress.canCancel) "取消下载" else "正在取消…",
+                selected = progress.canCancel,
+                onClick = { if (progress.canCancel) onCancel() },
+            )
+        }
+        Spacer(Modifier.height(9.dp))
+        LinearProgressIndicator(
+            progress = { progress.progress.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+            color = palette.primary,
+            trackColor = palette.text.copy(alpha = 0.08f),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (progress.bytesTotal > 0) {
+                    "${DevWorkspace.sizeLabel(progress.bytesDone)} / ${DevWorkspace.sizeLabel(progress.bytesTotal)} · ${(progress.progress * 100).toInt().coerceIn(0, 100)}%"
+                } else {
+                    "${(progress.progress * 100).toInt().coerceIn(0, 100)}%"
+                },
+                color = palette.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "取消会中断下载并清理临时文件",
+                color = palette.textFaint,
+                fontSize = 10.sp,
+            )
+        }
+        if (progress.logTail.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.text.copy(alpha = 0.04f))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = progress.logTail.lines().takeLast(4).joinToString("\n").take(480),
+                    color = palette.textSub,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
     }
 }
 

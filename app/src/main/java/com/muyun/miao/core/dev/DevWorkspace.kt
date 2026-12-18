@@ -59,6 +59,20 @@ enum class DevStorageAccess { PUBLIC_OK, NEED_PERMISSION, FALLBACK }
 object DevWorkspace {
     const val ROOT_NAME = "Mychangwu"
     private const val MAX_SCAN_DEPTH = 3
+    /** 根目录写权限探测结果短缓存（默认每轮工具调用都会 resolveRoot，避免每次写探针文件拖慢读写）。 */
+    private const val ROOT_CACHE_MS = 3000L
+    private val CATEGORY_DIRS: Set<String> = DevCategories.map { it.dir }.toSet()
+
+    @Volatile
+    private var cachedRoot: Pair<Long, Pair<File, DevStorageAccess>>? = null
+
+    @Volatile
+    private var categoriesReadyFor: String = ""
+
+    fun invalidateRootCache() {
+        cachedRoot = null
+        categoriesReadyFor = ""
+    }
 
     /** 公共目录：/storage/emulated/0/Mychangwu */
     fun publicRoot(): File = File(Environment.getExternalStorageDirectory(), ROOT_NAME)
@@ -79,25 +93,35 @@ object DevWorkspace {
         true
     }.getOrDefault(false)
 
-    /** 解析工作区根目录：优先公共目录，不能写时回退应用专属目录。 */
+    /** 解析工作区根目录：优先公共目录，不能写时回退应用专属目录（写权限探测短缓存，权限变化 3 秒内自动重探）。 */
     fun resolveRoot(context: Context): Pair<File, DevStorageAccess> {
-        val pub = publicRoot()
-        if (canWrite(pub)) {
-            ensureCategories(pub)
-            return pub to DevStorageAccess.PUBLIC_OK
+        val now = System.currentTimeMillis()
+        cachedRoot?.let { (at, value) ->
+            if (now - at in 0..ROOT_CACHE_MS) return value
         }
-        val fb = fallbackRoot(context)
-        if (canWrite(fb)) ensureCategories(fb)
-        return fb to if (needsAllFilesAccess(context)) DevStorageAccess.NEED_PERMISSION else DevStorageAccess.FALLBACK
+        val pub = publicRoot()
+        val result = if (canWrite(pub)) {
+            ensureCategories(pub)
+            pub to DevStorageAccess.PUBLIC_OK
+        } else {
+            val fb = fallbackRoot(context)
+            if (canWrite(fb)) ensureCategories(fb)
+            fb to if (needsAllFilesAccess(context)) DevStorageAccess.NEED_PERMISSION else DevStorageAccess.FALLBACK
+        }
+        cachedRoot = now to result
+        return result
     }
 
     /** 只创建目录（不探测写权限）；应用启动时调用确保 Mychangwu 自动生成。 */
     fun ensureRoot(context: Context): Pair<File, DevStorageAccess> = resolveRoot(context)
 
     fun ensureCategories(root: File) {
+        val key = root.absolutePath
+        if (categoriesReadyFor == key && DevCategories.all { File(root, it.dir).isDirectory }) return
         DevCategories.forEach { cat ->
             runCatching { File(root, cat.dir).mkdirs() }
         }
+        categoriesReadyFor = key
     }
 
     /** 按文件名 / 扩展名判定分类。 */
@@ -128,10 +152,25 @@ object DevWorkspace {
             .take(80)
 
     private fun inside(root: File, target: File): File? = runCatching {
-        val rootCanon = root.canonicalFile
-        val fileCanon = target.canonicalFile
-        val rootPath = rootCanon.path.trimEnd(File.separatorChar)
-        if (fileCanon.path == rootPath || fileCanon.path.startsWith(rootPath + File.separator)) fileCanon else null
+        // 快速路径：resolveTarget 拼接出的路径不含 .. 且以 root 前缀开头时，只需校验父级真实路径仍在 root 内
+        val rootPath = root.absolutePath.trimEnd(File.separatorChar)
+        val targetPath = target.absolutePath
+        if (targetPath == rootPath || targetPath.startsWith(rootPath + File.separator)) {
+            val rootCanonPath = root.canonicalFile.path.trimEnd(File.separatorChar)
+            // 已存在的目标（可能是符号链接）必须校验真实路径，防止经由链接写出工作区
+            if (target.exists()) {
+                val fileCanon = target.canonicalFile
+                return@runCatching if (fileCanon.path == rootCanonPath || fileCanon.path.startsWith(rootCanonPath + File.separator)) fileCanon else null
+            }
+            val parent = target.parentFile
+            if (parent == null || !parent.exists()) return@runCatching target
+            val parentCanon = parent.canonicalFile
+            if (parentCanon.path == rootCanonPath || parentCanon.path.startsWith(rootCanonPath + File.separator)) target else null
+        } else {
+            val fileCanon = target.canonicalFile
+            val rootCanonPath = root.canonicalFile.path.trimEnd(File.separatorChar)
+            if (fileCanon.path == rootCanonPath || fileCanon.path.startsWith(rootCanonPath + File.separator)) fileCanon else null
+        }
     }.getOrNull()
 
     /**
@@ -148,7 +187,7 @@ object DevWorkspace {
         if (raw.isBlank()) return null
         val segments = raw.split('/').filter { it.isNotBlank() }
         if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
-        val catDirs = DevCategories.map { it.dir }
+        val catDirs = CATEGORY_DIRS
         val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
         val rel: String = if (proj.isNotBlank()) {
             var rest = segments
@@ -172,9 +211,15 @@ object DevWorkspace {
         return inside(root, File(root, rel))
     }
 
-    fun relPathOf(root: File, file: File): String = runCatching {
-        file.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/')
-    }.getOrDefault(file.name)
+    fun relPathOf(root: File, file: File): String {
+        // 快速路径：常见路径正文拼接，避免每次 canonicalFile 两次磁盘解析
+        val rootPath = root.absolutePath.trimEnd(File.separatorChar)
+        val filePath = file.absolutePath
+        if (filePath.startsWith(rootPath + File.separator)) return filePath.substring(rootPath.length + 1).replace('\\', '/')
+        return runCatching {
+            file.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/')
+        }.getOrDefault(file.name)
+    }
 
     /** 写入文本文件（自动建目录、按分类归档），返回目标文件；失败返回 null。 */
     fun writeText(root: File, rawPath: String, content: String, project: String = ""): File? = runCatching {
@@ -191,6 +236,13 @@ object DevWorkspace {
         target.appendText(content, Charsets.UTF_8)
         target
     }.getOrNull()
+
+    /** 直接写入已解析的安全目标文件（避免写入前重复 resolve / exists 多次扫描）。 */
+    fun writeResolved(target: File, content: String, append: Boolean = false): Boolean = runCatching {
+        target.parentFile?.mkdirs()
+        if (append) target.appendText(content, Charsets.UTF_8) else target.writeText(content, Charsets.UTF_8)
+        true
+    }.getOrDefault(false)
 
     fun writeBytes(root: File, rawPath: String, bytes: ByteArray, project: String = ""): File? = runCatching {
         val target = resolveTarget(root, rawPath, project) ?: return@runCatching null
@@ -270,11 +322,14 @@ object DevWorkspace {
         }.sortedByDescending { it.lastModified }
     }
 
-    private fun dirSizeRecursive(dir: File): Long = runCatching {
+    /** 目录/文件占用统计（统一入口，DevEnvironment / DataWorkspace 共用）。 */
+    fun dirSize(dir: File): Long = runCatching {
         if (!dir.exists()) return 0L
         if (dir.isFile) return dir.length()
         dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }.getOrDefault(0L)
+
+    private fun dirSizeRecursive(dir: File): Long = dirSize(dir)
 
     private fun lastModifiedRecursive(dir: File): Long = runCatching {
         if (!dir.exists()) return 0L

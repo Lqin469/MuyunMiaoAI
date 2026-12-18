@@ -1,5 +1,7 @@
 package com.muyun.miao.core.dev
 
+import java.util.concurrent.ConcurrentHashMap
+
 /**
  * LOCAmcp 内置工具的本软件适配分组（用于设置页分类开关与系统提示优先展示）：
  * 逆向分析 / 文件系统 / 系统控制 / 屏幕输入 / 网络与部署 / 其他。
@@ -33,7 +35,14 @@ object LocAmcpCatalog {
         "site_add", "site_list", "site_test", "site_init", "web_deploy", "site_status", "download",
     )
 
-    fun categoryOf(name: String): String {
+    private val priorityMap: Map<String, Int> by lazy {
+        PRIORITY.withIndex().associate { it.value to it.index }
+    }
+    private val categoryCache = ConcurrentHashMap<String, String>()
+
+    fun categoryOf(name: String): String = categoryCache.getOrPut(name) { classify(name) }
+
+    private fun classify(name: String): String {
         val n = name.lowercase()
         return when {
             n.startsWith("apk_") || n.startsWith("dex_") || n.startsWith("axml_") || n.startsWith("arsc_") ||
@@ -64,8 +73,5 @@ object LocAmcpCatalog {
         }
     }
 
-    fun priorityIndex(name: String): Int {
-        val idx = PRIORITY.indexOf(name)
-        return if (idx >= 0) idx else PRIORITY.size + 100
-    }
+    fun priorityIndex(name: String): Int = priorityMap[name] ?: (PRIORITY.size + 100)
 }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.model.FeatureSettings
 import java.io.File
@@ -36,13 +37,33 @@ object PhoneControl {
 
     data class ShellResult(val ok: Boolean, val output: String, val viaRoot: Boolean = false)
 
-    fun hasRoot(): Boolean = runCatching {
+    /** Root 探测结果缓存（每次 su 探测都会起进程，权限快照频繁调用时避免重复探测；8 秒后自动重测）。 */
+    private const val ROOT_CACHE_MS = 8_000L
+    @Volatile
+    private var rootCacheAt = 0L
+    @Volatile
+    private var rootCacheValue = false
+
+    fun invalidateRootCache() {
+        rootCacheAt = 0L
+    }
+
+    fun hasRoot(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val at = rootCacheAt
+        if (at > 0L && now - at in 0..ROOT_CACHE_MS) return rootCacheValue
+        val value = probeRoot()
+        rootCacheValue = value
+        rootCacheAt = now
+        return value
+    }
+
+    private fun probeRoot(): Boolean = runCatching {
         val candidateExists = SU_CANDIDATES.drop(1).any { File(it).canExecute() }
         if (!candidateExists) {
             // PATH 里的 su 也可能存在（Magisk/KSU 常见），直接探测一次 id
             val probe = runProcess(listOf("su", "-c", "id"), 2500)
-            if (!probe.ok || !probe.output.contains("uid=0")) return@runCatching false
-            return@runCatching true
+            return@runCatching probe.ok && probe.output.contains("uid=0")
         }
         val r = runProcess(listOf("su", "-c", "id"), 2500)
         r.ok && r.output.contains("uid=0")
@@ -103,13 +124,15 @@ object PhoneControl {
         }.getOrElse { e -> ShellResult(false, "命令执行失败：${e.message ?: "未知错误"}") }
     }
 
-    /** 以 Root 身份执行 shell 命令（不可用则返回失败说明）。 */
+    /** 以 Root 身份执行 shell 命令（不可用则返回失败说明；复用缓存的 Root 探测结果，不再每次先跑一次 su id）。 */
     fun runRootShell(command: String, timeoutMs: Long = 20_000L): ShellResult {
-        val probe = runProcess(listOf("su", "-c", "id"), 2500)
-        if (!probe.ok || !probe.output.contains("uid=0")) {
+        if (!hasRoot()) {
             return ShellResult(false, "未获取 Root 权限（su 不可用或未授权）")
         }
         val r = runProcess(listOf("su", "-c", command), timeoutMs)
+        if (!r.ok && (r.output.contains("not found") || r.output.contains("denied") || r.output.contains("拒绝") || r.output.contains("未授权"))) {
+            invalidateRootCache()
+        }
         return r.copy(viaRoot = true)
     }
 

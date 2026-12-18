@@ -74,9 +74,6 @@ object DevSandbox {
         return out
     }
 
-    /** 从模型回复中解析第一处工具调用标记；格式不合法返回 null。 */
-    fun parseCall(content: String): DevCall? = parseCalls(content).firstOrNull()
-
     /** 去掉回复中的全部工具调用标记块（DEV_CALL / MCP_CALL / DSML invoke），保留其它正文；未闭合的调用块从标记处截断。 */
     fun stripCalls(content: String): String {
         var s = content
@@ -103,14 +100,39 @@ object DevSandbox {
         return s.trim()
     }
 
-    fun stripCall(content: String): String = stripCalls(content)
-
     /**
      * 流式输出期间隐藏工具调用标记块（DEV_CALL / MCP_CALL / DSML）：
      * 包含调用块只输出一半、或 DSML 标签正逐字吐出（如起始标签还没拼完）的半截文本，
      * 避免原始标签、JSON 与参数里的整份代码刷在气泡里。
      */
+    private val CALL_MARKERS = arrayOf(START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER)
+
+    /** 末尾片段是否是某个调用标记的前缀，或正在逐字吐出的 DSML 标签片段。 */
+    private fun isPotentialMarkerTail(tail: String): Boolean {
+        if (tail.isEmpty()) return false
+        val upper = tail.uppercase()
+        for (m in CALL_MARKERS) if (m.startsWith(upper)) return true
+        val lower = tail.lowercase()
+        return lower.contains("dsml") ||
+            PARTIAL_DSML_1.matches(tail) ||
+            PARTIAL_DSML_2.containsMatchIn(lower) ||
+            PARTIAL_DSML_3.containsMatchIn(lower)
+    }
+
     fun stripStreamingCalls(content: String): String {
+        // 快速路径：绝大多数流式正文不含完整标记/DSML/半截标记尾巴，直接返回避免多次全量扫描与复制
+        if (content.isEmpty()) return content
+        var hasMarker = false
+        for (m in CALL_MARKERS) if (content.contains(m)) { hasMarker = true; break }
+        val hasDsml = !hasMarker && content.contains("DSML", ignoreCase = true)
+        var tailRisk = false
+        if (!hasMarker && !hasDsml) {
+            val lt = content.lastIndexOf('<')
+            if (lt >= 0 && content.length - lt <= 96 && content.indexOf('>', lt) < 0) {
+                tailRisk = isPotentialMarkerTail(content.substring(lt))
+            }
+            if (!tailRisk) return content.trimEnd()
+        }
         var s = stripCalls(content)
         // 末尾可能是刚吐到一半的 DSML 起始标签（DSML 字样还没齐）
         s = trimPartialDsmlTail(s)
@@ -277,9 +299,9 @@ object DevSandbox {
         if (tail.contains('>')) return s
         val lower = tail.lowercase()
         val dsmlish = lower.contains("dsml") ||
-            Regex("^<[｜|\\s]*$").matches(tail) ||
-            Regex("^<[｜|\\s]*d[｜|\\s]*s?").containsMatchIn(lower) ||
-            Regex("^<[｜|\\s]*(dsml)?[｜|\\s]*inv").containsMatchIn(lower)
+            PARTIAL_DSML_1.matches(tail) ||
+            PARTIAL_DSML_2.containsMatchIn(lower) ||
+            PARTIAL_DSML_3.containsMatchIn(lower)
         if (!dsmlish) return s
         if (!DSML_PARTIAL_TAIL.matches(tail)) return s
         return s.substring(0, lt).trimEnd()
@@ -316,7 +338,7 @@ object DevSandbox {
                 sb.append(c)
             }
         }
-        return sb.toString().replace(Regex(",\\s*([}\\]])"), "$1")
+        return sb.toString().replace(TRAILING_COMMA, "$1")
     }
 
     /**
@@ -443,6 +465,12 @@ object DevSandbox {
         return obj
     }
 
+    private val TRAILING_COMMA = Regex(",\\s*([}\\]])")
+    private val PARTIAL_DSML_1 = Regex("^<[｜|\\s]*$")
+    private val PARTIAL_DSML_2 = Regex("^<[｜|\\s]*d[｜|\\s]*s?")
+    private val PARTIAL_DSML_3 = Regex("^<[｜|\\s]*(dsml)?[｜|\\s]*inv")
+    private val CONTENT_OMIT_MARKER = Regex("(?m)(//|#|<!--|/\\*)\\s*(?:\\.\\.\\.|…|省略|其余|略|TODO[:：]?\\s*补全|此处省略)")
+
     private const val MCP_START_MARKER = "<<<MCP_CALL>>>"
     private const val MCP_END_MARKER = "<<<END_MCP_CALL>>>"
 
@@ -452,9 +480,7 @@ object DevSandbox {
         "function_call", "function", "invoke", "call", "device_call",
     )
 
-    private val KNOWN_TOOL_NAMES: Set<String> by lazy {
-        tools.map { it.first }.toSet() + setOf("data_list")
-    }
+    private val KNOWN_TOOL_NAMES: Set<String> by lazy { tools.map { it.first }.toSet() }
 
     private fun isPlaceholderTool(name: String): Boolean {
         val n = name.trim().lowercase()
@@ -677,12 +703,13 @@ object DevSandbox {
                     args.optString("mode").equals("append", true) ||
                     args.optString("action").equals("append", true) ||
                     args.optString("append").equals("true", true)
-                val existedBefore = resolveExisting(root, rawPath, project)?.exists() == true
-                val target = if (append) {
-                    DevWorkspace.appendText(root, rawPath, content, project)
-                } else {
-                    DevWorkspace.writeText(root, rawPath, content, project)
-                } ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
+                // 只解析一次安全目标路径；行数由本次写入内容直接统计，不再回读整份文件
+                val target = DevWorkspace.resolveTarget(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
+                val existedBefore = target.exists()
+                if (!DevWorkspace.writeResolved(target, content, append)) {
+                    return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
+                }
                 val rel = DevWorkspace.relPathOf(root, target)
                 val cat = DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
                 val action = if (append) {
@@ -691,12 +718,13 @@ object DevSandbox {
                     "已写入 $rel"
                 }
                 val warn = contentWarnings(target.name, content)
+                val lineCount = if (content.isEmpty()) 0 else content.count { it == '\n' } + if (content.endsWith('\n')) 0 else 1
                 DevToolResult(
                     ok = true,
                     tool = tool,
                     title = title,
                     detail = rel,
-                    output = "$action\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 ${runCatching { target.readLines().size }.getOrDefault(0)} 行\n位置：${target.absolutePath}$warn",
+                    output = "$action\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
                     files = listOf(rel),
                     previewFile = rel.takeIf {
                         DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
@@ -707,30 +735,48 @@ object DevSandbox {
                 val file = resolveExisting(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, file)
-                val full = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
-                val lines = full.split("\n")
                 val startLine = (args.optInt("offset", args.optInt("start_line", 1))).coerceAtLeast(1)
                 val limit = args.optInt("limit", args.optInt("max_chars", 12_000)).coerceIn(300, 30_000)
-                val startIdx = (startLine - 1).coerceAtMost(lines.size)
-                val sb = StringBuilder()
-                var endLine = startIdx
-                for (i in startIdx until lines.size) {
-                    val lineText = lines[i] + if (i < lines.size - 1) "\n" else ""
-                    if (sb.isNotEmpty() && sb.length + lineText.length > limit) break
-                    if (sb.isEmpty() && lineText.length > limit) {
-                        sb.append(lineText.take(limit))
-                        endLine = i + 1
-                        break
+                // 单遍流式读取：不再把整份文件读入内存再 split/drop/join，只收集窗口行并同时统计总行数/总字符数
+                val sb = StringBuilder(minOf(limit + 128, 4096))
+                var totalLines = 0
+                var totalChars = 0L
+                var endLine = 0
+                var cutMidLine = false
+                var exceeded = false
+                runCatching {
+                    file.bufferedReader(Charsets.UTF_8).use { br ->
+                        var cur = br.readLine()
+                        while (cur != null) {
+                            val next = br.readLine()
+                            totalLines++
+                            val lineLen = cur.length + if (next != null) 1 else 0
+                            totalChars += lineLen
+                            if (!exceeded && totalLines >= startLine) {
+                                val lineText = if (next != null) "$cur\n" else cur
+                                if (sb.isNotEmpty() && sb.length + lineText.length > limit) {
+                                    exceeded = true
+                                } else if (sb.isEmpty() && lineText.length > limit) {
+                                    sb.append(lineText, 0, limit)
+                                    endLine = totalLines
+                                    cutMidLine = lineText.length > limit
+                                    exceeded = true
+                                } else {
+                                    sb.append(lineText)
+                                    endLine = totalLines
+                                }
+                            }
+                            cur = next
+                        }
                     }
-                    sb.append(lineText)
-                    endLine = i + 1
                 }
                 val text = sb.toString()
-                val remainingChars = if (startIdx < lines.size) lines.drop(startIdx).joinToString("\n").length else 0
-                val truncated = endLine < lines.size || (startIdx < lines.size && text.length < remainingChars)
-                val header = "文件 $rel · 共 ${lines.size} 行 / ${full.length} 字符 · 显示第 ${(startIdx + 1).coerceAtMost(lines.size.coerceAtLeast(1))}-${endLine.coerceAtLeast(startIdx)} 行\n"
+                val truncated = endLine > 0 && (cutMidLine || endLine < totalLines || exceeded)
+                val shownStart = if (totalLines == 0) 0 else startLine.coerceAtMost(totalLines)
+                val shownEnd = if (endLine > 0) endLine else shownStart
+                val header = "文件 $rel · 共 $totalLines 行 / $totalChars 字符 · 显示第 $shownStart-$shownEnd 行\n"
                 val bodyText = text.ifBlank { "（空文件）" }
-                val footer = if (truncated) "\n…（内容已截断：第 $endLine 行之后还有内容；请用 read_file offset=${endLine + 1} 继续读取，或用 append_file 从截断处续写剩余内容后再 read_file 校验）" else ""
+                val footer = if (truncated) "\n…（内容已截断：第 $shownEnd 行之后还有内容；请用 read_file offset=${shownEnd + 1} 继续读取，或用 append_file 从截断处续写剩余内容后再 read_file 校验）" else ""
                 DevToolResult(
                     ok = true,
                     tool = tool,
@@ -926,15 +972,20 @@ object DevSandbox {
         if (trimmed.endsWith("...") || trimmed.endsWith("…") || trimmed.endsWith("//...") || trimmed.endsWith("/* ...")) {
             warnings += "内容末尾含省略标记"
         }
-        if (Regex("(?m)(//|#|<!--|/\\*)\\s*(?:\\.\\.\\.|…|省略|其余|略|TODO[:：]?\\s*补全|此处省略)").containsMatchIn(content)) {
+        if (CONTENT_OMIT_MARKER.containsMatchIn(content)) {
             warnings += "含省略/待补全占位"
         }
         if (ext in setOf("java", "kt", "kts", "json", "gradle", "groovy", "js", "ts", "jsx", "tsx", "css", "scss", "c", "cpp", "h", "hpp", "go", "rs", "swift", "dart", "vue", "svelte")) {
-            val open = content.count { it == '{' }
-            val close = content.count { it == '}' }
+            var open = 0; var close = 0; var parOpen = 0; var parClose = 0
+            for (c in content) {
+                when (c) {
+                    '{' -> open++
+                    '}' -> close++
+                    '(' -> parOpen++
+                    ')' -> parClose++
+                }
+            }
             if (open > close + 1) warnings += "大括号未闭合（{ 比 } 多 ${open - close} 个）"
-            val parOpen = content.count { it == '(' }
-            val parClose = content.count { it == ')' }
             if (parOpen > parClose + 2) warnings += "小括号未闭合（( 比 ) 多 ${parOpen - parClose} 个）"
         }
         if (ext in setOf("html", "htm") && trimmed.length > 40 && !trimmed.endsWith(">")) {

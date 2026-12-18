@@ -370,7 +370,7 @@ private fun Screen.depth(): Int = when (this) {
     is Screen.Browser -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
-    Screen.SettingsOverlay, Screen.SettingsEnv, Screen.SettingsLocAmcp, Screen.Manual,
+    Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
@@ -400,7 +400,6 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAntiBurn -> "settings_anti_burn"
     Screen.SettingsOverlay -> "settings_overlay"
     Screen.SettingsEnv -> "settings_env"
-    Screen.SettingsLocAmcp -> "settings_phone_control"
     Screen.Manual -> "manual"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsConversation -> "settings_conversation"
@@ -761,7 +760,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsAntiBurn -> SettingsAntiBurnScreen(state, vm, onBack = { back() })
                         Screen.SettingsOverlay -> SettingsOverlayScreen(state, vm, onBack = { back() })
                         Screen.SettingsEnv -> SettingsEnvScreen(vm = vm, onBack = { back() })
-                        Screen.SettingsLocAmcp -> SettingsPhoneControlScreen(state, vm, onBack = { back() })
                         Screen.Manual -> ManualScreen(onBack = { back() }, onNavigate = { push(it) })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })

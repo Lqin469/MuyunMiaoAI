@@ -195,8 +195,12 @@ fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
-    var input by remember { mutableStateOf(vm.chatDraft) }
-    LaunchedEffect(input) { vm.chatDraft = input }
+    // v0.1.46：输入状态以 State 对象传入输入框/全屏弹窗，打字只重组输入区本身，不再带动整页消息列表重组
+    val inputState = remember { mutableStateOf(vm.chatDraft) }
+    var input by inputState
+    LaunchedEffect(Unit) {
+        snapshotFlow { inputState.value }.collect { vm.chatDraft = it }
+    }
     var attachOpen by remember { mutableStateOf(false) }
     // v0.1.36：从已安装应用直接提取 APK（加号面板入口），加入引用后直接交给 AI 逆向分析
     var apkSheetOpen by remember { mutableStateOf(false) }
@@ -621,7 +625,7 @@ fun ChatScreen(
             }
             Composer(
                 state = state,
-                input = input,
+                inputState = inputState,
                 onInputChange = { updateInput(it) },
                 attachments = attachments,
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
@@ -777,7 +781,7 @@ fun ChatScreen(
         // 全屏输入（150 字及以上出现展开按钮）
         if (fullScreenOpen) {
             FullScreenInputDialog(
-                value = input,
+                valueState = inputState,
                 onValueChange = {
                     clearPromptOptimizeIfEdited(it)
                     input = it
@@ -2997,7 +3001,7 @@ private fun StreamingStatusPill(
 @Composable
 private fun Composer(
     state: MiaoUiState,
-    input: String,
+    inputState: State<String>,
     attachments: List<PendingAttachment>,
     onRemoveAttachment: (Long) -> Unit,
     references: List<ChatReference>,
@@ -3022,6 +3026,7 @@ private fun Composer(
     onQueueSendModeChange: (Boolean) -> Unit,
 ) {
     val palette = MiaoColors.current
+    val input = inputState.value
     val streaming = state.streaming
     val hasText = input.isNotBlank()
     val showExpand = input.length >= FULLSCREEN_INPUT_THRESHOLD
@@ -3890,7 +3895,7 @@ private fun ComposerGlyphButton(
 
 @Composable
 private fun FullScreenInputDialog(
-    value: String,
+    valueState: State<String>,
     onValueChange: (String) -> Unit,
     optimizing: Boolean,
     onOptimize: () -> Unit,
@@ -3900,6 +3905,7 @@ private fun FullScreenInputDialog(
     onSend: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    val value = valueState.value
     val focusRequester = remember { FocusRequester() }
     Dialog(
         onDismissRequest = onDismiss,

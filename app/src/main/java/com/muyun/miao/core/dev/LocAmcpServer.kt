@@ -143,7 +143,7 @@ object LocAmcpServer {
             }
             val p = pb.start()
             process = p
-            appendLog("内置工具引擎就绪 pid=${processPid(p)} port=$PORT")
+            appendLog("正在启动内置工具引擎 pid=${processPid(p)} port=$PORT")
             Thread({
                 runCatching {
                     p.inputStream.bufferedReader().useLines { lines ->
@@ -175,6 +175,7 @@ object LocAmcpServer {
                 Thread.sleep(120)
             }
             if (up) {
+                appendLog("内置工具引擎已就绪 · 127.0.0.1:$PORT")
                 _state.value = _state.value.copy(
                     running = true,
                     starting = false,

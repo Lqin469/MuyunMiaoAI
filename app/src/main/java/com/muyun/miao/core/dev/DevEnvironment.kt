@@ -1,6 +1,9 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -11,6 +14,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * 内置真实开发环境 + AI 统一工具目录（v0.1.22）：
@@ -61,7 +66,32 @@ data class EnvOpResult(
     val ok: Boolean,
     val message: String,
     val record: EnvRecord? = null,
+    val cancelled: Boolean = false,
 )
+
+/** 环境安装/下载实时进度（内置环境容器安装、rootfs 释放、工具 URL 下载共用）。 */
+data class EnvInstallProgress(
+    val active: Boolean = false,
+    val envKey: String = "",
+    val title: String = "",
+    val stage: String = "",
+    /** 0f..1f；容器安装为按输出行平滑估算，URL 下载按真实字节。 */
+    val progress: Float = 0f,
+    val bytesDone: Long = 0L,
+    /** -1 表示服务端未给 Content-Length。 */
+    val bytesTotal: Long = 0L,
+    val logTail: String = "",
+    val canCancel: Boolean = false,
+)
+
+/** 单次安装/下载任务的取消令牌（UI 取消按钮置位，安装线程轮询后终止进程并清理临时资源）。 */
+class EnvCancelToken internal constructor() {
+    @Volatile
+    internal var cancelled: Boolean = false
+    fun cancel() {
+        cancelled = true
+    }
+}
 
 object DevEnvironment {
     const val ENV_DIR_NAME = "环境"
@@ -71,6 +101,70 @@ object DevEnvironment {
     private const val MAX_DOWNLOAD_BYTES = 150L * 1024 * 1024
 
     private fun sh(template: String): String = template.replace("§", "\$")
+
+    // ---------------- 进度与取消（v0.1.46） ----------------
+    private val progressLock = Any()
+    private val _progress = MutableStateFlow(EnvInstallProgress())
+    val progress: StateFlow<EnvInstallProgress> = _progress.asStateFlow()
+
+    private val installLock = ReentrantLock()
+    private val activeCancel = AtomicReference<EnvCancelToken?>(null)
+
+    @Volatile
+    private var activeConn: HttpURLConnection? = null
+
+    private fun publishProgress(state: EnvInstallProgress) {
+        synchronized(progressLock) { _progress.value = state }
+    }
+
+    /** 取消正在进行的安装/下载：终止容器进程或断开连接，清理临时文件后恢复界面状态。 */
+    fun cancelActiveTask(): Boolean {
+        val token = activeCancel.get() ?: return false
+        token.cancel()
+        runCatching { activeConn?.disconnect() }
+        val cur = _progress.value
+        if (cur.active) {
+            publishProgress(cur.copy(stage = "正在取消并清理临时资源…", canCancel = false))
+        }
+        return true
+    }
+
+    private fun cleanupEnvTemp(workspaceRoot: File) {
+        runCatching {
+            val root = envRoot(workspaceRoot)
+            if (!root.isDirectory) return@runCatching
+            root.walkTopDown().maxDepth(4).filter { it.isFile && (it.name.endsWith(".part") || it.name.endsWith(".tmp")) }
+                .forEach { runCatching { it.delete() } }
+        }
+    }
+
+    private fun stageForLine(envKey: String, line: String, current: String): String {
+        val l = line.lowercase()
+        return when {
+            l.contains("apk add") -> "安装系统依赖（apk add）…"
+            envKey == "compile" && (l.contains("kotlinc") || l.contains("kotlin.zip") || l.contains("kotlinc 2")) -> "安装 Kotlin 编译器（kotlinc）…"
+            envKey == "reverse" && l.contains("apktool") -> "下载 apktool 2.11.1…"
+            envKey == "reverse" && l.contains("jadx") -> "下载 jadx 1.5.1…"
+            l.contains("sdkmanager") || l.contains("platform-tools") || l.contains("build-tools") || l.contains("platforms;android") -> "安装 Android SDK 组件…"
+            l.contains("gradle") -> "下载安装 Gradle 8.11.1…"
+            l.contains("arm64") || l.contains("armtools") -> "适配 ARM 构建工具…"
+            l.contains("安装结果") -> "整理安装结果…"
+            l.contains("unzip") || l.contains("解压") -> "解压安装包…"
+            l.contains("下载") || l.contains("download") || l.contains("curl ") -> "下载软件包…"
+            else -> current
+        }
+    }
+
+    // ---------------- manifest 读写（带文件级短缓存） ----------------
+    private data class ManifestSnapshot(
+        val path: String,
+        val mtime: Long,
+        val length: Long,
+        val items: List<EnvRecord>,
+    )
+
+    @Volatile
+    private var manifestCache: ManifestSnapshot? = null
 
     /** 四套内置环境：在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
     val builtinEnvs: List<BuiltinEnv> = listOf(
@@ -277,11 +371,7 @@ java -version 2>&1 | head -n 1
             .ifBlank { "item" }
             .take(60)
 
-    fun dirSize(dir: File): Long = runCatching {
-        if (!dir.exists()) return 0L
-        if (dir.isFile) return dir.length()
-        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-    }.getOrDefault(0L)
+    fun dirSize(dir: File): Long = DevWorkspace.dirSize(dir)
 
     private fun sha256(file: File): String = runCatching {
         val md = MessageDigest.getInstance("SHA-256")
@@ -301,31 +391,46 @@ java -version 2>&1 | head -n 1
 
     // ---------------- manifest 读写 ----------------
 
-    fun list(workspaceRoot: File): List<EnvRecord> = runCatching {
+    fun list(workspaceRoot: File): List<EnvRecord> {
         val file = manifestFile(workspaceRoot)
-        if (!file.isFile) return emptyList()
-        val root = JSONObject(file.readText(Charsets.UTF_8))
-        val arr = root.optJSONArray("items") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val id = o.optString("id")
-            if (id.isBlank()) return@mapNotNull null
-            EnvRecord(
-                id = id,
-                name = o.optString("name", id),
-                envKey = o.optString("envKey", "custom"),
-                kind = o.optString("kind", "tool"),
-                version = o.optString("version", "1.0"),
-                entry = o.optString("entry"),
-                source = o.optString("source"),
-                sizeBytes = o.optLong("sizeBytes", 0L),
-                installedAt = o.optLong("installedAt", 0L),
-                lastUsedAt = o.optLong("lastUsedAt", 0L),
-                note = o.optString("note"),
-                sha256 = o.optString("sha256"),
-            )
+        if (!file.isFile) {
+            manifestCache = null
+            return emptyList()
         }
-    }.getOrDefault(emptyList()).sortedByDescending { it.installedAt }
+        val path = file.absolutePath
+        val mtime = file.lastModified()
+        val length = file.length()
+        manifestCache?.let { c ->
+            if (c.path == path && c.mtime == mtime && c.length == length) return c.items
+        }
+        val items = runCatching {
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val arr = root.optJSONArray("items") ?: JSONArray()
+            val parsed = ArrayList<EnvRecord>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isBlank()) continue
+                parsed += EnvRecord(
+                    id = id,
+                    name = o.optString("name", id),
+                    envKey = o.optString("envKey", "custom"),
+                    kind = o.optString("kind", "tool"),
+                    version = o.optString("version", "1.0"),
+                    entry = o.optString("entry"),
+                    source = o.optString("source"),
+                    sizeBytes = o.optLong("sizeBytes", 0L),
+                    installedAt = o.optLong("installedAt", 0L),
+                    lastUsedAt = o.optLong("lastUsedAt", 0L),
+                    note = o.optString("note"),
+                    sha256 = o.optString("sha256"),
+                )
+            }
+            parsed.sortedByDescending { it.installedAt }
+        }.getOrDefault(emptyList())
+        manifestCache = ManifestSnapshot(path, mtime, length, items)
+        return items
+    }
 
     /** 重新计算占用并写入 manifest.json 与 工具清单.md；返回 items。 */
     fun refreshSizes(context: Context?, workspaceRoot: File): List<EnvRecord> {
@@ -378,6 +483,8 @@ java -version 2>&1 | head -n 1
                 target.writeText(json.toString(2), Charsets.UTF_8)
                 tmp.delete()
             }
+            val sorted = items.sortedByDescending { it.installedAt }
+            manifestCache = ManifestSnapshot(target.absolutePath, target.lastModified(), target.length(), sorted)
             indexFile(workspaceRoot).writeText(buildIndexMarkdown(context, workspaceRoot, items), Charsets.UTF_8)
         }
     }
@@ -424,9 +531,52 @@ java -version 2>&1 | head -n 1
     /** 检查内置环境是否已在真实 Linux 容器中安装完成。 */
     fun isBuiltinReady(context: Context, key: String): Boolean = LinuxEnv.isEnvInstalled(context, key)
 
+    /** 在真实 Linux 容器内释放内置 Alpine 基础环境（带实时进度与取消；独立初始化按钮使用）。 */
+    fun ensureLinuxBase(context: Context): EnvOpResult {
+        if (LinuxEnv.isInstalled(context)) return EnvOpResult(true, "Alpine Linux 基础环境已就绪")
+        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/下载任务进行中，请等待完成或先取消")
+        val token = EnvCancelToken()
+        activeCancel.set(token)
+        try {
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = "__linux__", title = "真实 Linux 基础环境",
+                    stage = "正在释放内置 Alpine Linux 3.21…", progress = 0.01f, canCancel = true,
+                ),
+            )
+            val base = LinuxEnv.ensureInstalled(context, cancel = { token.cancelled }) { msg, frac ->
+                val cur = _progress.value
+                publishProgress(
+                    cur.copy(
+                        active = true, envKey = "__linux__", title = "真实 Linux 基础环境",
+                        stage = msg, progress = (0.01f + 0.98f * frac).coerceIn(0.01f, 0.99f),
+                        logTail = msg, canCancel = !token.cancelled,
+                    ),
+                )
+            }
+            if (base.cancelled || token.cancelled) {
+                LinuxEnv.cleanupTemp(context)
+                publishProgress(EnvInstallProgress(active = true, envKey = "__linux__", title = "真实 Linux 基础环境", stage = "已取消，已清理临时文件", progress = 0f))
+                return EnvOpResult(false, "已取消释放内置 Linux 环境，已清理临时文件，状态已恢复", cancelled = true)
+            }
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = "__linux__", title = "真实 Linux 基础环境",
+                    stage = if (base.ok) "已就绪" else "释放失败", progress = 1f,
+                    logTail = base.output.takeLast(600),
+                ),
+            )
+            return EnvOpResult(base.ok, base.output)
+        } finally {
+            activeCancel.compareAndSet(token, null)
+            publishProgress(EnvInstallProgress(active = false))
+            installLock.unlock()
+        }
+    }
+
     /**
      * 在真实 Alpine Linux 容器内安装内置环境（env=quick/compile/reverse/android）。
-     * 会自动先释放内置 Alpine rootfs；安装过程可能联网下载软件包，耗时较长。
+     * 会自动先释放内置 Alpine rootfs；安装过程实时上报进度（可取消），取消后终止进程、清理临时资源并恢复未安装状态。
      */
     fun installBuiltin(context: Context, workspaceRoot: File, key: String, force: Boolean = false): EnvOpResult {
         val env = builtin(key) ?: return EnvOpResult(false, "未知内置环境：$key（可用：${builtinEnvs.joinToString("/") { it.key }}）")
@@ -438,51 +588,147 @@ java -version 2>&1 | head -n 1
                 list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key },
             )
         }
-        val base = LinuxEnv.ensureInstalled(context)
-        if (!base.ok) return EnvOpResult(false, base.output)
-        // v0.1.41：Android 环境新增 Gradle 与多版本 SDK，首次安装放宽到 30 分钟
-        val result = LinuxEnv.run(context, workspaceRoot, env.installCommand, timeoutSec = 1800L)
-        if (!result.ok) {
-            if (!wasReady) runCatching { LinuxEnv.envMarker(context, env.key).delete() }
-            return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")
+        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/下载任务进行中，请等待完成或先取消后再试")
+        val token = EnvCancelToken()
+        activeCancel.set(token)
+        fun cancelledNow() = token.cancelled
+        fun update(stageText: String, frac: Float, log: String? = null) {
+            val cur = _progress.value
+            publishProgress(
+                cur.copy(
+                    active = true, envKey = key, title = env.name, stage = stageText,
+                    progress = cur.progress.coerceAtLeast(frac).coerceIn(0f, 1f),
+                    logTail = log ?: cur.logTail, canCancel = !token.cancelled,
+                ),
+            )
         }
-        // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
-        if (env.verifyCommand.isNotBlank()) {
-            val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = 60L)
-            if (!verify.ok) {
-                if (!wasReady) runCatching { LinuxEnv.envMarker(context, env.key).delete() }
-                return EnvOpResult(
-                    false,
-                    "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}），未标记为已安装，可重试。\n${(result.output.takeLast(800) + "\n" + verify.output).trim().takeLast(1500)}",
-                )
+        fun cleanupCancelled(): EnvOpResult {
+            if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
+            LinuxEnv.cleanupTemp(context)
+            cleanupEnvTemp(workspaceRoot)
+            // 清理本次安装产生的半成品目录/压缩包，恢复为未安装的干净状态
+            val rootfs = LinuxEnv.rootfsDir(context)
+            val rootCanon = runCatching { rootfs.canonicalFile.path.trimEnd(File.separatorChar) }.getOrNull().orEmpty()
+            val partials = when (key) {
+                "compile" -> listOf("opt/kotlinc")
+                "reverse" -> listOf("opt/apktool.jar", "opt/jadx")
+                "android" -> listOf("opt/gradle", "root/android/sdk")
+                else -> emptyList()
             }
+            partials.forEach { rel ->
+                val f = File(rootfs, rel)
+                val canon = runCatching { f.canonicalFile.path }.getOrNull().orEmpty()
+                if (rootCanon.isNotBlank() && canon.startsWith(rootCanon + File.separator)) {
+                    runCatching { f.deleteRecursively() }
+                }
+            }
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = env.name, stage = "已取消，已清理临时资源",
+                    progress = _progress.value.progress, logTail = _progress.value.logTail,
+                ),
+            )
+            return EnvOpResult(
+                false,
+                "已取消安装「${env.name}」：已终止下载/安装进程并清理临时文件，环境保持原状态（未安装）",
+                null,
+                cancelled = true,
+            )
         }
-        LinuxEnv.markEnvInstalled(context, env.key)
-        // 清理 v0.1.21 旧版宿主机自检脚本目录（如果存在），真实环境不再使用
-        runCatching { File(envRoot(workspaceRoot), env.key).deleteRecursively() }
-        val existing = list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key }
-        val record = EnvRecord(
-            id = existing?.id ?: "env-${env.key}",
-            name = env.name,
-            envKey = env.key,
-            kind = "environment",
-            version = "linux-alpine-3.21",
-            entry = "linux:alpine",
-            source = "built-in-linux",
-            sizeBytes = dirSize(LinuxEnv.rootfsDir(context)),
-            installedAt = existing?.installedAt ?: System.currentTimeMillis(),
-            lastUsedAt = existing?.lastUsedAt ?: 0L,
-            note = env.tools.joinToString("、"),
-        )
-        upsert(context, workspaceRoot, record)
-        return EnvOpResult(
-            ok = true,
-            message = "已在真实 Alpine Linux 容器中安装「${env.name}」并记录到清单（后续 env_call name=${env.key} 直接调用，无需重新安装）。\n${result.output.takeLast(800)}",
-            record = record,
-        )
+        try {
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = env.name,
+                    stage = "准备内置 Linux 基础环境…", progress = 0.01f, canCancel = true,
+                ),
+            )
+            val base = LinuxEnv.ensureInstalled(context, cancel = { cancelledNow() }) { msg, frac ->
+                update(msg, 0.01f + 0.09f * frac, msg)
+            }
+            if (base.cancelled || cancelledNow()) return cleanupCancelled()
+            if (!base.ok) return EnvOpResult(false, base.output)
+            update("正在容器内安装「${env.name}」（联网下载软件包，可随时取消）…", 0.10f)
+            var lineCount = 0
+            val tail = StringBuilder()
+            var lastEmit = 0L
+            var lastStage = "安装中…"
+            val result = LinuxEnv.run(
+                context = context,
+                workspaceRoot = workspaceRoot,
+                command = env.installCommand,
+                timeoutSec = 1800L,
+                cancel = { cancelledNow() },
+                onOutput = { line ->
+                    lineCount++
+                    val trimmed = line.trim()
+                    if (trimmed.isNotEmpty()) {
+                        if (tail.isNotEmpty()) tail.append('\n')
+                        tail.append(trimmed)
+                        if (tail.length > 1200) tail.delete(0, tail.length - 1200)
+                        val newStage = stageForLine(env.key, trimmed, lastStage)
+                        val now = System.currentTimeMillis()
+                        val frac = (0.10f + 0.80f * (1f - kotlin.math.exp(-lineCount / 90.0)).toFloat()).coerceIn(0.11f, 0.90f)
+                        if (newStage != lastStage || now - lastEmit >= 100L) {
+                            lastStage = newStage
+                            lastEmit = now
+                            update(newStage, maxOf(_progress.value.progress, frac), tail.toString())
+                        }
+                    }
+                },
+            )
+            if (result.cancelled || cancelledNow()) return cleanupCancelled()
+            if (!result.ok) {
+                if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
+                LinuxEnv.cleanupTemp(context)
+                cleanupEnvTemp(workspaceRoot)
+                return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")
+            }
+            // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
+            if (env.verifyCommand.isNotBlank()) {
+                update("正在校验已安装工具…", 0.94f)
+                val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = 60L, cancel = { cancelledNow() })
+                if (verify.cancelled || cancelledNow()) return cleanupCancelled()
+                if (!verify.ok) {
+                    if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
+                    return EnvOpResult(
+                        false,
+                        "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}），未标记为已安装，可重试。\n${(result.output.takeLast(800) + "\n" + verify.output).trim().takeLast(1500)}",
+                    )
+                }
+            }
+            LinuxEnv.markEnvInstalled(context, env.key)
+            // 清理 v0.1.21 旧版宿主机自检脚本目录（如果存在），真实环境不再使用
+            runCatching { File(envRoot(workspaceRoot), env.key).deleteRecursively() }
+            val existing = list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key }
+            val record = EnvRecord(
+                id = existing?.id ?: "env-${env.key}",
+                name = env.name,
+                envKey = env.key,
+                kind = "environment",
+                version = "linux-alpine-3.21",
+                entry = "linux:alpine",
+                source = "built-in-linux",
+                sizeBytes = dirSize(LinuxEnv.rootfsDir(context)),
+                installedAt = existing?.installedAt ?: System.currentTimeMillis(),
+                lastUsedAt = existing?.lastUsedAt ?: 0L,
+                note = env.tools.joinToString("、"),
+            )
+            upsert(context, workspaceRoot, record)
+            update("「${env.name}」安装完成", 1f, tail.toString())
+            return EnvOpResult(
+                ok = true,
+                message = "已在真实 Alpine Linux 容器中安装「${env.name}」并记录到清单（后续 env_call name=${env.key} 直接调用，无需重新安装）。\n${result.output.takeLast(800)}",
+                record = record,
+            )
+        } finally {
+            activeCancel.compareAndSet(token, null)
+            val cur = _progress.value
+            if (cur.active) publishProgress(EnvInstallProgress(active = false, envKey = key, title = env.name, stage = cur.stage))
+            installLock.unlock()
+        }
     }
 
-    /** 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用。 */
+    /** 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用（带实时进度与取消）。 */
     fun installFromUrl(
         context: Context?,
         workspaceRoot: File,
@@ -509,61 +755,119 @@ java -version 2>&1 | head -n 1
         if (existing != null) {
             return EnvOpResult(true, "已存在「${existing.name}」（${existing.source}），直接复用无需重复下载；入口：环境/${existing.entry}", existing)
         }
+        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/下载任务进行中，请等待完成或先取消后再试")
+        val token = EnvCancelToken()
+        activeCancel.set(token)
         dest.parentFile?.mkdirs()
         val tmp = File(dest.parentFile, "${dest.name}.part")
         var conn: HttpURLConnection? = null
         try {
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = cleanName,
+                    stage = "正在连接下载源…", progress = 0f, bytesTotal = -1L, canCancel = true,
+                ),
+            )
             var current = url
             var redirects = 0
             var finalConn: HttpURLConnection
             while (true) {
+                if (token.cancelled) {
+                    tmp.delete()
+                    return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                }
                 val c = (URL(current).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15_000
                     readTimeout = 30_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.22")
+                    setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.46")
                 }
+                activeConn = c
                 val code = c.responseCode
                 if (code in 300..399 && redirects < 5) {
                     val loc = c.getHeaderField("Location")
                     c.disconnect()
-                    if (loc.isNullOrBlank()) return EnvOpResult(false, "下载失败：重定向缺少 Location")
+                    if (loc.isNullOrBlank()) {
+                        tmp.delete()
+                        return EnvOpResult(false, "下载失败：重定向缺少 Location")
+                    }
                     current = URL(URL(current), loc).toString()
                     redirects++
                     continue
                 }
                 if (code !in 200..299) {
                     c.disconnect()
+                    tmp.delete()
                     return EnvOpResult(false, "下载失败：HTTP $code（$url）")
                 }
                 finalConn = c
                 break
             }
             conn = finalConn
+            activeConn = finalConn
             val total = finalConn.contentLengthLong
             if (total > MAX_DOWNLOAD_BYTES) {
                 finalConn.disconnect()
+                tmp.delete()
                 return EnvOpResult(false, "下载中止：文件过大（${DevWorkspace.sizeLabel(total)}，上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}）")
             }
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = cleanName,
+                    stage = "正在下载 $fileName…", progress = 0f,
+                    bytesDone = 0L, bytesTotal = if (total > 0) total else -1L, canCancel = true,
+                ),
+            )
             var written = 0L
+            var lastEmit = 0L
             finalConn.inputStream.use { input ->
                 tmp.outputStream().buffered().use { output ->
                     val buf = ByteArray(64 * 1024)
                     while (true) {
+                        if (token.cancelled) {
+                            throw java.io.InterruptedIOException("cancelled")
+                        }
                         val n = input.read(buf)
                         if (n <= 0) break
                         written += n
                         if (written > MAX_DOWNLOAD_BYTES) {
-                            return EnvOpResult(false, "下载中止：超过大小上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}")
+                            output.close()
+                            input.close()
+                            tmp.delete()
+                            return EnvOpResult(false, "下载中止：超过大小上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}", cancelled = false)
                         }
                         output.write(buf, 0, n)
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 120L) {
+                            lastEmit = now
+                            publishProgress(
+                                EnvInstallProgress(
+                                    active = true, envKey = key, title = cleanName,
+                                    stage = "正在下载 $fileName…",
+                                    progress = if (total > 0) (written.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                                    bytesDone = written,
+                                    bytesTotal = if (total > 0) total else -1L,
+                                    canCancel = true,
+                                ),
+                            )
+                        }
                     }
                 }
+            }
+            if (token.cancelled) {
+                tmp.delete()
+                return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
             }
             if (tmp.length() <= 0L) {
                 tmp.delete()
                 return EnvOpResult(false, "下载失败：内容为空")
             }
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = cleanName, stage = "正在校验并写入工具目录…",
+                    progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written, canCancel = false,
+                ),
+            )
             if (dest.exists()) dest.delete()
             if (!tmp.renameTo(dest)) {
                 tmp.copyTo(dest, overwrite = true)
@@ -584,6 +888,12 @@ java -version 2>&1 | head -n 1
                 sha256 = digest.take(16),
             )
             upsert(context, workspaceRoot, record)
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = cleanName, stage = "下载完成",
+                    progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written,
+                ),
+            )
             return EnvOpResult(
                 ok = true,
                 message = "已下载「$cleanName」到 环境/${record.entry}（${DevWorkspace.sizeLabel(record.sizeBytes)}，sha256 ${digest.take(12)}…）并写入清单；后续 env_call name=$cleanName 直接调用，无需重复下载",
@@ -591,9 +901,23 @@ java -version 2>&1 | head -n 1
             )
         } catch (e: Exception) {
             tmp.delete()
+            if (token.cancelled) {
+                publishProgress(
+                    EnvInstallProgress(
+                        active = true, envKey = key, title = cleanName,
+                        stage = "已取消下载，已清理临时文件", progress = 0f,
+                    ),
+                )
+                return EnvOpResult(false, "已取消下载「$cleanName」，已删除临时文件并恢复状态", cancelled = true)
+            }
             return EnvOpResult(false, "下载失败：${e.message ?: "网络错误"}")
         } finally {
+            runCatching { activeConn = null }
             runCatching { conn?.disconnect() }
+            activeCancel.compareAndSet(token, null)
+            val cur = _progress.value
+            if (cur.active) publishProgress(EnvInstallProgress(active = false, envKey = key, title = cleanName, stage = cur.stage))
+            installLock.unlock()
         }
     }
 
@@ -702,9 +1026,10 @@ java -version 2>&1 | head -n 1
             // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；其他环境保持 3 分钟
             val timeout = if (builtin.key == "android") 900L else 180L
             val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = timeout)
-            // 更新最近调用时间
+            // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销
+            val now = System.currentTimeMillis()
             list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == builtin.key }?.let {
-                upsert(context, workspaceRoot, it.copy(lastUsedAt = System.currentTimeMillis()))
+                if (now - it.lastUsedAt > 60_000L) upsert(context, workspaceRoot, it.copy(lastUsedAt = now))
             }
             return CallResult(res.ok, res.output, recordOrNull(workspaceRoot, builtin.key))
         }
@@ -721,8 +1046,9 @@ java -version 2>&1 | head -n 1
         if (!entryFile.exists()) {
             return CallResult(false, "记录存在但入口文件缺失：环境/${record.entry}。可 env_remove 后重新 env_install。", record)
         }
-        val touched = record.copy(lastUsedAt = System.currentTimeMillis())
-        upsert(context, workspaceRoot, touched)
+        val usedAt = System.currentTimeMillis()
+        val touched = record.copy(lastUsedAt = usedAt)
+        if (usedAt - record.lastUsedAt > 60_000L) upsert(context, workspaceRoot, touched)
 
         val ext = entryFile.name.substringAfterLast('.', "").lowercase()
         val isScript = ext in setOf("sh", "bash", "ash") || runCatching {
@@ -807,13 +1133,13 @@ java -version 2>&1 | head -n 1
             ?: items.firstOrNull { it.name.lowercase().contains(q) || it.id.lowercase().contains(q) }
             ?: run {
                 val env = builtin(q) ?: return EnvOpResult(false, "未找到要删除的环境/工具：$idOrName")
-                if (context != null) LinuxEnv.envMarker(context, env.key).delete()
+                if (context != null) LinuxEnv.clearEnvMarker(context, env.key)
                 return EnvOpResult(true, "已移除内置环境「${env.name}」的安装标记（共享 Linux 基础环境保留）")
             }
         val root = envRoot(workspaceRoot)
         var freed = 0L
         if (record.kind == "environment") {
-            if (context != null) LinuxEnv.envMarker(context, record.envKey).delete()
+            if (context != null) LinuxEnv.clearEnvMarker(context, record.envKey)
             // 清理旧版遗留的宿主机脚本目录（如有）
             val legacyDir = File(root, record.envKey)
             if (legacyDir.isDirectory) {

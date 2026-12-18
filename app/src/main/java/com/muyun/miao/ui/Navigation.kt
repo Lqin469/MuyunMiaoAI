@@ -38,8 +38,6 @@ sealed interface Screen {
     data object SettingsOverlay : Screen
     /** 内置环境与 AI 统一工具目录（Android / 快速开发 / 逆向 / 编译 APK）。 */
     data object SettingsEnv : Screen
-    /** 逆向与系统控制（内置 LOCAmcp：逆向分析 / 系统控制 / 网络与部署）。 */
-    data object SettingsLocAmcp : Screen
     data object SettingsLocalModel : Screen
     data object SettingsSkills : Screen
     data class SettingsSkillEdit(val skillId: Long?) : Screen

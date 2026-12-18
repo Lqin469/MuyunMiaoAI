@@ -23,6 +23,7 @@ import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.BuiltinPermissionSnapshot
 import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.dev.LocAmcpCatalog
 import com.muyun.miao.core.dev.LocAmcpServer
 import com.muyun.miao.core.dev.ReplyArtifacts
@@ -405,8 +406,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
+        // 同时在后台预释放 APK 内置 Alpine 基础环境，减少用户手动初始化与额外配置
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
+            runCatching { LinuxEnv.ensureInstalled(getApplication()) }
         }
     }
 
@@ -935,6 +938,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return base && BuiltinPermissions.accessFor(cat, snap).granted
     }
 
+    /** 统一合并内置工具权限与既有开关：无权限的分组强制关闭，已有开关状态保留。 */
+    private fun mergeLocAmcpTools(
+        tools: List<McpToolInfo>,
+        previousTools: List<McpToolInfo>,
+        snap: BuiltinPermissionSnapshot,
+    ): List<McpToolInfo> {
+        val previous = previousTools.associateBy { it.name }
+        return tools.map { t ->
+            val cat = LocAmcpCatalog.categoryOf(t.name)
+            val allowed = BuiltinPermissions.accessFor(cat, snap).granted
+            val keep = previous[t.name]?.enabled
+            t.copy(enabled = allowed && (keep ?: defaultLocAmcpEnabled(t.name, snap)))
+        }
+    }
+
     /** 确保内置工具引擎已就绪并加载工具清单（自动启动与拉取，用户无需手动操作）。 */
     private suspend fun ensureLocAmcpReady(): McpServer? {
         val app = getApplication<Application>()
@@ -946,6 +964,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 updateMcpServer(entry.id) { it.copy(lastStatus = "初始化失败：$msg") }
                 return null
             }
+            // 新进程会话已重置：清掉旧的 MCP 会话缓存，避免复用失效 Mcp-Session-Id
+            runCatching { McpService.invalidateAll() }
         }
         val cur = locamcpEntry() ?: entry
         if (cur.tools.isNotEmpty()) return cur
@@ -956,13 +976,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val snap = builtinSnapshot()
         updateMcpServer(entry.id) { s ->
-            val previous = s.tools.associateBy { it.name }
-            val next = tools.map { t ->
-                val cat = LocAmcpCatalog.categoryOf(t.name)
-                val allowed = BuiltinPermissions.accessFor(cat, snap).granted
-                val keep = previous[t.name]?.enabled
-                t.copy(enabled = allowed && (keep ?: defaultLocAmcpEnabled(t.name, snap)))
-            }
+            val next = mergeLocAmcpTools(tools, s.tools, snap)
             s.copy(
                 enabled = true,
                 tools = next,
@@ -993,6 +1007,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopLocAmcp() {
         LocAmcpServer.stop()
+        runCatching { McpService.invalidateAll() }
         locamcpEntry()?.let { entry ->
             updateMcpServer(entry.id) { it.copy(enabled = false, lastStatus = "已关闭") }
         }
@@ -1007,7 +1022,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun restartLocAmcp() {
         ensureLocAmcpEntry()
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { LocAmcpServer.stop() }
+            withContext(Dispatchers.IO) {
+                LocAmcpServer.stop()
+                McpService.invalidateAll()
+            }
             val entry = ensureLocAmcpEntry()
             updateMcpServer(entry.id) { it.copy(enabled = true, lastStatus = "正在初始化内置工具…") }
             ensureLocAmcpReady()
@@ -1027,18 +1045,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     toast("内置能力初始化失败：$msg")
                     return@launch
                 }
+                runCatching { McpService.invalidateAll() }
             }
             val srv = (locamcpEntry() ?: entry).copy(url = LocAmcpServer.baseUrl(), headers = LocAmcpServer.headerLine())
             McpService.listTools(srv).onSuccess { tools ->
                 val snap = builtinSnapshot()
                 updateMcpServer(entry.id) { cur ->
-                    val previous = cur.tools.associateBy { it.name }
-                    val merged = tools.map { t ->
-                        val cat = LocAmcpCatalog.categoryOf(t.name)
-                        val allowed = BuiltinPermissions.accessFor(cat, snap).granted
-                        val keep = previous[t.name]?.enabled
-                        t.copy(enabled = allowed && (keep ?: defaultLocAmcpEnabled(t.name, snap)))
-                    }
+                    val merged = mergeLocAmcpTools(tools, cur.tools, snap)
                     cur.copy(
                         tools = merged,
                         url = LocAmcpServer.baseUrl(),
@@ -2963,33 +2976,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             when (chunk) {
                                 is ChatChunk.Delta -> {
                                     // v0.1.28：部分中转在逐片 delta 后又在 completed/message 里回整段全文，
-                                    // 去掉与前文重复的前缀/整段，避免正文重复或冲洗
+                                    // 去掉与前文重复的前缀/整段，避免正文重复或冲洗（不再每 token toString 两次做全量比较）
                                     val incomingRaw = chunk.text
-                                    val prevRaw = rawResponse.toString()
                                     val incoming = when {
                                         incomingRaw.isEmpty() -> ""
-                                        prevRaw.isEmpty() -> incomingRaw
-                                        incomingRaw == prevRaw -> ""
-                                        incomingRaw.length > prevRaw.length && incomingRaw.startsWith(prevRaw) ->
-                                            incomingRaw.substring(prevRaw.length)
+                                        rawResponse.isEmpty() -> incomingRaw
+                                        incomingRaw.length == rawResponse.length && rawResponse.contentEquals(incomingRaw) -> ""
+                                        incomingRaw.length > rawResponse.length && rawResponse.isPrefixOfString(incomingRaw) ->
+                                            incomingRaw.substring(rawResponse.length)
                                         else -> incomingRaw
                                     }
-                                    rawResponse.append(incoming)
-                                    // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记），不把原始 JSON 刷进气泡
-                                    val visible = DevSandbox.stripStreamingCalls(rawResponse.toString())
-                                    val added = when {
-                                        visible.startsWith(lastVisible) -> visible.substring(lastVisible.length)
-                                        lastVisible.startsWith(visible) -> ""
-                                        else -> visible
+                                    if (incoming.isNotEmpty()) rawResponse.append(incoming)
+                                    // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记）；内容无变化时跳过状态写入，减少重组
+                                    val rawText = rawResponse.toString()
+                                    val visible = DevSandbox.stripStreamingCalls(rawText)
+                                    if (visible != lastVisible) {
+                                        val added = when {
+                                            visible.startsWith(lastVisible) -> visible.substring(lastVisible.length)
+                                            lastVisible.startsWith(visible) -> ""
+                                            else -> visible
+                                        }
+                                        lastVisible = visible
+                                        if (added.isNotEmpty()) pendingReply.append(added)
+                                        flushOverlay()
+                                        updateMessage(currentAiId) { it.copy(content = visible) }
                                     }
-                                    lastVisible = visible
-                                    if (added.isNotEmpty()) pendingReply.append(added)
-                                    flushOverlay()
                                     if (liveStage != "reply") {
                                         liveStage = "reply"
                                         publishLive("回复中", "正在生成回复…")
                                     }
-                                    updateMessage(currentAiId) { it.copy(content = visible) }
                                 }
                                 is ChatChunk.Reasoning -> {
                                     roundReasoningChars += chunk.text.length
@@ -3519,8 +3534,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (raw.isBlank()) McpCallOutcome("缺少参数 path（要预览的 HTML 文件路径）", true)
                 else {
                     val root = DevWorkspace.resolveRoot(app).first
-                    val file = if (raw.startsWith("/")) java.io.File(raw) else java.io.File(root, raw)
-                    if (file.isFile) {
+                    // 仅允许预览工作区内文件（绝对路径也按工作区范围校验，避免读取任意文件）
+                    val file = if (raw.startsWith("/")) {
+                        val canon = runCatching { java.io.File(raw).canonicalFile }.getOrNull()
+                        val rootCanon = runCatching { root.canonicalFile.path.trimEnd(java.io.File.separatorChar) }.getOrNull()
+                        if (canon != null && rootCanon != null && canon.path.startsWith(rootCanon + java.io.File.separator)) canon else null
+                    } else {
+                        DevWorkspace.resolveTarget(root, raw)?.takeIf { it.exists() }
+                    }
+                    if (file == null) McpCallOutcome("文件不合法或不在工作区内：$raw", true)
+                    else if (file.isFile) {
                         _ui.update { it.copy(pendingBrowserUrl = Uri.fromFile(file).toString()) }
                         McpCallOutcome("已在沐云杪内置浏览器打开网页预览：${file.absolutePath}", false)
                     } else {
@@ -3556,6 +3579,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             else -> null
         }
+    }
+
+    /** StringBuilder 是否以给定字符串为前缀（避免为比较再 toString 复制整段流式文本）。 */
+    private fun StringBuilder.isPrefixOfString(other: String): Boolean {
+        if (other.length < length) return false
+        for (i in 0 until length) if (this[i] != other[i]) return false
+        return true
     }
 
     /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */
@@ -3602,25 +3632,39 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun appendMessage(convId: Long, msg: ChatMessage) {
         _ui.update { st ->
-            st.copy(
-                conversations = st.conversations.map { c ->
-                    if (c.id == convId) c.copy(messages = c.messages + msg, updatedAt = msg.ts) else c
-                },
-            )
+            val idx = st.conversations.indexOfFirst { it.id == convId }
+            if (idx < 0) return@update st
+            val convs = ArrayList<Conversation>(st.conversations.size)
+            for (i in st.conversations.indices) {
+                val c = st.conversations[i]
+                convs.add(if (i == idx) c.copy(messages = c.messages + msg, updatedAt = msg.ts) else c)
+            }
+            st.copy(conversations = convs)
         }
     }
 
+    /** 单遍定位并仅重建命中的会话/消息列表，未命中时不触发状态变更（高频流式回写更省）。 */
     private fun updateMessage(id: Long, transform: (ChatMessage) -> ChatMessage) {
         _ui.update { state ->
-            state.copy(
-                conversations = state.conversations.map { c ->
-                    if (c.messages.any { it.id == id }) {
-                        c.copy(messages = c.messages.map { if (it.id == id) transform(it) else it })
-                    } else {
-                        c
-                    }
-                },
-            )
+            var hitConv = -1
+            var hitMsg = -1
+            for (ci in state.conversations.indices) {
+                val msgs = state.conversations[ci].messages
+                for (mi in msgs.indices) {
+                    if (msgs[mi].id == id) { hitConv = ci; hitMsg = mi; break }
+                }
+                if (hitConv >= 0) break
+            }
+            if (hitConv < 0) return@update state
+            val conv = state.conversations[hitConv]
+            val target = transform(conv.messages[hitMsg])
+            val newMsgs = ArrayList<ChatMessage>(conv.messages.size)
+            for (i in conv.messages.indices) newMsgs.add(if (i == hitMsg) target else conv.messages[i])
+            val convs = ArrayList<Conversation>(state.conversations.size)
+            for (i in state.conversations.indices) {
+                convs.add(if (i == hitConv) conv.copy(messages = newMsgs) else state.conversations[i])
+            }
+            state.copy(conversations = convs)
         }
     }
 

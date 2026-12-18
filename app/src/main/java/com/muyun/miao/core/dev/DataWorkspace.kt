@@ -37,6 +37,15 @@ object DataWorkspace {
     @Volatile
     private var cachedRoot: File? = null
 
+    @Volatile
+    private var rootProbe: Pair<Long, Pair<File, DevStorageAccess>>? = null
+    private const val ROOT_CACHE_MS = 3000L
+
+    fun invalidateRootCache() {
+        rootProbe = null
+        cachedRoot = null
+    }
+
     fun publicRoot(): File = File(Environment.getExternalStorageDirectory(), ROOT_NAME)
 
     fun fallbackRoot(context: Context): File =
@@ -59,16 +68,23 @@ object DataWorkspace {
     }.getOrDefault(false)
 
     fun resolveRoot(context: Context): Pair<File, DevStorageAccess> {
+        val now = System.currentTimeMillis()
+        rootProbe?.let { (at, value) ->
+            if (now - at in 0..ROOT_CACHE_MS) return value
+        }
         val pub = publicRoot()
-        if (canWrite(pub)) {
+        val result = if (canWrite(pub)) {
             cachedRoot = pub
             ensureLayout(pub)
-            return pub to DevStorageAccess.PUBLIC_OK
+            pub to DevStorageAccess.PUBLIC_OK
+        } else {
+            val fb = fallbackRoot(context)
+            cachedRoot = fb
+            ensureLayout(fb)
+            fb to if (DevWorkspace.needsAllFilesAccess(context)) DevStorageAccess.NEED_PERMISSION else DevStorageAccess.FALLBACK
         }
-        val fb = fallbackRoot(context)
-        cachedRoot = fb
-        ensureLayout(fb)
-        return fb to if (DevWorkspace.needsAllFilesAccess(context)) DevStorageAccess.NEED_PERMISSION else DevStorageAccess.FALLBACK
+        rootProbe = now to result
+        return result
     }
 
     fun ensureRoot(context: Context): Pair<File, DevStorageAccess> = resolveRoot(context)
@@ -198,9 +214,5 @@ object DataWorkspace {
 
     fun totalBytes(root: File): Long = dirSize(root)
 
-    fun dirSize(dir: File): Long = runCatching {
-        if (!dir.exists()) return 0L
-        if (dir.isFile) return dir.length()
-        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-    }.getOrDefault(0L)
+    fun dirSize(dir: File): Long = DevWorkspace.dirSize(dir)
 }

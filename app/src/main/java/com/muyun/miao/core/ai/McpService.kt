@@ -10,6 +10,8 @@ import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -18,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -35,11 +38,52 @@ object McpService {
         .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * 复用的 MCP 会话缓存（按地址+请求头键）：initialize / notifications/initialized 只在首次握手执行，
+     * 后续同一服务器的 tools/list 与 tools/call 直接复用 Mcp-Session-Id，逆向分析连续工具调用省去每次两次握手往返。
+     * 服务器重启/会话失效时自动清掉旧会话并重建重试。
+     */
+    private val sessions = ConcurrentHashMap<String, McpHttpSession>()
+
+    private fun keyOf(server: McpServer): String = server.url.trim() + "\n" + server.headers
+
+    fun invalidateAll() {
+        sessions.clear()
+    }
+
+    private fun isSessionError(e: Exception): Boolean {
+        val m = e.message.orEmpty().lowercase()
+        return m.contains("session") || m.contains("404") || m.contains("initialize") || m.contains("未初始化") || m.contains("not initialized")
+    }
+
+    private suspend fun <T> withSession(
+        server: McpServer,
+        retryOnAny: Boolean,
+        block: suspend (McpHttpSession) -> T,
+    ): T {
+        var last: Exception? = null
+        val key = keyOf(server)
+        for (attempt in 0..1) {
+            val session = sessions.getOrPut(key) { McpHttpSession(server) }
+            try {
+                return session.mutex.withLock {
+                    session.ensureInitialized()
+                    block(session)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                sessions.remove(key, session)
+                last = e
+                if (attempt == 1 || (!retryOnAny && !isSessionError(e))) throw e
+            }
+        }
+        throw last ?: IOException("MCP 请求失败")
+    }
+
     suspend fun listTools(server: McpServer): Result<List<McpToolInfo>> = withContext(Dispatchers.IO) {
         try {
-            val session = McpHttpSession(server)
-            session.initialize()
-            Result.success(session.fetchTools())
+            Result.success(withSession(server, retryOnAny = true) { it.fetchTools() })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -53,9 +97,9 @@ object McpService {
         arguments: JSONObject,
     ): Result<McpCallOutcome> = withContext(Dispatchers.IO) {
         try {
-            val session = McpHttpSession(server)
-            session.initialize()
-            Result.success(session.callTool(toolName, arguments))
+            Result.success(
+                withSession(server, retryOnAny = false) { it.callTool(toolName, arguments) },
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -78,19 +122,24 @@ object McpService {
         }.filter { it.first.isNotBlank() }
 
     private class McpHttpSession(private val server: McpServer) {
+        val mutex = Mutex()
         private val ids = AtomicLong(0)
         private var sessionId: String? = null
+        private var initialized = false
         private val extraHeaders = parseHeaders(server.headers)
 
-        suspend fun initialize() {
+        /** 首次握手（幂等）：已初始化直接复用 Mcp-Session-Id。 */
+        suspend fun ensureInitialized() {
+            if (initialized) return
             val params = JSONObject().apply {
                 put("protocolVersion", PROTOCOL_VERSION)
                 put("capabilities", JSONObject())
-                put("clientInfo", JSONObject().put("name", "MuyunMiaoAI").put("version", "0.1.9"))
+                put("clientInfo", JSONObject().put("name", "MuyunMiaoAI").put("version", "0.1.46"))
             }
             post("initialize", params)
             // 握手完成通知（无 id，服务端通常返回 202）
             post("notifications/initialized", null, notification = true)
+            initialized = true
         }
 
         suspend fun fetchTools(): List<McpToolInfo> {

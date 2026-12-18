@@ -2,10 +2,13 @@ package com.muyun.miao.core.dev
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
@@ -23,7 +26,25 @@ object LinuxEnv {
     private const val ASSET_ARM = "container/alpine-rootfs-arm64.bin"
     private const val ASSET_X86 = "container/alpine-rootfs-x86_64.bin"
 
-    data class Result(val ok: Boolean, val output: String, val exitCode: Int = -1)
+    data class Result(val ok: Boolean, val output: String, val exitCode: Int = -1, val cancelled: Boolean = false)
+
+    /** 状态查询短缓存：isEnvInstalled / isInstalled 会被列表刷新与工具调用频繁访问，避免反复遍历 rootfs。 */
+    private const val CACHE_MS = 1500L
+    @Volatile private var installedAt = 0L
+    @Volatile private var installedValue = false
+    private val envReadyCache = ConcurrentHashMap<String, LongArray>()
+
+    fun invalidateCache() {
+        installedAt = 0L
+        installedValue = false
+        envReadyCache.clear()
+    }
+
+    /** 删除某个环境的安装标记并让缓存立即失效。 */
+    fun clearEnvMarker(context: Context, key: String) {
+        runCatching { envMarker(context, key).delete() }
+        invalidateCache()
+    }
 
     private fun linuxDir(context: Context): File = File(context.filesDir, "linux").apply { mkdirs() }
 
@@ -31,10 +52,17 @@ object LinuxEnv {
 
     fun envMarker(context: Context, key: String): File = File(linuxDir(context), "envs/$key.done")
 
-    /** 内置环境是否真正安装完成：基础 rootfs 就绪 + 标记文件存在 + rootfs 内关键可执行文件真实存在。 */
-    fun isEnvInstalled(context: Context, key: String): Boolean = runCatching {
-        isInstalled(context) && envMarker(context, key).isFile && verifyInstalledFiles(context, key)
-    }.getOrDefault(false)
+    /** 内置环境是否真正安装完成：基础 rootfs 就绪 + 标记文件存在 + rootfs 内关键可执行文件真实存在（短缓存）。 */
+    fun isEnvInstalled(context: Context, key: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val cached = envReadyCache[key]
+        if (cached != null && now - cached[0] in 0..CACHE_MS) return cached[1] == 1L
+        val v = runCatching {
+            isInstalled(context) && envMarker(context, key).isFile && verifyInstalledFiles(context, key)
+        }.getOrDefault(false)
+        envReadyCache[key] = longArrayOf(now, if (v) 1L else 0L)
+        return v
+    }
 
     /**
      * 按环境检查 rootfs 内真实工具是否存在（宿主机文件系统直接判断，毫秒级）：
@@ -98,6 +126,7 @@ object LinuxEnv {
 
     fun markEnvInstalled(context: Context, key: String) {
         envMarker(context, key).apply { parentFile?.mkdirs() }.writeText("${System.currentTimeMillis()}", Charsets.UTF_8)
+        invalidateCache()
     }
 
     private fun archSupported(context: Context): Boolean =
@@ -105,12 +134,32 @@ object LinuxEnv {
 
     private fun isX86(context: Context): Boolean = Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true
 
-    fun isInstalled(context: Context): Boolean = runCatching {
-        val marker = File(linuxDir(context), ".installed")
-        marker.isFile && marker.readText(Charsets.UTF_8).trim() == ROOTFS_VERSION &&
-            File(rootfsDir(context), "bin/busybox").exists() &&
-            (File(rootfsDir(context), "sbin/apk").exists() || File(rootfsDir(context), "usr/bin/apk").exists())
-    }.getOrDefault(false)
+    fun isInstalled(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (installedAt > 0L && now - installedAt in 0..CACHE_MS && installedValue) return true
+        val v = runCatching {
+            val marker = File(linuxDir(context), ".installed")
+            marker.isFile && marker.readText(Charsets.UTF_8).trim() == ROOTFS_VERSION &&
+                File(rootfsDir(context), "bin/busybox").exists() &&
+                (File(rootfsDir(context), "sbin/apk").exists() || File(rootfsDir(context), "usr/bin/apk").exists())
+        }.getOrDefault(false)
+        installedValue = v
+        installedAt = now
+        return v
+    }
+
+    /** 清理容器内 /tmp 残留（取消安装/下载失败时调用），只删除 rootfs/tmp 下的临时文件。 */
+    fun cleanupTemp(context: Context) {
+        runCatching {
+            val tmp = File(rootfsDir(context), "tmp")
+            if (!tmp.isDirectory) return@runCatching
+            val rootPath = rootfsDir(context).canonicalFile.path
+            tmp.listFiles()?.forEach { f ->
+                val p = runCatching { f.canonicalFile.path }.getOrDefault("")
+                if (p.startsWith(rootPath + File.separator)) runCatching { f.deleteRecursively() }
+            }
+        }
+    }
 
     fun prootDir(context: Context): File = File(context.applicationInfo.nativeLibraryDir)
 
@@ -123,7 +172,11 @@ object LinuxEnv {
      * 仅首次使用或版本升级时需要；解压后即可通过 PRoot 运行真实 Linux 命令。
      */
     @Synchronized
-    fun ensureInstalled(context: Context, onProgress: (String) -> Unit = {}): Result {
+    fun ensureInstalled(
+        context: Context,
+        cancel: () -> Boolean = { false },
+        onProgress: (String, Float) -> Unit = { _, _ -> },
+    ): Result {
         if (isInstalled(context)) return Result(true, "Alpine Linux 环境已就绪")
         if (!archSupported(context)) {
             return Result(false, "当前设备架构 ${Build.SUPPORTED_ABIS.joinToString("/")} 暂不支持内置 Linux（需要 arm64-v8a 或 x86_64）")
@@ -132,13 +185,21 @@ object LinuxEnv {
         if (!proot.isFile) {
             return Result(false, "PRoot 二进制缺失：${proot.absolutePath}（需要 jniLibs useLegacyPackaging=true）")
         }
+        if (cancel()) return Result(false, "已取消释放内置 Alpine Linux 环境", -1, cancelled = true)
         val rootfs = rootfsDir(context)
         return try {
-            onProgress("正在释放内置 Alpine Linux 基础环境…")
+            onProgress("正在释放内置 Alpine Linux 基础环境…", 0.01f)
             runCatching { rootfs.deleteRecursively() }
             rootfs.mkdirs()
-            val entries = extractRootfs(context, rootfs) { entriesSoFar ->
-                if (entriesSoFar % 100 == 0) onProgress("解压 Alpine 基础系统（$entriesSoFar 项）…")
+            val entries = extractRootfs(context, rootfs, cancel) { entriesSoFar ->
+                val frac = 0.02f + 0.28f * (1f - kotlin.math.exp(-entriesSoFar / 300.0)).toFloat()
+                if (entriesSoFar % 50 == 0) onProgress("解压 Alpine 基础系统（$entriesSoFar 项）…", frac.coerceAtMost(0.30f))
+            }
+            if (cancel()) {
+                runCatching { rootfs.deleteRecursively() }
+                runCatching { marker(context).delete() }
+                invalidateCache()
+                return Result(false, "已取消释放内置 Alpine Linux 环境", -1, cancelled = true)
             }
             // DNS 与 apk 源（阿里云镜像国内更稳）
             File(rootfs, "etc").mkdirs()
@@ -155,12 +216,18 @@ object LinuxEnv {
             File(rootfs, "tmp").mkdirs()
             File(rootfs, "root/.muyun").mkdirs()
             marker(context).writeText(ROOTFS_VERSION, Charsets.UTF_8)
-            onProgress("Alpine Linux 基础环境就绪（$entries 个文件）")
+            invalidateCache()
+            onProgress("Alpine Linux 基础环境就绪（$entries 个文件）", 1f)
             Result(true, "Alpine Linux $ALPINE_VERSION 基础环境已释放到 ${rootfs.absolutePath}（$entries 个条目）")
         } catch (e: Exception) {
             runCatching { rootfs.deleteRecursively() }
             runCatching { marker(context).delete() }
-            Result(false, "解压 Alpine Linux 失败：${e.message ?: "未知错误"}")
+            invalidateCache()
+            if (cancel() || e is InterruptedException) {
+                Result(false, "已取消释放内置 Alpine Linux 环境，已清理临时文件", -1, cancelled = true)
+            } else {
+                Result(false, "解压 Alpine Linux 失败：${e.message ?: "未知错误"}")
+            }
         }
     }
 
@@ -176,6 +243,8 @@ object LinuxEnv {
         timeoutSec: Long = 60L,
         workdir: String = "/root/workspace",
         extraEnv: Map<String, String> = emptyMap(),
+        cancel: () -> Boolean = { false },
+        onOutput: (String) -> Unit = {},
     ): Result {
         if (!isInstalled(context)) {
             return Result(false, "Linux 环境尚未初始化：请先初始化内置 Alpine 环境（设置会保留本地，不联网下载）")
@@ -213,40 +282,102 @@ object LinuxEnv {
         argv.add("-c")
         argv.add(command)
 
-        val outFile = runCatching { File.createTempFile("linux_run_", ".out", linuxDir(context)) }.getOrNull()
-            ?: return Result(false, "无法创建输出临时文件")
-        return try {
-            val pb = ProcessBuilder(argv)
-            pb.directory(workspaceRoot?.takeIf { it.isDirectory } ?: linuxDir(context))
-            pb.redirectErrorStream(true)
-            pb.redirectOutput(outFile)
-            pb.environment().apply {
-                put("PROOT_TMP_DIR", tmpDir.absolutePath)
-                put("PROOT_LOADER", loader.absolutePath)
-                put("PROOT_LOADER_32", loader32.absolutePath)
-                put("LD_LIBRARY_PATH", "$prootDir:/system/lib64:/system/lib")
-                put("HOME", "/root")
-                put("PATH", "/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
-                put("TMPDIR", "/tmp")
-                put("TERM", "dumb")
-                put("LANG", "C.UTF-8")
-                extraEnv.forEach { (k, v) -> put(k, v) }
-            }
-            val process = pb.start()
-            val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
-            if (!finished) {
-                runCatching { process.destroyForcibly() }
-                val partial = runCatching { clipOutputTail(outFile.readText(Charsets.UTF_8), 6000) }.getOrDefault("")
-                Result(false, "命令执行超时（${timeoutSec}s）已终止\n$partial", -1)
-            } else {
-                val output = runCatching { clipOutputTail(outFile.readText(Charsets.UTF_8), 16_000) }.getOrDefault("")
-                val code = process.exitValue()
-                Result(code == 0, output.ifBlank { "（无输出）" }.trimEnd(), code)
-            }
+        val pb = ProcessBuilder(argv)
+        pb.directory(workspaceRoot?.takeIf { it.isDirectory } ?: linuxDir(context))
+        pb.redirectErrorStream(true)
+        pb.environment().apply {
+            put("PROOT_TMP_DIR", tmpDir.absolutePath)
+            put("PROOT_LOADER", loader.absolutePath)
+            put("PROOT_LOADER_32", loader32.absolutePath)
+            put("LD_LIBRARY_PATH", "$prootDir:/system/lib64:/system/lib")
+            put("HOME", "/root")
+            put("PATH", "/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+            put("TMPDIR", "/tmp")
+            put("TERM", "dumb")
+            put("LANG", "C.UTF-8")
+            extraEnv.forEach { (k, v) -> put(k, v) }
+        }
+        val process = try {
+            pb.start()
         } catch (e: Exception) {
-            Result(false, "启动 Linux 环境失败：${e.message ?: "未知错误"}")
+            return Result(false, "启动 Linux 环境失败：${e.message ?: "未知错误"}")
+        }
+        // 实时逐行读取输出（供进度条/日志/取消响应），同时保留头尾避免超大输出占满内存
+        val queue = LinkedBlockingQueue<String>()
+        val reader = Thread({
+            runCatching {
+                process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                    while (true) {
+                        val line = br.readLine() ?: break
+                        queue.offer(line)
+                    }
+                }
+            }
+        }, "linux-run-out").apply { isDaemon = true; start() }
+
+        val out = StringBuilder()
+        fun appendLine(line: String) {
+            if (out.isNotEmpty()) out.append('\n')
+            out.append(line)
+            if (out.length > 400_000) out.delete(40_000, out.length - 160_000)
+        }
+        var cancelled = false
+        var timedOut = false
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec.coerceAtLeast(1L))
+        try {
+            while (true) {
+                if (cancel()) {
+                    cancelled = true
+                    runCatching { process.destroyForcibly() }
+                    break
+                }
+                val line = queue.poll(100, TimeUnit.MILLISECONDS)
+                if (line != null) {
+                    appendLine(line)
+                    runCatching { onOutput(line) }
+                    continue
+                }
+                if (!process.isAlive) {
+                    // 进程已退出：等待输出线程把管道剩余内容排空
+                    reader.join(300)
+                    while (true) {
+                        val tail = queue.poll() ?: break
+                        appendLine(tail)
+                        runCatching { onOutput(tail) }
+                    }
+                    break
+                }
+                if (System.nanoTime() > deadline) {
+                    timedOut = true
+                    runCatching { process.destroyForcibly() }
+                    break
+                }
+            }
         } finally {
-            runCatching { outFile.delete() }
+            if (!process.isAlive) runCatching { process.waitFor(200, TimeUnit.MILLISECONDS) }
+            runCatching { reader.join(200) }
+            while (true) {
+                val tail = queue.poll() ?: break
+                appendLine(tail)
+                runCatching { onOutput(tail) }
+            }
+        }
+        val code = runCatching { process.exitValue() }.getOrDefault(-1)
+        val text = out.toString().trimEnd()
+        return when {
+            cancelled -> Result(
+                false,
+                "已取消执行（已终止进程）" + if (text.isNotBlank()) "\n${clipOutputTail(text, 2000)}" else "",
+                -1,
+                cancelled = true,
+            )
+            timedOut -> Result(
+                false,
+                "命令执行超时（${timeoutSec}s）已终止" + if (text.isNotBlank()) "\n${clipOutputTail(text, 6000)}" else "",
+                -1,
+            )
+            code == 0 -> Result(true, clipOutputTail(text, 16_000).ifBlank { "（无输出）" }, code)
+            else -> Result(false, clipOutputTail(text, 16_000), code)
         }
     }
 
@@ -260,11 +391,16 @@ object LinuxEnv {
 
     // ---------------- tar.gz 解压（纯 Kotlin，无额外依赖；支持目录/文件/符号链接/硬链接/GNU 长文件名/PAX） ----------------
 
-    private fun extractRootfs(context: Context, destDir: File, onProgress: (Int) -> Unit): Int {
+    private fun extractRootfs(
+        context: Context,
+        destDir: File,
+        cancel: () -> Boolean,
+        onProgress: (Int) -> Unit,
+    ): Int {
         val asset = if (isX86(context)) ASSET_X86 else ASSET_ARM
         context.assets.open(asset).use { raw ->
             GZIPInputStream(raw).use { gz ->
-                return extractTar(gz, destDir, onProgress)
+                return extractTar(gz, destDir, cancel, onProgress)
             }
         }
     }
@@ -363,13 +499,19 @@ object LinuxEnv {
         if ((mode and 0b010_000_000) != 0) file.setWritable(true, false)
     }
 
-    private fun extractTar(input: InputStream, destDir: File, onProgress: (Int) -> Unit): Int {
+    private fun extractTar(
+        input: InputStream,
+        destDir: File,
+        cancel: () -> Boolean,
+        onProgress: (Int) -> Unit,
+    ): Int {
         val destCanon = destDir.canonicalPath
         val header = ByteArray(512)
         var count = 0
         var pendingLongName: String? = null
         var pendingLongLink: String? = null
         while (true) {
+            if (cancel()) throw InterruptedException("cancelled")
             if (!readFully(input, header)) break
             if (header.all { it.toInt() == 0 }) break
             val type = header[156].toInt().toChar()
