@@ -235,7 +235,13 @@
 | 提示词优化后按钮变「撤回原内容」，输入新内容恢复优化 | ui | done | `ChatScreen.kt`（`promptCanRevert`/`revertPrompt`/`FullScreenInputDialog`） | v0.1.37（未实机） |
 | 对话开始后隐藏绑定文件夹按钮；发送键固定尺寸防挤压 | ui | done | `ChatScreen.kt`（`Composer(showProject)`、`requiredSize(36.dp)`） | v0.1.37（未实机） |
 | 修复 AI 思考完成未返回正文（finish_reason 解析 + 空正文多次翻倍上限补全） | ai, vm | done | `CloudProtocols.kt`、`MiaoViewModel.kt` | v0.1.37（未实机） |
-- 总计 215 项：done 209 / doing 0 / todo 4 / deferred 2 / broken 0
+| 思考空正文补全 3 次+末次停思考、正文截断续写、流尾保留 usage、工具/MCP 上限明确提示、`reasoning_details` 解析 | ai, vm | done | `CloudProtocols.kt`、`CloudChatService.kt`、`MiaoViewModel.kt` | v0.1.38（未实机） |
+| 本轮费用按轮即时结算 + 取消/插话估算与带入 + 0 价兜底（不再显示本轮无消耗） | ai, vm | done | `MiaoViewModel.kt`、`CostEstimator.kt` | v0.1.38（未实机） |
+| 背景图与主题色一体化：单卡 + 「使用背景图提取主题色」持久化开关 | ui, vm | done | `SettingsAppearanceScreen.kt`、`WallpaperConfig.extractTheme`、`MiaoStore.kt`、`MiaoViewModel.kt` | v0.1.38（未实机） |
+| 发送/插话按钮跟随主题主色，停止按钮固定红色 | ui | done | `ChatScreen.kt`（`SendButton`） | v0.1.38（未实机） |
+| 模型上限自动识别（模型名 + /models 元数据）并按上限给出可选预设 | ai, ui | done | `core/ai/ModelCatalog.kt`、`CloudChatService.kt`、`SettingsModelEditScreen.kt` | v0.1.38（未实机） |
+| 初次配置供应商即可内联配置模型参数/默认思考强度，请求实际使用模型输出上限与上下文裁剪 | ui, ai, vm | done | `SettingsProviderEditScreen.kt`、`SettingsModelEditScreen.kt`（`ModelConfigSheet`/`ModelParamsForm`）、`MiaoUiState.config`、`CloudProtocols.kt` | v0.1.38（未实机） |
+- 总计 221 项：done 215 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 

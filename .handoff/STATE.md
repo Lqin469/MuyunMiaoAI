@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.37 余额点击刷新+Q弹 / 提示词优化撤回原内容 / 隐藏项目按钮·发送键防挤压 / 修复思考完成未返回正文；已推送 GitHub，Release v0.1.37（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.37-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.37
-- **GitHub**：v0.1.37 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.37 （资产 `MuyunMiaoAI-v0.1.37-test.apk`，sha256 `3b7d5910…ab6f`）；旧 v0.1.36 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.38 修复思考完成未返回正文（3 次补全/截断续写/流尾 usage/工具上限提示）/ 本轮费用即时结算 / 背景图与主题色一体化开关 / 发送键随主题 / 模型上限自动识别与初次配置内联参数；已推送 GitHub，Release v0.1.38（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.38-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.38
+- **GitHub**：v0.1.38 业务提交 + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.38 （资产 `MuyunMiaoAI-v0.1.38-test.apk`，sha256 `9e0d8684…c541`）；旧 v0.1.37 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.38：`core/ai/ModelCatalog.kt`（模型上限自动识别 + 合并规则）；`CloudProtocols.kt`（`reasoning_details`、按 `contextTokens` 裁剪历史、Gemini 截断上报）；`CloudChatService.kt`（流读到 `[DONE]`/EOF 再结束保留尾包与 usage、`fetchModelInfos` 解析 `/models` 元数据）；`MiaoViewModel.kt`（请求输出上限取模型配置/识别值、空正文补全 3 次+末次停思考、正文截断续写、开发/MCP 上限与未启用工具明确提示、按轮即时结算 token+取消估算+插话带入、发新消息清旧成本、背景图开关 `setWallpaperExtractTheme`、移除 `applyThemeFromImage/applyThemeFromWallpaper`）；`CostEstimator.kt`（去 0 价行 + 默认价兜底）；`Models.kt`/`MiaoStore.kt`（`AiConfig.contextTokens`、`AiModelConfig.defaultEffort`、`WallpaperConfig.extractTheme` 持久化）；`ChatScreen.kt`（发送/插话 `palette.primary`、停止 `palette.danger`）；`SettingsAppearanceScreen.kt`（背景图与主题色单卡+开关）；`SettingsModelEditScreen.kt`（`ModelParamsForm`/`ModelConfigSheet` 共用表单与内联参数弹层、自动识别预设、默认思考强度）；`SettingsProviderEditScreen.kt`（点模型行开弹层、添加/拉取自动预填参数、模型行显示上限）；`SettingsProviderDetailScreen.kt`（列表显示识别值）；`MainActivity.kt`（移除 onEditModel 传参）。
   - 手机控制：`core/device/PhoneControl.kt` + `MiaoAccessibilityService`（无障碍全局动作）+ 所有文件访问/Shizuku 检测/Root 检测（`su` 多路径探测）；权限模式 自动/无障碍/Shizuku/Root；AI 工具 phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status（仅允许 /storage/emulated/0 范围路径，无权限返回明确引导）；系统提示注入手机控制工具说明。
   - 内置浏览器：`core/dev/WebBrowser.kt`（normalizeUrl/searchUrl/fetchText/stripHtml）+ `BrowserScreen`（WebView、地址栏、搜索、后退/前进/刷新/首页）；AI 工具 browse（open 打开网页跳转内置浏览器；read 抓取网页正文）与 phone_open_url；`MiaoViewModel.executeDevCall` 消费 pendingBrowserUrl → MainActivity 自动 push Screen.Browser(url)。
   - 终端 `TerminalScreen`：沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，`DevSandbox.runCommand`）与 Root 模式 su shell（自动识别）。
@@ -42,11 +43,20 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.18（逐项见 STATE.json next）
+1. 实机验收 v0.1.38（思考空正文补全/截断续写、本轮费用、背景图与主题色开关、发送键颜色、模型上限识别与初次配置内联参数；逐项见 STATE.json next）
 2. 真实云端 Key 验证 browse 读取、subagent 子代理、长文本/引号 JSON 转义、酒馆人设注入、自动移除无效模型
 3. 后续批次：真实附件多模态上传、本地 MNN 接入、语音、RAG；Shizuku 正式接入（binder）、MCP OAuth/stdio、背景图动图/视频
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-18 22:50 — v0.1.38：修复思考完成未返回正文 / 本轮费用显示 / 背景图与取色一体化开关 / 发送键随主题 / 模型上限自动识别与初次配置内联参数（versionCode 39）
+- 思考未返回正文：`CloudProtocols.kt` 解析 `reasoning_details`、按上下文裁剪历史、Gemini 截断上报；`CloudChatService.kt` 不在 `Done` 提前 break，读到 `[DONE]`/EOF 后统一结束帧保留尾包与 usage；`MiaoViewModel.kt` 请求输出上限取模型配置/识别值（不再硬抬 8192）、空正文补全最多 3 次（翻倍至模型上限、末次 `reasoningEffort=none`）、正文截断自动续写最多 2 次、开发工具/MCP 达到上限或 MCP 未启用时明确说明（不再剥空成空正文）。
+- 本轮消耗：`MiaoViewModel.kt` 每轮结束即时结算 token（usage 缺失按字符估算），取消/插话在 `finally` 估算在途轮次，插话 token 带入下一条合并计费，发新消息清空上轮成本；`CostEstimator.kt` 移除 0 价 `glm-4-flash` 行并在有 token 却为 0 元时回退默认价。
+- 背景图一体化：`SettingsAppearanceScreen.kt` 合并为「背景图与主题色」单卡；`WallpaperConfig.extractTheme` + `MiaoStore` 持久化；开/关「使用背景图提取主题色」控制选图/换图是否自动取色并应用图片主题；手动选预设/自定义色自动关开关；移除旧取色入口及 `applyThemeFromImage`/`applyThemeFromWallpaper`。
+- 发送键：`SendButton` 发送/插话用 `palette.primary`，停止保持 `palette.danger`。
+- 模型参数：新增 `ModelCatalog.kt` 自动识别 + 合并；`CloudChatService.fetchModelInfos` 解析 `/models` 附带上下限/识图/思考；`ModelParamsForm`/`ModelConfigSheet` 复用表单，供应商编辑页（含新建）点模型行直接配置上下文/输出/识图/思考档位/默认思考强度；保存规范化 `normalizeSaved`；`MiaoUiState.config` 实际使用模型输出上限与上下文窗口；`AiModelConfig.defaultEffort` 会话未指定时生效。
+- 版本 0.1.38 / code 39；编译打包通过；APK 33,589,238 字节 sha256 `9e0d8684824f4f654cb41ae1c099cf6792a52405021ce72af8b3899bc673c541`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.38-20261218测试版.apk`（旧 v0.1.37 删除）。**未实机**。
+
 
 ### 2026-12-18 21:59 — v0.1.37：余额点击刷新+Q弹 / 提示词优化撤回 / 隐藏项目按钮与发送键防挤压 / 修复思考完成未返回正文（versionCode 38）
 - 余额：点击气泡调用 `refreshBalance`，`Animatable` 0.84→1 弹簧回弹 Q 弹；刷新中 `↻`。

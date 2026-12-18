@@ -1,33 +1,41 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-18T21:59:00+08:00",
+  "updated_at": "2026-12-18T22:55:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash",
   "git": {
     "branch": "main",
-    "commit": "5300874",
-    "dirty": true,
+    "commit": "99d0ccd",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.37：余额点击刷新+Q弹 / 提示词优化撤回原内容 / 隐藏项目按钮与发送键防挤压 / 修复思考完成未返回正文（finish_reason 解析 + 空正文补全）；构建通过并推送发布 Release v0.1.37（待实机）",
+  "phase": "v0.1.38：修复思考完成未返回正文（3 次补全/截断续写/流尾 usage/工具上限提示）+ 本轮费用即时结算 + 背景图与主题色一体化开关 + 发送键随主题 + 模型上限自动识别与初次配置内联参数；构建通过并推送发布 Release v0.1.38（待实机）",
   "now": {
-    "task": "余额点击拉取刷新+Q弹；提示词优化后按钮变撤回原内容、输入新内容恢复优化；对话开始隐藏绑定文件夹按钮；修复执行中输入新内容发送键被挤压；查找并修复 AI 思考完成未返回正文 bug",
-    "started_at": "2026-12-18T21:45:00+08:00",
+    "task": "修复 AI 思考完成未返回正文、余额已扣却显示本轮无消耗、背景图更换与提取主题色一体化并改开关、发送键跟随主题（终止键保持红）、模型上下文/输出上限自动识别并可选择且初次配置即可配置模型参数/思考强度",
+    "started_at": "2026-12-18T22:23:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
       "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CostEstimator.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderDetailScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.37 / versionCode 38；compileDebugKotlin、assembleDebug 通过；APK 33,550,814 字节 sha256 3b7d5910…ab6f；归档 e开发产物/测试版/a沐云杪AI-v0.1.37-20261218测试版.apk（旧 v0.1.36 删除）；未实机"
+    "note": "0.1.38 / versionCode 39；compileDebugKotlin、assembleDebug 通过；APK 33,589,238 字节 sha256 9e0d8684824f4f654cb41ae1c099cf6792a52405021ce72af8b3899bc673c541；归档 e开发产物/测试版/a沐云杪AI-v0.1.38-20261218测试版.apk（旧 v0.1.37 删除）；未实机"
   },
   "next": [
-    "实机验收余额：点击气泡立即调用 refreshBalance 刷新并看到 Q 弹缩放回弹，刷新中显示 ↻，桌宠点击互动仍正常",
-    "实机验收提示词优化：优化后按钮变撤回原内容并恢复原文、按钮回优化；输入/修改/全屏编辑新内容后恢复优化按钮",
-    "实机验收输入框：空会话显示项目按钮、对话开始后隐藏；流式生成且有输入时发送键保持 36dp 不被挤压变形",
-    "实机验证思考完成未返回正文：构造 reasoning-only / finish_reason=length 响应，确认自动补全 2 次并最终返回正文；真实模型长思考场景回归",
+    "实机验证思考完成未返回正文修复：reasoning-only / finish_reason=length 场景自动补全最多 3 次并最终显示正文，长正文被截断自动续写，工具/MCP 达到上限显示说明而非空正文",
+    "实机验证本轮费用：正常完成、停止生成、任务中插话（立即读）三种情况都显示非零「本轮 -¥x」并与余额扣减方向一致",
+    "实机验证外观：背景图与主题色单卡；开/关「使用背景图提取主题色」选择与更换背景图行为符合预期；发送键随主题色、停止键固定红",
+    "实机验证模型参数：新建供应商拉取/添加模型后参数自动预填（上下文/输出/识图/思考）；点模型行内联修改并保存；默认思考强度在会话未指定时生效；请求按模型输出上限与上下文裁剪",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -42,7 +50,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-18T21:59:00+08:00"
+    "last_checked": "2026-12-18T22:50:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -55,5 +63,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.37"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.38"
 }
