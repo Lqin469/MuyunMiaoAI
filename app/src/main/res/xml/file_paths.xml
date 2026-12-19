@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v0.1.61：交付文件分享 / 用其他应用打开（FileProvider 共享根，与 DevWorkspace 根目录的三种位置对应） -->
+<paths>
+    <!-- 首选：共享存储 /storage/emulated/0/Mychangwu -->
+    <external-path name="mychangwu" path="Mychangwu" />
+    <!-- 无所有文件访问权限时的回退位置：应用外部专属目录 / Mychangwu -->
+    <external-files-path name="mychangwu_ext" path="Mychangwu" />
+    <!-- 无外部目录时的回退位置：应用内部目录 / Mychangwu -->
+    <files-path name="mychangwu_int" path="Mychangwu" />
+</paths>

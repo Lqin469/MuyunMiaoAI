@@ -1,57 +1,37 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T23:06:00+08:00",
-  "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
+  "updated_at": "2026-12-19T23:40:00+08:00",
+  "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "f15f490",
-    "dirty": false,
+    "commit": "46da9a4",
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.60：依据代码审计报告修复安全与稳定性（高危工具确认闸门、JS 禁 Java 桥、Keystore 密钥加密、禁备份/明文流量、env_install https+sha256、持久化兜底、协议与并发修复、日志落盘、单元测试 7 项通过）；构建通过并发布测试版 Release",
+  "phase": "v0.1.61：功能优化（工具确认「本轮内不再询问」、图片多模态输入、交付文件分享/用其他应用打开、内置终端路径通配符、Gradle 镜像与守护进程配置）；离线 compileDebugKotlin/assembleDebug 通过；未实机",
   "now": {
-    "task": "按《沐云杪AI代码审计与横向对标-2026-12-19》修复 18 项问题并补充单测/日志",
-    "started_at": "2026-12-19T22:46:00+08:00",
+    "task": "v0.1.61 功能优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.60",
+    "started_at": "2026-12-19T23:14:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/data/SecretBox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/JsRuntime.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/WebBrowser.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/McpService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/device/ShizukuSupport.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
-      "app/src/main/java/com/muyun/miao/core/util/FileLogger.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
-      "app/src/main/java/com/muyun/miao/ui/BrowserScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/BuiltinShell.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
       "app/src/main/AndroidManifest.xml",
-      "app/src/main/res/xml/network_security_config.xml",
-      "app/src/main/res/xml/data_extraction_rules.xml",
+      "app/src/main/res/xml/file_paths.xml",
       "app/build.gradle.kts",
-      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
-      "app/testLibs/json-20240303.jar",
-      "README.md",
-      "app/src/main/assets/docs/guide/dev-sandbox.md",
-      "app/src/main/assets/docs/guide/builtin-env.md",
-      "docs/开发日志.md",
-      "docs/功能日志.md",
-      "docs/开发过程恢复.md",
-      ".handoff/FEATURES.md",
       ".handoff/STATE.json",
-      ".handoff/STATE.md"
+      ".handoff/STATE.md",
+      ".handoff/FEATURES.md"
     ],
-    "note": "0.1.60 / versionCode 61；离线 compileDebugKotlin/assembleDebug 通过；APK 48,569,080 字节 sha256 36f8b09ddad1a156d1cb17f2df8950eb2b9ba9f612ef174ae7b7ba0851ae7147；归档 e开发产物/测试版/a沐云杪AI-v0.1.60-20261219测试版.apk（旧 v0.1.59 删除）；未实机"
+    "note": "0.1.61 / versionCode 62；离线 compileDebugKotlin/assembleDebug 通过；APK 48,588,008 字节 sha256 bf2361cf8de67ce7156d8e33ad00708fc88ac5840aad10c1f78eed5c00525a31；归档 e开发产物/测试版/a沐云杪AI-v0.1.61-20261219测试版.apk（旧 v0.1.60 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
+    "v0.1.61 待用户确认后：assembleDebug 打包、提交、推送 GitHub、发布测试版 Release（本轮改动尚未打包与发布）",
+    "实机验收 v0.1.61：高危工具确认框勾选「本轮内不再询问」后同类工具不再弹窗、发新消息后恢复询问；相册/拍照图片发给开启「文本 + 图片」的模型可被识别（三种协议）；交付文件长按可分享/用其他应用打开；内置终端 rm *.log、ls src/*.kt 生效；android 环境执行 gradle 时依赖走阿里云镜像",
     "实机验收 v0.1.60：高危工具（device_shell/js_run/delete_file/env_install/env_call/外部MCP等）弹确认框、拒绝不执行；保存供应商后 API Key 加密且重启可用；Responses 官方接口不重复输出；Anthropic 长上下文不 400；env_install 仅 https+sha256；js_run 访问 Java 类被拒；WebView 预览正常",
     "实机验收 v0.1.59/v0.1.58/其他历史版本项",
     "Gradle testDebugUnitTest 在中文工程路径下 classpath argfile 编码异常（单测已用 JUnitCore 直接跑 7/7 通过），后续可在 ASCII 路径复测"
@@ -66,9 +46,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok-junitcore-7/7",
+    "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-19T23:05:00+08:00"
+    "last_checked": "2026-12-19T23:38:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

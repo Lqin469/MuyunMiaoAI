@@ -371,27 +371,36 @@ fun ChatScreen(
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
         if (bitmap != null) {
             val name = saveCapturedPhoto(context, bitmap)
-            val item = PendingAttachment(
-                id = System.nanoTime(),
-                kind = "image",
-                name = name,
-                image = bitmap.asImageBitmap(),
-            )
-            attachments = attachments + item
-            vm.notify("已添加照片（当前版本暂未接入图片理解，会以文字说明占位发送）")
+            scope.launch {
+                val dataUrl = withContext(Dispatchers.IO) { bitmapToDataUrl(bitmap) }
+                val item = PendingAttachment(
+                    id = System.nanoTime(),
+                    kind = "image",
+                    name = name,
+                    image = bitmap.asImageBitmap(),
+                    dataUrl = dataUrl.orEmpty(),
+                )
+                attachments = attachments + item
+                vm.notify(if (dataUrl != null) "已添加照片，发送时将把图片交给支持识图的模型" else "已添加照片，但图片编码失败，将只发送文字说明")
+            }
         }
     }
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val name = displayNameOf(context, uri) ?: "图片"
-            val item = PendingAttachment(
-                id = System.nanoTime(),
-                kind = "image",
-                name = name,
-                image = loadAlbumThumbnail(context, uri),
-            )
-            attachments = attachments + item
-            vm.notify("已添加图片（当前版本暂未接入图片理解，会以文字说明占位发送）")
+            scope.launch {
+                // v0.1.61：相册图片压缩并编码为 data URL，发送时随消息交给支持识图的模型
+                val dataUrl = withContext(Dispatchers.IO) { uriToDataUrl(context, uri) }
+                val item = PendingAttachment(
+                    id = System.nanoTime(),
+                    kind = "image",
+                    name = name,
+                    image = loadAlbumThumbnail(context, uri),
+                    dataUrl = dataUrl.orEmpty(),
+                )
+                attachments = attachments + item
+                vm.notify(if (dataUrl != null) "已添加图片，发送时将把图片交给支持识图的模型" else "已添加图片，但图片编码失败，将只发送文字说明")
+            }
         }
     }
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -452,6 +461,9 @@ fun ChatScreen(
         val quote = quoted
         if (rawBase.isEmpty() && refs.isEmpty() && allAtts.isEmpty() && quote == null) return
         val base = if (rawBase.isEmpty() && quote != null) "请参考这条消息继续处理。" else rawBase
+        // v0.1.61：当前模型是否开启「文本 + 图片」输入；未开启时图片只保留文字说明
+        val imageSupported = state.effectiveProvider?.modelConfigs?.any { it.id == state.config.model && it.supportsImage } == true
+        val turnImages = if (imageSupported) allAtts.filter { it.kind == "image" && it.dataUrl.isNotBlank() }.map { it.dataUrl } else emptyList()
         val finalText = buildString {
             if (base.isNotEmpty()) append(base)
             allAtts.forEach { att ->
@@ -473,7 +485,7 @@ fun ChatScreen(
                     "image" -> {
                         if (isNotEmpty()) append("\n\n")
                         append("[图片附件：").append(att.name)
-                            .append("]（当前版本暂不支持图片理解，如用户问到该图片请说明需用文字描述其内容）")
+                        .append("]（").append(if (imageSupported && att.dataUrl.isNotBlank()) "图片已随本条消息发送" else "当前模型未开启识图或图片编码失败，如用户问到该图片请说明需用文字描述其内容").append("）")
                     }
                 }
             }
@@ -515,7 +527,7 @@ fun ChatScreen(
         attachments = emptyList()
         activeSkill = null
         quoted = null
-        vm.sendMessage(finalText, chosenSkill, queue = queueNow)
+        vm.sendMessage(finalText, chosenSkill, queue = queueNow, images = turnImages)
         if (wasStreaming) {
             vm.notify(if (queueNow) "已排队，当前任务完成后会自动读取并继续开发" else "已插话，将带上当前任务上下文继续处理")
         }
@@ -1055,6 +1067,8 @@ private data class PendingAttachment(
     val name: String,
     val format: String = "",
     val image: ImageBitmap? = null,
+    /** kind == "image"：随消息发送给识图模型的图片（JPEG data URL，长边压缩到 1280）；为空表示编码失败。 */
+    val dataUrl: String = "",
     /** kind == "folder"：已读取的手机文件夹内容摘要（随消息发送给 AI）。 */
     val text: String = "",
 )
@@ -1199,6 +1213,28 @@ private fun fileFormatOf(name: String, mime: String?): String {
 
 private fun appendAttachment(current: String, block: String): String =
     if (current.isBlank()) block else current.trimEnd() + "\n" + block
+
+/** v0.1.61：位图长边压缩到 maxSide 后编码为 JPEG data URL（请求体统一用 data URL 表示图片）。 */
+private fun bitmapToDataUrl(src: Bitmap, maxSide: Int = 1280): String? = runCatching {
+    val scale = maxSide.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1)
+    val bmp = if (scale < 1f) {
+        Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true)
+    } else src
+    val bos = java.io.ByteArrayOutputStream()
+    bmp.compress(Bitmap.CompressFormat.JPEG, 82, bos)
+    "data:image/jpeg;base64," + android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP)
+}.getOrNull()
+
+/** v0.1.61：读取相册/文件图片（先按 2 的幂降采样，避免原图占用过多内存），再压缩编码为 data URL。 */
+private fun uriToDataUrl(context: Context, uri: Uri, maxSide: Int = 1280): String? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) > maxSide * 2 * sample) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+    bitmapToDataUrl(bmp, maxSide)
+}.getOrNull()
 
 private fun saveCapturedPhoto(context: Context, bitmap: Bitmap): String {
     val name = "photo_${System.currentTimeMillis()}.jpg"
@@ -2377,6 +2413,8 @@ private fun DeliveredFilesCard(
     val root = remember { runCatching { DevWorkspace.resolveRoot(context).first }.getOrNull() }
     val shape = RoundedCornerShape(16.dp)
     var expanded by remember(files) { mutableStateOf(false) }
+    // v0.1.61：长按交付文件弹出「分享 / 用其他应用打开」
+    var actionTarget by remember(files) { mutableStateOf<String?>(null) }
     val collapsible = files.size > 4
     val shown = if (collapsible && !expanded) files.take(4) else files
     Column(
@@ -2420,6 +2458,12 @@ private fun DeliveredFilesCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(10.dp), scaleDown = 0.985f)
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                        onLongClick = { actionTarget = rel },
+                    )
                     .padding(vertical = 3.dp, horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2468,6 +2512,70 @@ private fun DeliveredFilesCard(
             )
         }
     }
+    // v0.1.61：长按操作面板（分享 / 用其他应用打开）
+    actionTarget?.let { rel ->
+        val file = root?.let { File(it, rel) }
+        if (file != null) {
+            val palette2 = MiaoColors.current
+            AlertDialog(
+                onDismissRequest = { actionTarget = null },
+                containerColor = palette2.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text(rel.substringAfterLast('/'), color = palette2.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+                text = { Text(rel, color = palette2.textSub, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                confirmButton = {
+                    TextButton(onClick = { shareDeliveredFile(context, file); actionTarget = null }) {
+                        Text("分享", color = palette2.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { openDeliveredFileWith(context, file); actionTarget = null }) {
+                            Text("用其他应用打开", color = palette2.textSub)
+                        }
+                        TextButton(onClick = { actionTarget = null }) {
+                            Text("取消", color = palette2.textSub)
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** v0.1.61：交付文件经 FileProvider 生成可授权给其他应用的 content:// 地址（按工作区所在位置自动匹配）。 */
+private fun deliveredFileUri(context: Context, file: File): android.net.Uri? =
+    runCatching {
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
+
+/** 按扩展名推断 MIME；apk 固定用安装包类型，便于直接唤起安装器。 */
+private fun deliveredMime(name: String): String {
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return if (ext == "apk") "application/vnd.android.package-archive"
+    else android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+}
+
+private fun shareDeliveredFile(context: Context, file: File) {
+    val uri = deliveredFileUri(context, file) ?: return
+    val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = deliveredMime(file.name)
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching {
+        context.startActivity(android.content.Intent.createChooser(intent, "分享文件").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+private fun openDeliveredFileWith(context: Context, file: File) {
+    val uri = deliveredFileUri(context, file) ?: return
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, deliveredMime(file.name))
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    if (!opened) android.widget.Toast.makeText(context, "没有可以打开该文件的应用", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** 轻量替代 BoxWithConstraints：按父宽度 82% 限制气泡最大宽度。 */

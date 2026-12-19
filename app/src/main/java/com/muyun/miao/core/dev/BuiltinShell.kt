@@ -94,7 +94,29 @@ object BuiltinShell {
             val rel = runCatching { f.relativeTo(root).path.replace('\\', '/') }.getOrDefault("")
             return rel.trim('/')
         }
+
+        /**
+         * v0.1.61：路径通配符展开（星号与问号），例如 rm *.log、列出 src 目录下的 .kt 文件、cat app/?ain.js。
+         * 在模式所在目录内按文件名匹配，返回工作区绝对虚拟路径；无匹配时保留原样（与 shell 行为一致）。
+         */
+        fun expandGlob(raw: String): List<String> {
+            if (!raw.contains('*') && !raw.contains('?')) return listOf(raw)
+            val normalized = raw.replace('\\', '/')
+            val slash = normalized.lastIndexOf('/')
+            val dirPart = if (slash < 0) "." else normalized.substring(0, slash).ifEmpty { "/" }
+            val namePart = normalized.substring(slash + 1)
+            val dir = resolve(dirPart, allowRoot = true)?.takeIf { it.isDirectory } ?: return listOf(raw)
+            val regex = runCatching { globToRegex(namePart) }.getOrNull() ?: return listOf(raw)
+            val hits = dir.listFiles()?.filter { regex.matches(it.name) }
+                ?.sortedBy { it.name.lowercase() }
+                ?.map { "/" + virtualOf(it) }
+                .orEmpty()
+            return if (hits.isEmpty()) listOf(raw) else hits
+        }
     }
+
+    /** 接受路径通配符的命令；grep 的第一个参数是关键词，不在其中。 */
+    private val GLOB_COMMANDS = setOf("ls", "dir", "cat", "type", "cp", "mv", "rm", "del", "head", "tail", "wc", "tree", "find")
 
     private fun normalizeVirtual(raw: String): String {
         val segs = ArrayList<String>()
@@ -207,7 +229,10 @@ object BuiltinShell {
         val tokens = tokenize(stage)
         if (tokens.isEmpty()) return true to ""
         val cmd = tokens[0]
-        val args = tokens.drop(1)
+        // v0.1.61：对接受路径的命令展开 * 与 ? 通配符（引号内不含通配符的参数原样保留）
+        val args = tokens.drop(1).let { rawArgs ->
+            if (cmd in GLOB_COMMANDS) rawArgs.flatMap { if (it.startsWith("-")) listOf(it) else state.expandGlob(it) } else rawArgs
+        }
         val out = StringBuilder()
         fun line(s: String = "") { out.append(s).append('\n') }
         val stdin = input ?: ""
@@ -219,6 +244,7 @@ object BuiltinShell {
                 line("文本：echo 文本 [> 文件 | >> 文件] · grep [-i] 关键词 [文件/目录] · wc · 支持管道 | 与重定向 > >>")
                 line("运行：js <代码或 .js 文件>（内置 Rhino JS 引擎）· uname · whoami · id · date · df · env · ps · which 命令")
                 line("提示：完整 Linux 命令（apk add / node / python3 / gradle）在 Linux 容器就绪后可切换「Linux 容器」使用；输入 clear 清屏")
+                line("通配符：ls/cp/mv/rm/cat/head/tail/wc/tree/find 的路径支持 * 与 ?，例如 rm *.log、ls src/*.kt")
                 true to out.toString()
             }
             "pwd" -> true to "/" + state.cwdVirtual

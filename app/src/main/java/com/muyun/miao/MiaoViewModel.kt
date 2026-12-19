@@ -272,6 +272,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     val pendingApproval: StateFlow<PendingApproval?> = _pendingApproval.asStateFlow()
     private val approvalWaiters = ConcurrentHashMap<Long, CompletableDeferred<Boolean>>()
     private val approvalIds = AtomicLong(1L)
+    /** 待确认请求对应的工具标识（id → tool），用于「本轮内同类工具不再询问」按工具记忆。 */
+    private val approvalTools = ConcurrentHashMap<Long, String>()
+    /** v0.1.61：本轮用户消息内已确认过的工具，同类后续调用不再弹窗；每次发送新消息时清空。 */
+    private val turnApprovedTools = HashSet<String>()
+    /** v0.1.61：本轮随最后一条用户消息发送的图片（data URL）；下一轮用户消息开始时重置。 */
+    private var turnImages: List<String> = emptyList()
+    private val MAX_TURN_IMAGES = 6
 
     private var idSeed = System.currentTimeMillis() * 10
     private var toastSeed = 1L
@@ -648,13 +655,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 弹窗「允许 / 拒绝」回调（v0.1.60，安全审计问题 1）。 */
-    fun resolveApproval(id: Long, allow: Boolean) {
+    /** 弹窗「允许 / 拒绝」回调（v0.1.60，安全审计问题 1）。remember=true 时本轮内同类工具不再询问（v0.1.61）。 */
+    fun resolveApproval(id: Long, allow: Boolean, remember: Boolean = false) {
+        val tool = approvalTools.remove(id)
+        if (allow && remember && tool != null) turnApprovedTools.add(tool)
         approvalWaiters.remove(id)?.complete(allow)
     }
 
-    /** 高危工具执行前挂起等待用户决定；普通工具直接放行。force=true 用于外部 MCP 一律确认。 */
+    /**
+     * 高危工具执行前挂起等待用户决定；普通工具直接放行。force=true 用于外部 MCP 一律确认。
+     * 本轮内用户已勾选「不再询问」的同类工具直接放行；新一轮用户消息开始时记忆清空。
+     */
     private suspend fun awaitApproval(tool: String, args: JSONObject, force: Boolean = false): Boolean {
+        if (tool in turnApprovedTools) return true
         if (!force && ToolPolicy.riskOf(tool, args) != ToolPolicy.Risk.CONFIRM) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
@@ -664,11 +677,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         )
         val waiter = CompletableDeferred<Boolean>()
         approvalWaiters[request.id] = waiter
+        approvalTools[request.id] = tool
         _pendingApproval.value = request
         return try {
             waiter.await()
         } finally {
             approvalWaiters.remove(request.id)
+            approvalTools.remove(request.id)
             if (_pendingApproval.value?.id == request.id) _pendingApproval.value = null
         }
     }
@@ -2800,9 +2815,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
     }
 
-    fun sendMessage(raw: String, forcedSkillName: String? = null, steer: Boolean = false, queue: Boolean = false) {
+    fun sendMessage(
+        raw: String,
+        forcedSkillName: String? = null,
+        steer: Boolean = false,
+        queue: Boolean = false,
+        images: List<String> = emptyList(),
+    ) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        // v0.1.61：图片多模态输入——图片（data URL）只随本轮最后一条用户消息发送，下一轮用户消息开始时清空
+        if (images.isNotEmpty()) turnImages = images.take(MAX_TURN_IMAGES)
+        // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
+        if (!steer) turnApprovedTools.clear()
         if (_ui.value.streaming) {
             // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
             // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
@@ -2823,7 +2848,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (_ui.value.streaming) {
                     _ui.update { it.copy(streaming = false, taskStartedAt = 0L) }
                 }
-                sendMessage(text, forcedSkillName, steer = true)
+                sendMessage(text, forcedSkillName, steer = true, images = images)
             }
             return
         }
@@ -3895,10 +3920,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 把会话消息转换为请求轮次（tool 消息作为外部工具结果喂回模型）。 */
-    private fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> =
-        messages.mapNotNull { m ->
+    private fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> {
+        // v0.1.61：本轮图片只挂在最后一条用户消息上；工具循环每一轮都会重新带上
+        val lastUserIndex = messages.indexOfLast { it.role == "user" && it.content.isNotBlank() }
+        return messages.mapIndexedNotNull { index, m ->
             when {
-                m.role == "user" && m.content.isNotBlank() -> ChatTurn("user", m.content)
+                m.role == "user" && m.content.isNotBlank() ->
+                    ChatTurn("user", m.content, if (index == lastUserIndex) turnImages else emptyList())
                 m.role == "assistant" && m.content.isNotBlank() && !m.pending && !m.error ->
                     ChatTurn("assistant", m.content)
                 // v0.1.60（安全审计问题 1）：工具结果（尤其网页/文件内容）标记为不可信数据，降低提示注入风险
@@ -3907,6 +3935,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 else -> null
             }
         }
+    }
 
     private data class McpCallRequest(val server: String, val tool: String, val arguments: JSONObject)
 

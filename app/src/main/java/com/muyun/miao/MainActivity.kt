@@ -83,6 +83,8 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -375,6 +377,8 @@ class MainActivity : ComponentActivity() {
                         // v0.1.60（安全审计问题 1）：高危工具执行前逐次确认，拒绝则本次不执行
                         pendingApproval?.let { req ->
                             val palette = MiaoColors.current
+                            // v0.1.61：勾选后本轮内同类工具不再弹窗
+                            var rememberChoice by remember(req.id) { mutableStateOf(false) }
                             AlertDialog(
                                 onDismissRequest = { vm.resolveApproval(req.id, false) },
                                 containerColor = palette.surface,
@@ -383,6 +387,7 @@ class MainActivity : ComponentActivity() {
                                     Text("允许执行「${req.title}」？", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                                 },
                                 text = {
+                                    Column {
                                     Text(
                                         "AI 请求调用可能修改设备、删除文件、对外发消息或执行脚本的工具。\n\n" +
                                             (if (req.detail.isNotBlank()) "参数：${req.detail}\n\n" else "") +
@@ -391,9 +396,28 @@ class MainActivity : ComponentActivity() {
                                         fontSize = 13.sp,
                                         lineHeight = 19.sp,
                                     )
+                                    // v0.1.61：勾选后本轮内同类工具不再弹窗
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.pressable(onClick = { rememberChoice = !rememberChoice }, shape = RoundedCornerShape(8.dp)),
+                                    ) {
+                                        Checkbox(
+                                            checked = rememberChoice,
+                                            onCheckedChange = { rememberChoice = it },
+                                            colors = CheckboxDefaults.colors(checkedColor = palette.primary),
+                                        )
+                                        Text(
+                                            "本轮内不再询问「${req.title}」",
+                                            color = palette.textSub,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                        )
+                                    }
+                                    }
                                 },
                                 confirmButton = {
-                                    TextButton(onClick = { vm.resolveApproval(req.id, true) }) {
+                                    TextButton(onClick = { vm.resolveApproval(req.id, true, rememberChoice) }) {
                                         Text("允许执行", color = palette.primary, fontWeight = FontWeight.SemiBold)
                                     }
                                 },

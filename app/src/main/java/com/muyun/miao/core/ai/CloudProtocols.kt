@@ -14,8 +14,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-/** 对话上下文里的一轮消息（role：user / assistant）。 */
-data class ChatTurn(val role: String, val content: String)
+/**
+ * 对话上下文里的一轮消息（role：user / assistant）。
+ * images：随消息发送的图片，统一用 data URL（data:image/…;base64,…）；v0.1.61 图片多模态输入。
+ */
+data class ChatTurn(val role: String, val content: String, val images: List<String> = emptyList())
+
+/** 把 data URL 拆成（MIME 类型，纯 base64 数据）；非标准写法回退 image/jpeg。 */
+internal fun splitDataUrl(url: String): Pair<String, String> {
+    val comma = url.indexOf(',')
+    if (!url.startsWith("data:") || comma < 0) return "image/jpeg" to url
+    val meta = url.substring(5, comma)
+    val mime = meta.substringBefore(';').ifBlank { "image/jpeg" }
+    return mime to url.substring(comma + 1)
+}
 
 /** 单次流式请求的解码状态（v0.1.60，安全审计问题 5）：记录是否已收到过增量正文，避免结束事件重复整段输出。 */
 class StreamState(var sawTextDelta: Boolean = false)
@@ -142,6 +154,42 @@ private fun openAiMaxTokensField(model: String): String {
     return if (Regex("^o\\d").containsMatchIn(m) || m.startsWith("gpt-5")) "max_completion_tokens" else "max_tokens"
 }
 
+/** OpenAI 兼容协议的单条消息内容：无图片时为纯字符串；带图片时为 text + image_url 分段数组。 */
+internal fun openAiTurnContent(turn: ChatTurn): Any {
+    if (turn.images.isEmpty()) return turn.content
+    val parts = JSONArray()
+    if (turn.content.isNotBlank()) parts.put(JSONObject().put("type", "text").put("text", turn.content))
+    turn.images.forEach { parts.put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", it))) }
+    return parts
+}
+
+/** Anthropic 协议的单条消息内容：无图片时为纯字符串；带图片时为 text + image(base64) 分段数组。 */
+internal fun anthropicTurnContent(turn: ChatTurn): Any {
+    if (turn.images.isEmpty()) return turn.content
+    val parts = JSONArray()
+    if (turn.content.isNotBlank()) parts.put(JSONObject().put("type", "text").put("text", turn.content))
+    turn.images.forEach {
+        val (mime, data) = splitDataUrl(it)
+        parts.put(
+            JSONObject()
+                .put("type", "image")
+                .put("source", JSONObject().put("type", "base64").put("media_type", mime).put("data", data)),
+        )
+    }
+    return parts
+}
+
+/** Gemini 协议单条消息的 parts：文本 + inlineData 图片。 */
+internal fun geminiTurnParts(turn: ChatTurn): JSONArray {
+    val parts = JSONArray()
+    if (turn.content.isNotBlank()) parts.put(JSONObject().put("text", turn.content))
+    turn.images.forEach {
+        val (mime, data) = splitDataUrl(it)
+        parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", data)))
+    }
+    return parts
+}
+
 // ============================================================
 // OpenAI 兼容协议：POST {base}/chat/completions
 // ============================================================
@@ -160,11 +208,19 @@ private object OpenAiCodec : ProtocolCodec {
             val input = JSONArray()
             trimTurns(turns, budgetChars).forEach { turn ->
                 val isAssistant = turn.role == "assistant"
-                val content = JSONArray().put(
-                    JSONObject()
-                        .put("type", if (isAssistant) "output_text" else "input_text")
-                        .put("text", turn.content),
-                )
+                // v0.1.61：带图片的消息用分段内容（文本 + input_image），纯文本保持原写法
+                val content = if (turn.images.isEmpty()) {
+                    JSONArray().put(
+                        JSONObject()
+                            .put("type", if (isAssistant) "output_text" else "input_text")
+                            .put("text", turn.content),
+                    )
+                } else {
+                    JSONArray().apply {
+                        if (turn.content.isNotBlank()) put(JSONObject().put("type", "input_text").put("text", turn.content))
+                        turn.images.forEach { put(JSONObject().put("type", "input_image").put("image_url", it)) }
+                    }
+                }
                 input.put(
                     JSONObject()
                         .put("role", if (isAssistant) "assistant" else "user")
@@ -197,7 +253,7 @@ private object OpenAiCodec : ProtocolCodec {
             messages.put(JSONObject().put("role", openAiSystemRole(config.model)).put("content", system))
         }
         trimTurns(turns, budgetChars).forEach { turn ->
-            messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
+            messages.put(JSONObject().put("role", turn.role).put("content", openAiTurnContent(turn)))
         }
         val body = JSONObject()
             .put("model", requestModelId(config.model))
@@ -384,7 +440,7 @@ private object AnthropicCodec : ProtocolCodec {
         }
 
         // Anthropic 要求 user/assistant 交替出现：把相邻同角色合并
-        data class Merged(val role: String, val text: StringBuilder)
+        data class Merged(val role: String, val text: StringBuilder, val images: MutableList<String> = mutableListOf())
         val merged = mutableListOf<Merged>()
         // v0.1.60（安全审计问题 7）：裁剪后若首条为 assistant 需去掉，Anthropic 要求首条消息必须是 user
         trimTurns(turns, contextBudgetChars(config, system)).dropWhile { it.role == "assistant" }.forEach { turn ->
@@ -392,13 +448,15 @@ private object AnthropicCodec : ProtocolCodec {
             val last = merged.lastOrNull()
             if (last != null && last.role == role) {
                 last.text.append("\n\n").append(turn.content)
+                // v0.1.61：合并相邻同角色消息时图片一并保留
+                last.images.addAll(turn.images)
             } else {
-                merged.add(Merged(role, StringBuilder(turn.content)))
+                merged.add(Merged(role, StringBuilder(turn.content), turn.images.toMutableList()))
             }
         }
         val messages = JSONArray()
         merged.forEach { m ->
-            messages.put(JSONObject().put("role", m.role).put("content", m.text.toString()))
+            messages.put(JSONObject().put("role", m.role).put("content", anthropicTurnContent(ChatTurn(m.role, m.text.toString(), m.images))))
         }
         // 思考强度：none=关闭；其余按预算开启（开启时 max_tokens 必须大于预算，温度固定 1）
         val effort = config.reasoningEffort.trim().lowercase()
@@ -508,7 +566,7 @@ private object GeminiCodec : ProtocolCodec {
         val contents = JSONArray()
         trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->
             val role = if (turn.role == "assistant") "model" else "user"
-            val parts = JSONArray().put(JSONObject().put("text", turn.content))
+            val parts = geminiTurnParts(turn)
             contents.put(JSONObject().put("role", role).put("parts", parts))
         }
         val generationConfig = JSONObject()

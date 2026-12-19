@@ -4,7 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.60 依据《代码审计与横向对标报告》完成 18 项修复：高危工具逐次确认闸门、工具结果不可信标注、JS 运行时禁 Java 桥、Keystore 加密密钥与禁备份/明文流量、env_install 仅 HTTPS+强制 SHA-256、持久化统一兜底、Responses 去重/Anthropic 首条/90 秒看门狗、网页抓取限制与内网拦截、Shizuku stderr、MCP 分页取消、版本号收口、日志滚动落盘、7 项单元测试通过；构建通过并发布测试版 Release
+- **阶段**：v0.1.61 功能优化（versionCode 62）：高危工具确认框「本轮内不再询问」、图片附件多模态输入、交付文件长按分享/用其他应用打开、内置终端路径通配符、android 环境 Gradle 阿里云镜像与关闭文件监听；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,588,008 字节；未跑单元测试、未实机**
+- **正在做**：提交、推送 GitHub 并发布测试版 Release（完成后把 Release 地址写回本节与 STATE.json）
+- **v0.1.60（已发布）**：依据《代码审计与横向对标报告》完成 18 项修复：高危工具逐次确认闸门、工具结果不可信标注、JS 运行时禁 Java 桥、Keystore 加密密钥与禁备份/明文流量、env_install 仅 HTTPS+强制 SHA-256、持久化统一兜底、Responses 去重/Anthropic 首条/90 秒看门狗、网页抓取限制与内网拦截、Shizuku stderr、MCP 分页取消、版本号收口、日志滚动落盘、7 项单元测试通过；构建通过并发布测试版 Release
 - **正在做**：待实机验收 v0.1.60（高危工具确认框、Key 加密后重启仍可用、Responses/Anthropic 长上下文、env_install https+sha256、确认框拒绝不执行）及 v0.1.59 项
 - **GitHub**：业务提交 `f15f490` 已推送 main；已发布 Release v0.1.60（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.60 ，单 APK 资产 `MuyunMiaoAI-v0.1.60-test.apk`，48,569,080 字节，sha256 `36f8b09d…7147`）；旧 v0.1.59 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
@@ -70,6 +72,14 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 23:40 — v0.1.61：工具确认记忆 / 图片多模态输入 / 产物分享 / 终端通配符 / Gradle 加速（versionCode 62）
+- 工具确认记忆：`MiaoViewModel` 新增 `turnApprovedTools` / `approvalTools`，`resolveApproval(id, allow, remember)`；`awaitApproval` 对本轮已确认的同类工具直接放行；`sendMessage` 非插话时清空记忆。`MainActivity` 确认弹窗增加「本轮内不再询问「工具名」」复选框。
+- 图片多模态输入：`ChatTurn` 增 `images`（data URL）；`CloudProtocols` 新增 `splitDataUrl` / `openAiTurnContent` / `anthropicTurnContent` / `geminiTurnParts`，OpenAI（chat 与 Responses）、Anthropic、Gemini 三协议带图发送。`MiaoViewModel.sendMessage(images=)` + `turnImages` + `MAX_TURN_IMAGES=6`，图片只挂在本轮最后一条用户消息上，下一轮用户消息开始时重置（历史消息不保存图片）。`ChatScreen` 拍照/相册附件压缩为长边 1280 的 JPEG data URL（`bitmapToDataUrl` / `uriToDataUrl`），仅当模型配置为「文本 + 图片」时发送，否则保留文字说明。
+- 产物：`DeliveredFilesCard` 长按弹出「分享 / 用其他应用打开」，经 FileProvider（Manifest provider + `res/xml/file_paths.xml`）授权。
+- 终端通配符：`BuiltinShell.State.expandGlob`，`ls/dir/cat/cp/mv/rm/head/tail/wc/tree/find` 的路径参数支持 `*` 与 `?`，无匹配保留原样；help 增加说明。
+- 内置环境：`DevEnvironment.gradleAccelerateStep()`（幂等）写入容器 `~/.gradle/init.d/muyun-mirrors.gradle`（阿里云 google / central / gradle-plugin 镜像优先，官方源保留）与 `~/.gradle/gradle.properties`（daemon / vfs.watch / parallel 关闭）；android 安装脚本与 `env_call` 前置命令都会执行。
+- 构建：仅离线 `compileDebugKotlin` 通过；未运行 assembleDebug 与单元测试；工作区未提交；未推送、未发布；**未实机**。
 
 ### 2026-12-19 23:05 — v0.1.60：按代码审计报告修复安全与稳定性（versionCode 61）
 - 安全闸门：`ToolPolicy.kt` + `MiaoViewModel` `pendingApproval`/`awaitApproval`/`resolveApproval` + `MainActivity` 确认弹窗（高危工具与外部 MCP 逐次确认）；计划模式黑名单补齐；`buildTurns` 工具结果标注不可信；`JsRuntime` 安全标准对象+禁 Java 类；`SecretBox` Keystore 加密 API Key/多 Key/请求头，Manifest 禁备份+网络安全配置仅放行回环；`env_install` 仅 HTTPS+必填 sha256 校验；`WebBrowser` 2MB/类型/内网拦截；WebView 关文件访问；BootReceiver 校验 action；Shizuku 读 stderr；MCP 分页+取消；保活唤醒锁 10 分钟续期。

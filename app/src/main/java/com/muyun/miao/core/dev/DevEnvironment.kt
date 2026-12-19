@@ -110,7 +110,37 @@ object DevEnvironment {
 
     private const val MAX_DOWNLOAD_BYTES = 150L * 1024 * 1024
 
-    private fun sh(template: String): String = template.replace("§", "\$")
+    private fun sh(template: String): String = template.replace("§", "$")
+
+    /**
+     * v0.1.61：Gradle 加速配置（幂等）。写入容器内 ~/.gradle：
+     * - init 脚本：阿里云镜像优先，官方源保留兜底（国内网络下解析依赖更快）；
+     * - gradle.properties：关闭守护进程与文件监听（手机内存有限，PRoot 下 inotify 不可靠）。
+     * 内容不含需要转义的字符，安装脚本与 env_call 前置命令共用。删除 ~/.gradle/init.d/muyun-mirrors.gradle 可恢复。
+     */
+    private fun gradleAccelerateStep(): String = """
+if [ ! -f "§HOME/.gradle/init.d/muyun-mirrors.gradle" ] || [ ! -f "§HOME/.gradle/gradle.properties" ]; then
+  mkdir -p "§HOME/.gradle/init.d"
+  cat > "§HOME/.gradle/init.d/muyun-mirrors.gradle" <<'MUYUN_EOF'
+// MuyunMiaoAI builtin acceleration: Aliyun mirrors first, official repositories kept as fallback.
+// Delete this file to restore default repository order.
+def muyunGoogleMirror = 'https://maven.aliyun.com/repository/google'
+def muyunCentralMirror = 'https://maven.aliyun.com/repository/central'
+def muyunPluginMirror = 'https://maven.aliyun.com/repository/gradle-plugin'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories.maven { url muyunPluginMirror }
+    settings.dependencyResolutionManagement.repositories.maven { url muyunGoogleMirror }
+    settings.dependencyResolutionManagement.repositories.maven { url muyunCentralMirror }
+}
+MUYUN_EOF
+  cat > "§HOME/.gradle/gradle.properties" <<'MUYUN_EOF'
+# MuyunMiaoAI builtin env: limited phone memory, keep builds single-process and without file watching.
+org.gradle.daemon=false
+org.gradle.vfs.watch=false
+org.gradle.parallel=false
+MUYUN_EOF
+fi
+""".trimIndent()
 
     // ---------------- 进度与取消（v0.1.46） ----------------
     private val progressLock = Any()
@@ -509,6 +539,7 @@ test -d "§SDK/platforms/android-34"
 test -d "§SDK/build-tools/36.0.0"
 test -d "§SDK/build-tools/35.0.0"
 test -d "§SDK/build-tools/34.0.0"
+${gradleAccelerateStep()}
 command -v gradle >/dev/null 2>&1
 command -v javac >/dev/null 2>&1
 echo "--- 安装结果 ---"
@@ -519,7 +550,7 @@ java -version 2>&1 | head -n 1
 """,
             ),
             defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
-            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ",
             verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
             approxSize = "约 1–1.6 GB（首次安装较慢，可重复执行 env_install 续装）",
         ),

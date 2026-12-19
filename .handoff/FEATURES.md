@@ -397,3 +397,13 @@
 | 版本号收口 BuildConfig + 日志滚动落盘 + 单元测试 7 项 | build, util, test | done | `app/build.gradle.kts`、`FileLogger.kt`、`app/src/test/**`、`app/testLibs/json-20240303.jar` | v0.1.60（单测 7/7 通过；审计问题 12/13） |
 | BootReceiver action 校验 / WebView 禁文件访问 / 保活唤醒锁 10 分钟续期 | device, ui | done | `MiaoBackgroundServices.kt`、`DevPreview.kt`、`BrowserScreen.kt` | v0.1.60（未实机；审计问题 16/17/18） |
 
+
+## v0.1.61 追加（2026-12-19）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 高危工具确认「本轮内不再询问」 | ai | done | `MiaoViewModel.kt` `turnApprovedTools`/`resolveApproval(id, allow, remember)`、`MainActivity.kt` 确认弹窗复选框 | v0.1.61（未实机）；发新消息后恢复询问 |
+| 图片附件多模态输入（OpenAI / Responses / Anthropic / Gemini） | ai, chat | done | `CloudProtocols.kt` `ChatTurn.images`/`openAiTurnContent`/`anthropicTurnContent`/`geminiTurnParts`、`MiaoViewModel.sendMessage(images=)`/`turnImages`、`ChatScreen.kt` `bitmapToDataUrl`/`uriToDataUrl` | v0.1.61（未实机）；仅当模型配置为「文本 + 图片」时发送；图片只在本轮有效，不写入历史 |
+| 交付文件长按分享 / 用其他应用打开 | chat | done | `ChatScreen.kt` `DeliveredFilesCard`、`AndroidManifest.xml` FileProvider、`res/xml/file_paths.xml` | v0.1.61（未实机） |
+| 内置终端路径通配符 | dev | done | `BuiltinShell.kt` `State.expandGlob`/`GLOB_COMMANDS` | v0.1.61（未实机）；`*` 与 `?`，无匹配保留原样 |
+| android 环境 Gradle 加速（阿里云镜像优先、关闭守护进程与文件监听） | dev | done | `DevEnvironment.kt` `gradleAccelerateStep()` | v0.1.61（未实机）；删除容器内 `~/.gradle/init.d/muyun-mirrors.gradle` 可恢复 |
