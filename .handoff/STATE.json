@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T18:48:00+08:00",
+  "updated_at": "2026-12-19T18:52:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "408e0cf",
+    "commit": "9ec947d",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.55：修复旧 MCP_CALL（自动翻译直连+剥离标记）与微信发消息；恢复直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析（原生 APK/DEX/AXML + env reverse）；真实权限检测 + 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，待推送与 Release",
+  "phase": "v0.1.55：旧 MCP_CALL 自动翻译直连+参数归一、微信发消息搜索兜底；直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析原生重开发；真实权限检测 + 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，已推送 GitHub 并发布测试版 Release v0.1.55（单 APK MuyunMiaoAI-v0.1.55-test.apk，25,430,023 字节）",
   "now": {
     "task": "修复截图问题；重建系统控制/文件写入/逆向分析直连工具；真实权限与首次启动权限页；模型配置拉取前不显示模型",
     "started_at": "2026-12-19T18:25:00+08:00",
