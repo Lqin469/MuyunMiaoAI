@@ -22,6 +22,7 @@
 ## 融合约定
 
 - 不复制原沐云杪AI 任何代码（只参考 `docs/` 设计文档）
+- 参考源码位置（本工程之外，只读）：Aiqyll `F:\AIzyqu\AIgzqu\13-Qyaill`（源码在 `f源码\13-Qyaill源码工作树`）；dsh-Go `F:\AIzyqu\github项目源码\dsh-Go`
 - dsh-Go（AGPL-3.0）只参考数值/曲线，不复制 `.dart` 代码
 - Aiqyll（GPL-3.0）移植文件顶部保留 SPDX + Source + Modified 注释块，并登记 `FUSION/PROVENANCE.md`
 - 动效时长/曲线统一走 `MiaoMotion`，不散落魔法数字

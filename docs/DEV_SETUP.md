@@ -44,3 +44,12 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 - **下载重试/续传/回退**：`env_install` 的内置环境先测速选最快 Alpine 镜像（15 分钟缓存），失败且疑似网络/镜像原因时自动改用备用镜像重试；`installFromUrl` 对网络异常/429/5xx 自动重试 3 次、保留 `.part` 断点并用 `Range` 续传，取消时清理临时文件。模型元数据多源重试并回退缓存/内置目录。
 - **工具调用链路**：`ToolRegistry` 统一别名归一、环境前置检测、异常降级与近似建议；同一轮内相同失败调用会被缓存跳过，避免模型反复触发同一失败工具。支持 `<DEV_CALL>` / `<<<DEV_CALL>>>` 等等价格式并始终只推荐一种格式。
 - **完成判定**：仅当最终 AI 回复收到正常结束标记、内容非空、未截断，且 `MiaoStore.saveConversations` 持久化成功，才允许把本轮标为完成；截断（length/max_tokens）、中断、空正文或保存失败均不判定完成。
+
+## 5. 参考项目源码位置（外部目录，只读参考）
+
+| 项目 | 许可 | 本地源码目录 | 使用约束 |
+|---|---|---|---|
+| Aiqyll（13-Qyaill） | GPL-3.0 | `F:\AIzyqu\AIgzqu\13-Qyaill`（源码工作树 `f源码\13-Qyaill源码工作树`） | 可移植能力模块，移植文件顶部保留 SPDX + Source + Modified 注释并登记 `FUSION/PROVENANCE.md` |
+| dsh-Go | AGPL-3.0 | `F:\AIzyqu\github项目源码\dsh-Go` | 仅参考设计/数值/曲线，不复制任何 `.dart` 代码 |
+
+> 两个目录都在本工程之外，不随仓库提交；找参考实现时直接按上表路径查阅。

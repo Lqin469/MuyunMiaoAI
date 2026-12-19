@@ -24,7 +24,7 @@
 
 | 项 | 值 |
 |---|---|
-| 本地路径 | `F:\AIzyqu\AIgzqu\13-Qyaill\f源码\13-Qyaill源码工作树` |
+| 本地路径 | `F:\AIzyqu\AIgzqu\13-Qyaill`（完整源码工作树：`F:\AIzyqu\AIgzqu\13-Qyaill\f源码\13-Qyaill源码工作树`） |
 | 版本 | V2.22（非 git 工作树） |
 | 许可证 | **GPL-3.0** |
 | 使用方式 | 参考多供应商协议层与模型清单拉取设计，移植为精简实现（OpenAI 兼容 / Anthropic `/v1/messages` / Gemini `:streamGenerateContent?alt=sse`） |
