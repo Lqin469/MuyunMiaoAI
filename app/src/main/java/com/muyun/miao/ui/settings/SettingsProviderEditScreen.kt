@@ -81,6 +81,7 @@ import com.muyun.miao.core.ai.ModelFetchDebug
 import com.muyun.miao.core.ai.ModelFetchException
 import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.ai.ModelSpec
+import com.muyun.miao.core.ai.ProviderGuard
 import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
@@ -172,8 +173,11 @@ fun SettingsProviderEditScreen(
 
     /** 添加模型并自动预填参数配置（接口元数据 > 内置识别），已配置过的模型参数保持不变。 */
     fun addModel(raw: String) {
-        val m = normalizeModelId(raw)
-        if (m.isEmpty()) return
+        val (m, error) = ProviderGuard.checkModelId(raw)
+        if (error != null) {
+            if (raw.isNotBlank()) vm.notify(error)
+            return
+        }
         val merged = (form.models + m).distinct()
         val cfg = ModelCatalog.mergeConfig(
             m,
@@ -195,16 +199,19 @@ fun SettingsProviderEditScreen(
         fetched = emptyList()
         fetching = false
         sheetOpen = true
-        val key = form.apiKey.trim()
-        val base = form.baseUrl.trim()
+        val key = ProviderGuard.cleanApiKey(form.apiKey)
+        val urlError = ProviderGuard.validateUrl(form.baseUrl, form.fullUrl)
         if (key.isBlank()) {
-            fetchError = "请先填写 API Key"
+            fetchError = "请先填写 API Key（已自动去除空格与 Bearer 前缀）"
             return
         }
-        if (base.isBlank()) {
-            fetchError = "请先填写 Base URL"
+        if (urlError != null) {
+            fetchError = urlError
             return
         }
+        val base = ProviderGuard.normalizeUrl(form.baseUrl, form.fullUrl)
+        if (form.apiKey != key) form = form.copy(apiKey = key)
+        if (form.baseUrl != base) form = form.copy(baseUrl = base)
         fetching = true
         val cfg = AiConfig(
             provider = form.protocol,
@@ -251,8 +258,16 @@ fun SettingsProviderEditScreen(
                     }
                 }
             }.onFailure { e ->
-                fetchError = e.message ?: "拉取模型失败"
-                fetchDebug = (e as? ModelFetchException)?.debug ?: ModelFetchDebug(errorDetail = e.message.orEmpty())
+                val raw = e.message ?: "拉取模型失败"
+                // v0.1.53 防呆：把常见鉴权失败翻译成可操作的说明
+                fetchError = when {
+                    raw.contains("401") || raw.contains("403") ||
+                        raw.contains("Unauthorized", true) || raw.contains("invalid_api_key", true) ||
+                        raw.contains("incorrect api key", true) ->
+                        "API Key 无效或无权限：请确认 Key 复制完整、与当前服务商匹配且未过期。\n$raw"
+                    else -> raw
+                }
+                fetchDebug = (e as? ModelFetchException)?.debug ?: ModelFetchDebug(errorDetail = raw)
             }
         }
     }
@@ -262,17 +277,25 @@ fun SettingsProviderEditScreen(
             onBack()
             return
         }
-        if (form.name.isBlank()) {
-            vm.notify("请填写供应商名称")
+        // v0.1.53 防呆：保存前统一清洗并校验名称 / Base URL / API Key / 代理 / 模型列表
+        val cleaned = form.copy(
+            name = form.name.trim(),
+            apiKey = ProviderGuard.cleanApiKey(form.apiKey),
+            baseUrl = ProviderGuard.normalizeUrl(form.baseUrl, form.fullUrl),
+            proxy = form.proxy.trim(),
+            multiKeys = form.multiKeys.lines()
+                .map { ProviderGuard.cleanApiKey(it) }
+                .filter { it.isNotBlank() }
+                .joinToString("\n"),
+        )
+        form = cleaned
+        val issues = ProviderGuard.validateProvider(cleaned)
+        if (issues.isNotEmpty()) {
+            vm.notify(issues.first())
             return
         }
-        if (form.baseUrl.isBlank()) {
-            vm.notify("请填写 Base URL")
-            return
-        }
-        val willHaveModel = form.model.isNotBlank() || form.models.isNotEmpty()
-        val activate = makeActive || (providerId == null && form.enabled && willHaveModel)
-        vm.saveProvider(form, activate = activate)
+        val activate = makeActive || (providerId == null && cleaned.enabled)
+        vm.saveProvider(cleaned, activate = activate)
         onBack()
     }
 
@@ -339,8 +362,11 @@ fun SettingsProviderEditScreen(
                                         name = "DeepSeek",
                                         protocol = CloudProvider.OPENAI,
                                         baseUrl = defaultBase,
+                                        models = (form.models + "deepseek-chat").distinct(),
+                                        model = form.model.ifBlank { "deepseek-chat" },
                                     )
                                     presetApplied = true
+                                    vm.notify("已填入 DeepSeek 官方地址与默认模型，填 API Key 后点「拉取模型」更新可用型号")
                                 },
                                 shape = RoundedCornerShape(22.dp),
                                 scaleDown = 0.98f,
@@ -412,7 +438,7 @@ fun SettingsProviderEditScreen(
                         )
                         MiaoInput(
                             value = form.apiKey,
-                            onValueChange = { form = form.copy(apiKey = it) },
+                            onValueChange = { form = form.copy(apiKey = ProviderGuard.cleanApiKey(it)) },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = "API Key",
                             minHeight = 50.dp,
@@ -434,15 +460,45 @@ fun SettingsProviderEditScreen(
                                 )
                             },
                         )
+                        Text(
+                            text = "已自动去除空格、换行、引号与 Bearer 前缀，直接粘贴完整 Key 即可",
+                            color = palette.textFaint,
+                            fontSize = 10.5.sp,
+                            lineHeight = 15.sp,
+                        )
                         MiaoInput(
                             value = form.baseUrl,
-                            onValueChange = { form = form.copy(baseUrl = it) },
+                            onValueChange = { form = form.copy(baseUrl = it.replace("\n", "").replace("\r", "")) },
                             modifier = Modifier.fillMaxWidth(),
                             placeholder = "Base URL",
                             minHeight = 50.dp,
                             shape = RoundedCornerShape(14.dp),
                             containerColor = palette.surface.copy(alpha = 0.72f),
                         )
+                        run {
+                            val urlError = if (form.baseUrl.isNotBlank()) ProviderGuard.validateUrl(form.baseUrl, form.fullUrl) else null
+                            val urlPreview = ProviderGuard.normalizeUrl(form.baseUrl, form.fullUrl)
+                            when {
+                                urlError != null -> Text(
+                                    text = "⚠ $urlError",
+                                    color = palette.danger,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                )
+                                form.baseUrl.isNotBlank() && urlPreview != form.baseUrl.trim() -> Text(
+                                    text = "实际请求地址：$urlPreview（已自动补全协议或去除端点后缀）",
+                                    color = palette.textFaint,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 15.sp,
+                                )
+                                form.baseUrl.isBlank() -> Text(
+                                    text = "例如 https://api.deepseek.com/v1（缺少协议会自动补 https://）",
+                                    color = palette.textFaint,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+                        }
                         if (form.multiKey) {
                             MiaoInput(
                                 value = form.multiKeys,

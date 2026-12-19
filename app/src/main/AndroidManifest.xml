@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 完全允许后台操作：开机 / 更新后自动恢复后台保活 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 防烧屏服务 / 悬浮窗助手（Aiqyll 移植）使用 dataSync 前台服务类型 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -68,6 +70,17 @@
             android:name=".core.device.MiaoKeepAliveReceiver"
             android:enabled="true"
             android:exported="false" />
+        <!-- 开机 / 更新后自动恢复保活（仅用户已开启后台运行时生效） -->
+        <receiver
+            android:name=".core.device.MiaoBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <!-- 防烧屏（Aiqyll 移植）：扫描线 / 任务运行时黑屏 -->
         <service

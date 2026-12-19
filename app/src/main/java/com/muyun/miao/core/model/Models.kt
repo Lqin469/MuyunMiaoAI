@@ -247,6 +247,21 @@ fun reasoningEffortLabel(value: String): String =
     ReasoningEffortOptions.firstOrNull { it.first == value.trim().lowercase() }?.second ?: "默认"
 
 /**
+ * 自定义主题配色（v0.1.53）：四个颜色槽位可分别点击调整并持久化；
+ * 主色 = 主题色，强调色用于次要高亮，背景顶/背景底决定页面渐变。
+ */
+data class CustomThemeColors(
+    val primary: Long = 0xFF4F6BEDL,
+    val accent: Long = 0xFF7AA2FFL,
+    val bgTop: Long = 0xFFF4F7FBL,
+    val bgBottom: Long = 0xFFE7EEF9L,
+) {
+    /** 仍是初始默认配色（用户未改动过任一槽位）。 */
+    val isDefault: Boolean
+        get() = this == CustomThemeColors()
+}
+
+/**
  * 图片主题配色（v0.1.28）：从背景图 / 所选图片智能提取的主色、强调色与渐变底色 ARGB。
  * active = 已成功提取并可作为「图片主题」使用。
  */
@@ -371,6 +386,8 @@ data class FeatureSettings(
     val floatingBall: Boolean = false,
     /** 后台运行（前台保活服务）。 */
     val backgroundRun: Boolean = false,
+    /** 完全允许后台操作（v0.1.53）：更短看门狗、常驻唤醒锁/高性能网络锁、开机自启、引导加入电池优化白名单。 */
+    val backgroundFull: Boolean = false,
     /** 拉取模型后自动移除无效模型。 */
     val autoPruneModels: Boolean = true,
     /** 思考过程翻译（切换思考行显示为中文提示 / 原文）。 */

@@ -100,6 +100,15 @@ object BuiltinPermissions {
 
     /** 供工具运行时返回给 AI 的权限不足说明（明确告知缺什么、去哪里授权）。 */
     fun denialForTool(toolName: String, snap: BuiltinPermissionSnapshot): String? {
+        // v0.1.53：这些工具已由原生实现接管（PhoneAgent），不再依赖 Root/Shizuku：
+        // 应用查询/启动无需额外权限；屏幕与输入类只需开启无障碍服务。
+        when (toolName.lowercase()) {
+            "app_info", "app_list", "app_launch" -> return null
+            "screen_foreground", "screen_screenshot", "screen_read", "input_tap", "input_swipe", "input_text", "input_key" -> {
+                return if (snap.accessibility) null
+                else "权限不足：工具 $toolName 已改为原生无障碍实现，需要开启「沐云杪AI 无障碍服务」（设置 → 设备控制与权限 → 屏幕输入），无需 Root。"
+            }
+        }
         val category = LocAmcpCatalog.categoryOf(toolName)
         val access = accessFor(category, snap)
         if (access.granted) return null

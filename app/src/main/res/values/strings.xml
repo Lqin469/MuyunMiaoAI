@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">沐云杪AI</string>
-    <string name="accessibility_desc">用于「手机控制」执行返回、主页、最近任务与通知栏等基础操作，以及读取当前窗口标题以辅助 AI 操控手机。</string>
+    <string name="accessibility_desc">用于原生设备自动化：在 AI 对话中按你的指令读取当前界面、点击、输入文字、手势与截图（如打开 QQ/微信发送消息）；仅在工具调用时使用，不后台采集信息。</string>
 
     <!-- 防烧屏 / 悬浮窗助手（移植自 Aiqyll，GPL-3.0；应用名文案替换为沐云杪AI） -->
     <string name="settings_option_apply_immediately">选择后立即生效</string>

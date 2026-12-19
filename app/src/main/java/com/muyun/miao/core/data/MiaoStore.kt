@@ -15,6 +15,7 @@ import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
+import com.muyun.miao.core.model.CustomThemeColors
 import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.Note
@@ -49,6 +50,8 @@ data class StoredState(
     val engineMode: String = "cloud",
     val themeMode: String = "light",
     val customThemeColor: Long = 0xFF4F6BEDL.toLong(),
+    /** 自定义主题四槽位配色（v0.1.53，主色/强调色/背景顶/背景底）。 */
+    val customThemeColors: CustomThemeColors = CustomThemeColors(),
     val temperature: Float = 0.7f,
     val maxTokens: Int = 8192,
     val customPrompt: String = "",
@@ -102,6 +105,7 @@ class MiaoStore(private val context: Context) {
         val ENGINE_MODE = stringPreferencesKey("engine_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CUSTOM_THEME_COLOR = longPreferencesKey("custom_theme_color")
+        val CUSTOM_THEME_PALETTE = stringPreferencesKey("custom_theme_palette_json")
         val WALLPAPER_PATH = stringPreferencesKey("wallpaper_path")
         val WALLPAPER_ENABLED = stringPreferencesKey("wallpaper_enabled")
         val WALLPAPER_ZOOM = doublePreferencesKey("wallpaper_zoom")
@@ -202,6 +206,18 @@ class MiaoStore(private val context: Context) {
             engineMode = prefs[Keys.ENGINE_MODE]?.takeIf { it == "local" } ?: "cloud",
             themeMode = prefs[Keys.THEME_MODE]?.takeIf { it in listOf("light", "dark", "system") } ?: "light",
             customThemeColor = prefs[Keys.CUSTOM_THEME_COLOR] ?: 0xFF4F6BEDL.toLong(),
+            customThemeColors = runCatching {
+                val raw = prefs[Keys.CUSTOM_THEME_PALETTE].orEmpty()
+                if (raw.isBlank()) null else {
+                    val o = JSONObject(raw)
+                    CustomThemeColors(
+                        primary = o.optLong("primary", 0xFF4F6BEDL.toLong()),
+                        accent = o.optLong("accent", 0xFF7AA2FFL.toLong()),
+                        bgTop = o.optLong("bgTop", 0xFFF4F7FBL.toLong()),
+                        bgBottom = o.optLong("bgBottom", 0xFFE7EEF9L.toLong()),
+                    )
+                }
+            }.getOrNull() ?: CustomThemeColors(primary = prefs[Keys.CUSTOM_THEME_COLOR] ?: 0xFF4F6BEDL.toLong()),
             temperature = temperature,
             maxTokens = maxTokens,
             customPrompt = customPrompt,
@@ -413,6 +429,19 @@ class MiaoStore(private val context: Context) {
         context.miaoDataStore.edit { it[Keys.CUSTOM_THEME_COLOR] = argb }
     }
 
+    /** 保存自定义主题四槽位配色（v0.1.53）；同时把主色写入旧键保持兼容。 */
+    suspend fun saveCustomThemeColors(colors: CustomThemeColors) {
+        val obj = JSONObject()
+            .put("primary", colors.primary)
+            .put("accent", colors.accent)
+            .put("bgTop", colors.bgTop)
+            .put("bgBottom", colors.bgBottom)
+        context.miaoDataStore.edit {
+            it[Keys.CUSTOM_THEME_PALETTE] = obj.toString()
+            it[Keys.CUSTOM_THEME_COLOR] = colors.primary
+        }
+    }
+
     suspend fun saveImageTheme(theme: ImageThemeColors) {
         context.miaoDataStore.edit {
             it[Keys.IMAGE_THEME_PRIMARY] = theme.primary
@@ -522,6 +551,7 @@ class MiaoStore(private val context: Context) {
             .put("burnInProtection", features.burnInProtection)
             .put("floatingBall", features.floatingBall)
             .put("backgroundRun", features.backgroundRun)
+            .put("backgroundFull", features.backgroundFull)
             .put("autoPruneModels", features.autoPruneModels)
             .put("thinkingTranslate", features.thinkingTranslate)
         context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
@@ -852,6 +882,7 @@ class MiaoStore(private val context: Context) {
             burnInProtection = o.optBoolean("burnInProtection", false),
             floatingBall = o.optBoolean("floatingBall", false),
             backgroundRun = o.optBoolean("backgroundRun", false),
+            backgroundFull = o.optBoolean("backgroundFull", false),
             autoPruneModels = o.optBoolean("autoPruneModels", true),
             thinkingTranslate = o.optBoolean("thinkingTranslate", false),
         )

@@ -291,7 +291,7 @@
 | apk 硬链接安装修复（PRoot `--link2symlink` + 清理残留/apk fix/apk add 流程 + 6 镜像 + 精确网络失败判定） | dev | done | `LinuxEnv.kt`、`DevEnvironment.kt` | v0.1.51（未实机） |
 | 沙箱安卓目录挂载（`/sdcard`←共享存储）与读写自检（`env_check` + 内置环境页检测按钮 + env_list 挂载摘要） | dev, ui, vm | done | `LinuxEnv.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`MiaoViewModel.kt`、`SettingsEnvScreen.kt` | v0.1.51（未实机） |
 
-- 总计 264 项：done 258 / doing 0 / todo 4 / deferred 2 / broken 0
+- 总计 270 项：done 264 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
@@ -315,3 +315,14 @@
 | 模型上下文 128K/8K 修复（DeepSeek v4/flash 1M/384K） | ai | done | `ModelCatalog.kt` `detect`、`ModelMetadataCatalog.kt` `specFor`、`MainActivity.kt` `MiaoApp` | v0.1.52（未实机） |
 | 拉取模型 URL 规范化与响应兼容 | ai | done | `ModelFetch.kt` `ensureUrlScheme`/`normalizeBaseUrl`、`CloudChatService.kt` `doFetchModelOutcome`/`parseModelInfos` | v0.1.52（未实机） |
 | Shizuku 应用内直接授权与执行（ShizukuProvider + 13.1.5 API） | device, settings | done | `core/device/ShizukuSupport.kt`、`AndroidManifest.xml`、`SettingsPhoneControlScreen.kt`、`BuiltinPermissions.kt`、`TerminalScreen.kt` | v0.1.52（未实机） |
+
+## v0.1.53 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 后台「完全允许后台操作」模式（三态选择/3 分钟看门狗/WIFI 高性能锁/通知文案/电池优化引导/设置中心入口） | device, ui, vm | done | `core/device/MiaoBackgroundServices.kt`、`ui/BackgroundTasksScreen.kt`、`ui/settings/SettingsCenterScreen.kt`、`core/model/Models.kt` | v0.1.53（未实机） |
+| 开机/更新自恢复保活（`MiaoBootReceiver` + `RECEIVE_BOOT_COMPLETED`） | device | done | `MiaoBackgroundServices.kt`、`AndroidManifest.xml` | v0.1.53（未实机） |
+| API 与模型配置防呆（Key 清洗/URL 校验预览/模型 ID 校验/Token 边界/401 中文原因/`mcp_call` 兜底） | ai, ui, vm | done | `core/ai/ProviderGuard.kt`、`SettingsProviderEditScreen.kt`、`SettingsModelEditScreen.kt`、`MiaoViewModel.kt` | v0.1.53（未实机） |
+| 自定义主题四槽位取色器（主题色/强调色/背景顶/背景底 + HSV 滑条 + hex + 图片主题色块） | ui, theme | done | `core/model/Models.kt` `CustomThemeColors`、`core/ui/Theme.kt`、`SettingsAppearanceScreen.kt`、`MiaoViewModel.kt` | v0.1.53（未实机） |
+| 主页发送/插话按钮鲜艳绿 `#12C46A` | ui | done | `ui/ChatScreen.kt` `SendVividGreen` | v0.1.53（未实机） |
+| 全新原生设备自动化（`app_send_message` / `device_ui`，无障碍 UI 树/点击/输入/手势/截图；旧 `screen_*`/`input_*`/`app_*` 原生接管） | device, dev, ui, vm | done | `core/device/MiaoAccessibilityService.kt`、`core/device/PhoneAgent.kt`、`core/dev/ToolRegistry.kt`、`DevSandbox.kt`、`BuiltinPermissions.kt`、`MiaoViewModel.kt` | v0.1.53（未实机） |

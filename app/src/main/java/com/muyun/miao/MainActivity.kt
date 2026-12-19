@@ -327,6 +327,7 @@ class MainActivity : ComponentActivity() {
                 customColor = state.customThemeColor,
                 wallpaper = state.wallpaper,
                 imageTheme = state.imageTheme,
+                customColors = state.customThemeColors,
             ) {
                 ApplySystemBars()
                 if (state.loaded) {

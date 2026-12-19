@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -53,8 +57,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.model.CustomThemeColors
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoPalette
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoPalettes
@@ -81,6 +87,18 @@ private val suggestedColors = listOf(
     0xFF6B5FD6L to "靛青",
 )
 
+/** 颜色选择器目标：custom = 自定义配色槽位，image = 图片主题槽位。 */
+private data class PickerTarget(
+    val target: String,
+    val slot: String,
+    val title: String,
+    val initial: Long,
+)
+
+private fun hexOf(argb: Long): String = String.format(Locale.US, "#%06X", argb and 0xFFFFFFL)
+
+private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
+
 @Composable
 fun SettingsAppearanceScreen(
     state: MiaoUiState,
@@ -88,9 +106,10 @@ fun SettingsAppearanceScreen(
     onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val lightPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = false, imageTheme = state.imageTheme)
-    val darkPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = true, imageTheme = state.imageTheme)
+    val lightPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = false, imageTheme = state.imageTheme, customColors = state.customThemeColors)
+    val darkPreview = MiaoPalettes.resolve(state.themeId, state.customThemeColor, dark = true, imageTheme = state.imageTheme, customColors = state.customThemeColors)
     val modeLabel = modeLabels.firstOrNull { it.first == state.themeMode }?.second ?: "浅色"
+    var picker by remember { mutableStateOf<PickerTarget?>(null) }
 
     SettingsPage(
         title = "外观主题",
@@ -130,9 +149,9 @@ fun SettingsAppearanceScreen(
                         SwatchItem(
                             label = if (isCustom) "自定义" else preset.name,
                             color = if (isCustom) {
-                                Color(state.customThemeColor.toInt())
+                                Color(state.customThemeColors.primary.toInt())
                             } else {
-                                MiaoPalettes.resolve(preset.id, state.customThemeColor, palette.isDark).primary
+                                MiaoPalettes.resolve(preset.id, state.customThemeColor, palette.isDark, customColors = state.customThemeColors).primary
                             },
                             selected = if (isCustom) state.themeId == "custom" else state.themeId == preset.id,
                             customWheel = isCustom,
@@ -153,19 +172,46 @@ fun SettingsAppearanceScreen(
             }
         }
 
-        if (state.themeId == "custom") {
-            Spacer(Modifier.height(14.dp))
-            CustomAccentPanel(
-                argb = state.customThemeColor,
-                palette = palette,
-                onPick = { vm.setCustomColor(it) },
-            )
-        }
+        Spacer(Modifier.height(14.dp))
+        CustomPalettePanel(
+            colors = state.customThemeColors,
+            isActive = state.themeId == "custom",
+            palette = palette,
+            onClickSlot = { slot, title ->
+                val cur = when (slot) {
+                    "primary" -> state.customThemeColors.primary
+                    "accent" -> state.customThemeColors.accent
+                    "bgTop" -> state.customThemeColors.bgTop
+                    else -> state.customThemeColors.bgBottom
+                }
+                picker = PickerTarget("custom", slot, title, cur)
+            },
+        )
         Spacer(Modifier.height(20.dp))
 
         // ---------------- 背景图与主题色（v0.1.38：背景图更换与提取主题色一体化） ----------------
         SettingsGroupLabel("背景图与主题色")
-        WallpaperSettingsCard(state = state, vm = vm, palette = palette)
+        WallpaperSettingsCard(
+            state = state,
+            vm = vm,
+            palette = palette,
+            onClickImageSlot = { slot, title, initial ->
+                picker = PickerTarget("image", slot, title, initial)
+            },
+        )
+
+        picker?.let { t ->
+            ColorPickerDialog(
+                title = t.title,
+                initial = t.initial,
+                palette = palette,
+                onDismiss = { picker = null },
+                onConfirm = { argb ->
+                    if (t.target == "custom") vm.setCustomThemeSlot(t.slot, argb) else vm.setImageThemeSlot(t.slot, argb)
+                    picker = null
+                },
+            )
+        }
     }
 }
 
@@ -175,6 +221,7 @@ private fun WallpaperSettingsCard(
     state: MiaoUiState,
     vm: MiaoViewModel,
     palette: MiaoPalette,
+    onClickImageSlot: (slot: String, title: String, initial: Long) -> Unit = { _, _, _ -> },
 ) {
     val wp = state.wallpaper
     val imageTheme = state.imageTheme
@@ -374,13 +421,20 @@ private fun WallpaperSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "主色" to Color(imageTheme.primary.toInt()),
-                    "强调色" to Color(imageTheme.accent.toInt()),
-                    "背景顶" to Color(imageTheme.bgTop.toInt()),
-                    "背景底" to Color(imageTheme.bgBottom.toInt()),
-                ).forEach { (label, color) ->
+                    Triple("primary", "主色", Color(imageTheme.primary.toInt())),
+                    Triple("accent", "强调色", Color(imageTheme.accent.toInt())),
+                    Triple("bgTop", "背景顶", Color(imageTheme.bgTop.toInt())),
+                    Triple("bgBottom", "背景底", Color(imageTheme.bgBottom.toInt())),
+                ).forEach { (slot, label, color) ->
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .pressable(
+                                onClick = { onClickImageSlot(slot, label, color.toArgbLong()) },
+                                shape = RoundedCornerShape(12.dp),
+                                scaleDown = 0.93f,
+                            )
+                            .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
@@ -393,9 +447,16 @@ private fun WallpaperSettingsCard(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(label, color = palette.textSub, fontSize = 10.sp)
+                        Text(hexOf(color.toArgbLong()), color = palette.textFaint, fontSize = 8.5.sp)
                     }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "点击任意色块可自行调整该颜色",
+                color = palette.textFaint,
+                fontSize = 10.sp,
+            )
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -737,130 +798,251 @@ private fun SwatchItem(
     }
 }
 
-/** 自定义主色面板：色相条 + 推荐色（参考 dsh-Go 自定义配色）。 */
+/** 自定义四槽位配色面板（v0.1.53）：主题色 / 强调色 / 背景顶 / 背景底，点击色块即可单独调色。 */
 @Composable
-private fun CustomAccentPanel(
-    argb: Long,
+private fun CustomPalettePanel(
+    colors: CustomThemeColors,
+    isActive: Boolean,
     palette: MiaoPalette,
-    onPick: (Long) -> Unit,
+    onClickSlot: (slot: String, title: String) -> Unit,
 ) {
-    val density = LocalDensity.current
-    val hsv = remember(argb) {
-        val out = FloatArray(3)
-        android.graphics.Color.colorToHSV(argb.toInt(), out)
-        out
-    }
-    var sliderSize by remember { mutableStateOf(IntSize.Zero) }
-    val hueFraction = (hsv[0] / 360f).coerceIn(0f, 1f)
-    val pickHue = { fraction: Float ->
-        val hue = fraction.coerceIn(0f, 0.9999f) * 360f
-        val colorInt = android.graphics.Color.HSVToColor(floatArrayOf(hue, 0.50f, 0.82f))
-        onPick((colorInt.toLong() and 0xFFFFFFFFL))
-    }
-
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         elevation = 4.dp,
         contentPadding = PaddingValues(16.dp),
     ) {
-        Text(
-            text = "自定义主色",
-            color = palette.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "自定义主题配色",
+                color = palette.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            if (isActive) {
+                Text(
+                    text = "使用中",
+                    color = palette.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "拖动色相条，或点选下方推荐色；背景与渐变会跟随主色微染。",
+            text = "点击任意色块自行调色：主题色用于按钮与高亮，强调色用于次要高亮，背景顶/背景底决定页面渐变；修改后自动切换到自定义配色。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,
         )
         Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(
+                Triple("primary", "主题色", Color(colors.primary.toInt())),
+                Triple("accent", "强调色", Color(colors.accent.toInt())),
+                Triple("bgTop", "背景顶", Color(colors.bgTop.toInt())),
+                Triple("bgBottom", "背景底", Color(colors.bgBottom.toInt())),
+            ).forEach { (slot, label, color) ->
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .pressable(
+                            onClick = { onClickSlot(slot, label) },
+                            shape = RoundedCornerShape(12.dp),
+                            scaleDown = 0.93f,
+                        )
+                        .padding(vertical = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(color)
+                            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(label, color = palette.textSub, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+                    Text(hexOf(color.toArgbLong()), color = palette.textFaint, fontSize = 9.sp)
+                }
+            }
+        }
+    }
+}
 
-        // 色相条
+/** 颜色选择器：色相 / 饱和度 / 明度滑条 + 十六进制输入 + 推荐色，实时预览后确认应用。 */
+@Composable
+private fun ColorPickerDialog(
+    title: String,
+    initial: Long,
+    palette: MiaoPalette,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    val initHsv = remember(initial) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV((initial or 0xFF000000L).toInt(), it) }
+    }
+    var hue by remember(initial) { mutableStateOf(initHsv[0]) }
+    var sat by remember(initial) { mutableStateOf(initHsv[1]) }
+    var value by remember(initial) { mutableStateOf(initHsv[2]) }
+    var argb by remember(initial) { mutableStateOf((initial or 0xFF000000L) and 0xFFFFFFFFL) }
+    var hexInput by remember(initial) { mutableStateOf(hexOf(initial)) }
+
+    fun applyHsv(h: Float, s: Float, v: Float) {
+        hue = h
+        sat = s
+        value = v
+        val c = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
+        argb = (c.toLong() and 0xFFFFFFFFL)
+        hexInput = hexOf(argb)
+    }
+
+    fun applyArgb(next: Long) {
+        argb = next
+        val out = FloatArray(3)
+        android.graphics.Color.colorToHSV(next.toInt(), out)
+        hue = out[0]
+        sat = out[1]
+        value = out[2]
+        hexInput = hexOf(next)
+    }
+
+    val current = Color(argb.toInt())
+    Dialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp)
-                .onSizeChanged { sliderSize = it }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        if (sliderSize.width > 0) pickHue(offset.x / sliderSize.width)
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
-                        change.consume()
-                        if (sliderSize.width > 0) pickHue(change.position.x / sliderSize.width)
-                    }
-                },
-            contentAlignment = Alignment.CenterStart,
+                .clip(RoundedCornerShape(24.dp))
+                .background(palette.surface)
+                .border(1.dp, palette.hairline, RoundedCornerShape(24.dp))
+                .padding(18.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val barHeight = 16.dp.toPx()
-                val top = (size.height - barHeight) / 2f
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(hueWheelColors),
-                    topLeft = Offset(0f, top),
-                    size = Size(size.width, barHeight),
-                    cornerRadius = CornerRadius(barHeight / 2f),
-                )
-                val thumbX = size.width * hueFraction
-                val thumbR = 8.dp.toPx()
-                drawCircle(
-                    color = Color.White,
-                    radius = thumbR,
-                    center = Offset(thumbX.coerceIn(thumbR, size.width - thumbR), size.height / 2f),
-                )
-                drawCircle(
-                    color = Color(0xFF4F6BED).copy(alpha = 0.22f),
-                    radius = thumbR,
-                    center = Offset(thumbX.coerceIn(thumbR, size.width - thumbR), size.height / 2f),
-                    style = Stroke(width = 1.5.dp.toPx()),
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        // 推荐色
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            suggestedColors.forEach { (colorArgb, name) ->
-                val selected = argb == colorArgb
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .pressable(
-                                onClick = { onPick(colorArgb) },
-                                shape = CircleShape,
-                                scaleDown = 0.88f,
-                            )
-                            .then(
-                                if (selected) {
-                                    Modifier
-                                        .border(2.dp, palette.primary, CircleShape)
-                                        .padding(4.dp)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clip(CircleShape)
-                            .background(Color(colorArgb.toInt())),
-                    )
-                    Spacer(Modifier.height(4.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("调整$title", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(current),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text = name,
-                        color = if (selected) palette.primary else palette.textFaint,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        text = hexOf(argb),
+                        color = if (current.luminance() > 0.58f) Color(0xFF101418) else Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                }
+                Spacer(Modifier.height(10.dp))
+                PickerSliderRow("色相", "${hue.roundToInt()}°") {
+                    Slider(
+                        value = hue,
+                        onValueChange = { applyHsv(it, sat, value) },
+                        valueRange = 0f..360f,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = current,
+                            activeTrackColor = palette.primary,
+                            inactiveTrackColor = palette.text.copy(alpha = 0.12f),
+                        ),
+                    )
+                }
+                PickerSliderRow("饱和度", "${(sat * 100).roundToInt()}%") {
+                    Slider(
+                        value = sat,
+                        onValueChange = { applyHsv(hue, it, value) },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = current,
+                            activeTrackColor = palette.primary,
+                            inactiveTrackColor = palette.text.copy(alpha = 0.12f),
+                        ),
+                    )
+                }
+                PickerSliderRow("明度", "${(value * 100).roundToInt()}%") {
+                    Slider(
+                        value = value,
+                        onValueChange = { applyHsv(hue, sat, it) },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = current,
+                            activeTrackColor = palette.primary,
+                            inactiveTrackColor = palette.text.copy(alpha = 0.12f),
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    suggestedColors.forEach { (preset, name) ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .pressable(
+                                        onClick = { applyArgb((preset or 0xFF000000L) and 0xFFFFFFFFL) },
+                                        shape = CircleShape,
+                                        scaleDown = 0.86f,
+                                    )
+                                    .clip(CircleShape)
+                                    .background(Color(preset.toInt()))
+                                    .border(1.dp, palette.hairline, CircleShape),
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(name, color = palette.textFaint, fontSize = 9.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MiaoInput(
+                        value = hexInput,
+                        onValueChange = { raw ->
+                            val clean = raw.trim().removePrefix("#").filter { it.isLetterOrDigit() }.take(8).uppercase(Locale.US)
+                            hexInput = "#$clean"
+                            if (clean.length == 6) {
+                                clean.toLongOrNull(16)?.let { v ->
+                                    applyArgb(0xFF000000L or v)
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        placeholder = "#RRGGBB",
+                        minHeight = 44.dp,
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = palette.glassSoft,
+                        textStyle = TextStyle(fontSize = 13.sp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    WallpaperButton(text = "应用", primary = true, onClick = { onConfirm(argb) })
+                    Spacer(Modifier.width(8.dp))
+                    WallpaperButton(text = "取消", primary = false, onClick = onDismiss)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerSliderRow(label: String, valueText: String, content: @Composable () -> Unit) {
+    val palette = MiaoColors.current
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = palette.textSub, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.weight(1f))
+            Text(valueText, color = palette.textFaint, fontSize = 11.sp)
+        }
+        content()
     }
 }

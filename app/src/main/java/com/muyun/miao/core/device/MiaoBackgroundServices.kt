@@ -142,12 +142,15 @@ object MiaoNotificationCenter {
     }
 }
 
-/** 保活增强（v0.1.42）：持久化开关、看门狗闹钟、电池优化白名单入口、流式任务唤醒锁。 */
+/** 保活增强（v0.1.42 / v0.1.53）：持久化开关、完全允许后台模式、看门狗闹钟、电池优化白名单入口、流式任务唤醒锁。 */
 object KeepAliveHelper {
     private const val PREFS = "miao_keepalive"
     private const val KEY_ENABLED = "enabled"
+    private const val KEY_FULL = "full_mode"
     private const val ALARM_REQUEST = 2041
     private const val WATCHDOG_INTERVAL_MS = 15 * 60 * 1000L
+    /** 完全允许后台操作：看门狗缩短到 3 分钟，服务被回收后尽快拉起。 */
+    private const val WATCHDOG_FULL_INTERVAL_MS = 3 * 60 * 1000L
 
     fun isEnabled(context: Context): Boolean =
         runCatching {
@@ -160,6 +163,21 @@ object KeepAliveHelper {
         }
     }
 
+    /** 完全允许后台操作模式（v0.1.53）：仅在后台运行开启时生效。 */
+    fun isFullMode(context: Context): Boolean =
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_FULL, false)
+        }.getOrDefault(false)
+
+    fun setFullMode(context: Context, enabled: Boolean) {
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FULL, enabled).apply()
+        }
+    }
+
+    fun watchdogIntervalMs(context: Context): Long =
+        if (isFullMode(context)) WATCHDOG_FULL_INTERVAL_MS else WATCHDOG_INTERVAL_MS
+
     fun watchdogIntent(context: Context): PendingIntent {
         val intent = Intent(context, MiaoKeepAliveReceiver::class.java).setAction(MiaoKeepAliveReceiver.ACTION_WATCHDOG)
         return PendingIntent.getBroadcast(
@@ -170,12 +188,12 @@ object KeepAliveHelper {
         )
     }
 
-    /** 周期看门狗：间隔 15 分钟（Doze 下由系统合并唤醒）；每次触发后由广播/服务再次预约。 */
+    /** 周期看门狗：标准 15 分钟 / 完全允许后台操作 3 分钟；每次触发后由广播/服务再次预约。 */
     fun scheduleWatchdog(context: Context) {
         runCatching {
             val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val pi = watchdogIntent(context)
-            val at = System.currentTimeMillis() + WATCHDOG_INTERVAL_MS
+            val at = System.currentTimeMillis() + watchdogIntervalMs(context)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
             } else {
@@ -310,10 +328,11 @@ class MiaoKeepAliveService : Service() {
 
     private fun ensureForeground() {
         MiaoNotificationCenter.ensureChannels(this)
+        val full = KeepAliveHelper.isFullMode(this)
         val n = MiaoNotificationCenter.serviceNotification(
             this,
-            "沐云杪AI 正在后台运行",
-            "已加强保活：对话与任务保持在线，点按返回应用",
+            if (full) "沐云杪AI 已完全允许后台运行" else "沐云杪AI 正在后台运行",
+            if (full) "常驻唤醒锁 + 高性能网络锁 + 3 分钟看门狗，点按返回应用" else "已加强保活：对话与任务保持在线，点按返回应用",
         )
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -338,7 +357,12 @@ class MiaoKeepAliveService : Service() {
             runCatching {
                 val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return@runCatching
                 @Suppress("DEPRECATION")
-                val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "miao:keepalive-net")
+                val mode = if (KeepAliveHelper.isFullMode(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                val lock = wm.createWifiLock(mode, "miao:keepalive-net")
                 lock.setReferenceCounted(false)
                 lock.acquire()
                 wifiLock = lock
@@ -355,13 +379,29 @@ class MiaoKeepAliveService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.muyun.miao.KEEP_ALIVE_STOP"
+        const val ACTION_BOOT = "com.muyun.miao.KEEP_ALIVE_BOOT"
+    }
+}
+
+/** 开机 / 应用更新后自动恢复后台保活（仅当用户已开启后台运行时生效）。 */
+class MiaoBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (!KeepAliveHelper.isEnabled(context)) return
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, MiaoKeepAliveService::class.java).setAction(MiaoKeepAliveService.ACTION_BOOT),
+            )
+        }
+        KeepAliveHelper.scheduleWatchdog(context)
     }
 }
 
 /** 按功能开关同步后台保活服务（悬浮球/悬浮窗已改由 Aiqyll 移植的 AgentOverlayService 承担）。 */
 object FeatureServices {
-    fun setKeepAlive(context: Context, enabled: Boolean) {
+    fun setKeepAlive(context: Context, enabled: Boolean, full: Boolean = KeepAliveHelper.isFullMode(context)) {
         KeepAliveHelper.setEnabled(context, enabled)
+        KeepAliveHelper.setFullMode(context, enabled && full)
         val intent = Intent(context, MiaoKeepAliveService::class.java)
         runCatching {
             if (enabled) {
@@ -375,6 +415,6 @@ object FeatureServices {
     }
 
     fun sync(context: Context, features: FeatureSettings) {
-        setKeepAlive(context, features.backgroundRun)
+        setKeepAlive(context, features.backgroundRun, features.backgroundRun && features.backgroundFull)
     }
 }

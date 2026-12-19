@@ -28,6 +28,8 @@ object ToolRegistry {
         "env_call" to "调用环境工具",
         "env_remove" to "移除环境/工具",
         "data_list" to "统一数据清单",
+        "app_send_message" to "应用发消息",
+        "device_ui" to "设备界面操作",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */
@@ -53,6 +55,15 @@ object ToolRegistry {
         "environment_install" to "env_install", "install_env" to "env_install",
         "environment_call" to "env_call", "call_env" to "env_call",
         "environment_remove" to "env_remove", "uninstall_env" to "env_remove",
+        // v0.1.53 原生设备工具（替代旧 LOCAmcp 屏幕/输入工具的不可用路径）
+        "send_message" to "app_send_message", "send_app_message" to "app_send_message",
+        "app_message" to "app_send_message", "send_qq" to "app_send_message", "qq_send" to "app_send_message",
+        "send_wechat" to "app_send_message", "wechat_send" to "app_send_message",
+        "send_sms" to "app_send_message", "发送消息" to "app_send_message", "发消息" to "app_send_message",
+        "device_action" to "device_ui", "ui_action" to "device_ui", "screen_action" to "device_ui",
+        "phone_ui" to "device_ui", "phone_action" to "device_ui", "ui_click" to "device_ui",
+        "screen_tap" to "device_ui", "screen_click" to "device_ui", "click_text" to "device_ui",
+        "屏幕操作" to "device_ui", "界面操作" to "device_ui",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -97,8 +108,8 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("请直接使用规范工具名（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list）；")
-            append("容器内 apk/shell 命令请统一用 env_call name=<环境> command=\"...\"，不要用 shell_exec。")
+            append("请直接使用规范工具名（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / app_send_message / device_ui）；")
+            append("打开应用发消息用 app_send_message（app/contact/message），界面操作用 device_ui；若想调用内置工具请用 <<<MCP_CALL>>> 标记块而不是把 mcp_call 写进 DEV_CALL。")
         }
     }
 

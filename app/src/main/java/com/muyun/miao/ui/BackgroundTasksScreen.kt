@@ -147,12 +147,21 @@ fun BackgroundTasksScreen(
                 Text("保活增强", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "常驻前台服务 + CPU/网络唤醒锁 + 划掉任务后自动拉起 + 15 分钟看门狗；流式对话期间临时持有唤醒锁避免息屏断网。建议同时加入电池优化白名单并允许自启动（部分机型需在系统管家中手动放行）。",
+                    "常驻前台服务 + CPU/网络唤醒锁 + 划掉任务后自动拉起 + 看门狗；完全允许后台操作时看门狗缩短到 3 分钟、使用低延迟网络锁并在开机后自动恢复。建议同时加入电池优化白名单并允许自启动（部分机型需在系统管家中手动放行）。",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                 )
                 Spacer(Modifier.height(10.dp))
+                KeepAliveStatusRow(
+                    "后台运行模式",
+                    when {
+                        !features.backgroundRun -> "已关闭"
+                        features.backgroundFull -> "完全允许后台操作（3 分钟看门狗 / 开机自启）"
+                        else -> "标准（15 分钟看门狗）"
+                    },
+                    features.backgroundRun,
+                )
                 KeepAliveStatusRow("前台保活服务", if (features.backgroundRun) "已开启" else "未开启", features.backgroundRun)
                 KeepAliveStatusRow("电池优化白名单", if (batteryIgnored) "已放行（不受省电限制）" else "未加入（可能被系统限制后台）", batteryIgnored)
                 KeepAliveStatusRow("通知权限", if (notifyOk) "已允许" else "未允许（保活通知不可见）", notifyOk)
@@ -181,23 +190,70 @@ fun BackgroundTasksScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        // 后台开关
+        // 后台开关（v0.1.53：关闭 / 标准 / 完全允许后台操作）
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text("后台运行", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when {
+                        !features.backgroundRun -> "关闭：退出前台后不保持在线"
+                        features.backgroundFull -> "完全允许后台操作：常驻唤醒锁 + 低延迟网络锁 + 3 分钟看门狗 + 开机自恢复；耗电会增加，建议加入电池优化白名单"
+                        else -> "标准：前台保活服务 + 常驻通知 + 15 分钟看门狗，保持对话与任务在线（需通知权限）"
+                    },
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillChip(
+                        text = "关闭",
+                        selected = !features.backgroundRun,
+                        onClick = {
+                            if (features.backgroundRun) {
+                                vm.updateFeatures { it.copy(backgroundRun = false, backgroundFull = false) }
+                                vm.notify("后台运行已关闭")
+                            }
+                        },
+                    )
+                    PillChip(
+                        text = "标准",
+                        selected = features.backgroundRun && !features.backgroundFull,
+                        onClick = {
+                            vm.updateFeatures { it.copy(backgroundRun = true, backgroundFull = false) }
+                            vm.notify("后台运行已开启（标准）")
+                        },
+                    )
+                    PillChip(
+                        text = "完全允许后台操作",
+                        selected = features.backgroundRun && features.backgroundFull,
+                        onClick = {
+                            vm.updateFeatures { it.copy(backgroundRun = true, backgroundFull = true) }
+                            if (!KeepAliveHelper.isIgnoringBatteryOptimizations(context)) {
+                                KeepAliveHelper.requestIgnoreBatteryOptimization(context)
+                                vm.notify("已开启完全允许后台操作，请在弹窗中选择「允许」加入电池优化白名单")
+                            } else {
+                                vm.notify("已开启完全允许后台操作")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             elevation = 4.dp,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
-            TaskToggleRow(
-                title = "后台运行",
-                desc = "前台保活服务 + 常驻通知，保持对话与任务在线（需通知权限）",
-                checked = features.backgroundRun,
-                onChange = { on ->
-                    vm.updateFeatures { it.copy(backgroundRun = on) }
-                    vm.notify(if (on) "后台运行已开启" else "后台运行已关闭")
-                },
-            )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
             // 悬浮球/悬浮窗助手（Aiqyll 移植）：完整配置在独立设置页，这里只做入口
             Row(
                 modifier = Modifier

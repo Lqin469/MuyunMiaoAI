@@ -17,6 +17,7 @@ import com.muyun.miao.core.ai.ensureUrlScheme
 import com.muyun.miao.core.ai.normalizeBaseUrl
 import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.ai.McpCallOutcome
+import com.muyun.miao.core.ai.ProviderGuard
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
@@ -40,11 +41,13 @@ import com.muyun.miao.core.device.KeepAliveHelper
 import com.muyun.miao.core.device.MiaoLiveActivity
 import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.device.MiaoServices
+import com.muyun.miao.core.device.PhoneAgent
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
 import com.muyun.miao.core.device.overlay.OverlayPhase
 import com.muyun.miao.core.device.overlay.OverlayPolicy
 import com.muyun.miao.core.ui.ImageThemeExtractor
+import com.muyun.miao.core.ui.MiaoPalettes
 import com.muyun.miao.core.ui.MiaoThemeState
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
@@ -53,6 +56,7 @@ import com.muyun.miao.core.model.Balance
 import com.muyun.miao.core.model.ChatFolder
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
+import com.muyun.miao.core.model.CustomThemeColors
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.ImageThemeColors
@@ -119,6 +123,8 @@ data class MiaoUiState(
     /** 主题模式：light / dark / system；customThemeColor 为自定义主色 ARGB。 */
     val themeMode: String = "light",
     val customThemeColor: Long = 0xFF4F6BEDL,
+    /** 自定义主题四槽位配色（v0.1.53：主色/强调色/背景顶/背景底）。 */
+    val customThemeColors: CustomThemeColors = CustomThemeColors(),
     val themeId: String = "mist",
     /** 自定义背景图配置（参考 dsh-Go 壁纸：取景 / 模糊 / 提亮压暗 / 文字清晰保护）。 */
     val wallpaper: WallpaperConfig = WallpaperConfig(),
@@ -341,7 +347,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 maxTokens = stored.maxTokens,
                 customPrompt = stored.customPrompt,
                 themeMode = stored.themeMode,
-                customThemeColor = stored.customThemeColor,
+                customThemeColor = stored.customThemeColors.primary,
+                customThemeColors = stored.customThemeColors,
                 themeId = stored.themeId,
                 memoryEnabled = stored.memoryEnabled,
                 showReasoning = stored.showReasoning,
@@ -400,6 +407,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             runCatching {
                 MiaoThemeState.theme.value = Triple(base.themeId, base.themeMode, base.customThemeColor)
                 MiaoThemeState.imageTheme.value = base.imageTheme
+                MiaoThemeState.customColors.value = base.customThemeColors
             }
             if (base.config.isConfigured) refreshBalance()
         }
@@ -441,6 +449,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         runCatching {
             MiaoThemeState.theme.value = Triple(st.themeId, st.themeMode, st.customThemeColor)
             MiaoThemeState.imageTheme.value = st.imageTheme
+            MiaoThemeState.customColors.value = st.customThemeColors
         }
     }
 
@@ -473,14 +482,51 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 自定义主色（ARGB）：选中后自动切到自定义配色。 */
+    /** 自定义主色（ARGB）：选中后自动切到自定义配色（其余槽位保持，首次从主色派生）。 */
     fun setCustomColor(argb: Long) {
+        val cur = _ui.value.customThemeColors
+        val next = if (cur.isDefault) MiaoPalettes.seedColors(argb) else cur.copy(primary = argb)
+        applyCustomColors(next)
+    }
+
+    /** 自定义配色单槽位调整（v0.1.53）：slot = primary / accent / bgTop / bgBottom。 */
+    fun setCustomThemeSlot(slot: String, argb: Long) {
+        val cur = _ui.value.customThemeColors
+        val next = when (slot) {
+            "primary" -> cur.copy(primary = argb)
+            "accent" -> cur.copy(accent = argb)
+            "bgTop" -> cur.copy(bgTop = argb)
+            "bgBottom" -> cur.copy(bgBottom = argb)
+            else -> return
+        }
+        applyCustomColors(next)
+    }
+
+    private fun applyCustomColors(next: CustomThemeColors) {
         lastNonImageTheme = "custom"
         if (_ui.value.wallpaper.extractTheme) updateWallpaper(_ui.value.wallpaper.copy(extractTheme = false))
-        _ui.update { it.copy(themeId = "custom", customThemeColor = argb) }
+        _ui.update { it.copy(themeId = "custom", customThemeColor = next.primary, customThemeColors = next) }
         viewModelScope.launch {
             store.saveTheme("custom")
-            store.saveCustomThemeColor(argb)
+            store.saveCustomThemeColors(next)
+            syncThemeState()
+        }
+    }
+
+    /** 调整图片主题单槽位（v0.1.53）：slot = primary / accent / bgTop / bgBottom，实时保存并应用。 */
+    fun setImageThemeSlot(slot: String, argb: Long) {
+        val cur = _ui.value.imageTheme
+        val next = when (slot) {
+            "primary" -> cur.copy(primary = argb)
+            "accent" -> cur.copy(accent = argb)
+            "bgTop" -> cur.copy(bgTop = argb)
+            "bgBottom" -> cur.copy(bgBottom = argb)
+            else -> return
+        }.copy(active = true)
+        _ui.update { it.copy(imageTheme = next, themeId = "image") }
+        viewModelScope.launch {
+            store.saveImageTheme(next)
+            store.saveTheme("image")
             syncThemeState()
         }
     }
@@ -1667,8 +1713,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------- AI 设置：多供应商 / 模型 / 参数 / 余额 ----------------
 
     private fun sanitizeProvider(input: AiProvider): AiProvider {
-        val models = input.models.map { normalizeModelId(it) }.filter { it.isNotBlank() }.distinct()
-        val model = normalizeModelId(input.model).let { selected ->
+        // v0.1.53 防呆：模型 ID 去掉空白/尾标点，并剔除含中文/空格等明显无效项；API Key 去空白/Bearer 前缀
+        fun validId(raw: String): String {
+            val id = normalizeModelId(raw)
+            return if (id.isNotBlank() && ProviderGuard.checkModelId(id).second == null) id else ""
+        }
+        val models = input.models.map { validId(it) }.filter { it.isNotBlank() }.distinct()
+        val model = validId(input.model).let { selected ->
             when {
                 selected.isNotBlank() -> selected
                 models.isNotEmpty() -> models.first()
@@ -1686,11 +1737,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             name = input.name.trim().ifBlank { input.protocol.label },
             protocol = input.protocol,
             baseUrl = if (input.fullUrl) ensureUrlScheme(input.baseUrl) else normalizeBaseUrl(input.baseUrl),
-            apiKey = input.apiKey.trim(),
+            apiKey = ProviderGuard.cleanApiKey(input.apiKey),
             model = model,
             models = mergedModels,
             modelConfigs = configs,
-            multiKeys = input.multiKeys.trim(),
+            multiKeys = input.multiKeys.lines().map { ProviderGuard.cleanApiKey(it) }.filter { it.isNotBlank() }.joinToString("\n"),
             customHeaders = input.customHeaders.trim(),
             proxy = input.proxy.trim(),
             panelScript = input.panelScript.trim(),
@@ -2646,7 +2697,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 内置逆向/系统能力与外部 MCP 工具调用格式：\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
         sb.append("\n- 只有以上两种标记块会被执行；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。系统虽兼容少量标签拼写差异，但请始终只用上述格式。")
         sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
-        sb.append("\n- 可用工具名固定为：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list；禁止编造 dev_call / tool_call 等占位名。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、app_send_message、device_ui；禁止编造 dev_call / tool_call 等占位名。")
         // ---------- 沙盒工具说明 ----------
         sb.append("\n\n## 工具说明")
         sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
@@ -2662,6 +2713,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_install：在真实 Alpine 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。")
         sb.append("\n- env_call：在已安装环境中执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）。所有 apk/shell/df 等命令都通过 env_call 在容器内执行，不要调用 shell_exec。")
         sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
+        sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给某人发消息 / 微信发消息」时直接调用它，不要调用 shell_exec 或旧 phone_* 工具。")
+        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ type（向输入框输入 text）/ tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ back / home / recents / notifications / open（app）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定。")
         // ---------- 工作流程与完成标准 ----------
         sb.append("\n\n## 工作流程与完成标准")
         sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
@@ -2691,11 +2744,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             val rest = enabledTools.drop(listed.size).map { it.name }
             if (rest.isNotEmpty()) sb.append("\n  · 其余已启用工具：").append(rest.joinToString("、"))
-            sb.append("\n- 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入需无障碍或 Root。工具返回权限不足时如实告知并引导到「设置 → 设备控制与权限」授权，不要重复盲试或伪造结果。")
+            sb.append("\n- 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入（app_send_message / device_ui / screen_* / input_*）已改为原生无障碍实现，只需开启「沐云杪AI 无障碍服务」（设置 → 设备控制与权限 → 屏幕输入），无需 Root；app_info / app_list / app_launch 无需额外权限。工具返回权限不足时如实告知并引导到「设置 → 设备控制与权限」授权，不要重复盲试或伪造结果。")
         }
         if (externalServers.isNotEmpty()) {
             sb.append("\n\n## 外部 MCP 服务（使用 <<<MCP_CALL>>>，server 填服务器名）")
-            sb.append("\n仅在用户问题确实需要外部工具时调用，最多连续调用 2 次。")
+            sb.append("\n仅在用户问题确实需要外部工具时调用，最多连续调用 8 次。")
             externalServers.forEach { srv ->
                 sb.append("\n- 服务器「").append(srv.name).append("」")
                 srv.tools.filter { it.enabled }.take(24).forEach { t ->
@@ -3103,6 +3156,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     devCall.tool.startsWith("phone_") -> "手机控制 · "
                                     devCall.tool == "browse" -> "内置浏览器 · "
                                     devCall.tool == "subagent" -> "子代理 · "
+                                    ToolRegistry.canonical(devCall.tool) == "app_send_message" -> "应用发消息 · "
+                                    ToolRegistry.canonical(devCall.tool) == "device_ui" -> "设备界面 · "
                                     devCall.tool.startsWith("env_") -> "内置环境 · "
                                     else -> "内置沙盒 · "
                                 }
@@ -3260,13 +3315,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             break
                         }
                     }
-                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并进入下一轮思考（最多 2 次）
-                    if (!handled && rounds < 2 && !localMode) {
+                    // MCP 工具调用：模型输出标记块 → 执行 tools/call → 追加结果并进入下一轮思考（最多 8 次）
+                    if (!handled && rounds < 8 && !localMode) {
                         val call = parseMcpCall(rawFinal)
+                        // v0.1.53 防呆：server 名称写错但工具名唯一匹配时，自动路由到对应服务器（内置工具优先）
                         val server = call?.let { c ->
                             _ui.value.mcpServers.firstOrNull { srv ->
                                 srv.enabled && srv.name == c.server &&
                                     srv.tools.any { it.name == c.tool && it.enabled }
+                            } ?: _ui.value.mcpServers.firstOrNull { srv ->
+                                srv.enabled && srv.tools.any { it.name == c.tool && it.enabled }
                             }
                         }
                         if (call != null && server != null) {
@@ -3291,27 +3349,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
                             val outcome = try {
-                                // v0.1.34：内置工具直接调用——先做权限校验与自动就绪（无需用户启动服务）
+                                // v0.1.53：内置工具统一入口——原生适配优先（无障碍），再权限校验与 LOCAmcp 兜底
                                 val builtinOutcome: McpCallOutcome? = if (isBuiltin) {
-                                    val app = getApplication<Application>()
-                                    val snap = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(app, detectRoot = true) }
-                                    val denial = BuiltinPermissions.denialForTool(call.tool, snap)
-                                    if (denial != null) {
-                                        McpCallOutcome(denial, true)
-                                    } else {
-                                        val ready = ensureLocAmcpReady()
-                                        if (ready == null) {
-                                            McpCallOutcome(
-                                                "内置工具暂不可用：${locamcpEntry()?.lastStatus.orEmpty().ifBlank { "初始化失败" }}",
-                                                true,
-                                            )
-                                        } else {
-                                            adaptedLocAmcpCall(call.tool, call.arguments)
-                                                ?: McpService.callTool(ready, call.tool, call.arguments).getOrElse { e ->
-                                                    McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
-                                                }
-                                        }
-                                    }
+                                    runBuiltinTool(call.tool, call.arguments)
                                 } else null
                                 builtinOutcome ?: McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
@@ -3349,7 +3389,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         val pendingMcp = parseMcpCall(rawFinal)
                         val stripped = stripMcpCall(rawFinal).trim()
                         val notice = when {
-                            rounds >= 2 -> "（已达到单次任务最多连续 2 次外部工具调用，新的调用已跳过，可继续发送「继续」完成剩余步骤。）"
+                            rounds >= 8 -> "（已达到单次任务最多连续 8 次工具调用，新的调用已跳过，可继续发送「继续」完成剩余步骤。）"
                             pendingMcp != null -> "（未能执行请求的外部工具「${pendingMcp.tool}」：服务器未添加、未启用或该工具已关闭，请检查工具设置后重试。）"
                             else -> "（工具调用格式不完整，未执行；请重新描述需求或检查工具说明。）"
                         }
@@ -3540,6 +3580,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      */
     private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
         val args = devCall.args
+        val toolName = ToolRegistry.canonical(devCall.tool).ifBlank { devCall.tool }
         // 计划模式：只允许只读/规划类工具，阻止直接改文件或执行
         if (_ui.value.planMode && devCall.tool in setOf("write_file", "append_file", "make_dir", "delete_file", "run", "preview", "env_install", "env_remove")) {
             return DevToolResult(
@@ -3576,13 +3617,59 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 devCall.tool == "subagent" -> runSubAgentTask(cfg, args, convId)
+                // v0.1.53：全新原生设备工具（无障碍自动化，无需 Root / Shizuku）
+                toolName == "app_send_message" -> {
+                    val res = withContext(Dispatchers.IO) {
+                        PhoneAgent.sendMessage(
+                            context = getApplication(),
+                            appQuery = args.optString("app").ifBlank { args.optString("package") }.ifBlank { "QQ" },
+                            contact = args.optString("contact").ifBlank { args.optString("to") }
+                                .ifBlank { args.optString("receiver") }.ifBlank { args.optString("name") }
+                                .ifBlank { args.optString("target") },
+                            message = args.optString("message").ifBlank { args.optString("content") }
+                                .ifBlank { args.optString("text") }.ifBlank { args.optString("msg") },
+                            autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
+                        )
+                    }
+                    DevToolResult(res.ok, "app_send_message", res.title, res.detail, res.output)
+                }
+                toolName == "device_ui" -> {
+                    val res = withContext(Dispatchers.IO) { PhoneAgent.deviceUi(getApplication(), args) }
+                    DevToolResult(res.ok, "device_ui", res.title, res.detail, res.output)
+                }
+                // v0.1.53 防呆：模型把 MCP 调用写进 DEV_CALL（mcp_call + tool/arguments）→ 自动转交内置工具或对应服务器
+                toolName in setOf("mcp_call", "mcp_call_tool", "mcp_tool", "call_mcp", "mcp") -> {
+                    val innerArgs = args.optJSONObject("arguments") ?: args.optJSONObject("args") ?: JSONObject()
+                    val innerTool = args.optString("tool").trim().ifBlank { innerArgs.optString("tool").trim() }
+                    val serverName = args.optString("server").trim()
+                    val external = _ui.value.mcpServers.firstOrNull {
+                        it.enabled && it.builtin != "locamcp" && (it.name == serverName || it.name.equals(serverName, true))
+                    }
+                    if (innerTool.isBlank()) {
+                        DevToolResult(
+                            false, devCall.tool, "MCP 调用", "",
+                            "缺少 tool 参数：打开应用发消息请直接调用 app_send_message，界面操作请调用 device_ui；内置工具请用 <<<MCP_CALL>>>{\"server\":\"locamcp\",\"tool\":\"工具名\",\"arguments\":{...}}<<<END_MCP_CALL>>>。",
+                        )
+                    } else if (external != null && serverName.isNotBlank()) {
+                        val outcome = McpService.callTool(external, innerTool, innerArgs).getOrElse { e ->
+                            McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
+                        }
+                        DevToolResult(!outcome.isError, devCall.tool, "MCP · ${external.name}/${innerTool}", innerTool, outcome.text)
+                    } else {
+                        val outcome = runBuiltinTool(innerTool, innerArgs)
+                        DevToolResult(
+                            !outcome.isError, devCall.tool,
+                            "内置工具 · ${ToolRegistry.titleOf(innerTool)}", innerTool, outcome.text,
+                        )
+                    }
+                }
                 // 旧版重复的手机控制工具已合并到内置逆向与系统能力：保留兼容提示，引导模型改用内置工具
                 devCall.tool.startsWith("phone_") -> DevToolResult(
                     ok = false,
                     tool = devCall.tool,
                     title = "已合并到内置能力",
                     detail = devCallDetailOf(args),
-                    output = "手机控制中与内置逆向/系统能力重复的工具（phone_* 文件/应用/网页/动作/Shell/状态）已移除。请改用内置逆向与系统能力工具（fs_list/fs_read/app_list/app_launch/shell_exec/input_*/screen_*/system_info 等，通过 <<<MCP_CALL>>> 调用）；分组未启用请到「设置 → 设备控制与权限」开启并授权。",
+                    output = "手机控制中与内置逆向/系统能力重复的工具（phone_* 文件/应用/网页/动作/Shell/状态）已移除。请改用内置工具：发消息用 app_send_message（app/contact/message），界面操作用 device_ui（action=screen/dump/click/type/tap/back 等）；内置逆向与系统能力（fs_list/fs_read/app_list/app_launch/shell_exec/input_*/screen_*/system_info 等）通过 <<<MCP_CALL>>>{\"server\":\"locamcp\",\"tool\":\"...\",\"arguments\":{...}}<<<END_MCP_CALL>>> 调用。",
                 )
                 else -> {
                     // v0.1.32：每次开发内容都归入对应项目文件夹（无项目时首次写入自动建项目+会话文件夹）
@@ -3674,6 +3761,56 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             detail = "${role.name} · ${task.replace("\n", " ").take(40)}",
             output = if (ok) output else "子代理执行失败：${failure ?: "未返回内容"}",
         )
+    }
+
+    /**
+     * v0.1.53 内置工具统一入口：
+     * 1) 全新原生设备工具 app_send_message / device_ui（只需无障碍，无需 Root / Shizuku）；
+     * 2) 旧内置工具名 app_info / app_list / app_launch / screen_* / input_* → PhoneAgent 原生实现（修复旧工具失效）；
+     * 3) 其余 → 权限校验 → 软件适配（web_preview 等）→ 内置 LOCAmcp 引擎。
+     */
+    private suspend fun runBuiltinTool(tool: String, args: JSONObject): McpCallOutcome {
+        val app = getApplication<Application>()
+        val name = ToolRegistry.canonical(tool).ifBlank { tool.trim() }
+        when (name) {
+            "app_send_message" -> {
+                val res = withContext(Dispatchers.IO) {
+                    PhoneAgent.sendMessage(
+                        context = app,
+                        appQuery = args.optString("app").ifBlank { args.optString("package") }.ifBlank { "QQ" },
+                        contact = args.optString("contact").ifBlank { args.optString("to") }
+                            .ifBlank { args.optString("receiver") }.ifBlank { args.optString("name") }
+                            .ifBlank { args.optString("target") },
+                        message = args.optString("message").ifBlank { args.optString("content") }
+                            .ifBlank { args.optString("text") }.ifBlank { args.optString("msg") },
+                        autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
+                    )
+                }
+                return McpCallOutcome(res.output, !res.ok)
+            }
+            "device_ui" -> {
+                val res = withContext(Dispatchers.IO) { PhoneAgent.deviceUi(app, args) }
+                return McpCallOutcome(res.output, !res.ok)
+            }
+        }
+        if (PhoneAgent.handlesLegacy(name)) {
+            val res = withContext(Dispatchers.IO) { PhoneAgent.nativeForLegacy(app, name, args) }
+            if (res != null) return McpCallOutcome(res.output, !res.ok)
+        }
+        val category = LocAmcpCatalog.categoryOf(name)
+        val snap = withContext(Dispatchers.IO) {
+            BuiltinPermissions.snapshot(app, detectRoot = BuiltinPermissions.needsRootProbe(category))
+        }
+        BuiltinPermissions.denialForTool(name, snap)?.let { return McpCallOutcome(it, true) }
+        adaptedLocAmcpCall(name, args)?.let { return it }
+        val ready = ensureLocAmcpReady()
+            ?: return McpCallOutcome(
+                "内置工具暂不可用：${locamcpEntry()?.lastStatus.orEmpty().ifBlank { "初始化失败" }}",
+                true,
+            )
+        return McpService.callTool(ready, tool, args).getOrElse { e ->
+            McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
+        }
     }
 
     /**

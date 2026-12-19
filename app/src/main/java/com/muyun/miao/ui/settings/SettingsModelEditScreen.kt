@@ -211,11 +211,42 @@ internal fun ModelParamsForm(
             onMessage("最大输出格式无效，例如 8K / 64K")
             return
         }
-        // 留空 = 0 = 跟随自动（参考 Aiqyll：不固化自动值，后续接口元数据/内置识别更新仍生效）
+        // v0.1.53 防呆：限制合理边界，避免误填 3/999999999 这类无效 Token 上限；越界直接给出原因
         val ctx = ctxParsed.takeIf { it > 0 } ?: 0
+        val input = inputParsed.takeIf { it > 0 } ?: 0
+        val out = outParsed.takeIf { it > 0 } ?: 0
+        if (ctx > 10_485_760) {
+            onMessage("上下文长度过大（最多 10M = 10485760 tokens）")
+            return
+        }
+        if (ctx in 1..1023) {
+            onMessage("上下文长度不能小于 1K（1024 tokens）；留空表示跟随自动识别")
+            return
+        }
+        if (input in 1..255) {
+            onMessage("输入上限不能小于 256 tokens；留空表示跟随上下文窗口")
+            return
+        }
+        if (out in 1..255) {
+            onMessage("最大输出不能小于 256 tokens；留空表示跟随自动识别")
+            return
+        }
+        if (input > 10_485_760 || out > 10_485_760) {
+            onMessage("输入/输出上限不能超过 10M tokens")
+            return
+        }
+        val ctxRef = ctx.takeIf { it > 0 } ?: ctxLimit
+        if (input > 0 && ctxRef > 0 && input > ctxRef) {
+            onMessage("输入上限（${formatTokensShort(input)}）不能大于上下文长度（${formatTokensShort(ctxRef)}）")
+            return
+        }
+        if (out > 0 && ctxRef > 0 && out > ctxRef) {
+            onMessage("最大输出（${formatTokensShort(out)}）不能大于上下文长度（${formatTokensShort(ctxRef)}）")
+            return
+        }
         val capCtx = ctx.takeIf { it > 0 } ?: ctxLimit
         val inputCap = (inputParsed.takeIf { it > 0 } ?: 0).coerceAtMost(capCtx)
-        val out = (outParsed.takeIf { it > 0 } ?: 0).coerceAtMost(capCtx)
+        val outCap = (outParsed.takeIf { it > 0 } ?: 0).coerceAtMost(capCtx)
         val levels = levelOptions.map { it.first }.filter { it in selectedLevels }
         if (thinking && levels.isEmpty()) {
             onMessage("请至少选择一个思考档位")
@@ -227,7 +258,7 @@ internal fun ModelParamsForm(
                 name = name.trim(),
                 contextTokens = ctx,
                 inputTokens = inputCap,
-                maxOutputTokens = out,
+                maxOutputTokens = outCap,
                 inputTypes = if (inputType == "text_image") "text_image" else "text",
                 thinking = thinking,
                 thinkingLevels = if (thinking) levels else baseConfig.thinkingLevels.ifEmpty { levelOptions.map { it.first } },

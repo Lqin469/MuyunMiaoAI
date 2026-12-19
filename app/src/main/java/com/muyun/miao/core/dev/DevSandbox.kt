@@ -1,6 +1,7 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import com.muyun.miao.core.device.PhoneAgent
 import org.json.JSONObject
 import java.io.File
 
@@ -56,6 +57,8 @@ object DevSandbox {
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
+        "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送",
+        "device_ui" to "原生设备界面操作（无障碍）：action=screen 当前界面 / dump 界面结构 / texts 可见文本 / click(text) / type(text) / tap(x,y) / swipe / back / home / recents / open(app) / wait(ms) / screenshot / send_message",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
@@ -958,6 +961,26 @@ object DevSandbox {
                         output = result.message,
                     )
                 }
+            }
+            // v0.1.53：全新原生设备工具（无障碍自动化，无需 Root / Shizuku）
+            "app_send_message" -> {
+                val ctx = context ?: return DevToolResult(false, tool, title, "", "app_send_message 需要 Android Context")
+                val res = PhoneAgent.sendMessage(
+                    context = ctx,
+                    appQuery = args.optString("app").ifBlank { args.optString("package") }.ifBlank { "QQ" },
+                    contact = args.optString("contact").ifBlank { args.optString("to") }
+                        .ifBlank { args.optString("receiver") }.ifBlank { args.optString("name") }
+                        .ifBlank { args.optString("target") },
+                    message = args.optString("message").ifBlank { args.optString("content") }
+                        .ifBlank { args.optString("text") }.ifBlank { args.optString("msg") },
+                    autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
+                )
+                DevToolResult(res.ok, tool, res.title, res.detail, res.output)
+            }
+            "device_ui" -> {
+                val ctx = context ?: return DevToolResult(false, tool, title, "", "device_ui 需要 Android Context")
+                val res = PhoneAgent.deviceUi(ctx, args)
+                DevToolResult(res.ok, tool, res.title, res.detail, res.output)
             }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()

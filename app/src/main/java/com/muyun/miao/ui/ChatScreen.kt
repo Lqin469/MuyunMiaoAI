@@ -2139,6 +2139,8 @@ private fun DevToolMessage(
         "phone_status" -> "手机控制状态"
         "env_list" -> "环境与工具清单"
         "env_install" -> "安装环境/工具"
+        "app_send_message" -> "应用发消息"
+        "device_ui" -> "设备界面操作"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
         "data_list" -> "统一数据清单"
@@ -2160,6 +2162,8 @@ private fun DevToolMessage(
         "phone_shell" -> Icons.Rounded.PlayArrow
         "phone_status" -> MiaoIcons.Spark
         "env_list", "env_install", "env_call", "env_remove", "data_list" -> MiaoIcons.Folder
+        "app_send_message" -> MiaoIcons.Spark
+        "device_ui" -> MiaoIcons.Grid
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -4034,7 +4038,7 @@ private fun FullScreenInputDialog(
                     icon = MiaoIcons.ArrowUp,
                     contentDescription = "发送",
                     onClick = { if (value.isNotBlank()) onSend() },
-                    tint = if (value.isNotBlank()) palette.primary else palette.textFaint,
+                    tint = if (value.isNotBlank()) SendVividGreen else palette.textFaint,
                 )
             }
             Box(
@@ -4073,7 +4077,10 @@ private fun FullScreenInputDialog(
     }
 }
 
-/** 视频同款 Aiqyll 发送键：36dp 素圆键（无外圈用量弧），空闲浅灰底深色上箭，发送/插话跟随主题主色，停止固定红色不随主题。 */
+/** 主页聊天输入框发送键的鲜艳绿（v0.1.53：不随主题变化，发送/插话始终醒目）。 */
+private val SendVividGreen = Color(0xFF12C46A)
+
+/** 视频同款 Aiqyll 发送键：36dp 素圆键；空闲浅灰底，发送/插话为鲜艳绿，停止固定红色不随主题。 */
 @Composable
 private fun SendButton(
     state: MiaoUiState,
@@ -4091,9 +4098,9 @@ private fun SendButton(
         else -> "idle"
     }
     val buttonColor = when (mode) {
-        // v0.1.38：发送键跟随主题主色；终止键保持固定警示红，不跟随主题
+        // v0.1.53：发送/插话键固定鲜艳绿；终止键保持固定警示红，不跟随主题
         "stop" -> palette.danger
-        "steer", "send" -> palette.primary
+        "steer", "send" -> SendVividGreen
         else -> palette.text.copy(alpha = 0.08f)
     }
     val iconTint = when (mode) {

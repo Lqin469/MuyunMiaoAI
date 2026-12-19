@@ -11,6 +11,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.muyun.miao.core.model.CustomThemeColors
 import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.WallpaperConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -122,32 +125,72 @@ object MiaoPalettes {
         isDark = true,
     )
 
-    /** 自定义主色配色：按主色派生渐变、背景微染与深层色。 */
-    fun customOf(argb: Long, dark: Boolean): MiaoPalette {
+    /** 由单个主色派生一套自定义配色（兼容旧「自定义主色」入口）。 */
+    fun seedColors(argb: Long): CustomThemeColors {
         val seed = Color(argb.toInt())
-        return if (dark) {
+        return CustomThemeColors(
+            primary = argb,
+            accent = lerp(seed, Color.White, 0.35f).toArgb().toLong() and 0xFFFFFFFFL,
+            bgTop = lerp(Color(0xFFF5F7FB), seed, 0.06f).toArgb().toLong() and 0xFFFFFFFFL,
+            bgBottom = lerp(Color(0xFFEDF1F9), seed, 0.10f).toArgb().toLong() and 0xFFFFFFFFL,
+        )
+    }
+
+    /**
+     * 自定义配色（v0.1.53）：四个槽位分别取自用户选择的主色/强调色/背景顶/背景底。
+     * 浅色直接使用所选背景；深色将所选背景压向深色基底，并自动选择前景文字与图标对比度。
+     */
+    fun customOf(colors: CustomThemeColors, dark: Boolean): MiaoPalette {
+        val primary = Color(colors.primary.toInt())
+        val accent = Color(colors.accent.toInt())
+        val bgTop = Color(colors.bgTop.toInt())
+        val bgBottom = Color(colors.bgBottom.toInt())
+        val onPrimary = if (primary.luminance() > 0.62f) Color(0xFF101418) else Color.White
+        if (dark) {
             val base = darkOf(mist)
-            base.copy(
+            val p = if (primary.luminance() < 0.20f) lerp(primary, Color.White, 0.14f) else primary
+            return base.copy(
                 id = "custom",
                 name = "自定义",
-                primary = lerp(seed, Color.White, 0.14f),
-                primaryDeep = lerp(seed, Color.Black, 0.10f),
-                accent = lerp(seed, Color.White, 0.38f),
-                bgTop = lerp(Color(0xFF0E1320), seed, 0.10f),
-                bgBottom = lerp(Color(0xFF090D16), seed, 0.08f),
-            )
-        } else {
-            mist.copy(
-                id = "custom",
-                name = "自定义",
-                primary = seed,
-                primaryDeep = lerp(seed, Color.Black, 0.20f),
-                accent = lerp(seed, Color.White, 0.35f),
-                bgTop = lerp(Color(0xFFF5F7FB), seed, 0.06f),
-                bgBottom = lerp(Color(0xFFEDF1F9), seed, 0.10f),
+                primary = p,
+                primaryDeep = lerp(primary, Color.Black, 0.10f),
+                accent = if (accent.luminance() < 0.22f) lerp(accent, Color.White, 0.14f) else accent,
+                onPrimary = if (p.luminance() > 0.62f) Color(0xFF101418) else Color.White,
+                bgTop = lerp(bgTop, Color(0xFF0E1320), 0.72f),
+                bgBottom = lerp(bgBottom, Color(0xFF090D16), 0.78f),
             )
         }
+        // 浅色模式：背景顶亮度偏低时自动切换深色文字与玻璃底色，保证可读
+        val bgLum = bgTop.luminance()
+        val darkSurface = bgLum < 0.32f
+        val base = if (darkSurface) {
+            mist.copy(
+                text = Color(0xFFE9EDF6),
+                textSub = Color(0xFFA9B4C8),
+                textFaint = Color(0xFF728096),
+                surface = Color(0xFF1A2230),
+                glass = Color(0xE61B2331),
+                glassSoft = Color(0xB81A2230),
+                hairline = Color(0x26FFFFFF),
+                isDark = false,
+            )
+        } else {
+            mist
+        }
+        return base.copy(
+            id = "custom",
+            name = "自定义",
+            primary = primary,
+            primaryDeep = lerp(primary, Color.Black, 0.20f),
+            accent = accent,
+            onPrimary = onPrimary,
+            bgTop = bgTop,
+            bgBottom = bgBottom,
+        )
     }
+
+    /** 兼容旧调用：仅传主色时由主色派生整套自定义配色。 */
+    fun customOf(argb: Long, dark: Boolean): MiaoPalette = customOf(seedColors(argb), dark)
 
     /** 图片主题配色：由图片提取的主色 / 强调色 / 渐变底色生成整套配色（浅/深自动派生）。 */
     fun imageOf(image: ImageThemeColors, dark: Boolean): MiaoPalette {
@@ -179,15 +222,24 @@ object MiaoPalettes {
         } else light
     }
 
-    /** 解析主题：custom 自定义主色 / image 图片主题；其余按预设（可附加深色变体）。 */
+    /** 解析主题：custom 自定义配色 / image 图片主题；其余按预设（可附加深色变体）。 */
     fun resolve(
         themeId: String,
         customColor: Long,
         dark: Boolean,
         imageTheme: ImageThemeColors? = null,
+        customColors: CustomThemeColors? = null,
     ): MiaoPalette = when {
         themeId == "image" && imageTheme != null && imageTheme.active -> imageOf(imageTheme, dark)
-        themeId == "custom" -> customOf(customColor, dark)
+        themeId == "custom" -> {
+            val colors = when {
+                customColors != null && customColors.primary == customColor -> customColors
+                customColors != null && customColors.isDefault -> seedColors(customColor)
+                customColors != null -> customColors.copy(primary = customColor)
+                else -> seedColors(customColor)
+            }
+            customOf(colors, dark)
+        }
         else -> {
             val base = byId(themeId)
             if (dark) darkOf(base) else base
@@ -206,6 +258,8 @@ object MiaoThemeState {
     val theme = MutableStateFlow(Triple("mist", "light", 0xFF4F6BEDL))
     /** 图片主题配色（悬浮窗等复用主界面主题时同步）。 */
     val imageTheme = MutableStateFlow(ImageThemeColors())
+    /** 自定义四槽位配色（悬浮窗等复用主界面主题时同步）。 */
+    val customColors = MutableStateFlow(CustomThemeColors())
 }
 
 object MiaoColors {
@@ -222,6 +276,7 @@ fun MiaoTheme(
     customColor: Long = 0xFF4F6BEDL,
     wallpaper: WallpaperConfig = WallpaperConfig(),
     imageTheme: ImageThemeColors = ImageThemeColors(),
+    customColors: CustomThemeColors = CustomThemeColors(),
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -229,7 +284,7 @@ fun MiaoTheme(
         "system" -> isSystemInDarkTheme()
         else -> false
     }
-    val palette = MiaoPalettes.resolve(themeId, customColor, dark, imageTheme)
+    val palette = MiaoPalettes.resolve(themeId, customColor, dark, imageTheme, customColors)
     val scheme = if (dark) {
         darkColorScheme(
             primary = palette.primary,
