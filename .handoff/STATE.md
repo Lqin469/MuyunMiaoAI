@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.48 环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；已推送 GitHub，Release v0.1.48（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.48-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.48（镜像测速/本地导入/模型上下文/上下文占用/桌宠 30 动作）
-- **GitHub**：业务提交 `784ab25` + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.48 （资产 `MuyunMiaoAI-v0.1.48-test.apk`，35,352,284 字节，sha256 `1fe690d0…ab9450`）；旧 v0.1.47 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.49 报错日志详情一键复制、apk 安装加固与 -v 抓错、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；构建通过并归档，待推送 GitHub 与发布 Release v0.1.49
+- **正在做**：待实机验收 v0.1.49（报错日志复制、环境安装、调用兼容、输入区布局）
+- **GitHub**：业务提交 `f7e313f`；发布 Release v0.1.49（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.49-test.apk`）后更新此处；旧 v0.1.48 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.49（最新）：`DevEnvironment` 新增 `apkInstallScript`（df -h/free -m 资源检查 → apk fix → apk update --no-check-certificate → apk add --no-check-certificate，失败自动 apk add -v 重试抓详细错误）用于 quick/compile/reverse/android；`extractErrorSummary` 提取 ERROR/No space 等关键行；`EnvOpResult.log` 完整日志；失败消息带摘要 + 日志尾部 4000 字；`LinuxEnv` 输出裁剪 16k→40k；`DevSandbox` `DevToolResult.log` 透传、`shell_exec/shell-exec/shell_execute/bash/sh` 映射 `run`、run 提示改用 `env_call`、`<DEV_CALL>`/`<<DEV_CALL>>`/`<<<DEV_CALL>>>` 正则解析与剥离；`MiaoViewModel` 失败工具保留完整报错日志（30k）供复制、系统提示禁 shell_exec 并指引容器内命令；`ChatScreen` 工具失败默认展开 + `ErrorLogCopyPill`「报错日志详情 · 点击复制」（工具行与 AI 回复错误处）+ 移除输入框 `ContextUsageChip` 上下文使用量；`SettingsEnvScreen` 报错日志详情卡 + 点击复制报错原因；手册与版本 0.1.49 code 50
   - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
   - v0.1.47（最新）：移除与内置逆向/系统能力重复的 7 个 `phone_*` 工具与「启用手机控制」独立开关/`phoneControlEnabled` 字段（旧 phone_* 调用返回迁移引导，`app_launch`/终端保留 PhoneControl 共用实现）；`read_file` 小文件 ≤24KB 从 offset 起完整返回、大文件 limit 下限 2000/上限 60000、宽松 JSON 保留 offset/limit 等数值字段、截断提示不再建议对已有文件 append_file；工具调用先插入「执行中」工具行并每 500ms 刷新阶段/百分比/字节/日志尾/已用时，`runDevIoBlocking` 监听取消调用 `DevEnvironment.cancelActiveTask()`；`CloudChatService` 增加 90 秒流式空闲超时；文档/手册/版本 0.1.47 code 48 同步
   - v0.1.46（详见本节下方 2026-12-19 03:45 记录；compileDebugKotlin/assembleDebug 通过，APK 33,727,214 字节 sha256 `9c817a687e31bceb0a7b90155304b26063ebb576f2a85adb54f5ee5b4dd4e6c8`，归档 `a沐云杪AI-v0.1.46-20261219测试版.apk`）：`DevWorkspace` 根探测/目录状态缓存、`inside`/`relPathOf` 快速路径、`writeResolved` 单次解析写入；`DevSandbox` 写文件不回读计行、`read_file` 单遍流式窗口读取、`stripStreamingCalls` 无标记快路径+预编译正则、删除重复别名；`DevEnvironment/LinuxEnv` 进度流 `EnvInstallProgress`+`EnvCancelToken`+`cancelActiveTask`+`ensureLinuxBase`，安装/下载串行锁、流式行进度/真实字节进度、取消终止进程/断开连接、清理 `.part`/半成品目录/标记、`manifest` 缓存、`lastUsedAt` 60s 节流、状态查询短缓存、`cleanupTemp`；`SettingsEnvScreen` 进度卡+取消按钮+finally 状态恢复；`McpService` 会话复用/失效重建/invalidateAll；`LocAmcpCatalog` 缓存；`PhoneControl` Root 缓存；`DataWorkspace` 根缓存+`dirSize` 复用；`MiaoViewModel` 流式增量省复制/跳过未变写入、`updateMessage` 单遍、`mergeLocAmcpTools` 去重、引擎重启清会话、`web_preview` 工作区校验、启动后台预释放 Alpine；`ChatScreen` 输入 `State<String>` 缩小重组范围；移除废弃 `Screen.SettingsLocAmcp` 与重复别名；版本 0.1.46/code47
@@ -53,11 +54,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.48（镜像测速/本地一键导入、模型上下文/拉取、上下文占用与光标、30 动作桌宠）
-2. 实机复核 v0.1.47 读取截断/工具行进度/去重与 v0.1.46 环境进度条/取消
+1. 实机验收 v0.1.49（报错日志复制、apk 加固安装与 -v 抓错、shell_exec/裸 DEV_CALL 兼容、移除输入框上下文使用量）
+2. 实机复核 v0.1.48 镜像测速/本地一键导入、模型上下文/拉取、上下文占用与光标、30 动作桌宠
 3. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；Shizuku binder、MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 13:05 — v0.1.49：报错日志详情一键复制 / 环境 apk 安装加固与 -v 抓错 / shell_exec 与裸 DEV_CALL 兼容 / 移除上下文使用量（versionCode 50）
+- 报错详情：工具失败默认展开，新增「报错日志详情 · 点击复制」按钮（复制完整日志 30k + 已复制反馈）；AI 回复错误可复制；环境页失败卡显示日志尾部并可点击复制报错原因。
+- 环境安装：df -h/free -m 资源检查 + apk fix + apk update --no-check-certificate + apk add --no-check-certificate，失败自动 apk add -v 抓详细错误；失败消息含 ERROR 摘要与尾部日志。
+- 兼容：shell_exec 等映射 run；支持 <DEV_CALL>/<<DEV_CALL>>/<<<DEV_CALL>>> 及结束标签解析与流式剥离。
+- 移除主页聊天输入框上下文使用量（ContextUsageChip）。
+- 版本 0.1.49 / code 50；compileDebugKotlin、assembleDebug 离线通过（10s）；APK 35,358,588 字节 sha256 `6c658510bd8118ceb6d17673fa085625484ab851a62030e2c22077def178b908`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.49-20261219测试版.apk`（旧 v0.1.48 删除）。**未实机**。
+
 
 ### 2026-12-19 12:10 — v0.1.48：环境加速与本地一键安装 / 沙盒提速 / Aiqyll 模型上下文与拉取 / 对话输入输出优化 / 30 动作桌宠（versionCode 49）
 - 环境：Alpine 镜像测速写最快源；本地 zip/tar.gz/脚本一键导入到 环境/local/ 并识别入口；`/root/env` 挂载；PRoot 轮询 20ms。

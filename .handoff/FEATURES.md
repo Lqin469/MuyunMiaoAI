@@ -275,7 +275,12 @@
 | 对话输入输出优化（TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条） | ui, vm | done | `ChatScreen.kt`、`MiaoViewModel.kt` | v0.1.48（未实机） |
 | 30 动作抠图桌宠（三张原图 k-means 分列透明化 30 精灵、点击切换动作气泡、空闲随机日常动作与动效） | ui, res | done | `PetActions.kt`、`WhaleBalance.kt`、`res/drawable-nodpi/pet_action_01..30.png` | v0.1.48（未实机） |
 
-- 总计 253 项：done 247 / doing 0 / todo 4 / deferred 2 / broken 0
+| 报错日志详情一键复制（工具失败默认展开 + 复制完整日志、AI 回复错误可复制、环境页报错卡复制） | ui, dev, vm | done | `ChatScreen.kt`、`DevSandbox.kt`、`MiaoViewModel.kt`、`SettingsEnvScreen.kt` | v0.1.49（未实机） |
+| 环境 apk 安装加固（df/free 资源检查 + apk fix/update --no-check-certificate/add --no-check-certificate + -v 抓错 + 报错摘要/日志尾部） | dev | done | `DevEnvironment.kt`、`LinuxEnv.kt` | v0.1.49（未实机） |
+| 调用兼容修复（shell_exec 映射 run + 引导 env_call；<DEV_CALL>/<<DEV_CALL>>/<<<DEV_CALL>>> 解析剥离） | dev | done | `DevSandbox.kt` | v0.1.49（未实机） |
+| 移除主页输入框上下文使用量显示 | ui | done | `ChatScreen.kt` | v0.1.49（未实机） |
+
+- 总计 257 项：done 251 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
