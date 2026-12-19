@@ -1,28 +1,31 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T21:15:00+08:00",
+  "updated_at": "2026-12-19T21:48:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "83f098d",
+    "commit": "16ec763",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.58：开启通知真实弹出系统允许通知授权框并刷新状态；默认环境自动加载（lite 离线即时就绪并移出安装/已登记列表；reverse/compile/quick/android 启动后后台自动安装）无需手动安装；内置环境检测信息收缩展开；持续工具循环修复（动作预告续跑、上限12次附模板、防复读、多格式解析与格式纠正）；构建通过，已推送并发布测试版 Release",
+  "phase": "v0.1.59：内置浏览器防乱搜省 Token；WiFi/流量检测（WiFi 自动装、流量询问）与聊天输入框上方安装进度条；常驻通知标题大字「沐云杪正在运行中...」+保活加强（心跳续锁/流式6h+WiFi锁）；下载中断保留断点续传、清理按钮才清理；内置免下载免加载终端 BuiltinShell；交付文件仅本轮写入产物；构建通过并发布测试版 Release",
   "now": {
-    "task": "通知权限真实弹窗、默认环境自动加载、检测信息折叠、修复调用工具就结束",
-    "started_at": "2026-12-19T20:57:00+08:00",
+    "task": "修复浏览器乱搜、WiFi/流量安装询问与输入框进度条、常驻通知标题与保活、断点续传与清理、内置终端、交付文件过滤",
+    "started_at": "2026-12-19T21:34:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/WebBrowser.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/BuiltinShell.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/AndroidManifest.xml",
       "app/build.gradle.kts",
       "app/src/main/assets/docs/guide/chat.md",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
@@ -33,13 +36,13 @@
       ".handoff/STATE.json",
       ".handoff/STATE.md"
     ],
-    "note": "0.1.58 / versionCode 59；离线 compileDebugKotlin 与 assembleDebug 通过；APK 49,394,476 字节 sha256 e763ec178bee28c5566fa4ad4f6a32ab3b7488c9117bf076619731b072bb28a7；归档 e开发产物/测试版/a沐云杪AI-v0.1.58-20261219测试版.apk（旧 v0.1.57 删除）；已推送 83f098d 并发布 Release v0.1.58；未实机"
+    "note": "0.1.59 / versionCode 60；离线 compileDebugKotlin 与 assembleDebug 通过；APK 48,547,492 字节 sha256 4f58d0f1a82b917579788d6e467fb495e9f2dd84d7bff81f94efe7f68addf641；归档 e开发产物/测试版/a沐云杪AI-v0.1.59-20261219测试版.apk（旧 v0.1.58 删除）；已推送 16ec763 并发布 Release v0.1.59；未实机"
   },
   "next": [
-    "实机验收 v0.1.58：开启「允许通知」开关真实弹出系统授权框并可授权；lite 启动即就绪且内置环境页不再有 lite 安装/登记项；reverse/compile/quick/android 后台自动安装进度与就绪后 env_call；检测信息默认收起可展开收起；「我直接调用 dex_search…」不再结束而是继续驱动发起工具调用并完成分析",
-    "实机验收 v0.1.57：交付前成品校验（半成品/未出包不标完成并自动续跑）、写坏 DEV_CALL 标记容错、设备界面 observe/find/wait/scroll、js_run、Android 环境安装越过 apk add",
-    "实机验收 v0.1.56/55：序号发消息、OCR 截图点击、截图清理、灵动岛步数进度条、首次启动权限页、模型拉取前隐藏",
-    "后续批次：按 FUSION/DECISIONS 评估终端增强/代码编辑器融合；真实云端 Key 多机型验证；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
+    "实机验收 v0.1.59：本地 APK 分析不再调用内置浏览器乱搜；WiFi 下后台安装 reverse/compile/quick/android 且输入框上方显示环境名+进度条；移动数据启动弹询问框（允许/暂不）；常驻通知仅「沐云杪正在运行中...」标题；下载中断后保留断点并续传、清理按钮可清除；终端默认内置沙箱立即可用（ls/cd/cat/echo>/管道/js）；后台长时任务保活与网络稳定",
+    "实机验收 v0.1.58：通知开关真实弹授权框、lite 默认就绪并移出安装列表、检测信息折叠、动作预告续跑与多格式调用解析",
+    "实机验收 v0.1.57/56：交付前成品校验、设备界面 observe/find/wait/scroll、截图 OCR 与序号发消息、灵动岛步数进度条",
+    "后续批次：真实云端 Key 多机型验证长时间后台任务；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [
     {
@@ -67,11 +70,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.58",
-    "tag": "v0.1.58",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.58",
-    "asset": "MuyunMiaoAI-v0.1.58-test.apk",
-    "size": 49394476,
-    "sha256": "e763ec178bee28c5566fa4ad4f6a32ab3b7488c9117bf076619731b072bb28a7"
+    "version": "0.1.59",
+    "tag": "v0.1.59",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.59",
+    "asset": "MuyunMiaoAI-v0.1.59-test.apk",
+    "size": 48547492,
+    "sha256": "4f58d0f1a82b917579788d6e467fb495e9f2dd84d7bff81f94efe7f68addf641"
   }
 }

@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.58 通知权限真实弹窗、默认环境自动加载（lite 离线即时并移出安装列表；reverse/compile/quick/android 后台自动安装）、内置环境检测信息收缩展开、持续工具循环修复（动作预告续跑上限 12/防复读/多格式解析/格式纠正）；构建通过，已推送并发布测试版 Release
-- **正在做**：待实机验收 v0.1.58（通知授权弹窗、默认环境自动加载、检测信息折叠、工具调用持续循环）
-- **GitHub**：业务提交 `83f098d` 已推送 main；已发布 Release v0.1.58（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.58 ，单 APK 资产 `MuyunMiaoAI-v0.1.58-test.apk`，49,394,476 字节，sha256 `e763ec17…28a7`）；旧 v0.1.57 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.59 内置浏览器防乱搜省 Token、WiFi/流量检测与 Chat 输入框上方安装进度条、常驻通知标题大字与保活加强、断点续传与清理按钮、内置免加载终端 BuiltinShell、交付文件仅本轮写入产物；构建通过并发布测试版 Release
+- **正在做**：待实机验收 v0.1.59（浏览器防乱搜、WiFi/流量安装询问与进度条、通知标题、断点续传/清理、内置终端、保活）
+- **GitHub**：业务提交 `16ec763` 已推送 main；已发布 Release v0.1.59（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.59 ，单 APK 资产 `MuyunMiaoAI-v0.1.59-test.apk`，48,547,492 字节，sha256 `4f58d0f1…f641`）；旧 v0.1.58 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.58（最新）：`SettingsNotificationsScreen.kt` 开关 `notifyEnabled && systemAllowed`、`requestNotificationPermission`（Android 13+ 真实弹 POST_NOTIFICATIONS、总开关关闭跳系统通知设置）、ON_RESUME 刷新、实时活动同步请求权限；`DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`LITE_KEY`/`ensureLiteInstalled`/`autoInstallDefaults`（后台顺序安装 reverse/compile/quick/android）/`isAutoInstalling`，`builtinEnvs` 仅 4 个可选环境；`MiaoViewModel.kt` 启动调用 autoInstallDefaults，`AUTO_CONTINUE_MAX=12`、`looksLikeToolIntent` 动作预告识别、续跑提示附 DEV_CALL 模板、`skippedTurnIds` 跳过复读文本、`hasUnfinishedCall` 格式纠正分支；`DevSandbox.kt` `<tool_call>`/`<function_call>`/function 对象/裸 JSON 解析与剥离；`ToolRegistry.kt` env_call 自动安装中提示；`SettingsEnvScreen.kt` 检测信息默认收起可展开/收起、过滤 lite 安装与登记条目、默认自动加载说明；`SettingsPhoneControlScreen.kt`/提示词/手册同步；版本 0.1.58 / code 59；APK 49,394,476 字节（sha256 e763ec17…28a7）；未实机
+  - v0.1.59（最新）：`WebBrowser.kt` 搜索页前 5 条解析/反爬提示/URL 识别；`MiaoViewModel.kt` browse 单轮 3 次上限+长度裁剪+提示词禁本地任务联网；`DevEnvironment.kt` 网络检测（hasActiveNetwork/isOnUnmeteredWifi/isMeteredNetwork/hasPendingBuiltinInstalls）、autoInstallDefaults(allowMetered)、断点保留（取消/失败不清理）、clearIncompleteDownloads/incompleteDownloadsSize、脚本 curl -C - 续传与 apk 缓存；`MainActivity.kt` 流量询问 AlertDialog；`ChatScreen.kt` EnvAutoInstallBanner 输入框上方进度条；`MiaoBackgroundServices.kt` runningNotification 标题大字「沐云杪正在运行中...」、KeepAliveService 45s 心跳续锁、流式唤醒锁 6h + WiFi 锁；`BuiltinShell.kt` 内置即时终端/沙箱 + `TerminalScreen.kt` 重写（默认内置沙箱，可切 Linux 容器/Root）；`SettingsEnvScreen.kt` 清理未完成下载按钮；`turnFiles` 仅 write/append/edit 产物；版本 0.1.59 / code 60；APK 48,547,492 字节（sha256 4f58d0f1…f641）；未实机
+  - v0.1.58：
   - v0.1.57：
   - v0.1.56：
   - v0.1.55：
@@ -69,6 +70,15 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 21:45 — v0.1.59：浏览器防乱搜 / WiFi-流量环境安装与进度条 / 通知标题与保活 / 断点续传清理 / 内置免加载终端（versionCode 60）
+- 浏览器：`WebBrowser` 搜索页解析前 5 条（标题/链接/摘要），失败明确提示；VM browse 单轮 3 次上限 + 输出 1.8/3.5KB 裁剪 + 提示词禁止本地任务联网。
+- 环境安装：`DevEnvironment` 增加网络检测（WiFi 自动 / 流量弹窗询问 `showMeteredEnvPrompt`，`MainActivity` AlertDialog 允许/暂不）；`ChatScreen` 输入框上方 `EnvAutoInstallBanner` 显示安装环境名/百分比/进度条/阶段。
+- 通知与保活：`runningNotification` 只显示标题大字「沐云杪正在运行中...」；KeepAliveService 45s 心跳续持锁并刷通知；流式唤醒锁 6h + WiFi 高性能锁。
+- 断点续传：取消/失败保留已下载内容（apk 缓存、kotlin/jadx/apktool/gradle/SDK、.part）；脚本改 `curl -C -` + `unzip -tq`；新增 `clearIncompleteDownloads` 与设置页「清理未完成下载」按钮。
+- 内置终端：新增 `BuiltinShell.kt` 纯 Kotlin 即时沙箱终端（无需下载/加载），`TerminalScreen` 默认内置沙箱并保留 Linux 容器/Root 切换；支持文件/文本命令、管道、重定向、js（Rhino）。
+- 交付过滤：`turnFiles` 只收集 write/append/edit 写入产物，避免无关文件挂为交付并干扰任务结束。
+- 构建：离线 compileDebugKotlin / assembleDebug 通过；APK 48,547,492 字节 sha256 `4f58d0f1a82b917579788d6e467fb495e9f2dd84d7bff81f94efe7f68addf641`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.59-20261219测试版.apk`（旧 v0.1.58 删除）；已推送 `16ec763` 并发布 Release v0.1.59。**未实机**。
 
 ### 2026-12-19 21:10 — v0.1.58：通知权限真实弹窗 / 默认环境自动加载（lite 即时+四环境后台安装）/ 检测信息折叠 / 持续工具循环修复（versionCode 59）
 - 通知（`SettingsNotificationsScreen.kt`）：开关=notifyEnabled&&systemAllowed；点击开启按真实权限弹 POST_NOTIFICATIONS 授权框/跳系统通知设置；ON_RESUME 刷新；实时活动同步检查权限。
