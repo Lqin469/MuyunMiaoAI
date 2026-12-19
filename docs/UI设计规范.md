@@ -594,3 +594,13 @@
   - 新增 `markdown` 类型：`*.md/*.markdown` 使用对话正文同款 `AssistantMarkdownText` 排版渲染（13.5sp/20sp），不再只显示源码。
   - Java（`java`）、Python / C / C++ / C# / Kotlin（`codeui`）继续走源码识别 → HTML 界面预览；全部类型 470dp 画面高度，弹窗每 500ms 轮询文件 `lastModified`，内容变化后按版本号重新生成/加载，删除后显示「文件不存在或已被删除」。
   - 标识：XML 与 codeui 徽标/标签用青色 `#0E8A8A`，Markdown 与文本用紫色 `#7C5CE6`；标题副文案对非二进制文件统一显示「· 实时」，底部说明新增 XML / Markdown 提示。
+
+## 三十三、v0.1.64：询问按钮语义色 / 环境下载横条 / 开发沙盒与存储精简 / 环境详情折叠 / 灵动岛扩展
+
+- **询问模式按钮**（`ChatScreen.kt` `AskModeChip`、`ToolPolicy.AskMode`）：按钮按策略显示短标签与语义色——RISK 显示「默认」（绿色实底 `palette.success` + 白字）、ALL 显示「询问」（淡蓝底 `primary 16%` + 主色字/描边）、NONE 显示「危险」（红色实底 `palette.danger` + 白字）；下拉菜单项标签同步为 默认 / 询问 / 危险，说明保留完整策略含义，当前项用对应语义色高亮并带勾选。
+- **环境下载横条**（`ChatScreen.kt` `EnvAutoInstallBanner`）：与聊天输入框同宽（左右 16dp 对齐 Composer）、高 30dp、12dp 圆角；仅一行「环境名称（42% 宽，单行省略）+ 4dp 细进度条（58% 宽）」，不再展示阶段/字节/百分比/折叠箭头；语义读出名称与百分比。
+- **开发沙盒页精简**（`ui/WorkspaceScreen.kt`）：顶部状态由大说明卡改为紧凑条（32dp 图标 + 「Mychangwu 工作区」+ 状态胶囊 + 产物数量/占用/路径一行；仅未授权时追加一行提示与「去授权」胶囊）；筛选项保留；标题按当前分类显示并带「N 个 · 点击预览」；空态文案与底部说明缩短，移除大段介绍。
+- **存储空间页改版**（`ui/settings/SettingsDataScreen.kt`、`MiaoViewModel.kt`）：总览图例仅显示占比最大 6 项并提示其余见明细；细粒度项拆分为 对话 / 笔记 / 知识库 / 插件·技能 / MCP / 用户记忆 / 酒馆角色卡 / 子代理记录 / 附件 / 缓存 / 开发产物 Mychangwu / 开发环境与工具 / 其他应用数据；新增清理操作：清空笔记、清空知识库、清空自定义插件技能（保留内置）、清空 MCP、清空酒馆角色卡、清空子代理记录、清空开发产物、清理环境下载残留；每项清理前二次确认。开发环境与工具列表默认折叠，仅显示名称/类型/占用与「详情 ▾」，展开后显示环境/入口/来源与删除。
+- **内置环境页精简**（`ui/settings/SettingsEnvScreen.kt`）：顶部基础卡文案收紧（一行副标题、移除目录长路径说明与自动加载长段落），保留状态/记录/占用胶囊与操作按钮；本地导入卡改为单行图标说明 + 按钮；可选内置环境卡详情默认收起（名称 + 状态 + 单行副标题 + 「详情 ▾」+ 安装按钮），展开显示描述、包含工具、体积与调用方式；已安装/已登记列表默认折叠，仅展示名称/类型/占用/详情箭头，展开才显示入口/来源/时间及调用/删除；移除详情弹窗。
+- **灵动岛/实时活动扩展**（`core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt`）：`Content` 新增 `phase`（阶段短标签）、`detail`（工具/步骤详情）、`model`、`provider`、`queued`（排队数）；系统通知正文 = 「阶段 · 当前说明 + 详情」；副标题 = 「供应商 · 模型 + 第 N/M 步 + 排队数」；Android 16 提升型通知的 `shortCriticalText` 使用阶段短词，进度分段与计时保留；旧版通知使用 `BigTextStyle` 同时展示正文与副标题；VM `publishLive` 各阶段上报思考中/生成回复/执行工具/工具完成/工具失败/外部 MCP/校正调用/持续执行等。
+- **「简易环境」统一更名「开发环境」**（`DevEnvironment.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`JsRuntime.kt`、`SettingsEnvScreen.kt`、`SettingsPhoneControlScreen.kt`、`assets/docs/guide/dev-sandbox.md`、`ChatScreen.kt` 等）：所有用户可见名称、提示词与手册统一为「开发环境」（内置 key 仍为 `lite`，兼容旧调用名「简易」）。

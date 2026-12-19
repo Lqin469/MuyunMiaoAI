@@ -611,7 +611,7 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "说明：v0.1.58 起 lite 简易开发环境默认自动就绪（无需安装）（BusyBox + Rhino JS 引擎，零下载）与 Mika 风格界面观察/滚动查找策略；系统控制、文件写入/编辑、逆向分析等均为直连工具（Aiqyll 文件/系统工具思路 + 原生 APK/DEX/AXML 解析重写），不注册 MCP 服务，AI 通过 DEV_CALL 直接调用；历史对话遗留的旧 MCP_CALL 写法会自动翻译为直连调用。所有权限均为真实探测，权限不足时返回授权引导，不会伪造结果。",
+            text = "说明：v0.1.58 起 lite 开发环境默认自动就绪（无需安装）（BusyBox + Rhino JS 引擎，零下载）与 Mika 风格界面观察/滚动查找策略；系统控制、文件写入/编辑、逆向分析等均为直连工具（Aiqyll 文件/系统工具思路 + 原生 APK/DEX/AXML 解析重写），不注册 MCP 服务，AI 通过 DEV_CALL 直接调用；历史对话遗留的旧 MCP_CALL 写法会自动翻译为直连调用。所有权限均为真实探测，权限不足时返回授权引导，不会伪造结果。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

@@ -80,7 +80,6 @@ fun SettingsEnvScreen(
     var refresh by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var items by remember { mutableStateOf<List<EnvRecord>>(emptyList()) }
-    var envRootPath by remember { mutableStateOf("") }
     var totalBytes by remember { mutableStateOf(0L) }
     var linuxReady by remember { mutableStateOf(false) }
     var linuxBusy by remember { mutableStateOf(false) }
@@ -91,7 +90,6 @@ fun SettingsEnvScreen(
     var outputExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(lastOutput) { if (lastOutput.isNotBlank()) outputExpanded = false }
     var deleteTarget by remember { mutableStateOf<EnvRecord?>(null) }
-    var detailEnv by remember { mutableStateOf<BuiltinEnv?>(null) }
     val envProgress by DevEnvironment.progress.collectAsState()
     var localPick by remember { mutableStateOf<Pair<File, String>?>(null) }
     var localName by remember { mutableStateOf("") }
@@ -182,12 +180,11 @@ fun SettingsEnvScreen(
             runCatching {
                 val ws = DevWorkspace.resolveRoot(context).first
                 val list = DevEnvironment.refreshSizes(context, ws)
-                Triple(list, DevEnvironment.envRoot(ws).absolutePath, DevEnvironment.totalBytes(ws))
-            }.getOrDefault(Triple(emptyList(), "", 0L))
+                list to DevEnvironment.totalBytes(ws)
+            }.getOrDefault(emptyList<EnvRecord>() to 0L)
         }
         items = computed.first
-        envRootPath = computed.second
-        totalBytes = computed.third
+        totalBytes = computed.second
         linuxReady = withContext(Dispatchers.IO) { LinuxEnv.isInstalled(context) }
         loading = false
     }
@@ -300,7 +297,7 @@ fun SettingsEnvScreen(
 
     SettingsPage(
         title = "内置环境",
-        subtitle = "真实 Alpine Linux · 默认内置简易环境 · Android/快速/逆向/编译按需安装",
+        subtitle = "Alpine 3.21 · 默认开发环境已就绪 · 其他按需安装",
         onBack = onBack,
     ) {
         // 真实 Linux 基础环境卡
@@ -327,23 +324,16 @@ fun SettingsEnvScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("真实 Linux 基础环境 · Alpine 3.21（PRoot）", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("真实 Linux 基础环境 · Alpine 3.21", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "APK 内置 rootfs 离线释放，可真实运行 apk / sh / java / node / python 命令，Mychangwu 挂载 /root/workspace、安卓共享存储挂载 /sdcard",
+                        "离线释放 · 容器挂载工作区与安卓共享存储",
                         color = palette.textFaint,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "环境记录目录：${envRootPath.ifBlank { "MuyunData/环境" }}（manifest.json + 工具清单.md）",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PillChip(text = if (linuxReady) "Linux 已就绪" else "Linux 未初始化", selected = linuxReady, onClick = { refresh++ })
                 PillChip(text = if (loading) "占用 …" else "记录 ${items.count { !(it.kind == "environment" && DevEnvironment.isLiteKey(it.envKey)) }} 项 · ${DevWorkspace.sizeLabel(totalBytes)}", selected = false, onClick = { refresh++ })
@@ -372,9 +362,9 @@ fun SettingsEnvScreen(
                     onClick = { if (busyKey != "__clear__") clearIncompleteDownloads() },
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
-                text = "默认自动加载（无需手动安装）：简易开发环境 lite（BusyBox + js_run，离线即时就绪），以及逆向分析 / 编译 APK / 快速开发 / Android 构建环境（启动后后台自动下载安装，进度见上方进度卡；已就绪会跳过）。",
+                text = "开发环境默认离线就绪；其余环境按需安装，详情默认收起。",
                 color = palette.textSub,
                 fontSize = 11.sp,
                 lineHeight = 15.5.sp,
@@ -499,34 +489,26 @@ fun SettingsEnvScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("本地一键添加环境 / 工具", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("本地导入环境 / 工具", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "无需联网下载：选择本地 zip / tar.gz / tgz 压缩包或脚本、二进制文件，自动解压、识别启动脚本并写入环境清单。",
+                        "zip / tar.gz / 脚本 / 二进制 · 导入到 环境/local/",
                         color = palette.textFaint,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PillChip(
-                    text = if (localImporting) "正在导入…" else "选择本地文件一键安装",
-                    selected = true,
-                    onClick = {
-                        if (!localImporting && !taskBusyGuard()) {
-                            runCatching { localFileLauncher.launch(arrayOf("*/*")) }
-                                .onFailure { vm.notify("无法打开文件选择器") }
-                        }
-                    },
-                )
-                Text(
-                    text = "导入位置：${envRootPath.ifBlank { "MuyunData/环境" }}/local/",
-                    color = palette.textFaint,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            PillChip(
+                text = if (localImporting) "正在导入…" else "选择本地文件导入",
+                selected = true,
+                onClick = {
+                    if (!localImporting && !taskBusyGuard()) {
+                        runCatching { localFileLauncher.launch(arrayOf("*/*")) }
+                            .onFailure { vm.notify("无法打开文件选择器") }
+                    }
+                },
+            )
         }
         Spacer(Modifier.height(18.dp))
 
@@ -541,14 +523,13 @@ fun SettingsEnvScreen(
                     ready = ready && linuxReady,
                     busy = busyKey == env.key || DevEnvironment.isAutoInstalling(env.key),
                     onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
-                    onDetail = { detailEnv = env },
                 )
             }
         }
         Spacer(Modifier.height(18.dp))
 
-        SettingsGroupLabel("已安装与已登记（可自定义删除）")
-        // v0.1.58：简易开发环境 lite 默认就绪，不作为可删除的安装条目展示（记录仍保留在清单中）
+        SettingsGroupLabel("已安装与已登记（点击展开详情）")
+        // v0.1.58：开发环境 lite 默认就绪，不作为可删除的安装条目展示（记录仍保留在清单中）
         val visibleItems = items.filterNot { it.kind == "environment" && DevEnvironment.isLiteKey(it.envKey) }
         if (visibleItems.isEmpty()) {
             GlassCard(
@@ -584,12 +565,12 @@ fun SettingsEnvScreen(
                 }
             }
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = "内置环境安装在共享 Alpine Linux 基础环境中，安装记录与下载工具记录统一保存在 MuyunData/环境；删除某项只清理它自己的文件/标记与记录，也可在「存储空间」中逐项自定义删除。",
+            text = "统一存放在 MuyunData/环境；删除某项只清理它自己的文件与记录。",
             color = palette.textFaint,
-            fontSize = 11.sp,
-            lineHeight = 16.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
     }
@@ -660,38 +641,6 @@ fun SettingsEnvScreen(
                     }
                 }) {
                     Text("取消", color = palette.textSub)
-                }
-            },
-        )
-    }
-
-    detailEnv?.let { env ->
-        AlertDialog(
-            onDismissRequest = { detailEnv = null },
-            containerColor = palette.surface,
-            shape = RoundedCornerShape(24.dp),
-            title = { Text(env.name, color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(env.subtitle, color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                    Text(env.desc, color = palette.textSub, fontSize = 12.5.sp, lineHeight = 19.sp)
-                    Spacer(Modifier.height(2.dp))
-                    Text("包含工具", color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                    env.tools.forEach { t ->
-                        Text("• $t", color = palette.textSub, fontSize = 12.sp, lineHeight = 18.sp)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "安装位置：真实 Alpine Linux 容器内（${if (env.approxSize.isNotBlank()) env.approxSize else "联网安装"}）\nAI 调用：env_call name=${env.key}（可带 command 在容器内执行真实命令）",
-                        color = palette.textFaint,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { detailEnv = null }) {
-                    Text("关闭", color = palette.primary, fontWeight = FontWeight.SemiBold)
                 }
             },
         )
@@ -834,78 +783,118 @@ private fun BuiltinEnvCard(
     ready: Boolean,
     busy: Boolean,
     onInstall: () -> Unit,
-    onDetail: () -> Unit,
 ) {
     val palette = MiaoColors.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(18.dp)
+    // v0.1.64：环境使用详情默认折叠，展开后才显示描述、体积、包含工具等
+    var expanded by remember(env.key) { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.78f))
-            .border(1.dp, if (ready) palette.primary.copy(alpha = 0.30f) else palette.hairline, shape)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .border(1.dp, if (ready) palette.primary.copy(alpha = 0.28f) else palette.hairline, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.primary.copy(alpha = 0.12f)),
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.primary.copy(alpha = 0.11f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = MiaoIcons.Layers,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(env.name, color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                Text(env.subtitle, color = palette.textSub, fontSize = 11.5.sp, lineHeight = 16.sp)
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background((if (ready) palette.success else palette.text).copy(alpha = if (ready) 0.12f else 0.06f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = env.name,
+                        color = palette.text,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background((if (ready) palette.success else palette.text).copy(alpha = if (ready) 0.12f else 0.06f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (ready) "已安装" else "未安装",
+                            color = if (ready) palette.success else palette.textFaint,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (ready) "已安装" else "未安装",
-                    color = if (ready) palette.success else palette.textFaint,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = env.subtitle,
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(env.desc, color = palette.textSub, fontSize = 12.sp, lineHeight = 18.sp)
-        if (env.approxSize.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text("体积：${env.approxSize}", color = palette.textFaint, fontSize = 11.sp, lineHeight = 16.sp)
-        }
-        if (ready && record != null) {
-            Spacer(Modifier.height(2.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "真实 Linux 容器内已校验就绪 · 共享 Alpine 基础环境",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                text = if (expanded) "收起详情 ▴" else "详情 ▾",
+                color = palette.primary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
             )
-        }
-        Spacer(Modifier.height(9.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            PillChip(text = "查看说明", selected = false, onClick = onDetail)
+            Spacer(Modifier.weight(1f))
             PillChip(
                 text = when {
                     busy -> "安装中…"
                     ready -> "重新安装"
-                    else -> "安装到 Linux 环境"
+                    else -> "安装"
                 },
                 selected = true,
                 onClick = onInstall,
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(7.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(7.dp))
+            Text(env.desc, color = palette.textSub, fontSize = 11.5.sp, lineHeight = 17.sp)
+            if (env.tools.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "包含：${env.tools.joinToString(" · ")}",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = buildString {
+                    if (env.approxSize.isNotBlank()) append("体积：${env.approxSize} · ")
+                    append("调用：env_call name=${env.key}")
+                    if (ready && record != null) append(" · 已校验就绪")
+                },
+                color = palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
             )
         }
     }
@@ -922,16 +911,32 @@ private fun EnvRecordRow(
     val time = remember(record.installedAt) {
         if (record.installedAt > 0) SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date(record.installedAt)) else "—"
     }
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    // v0.1.64：已安装环境/工具详情默认折叠，点击行展开入口/来源/时间与操作
+    var expanded by remember(record.id) { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(record.name, color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = record.name,
+                        color = palette.text,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = record.kindLabel,
                         color = palette.primary,
-                        fontSize = 10.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
@@ -941,23 +946,38 @@ private fun EnvRecordRow(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (record.kind == "environment") "环境 ${record.envKey} · 真实 Alpine Linux 内" else "环境 ${record.envKey} · 入口 环境/${record.entry}",
+                    text = "${DevWorkspace.sizeLabel(record.sizeBytes)} · 环境 ${record.envKey}",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (expanded) "收起 ▴" else "详情 ▾",
+                color = palette.primary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        if (expanded) {
+            Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                Text(
+                    text = if (record.kind == "environment") {
+                        "真实 Alpine Linux 内 · 来源 ${record.source} · 安装 $time"
+                    } else {
+                        "入口 环境/${record.entry} · 来源 ${record.source} · 安装 $time"
+                    },
                     color = palette.textSub,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
                 )
-                Text(
-                    text = if (record.kind == "environment") "共享 Alpine Linux 基础环境 · 来源 ${record.source} · 安装 $time" else "${DevWorkspace.sizeLabel(record.sizeBytes)} · 来源 ${record.source} · 安装 $time",
-                    color = palette.textFaint,
-                    fontSize = 10.5.sp,
-                    lineHeight = 15.sp,
-                )
+                Spacer(Modifier.height(7.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillChip(text = if (busy) "运行中…" else "调用", selected = true, onClick = onRun)
+                    PillChip(text = "删除", selected = false, onClick = onDelete)
+                }
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PillChip(text = if (busy) "运行中…" else "调用", selected = true, onClick = onRun)
-            PillChip(text = "删除", selected = false, onClick = onDelete)
         }
     }
 }

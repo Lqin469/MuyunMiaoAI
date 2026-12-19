@@ -25,7 +25,7 @@
 | 仓库 | Star（检索时） | 许可 | 评估 | 决策 |
 |---|---|---|---|---|
 | wangzan101/Mika | 11,748 | Apache-2.0 | Android 端 AI Agent，无障碍界面树+截图 OCR+滚动/等待/查找设计成熟，与设备自动化高度契合 | **本轮融合**：参考设计重写 `device_ui` observe/find/wait(text)/scroll 策略并自写实现 |
-| mozilla/rhino | —（Maven 依赖） | MPL-2.0 | 成熟 JVM JS 引擎，可在 APK 内离线执行 JS，体积可接受 | **本轮融合**：`js_run` 工具 + `JsRuntime.kt`，作为 lite 简易开发环境脚本引擎 |
+| mozilla/rhino | —（Maven 依赖） | MPL-2.0 | 成熟 JVM JS 引擎，可在 APK 内离线执行 JS，体积可接受 | **本轮融合**：`js_run` 工具 + `JsRuntime.kt`，作为 lite 开发环境脚本引擎 |
 | termux/termux-app | 67,389 | GPL-3.0-or-later | 终端模拟器 + 包管理；本项目已有 PRoot+Alpine 容器，直接合入终端 View 需引入 GPL 源码且工程量大 | 仅参考离线 bootstrap 思路，不复制源码；后续可评估终端增强 |
 | skylot/jadx | 52,389 | Apache-2.0 | Java/DEX 反编译器；当前作为 reverse 环境下载工具使用 | 保留为按需工具，不内置（离线环境先解决零下载可用） |
 | Cateners/tiny_container | 4,510 | — | Termux 上的 Debian 桌面容器方案，体积/资源重 | 暂不适合手机内轻量场景，跳过 |

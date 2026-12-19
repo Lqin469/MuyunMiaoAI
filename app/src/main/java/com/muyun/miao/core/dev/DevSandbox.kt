@@ -69,7 +69,7 @@ object DevSandbox {
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_check" to "检测真实 Linux 沙箱环境：容器系统信息、是否挂载安卓目录（/sdcard 共享存储、/root/workspace 工作区、/root/env 工具目录）以及各目录文件读写测试结果；排查环境/权限/挂载问题时使用",
-        "env_install" to "在真实 Alpine Linux 容器内安装可选内置环境（env=quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url+sha256（仅 https，必须提供校验哈希）或 path、env、note；已存在自动复用不重复下载。简易开发环境 lite（BusyBox + js_run）默认已自动就绪，无需安装，直接 env_call name=lite 使用",
+        "env_install" to "在真实 Alpine Linux 容器内安装可选内置环境（env=quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url+sha256（仅 https，必须提供校验哈希）或 path、env、note；已存在自动复用不重复下载。开发环境 lite（BusyBox + js_run）默认已自动就绪，无需安装，直接 env_call name=lite 使用",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具：name（环境 key / 工具名/ID；默认就绪的 lite 可直接用）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
@@ -1103,7 +1103,7 @@ object DevSandbox {
                     }
                     else -> EnvOpResult(
                         false,
-                        "env_install 参数不足：安装可选内置环境用 env=android/quick/reverse/compile/all（简易环境 lite 默认已就绪，无需安装）；下载工具用 name + url；登记已有文件用 name + path。",
+                        "env_install 参数不足：安装可选内置环境用 env=android/quick/reverse/compile/all（开发环境 lite 默认已就绪，无需安装）；下载工具用 name + url；登记已有文件用 name + path。",
                     )
                 }
                 DevToolResult(

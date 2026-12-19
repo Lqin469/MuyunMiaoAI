@@ -144,7 +144,7 @@ fun TerminalScreen(
                                 "错误：Linux 容器尚未就绪，请切回内置沙箱（无需加载）"
                             } else {
                                 val (root, _) = DevWorkspace.resolveRoot(context)
-                                val r = LinuxEnv.run(context, root, cmd, timeoutSec = 60L)
+                                val r = LinuxEnv.run(context, root, cmd, timeoutSec = 180L)
                                 if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
                             }
                         }

@@ -53,14 +53,14 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - 全新安装首次启动显示权限申请页（右上角可跳过）；权限均为真实探测，之后可在「设置 → 设备控制与权限」管理；无障碍需系统开启且服务已连接。
 - 模型配置：新建供应商在点击「拉取模型」之前不显示模型列表，DeepSeek 预设不再预填默认模型。
 
-## v0.1.57 离线简易开发环境与脚本引擎
+## v0.1.57 离线开发环境与脚本引擎
 
-- **lite 简易开发环境（离线内置，零下载）**：`env_install env=lite` 直接复用随包的 Alpine rootfs（BusyBox：sh/awk/sed/grep/find/tar/gzip），不测速、不联网、不执行 apk add，几秒即可用；网络受限或 apk 源安装失败时可改用它继续开发，不再卡在环境下载。
+- **lite 开发环境（离线内置，零下载）**：`env_install env=lite` 直接复用随包的 Alpine rootfs（BusyBox：sh/awk/sed/grep/find/tar/gzip），不测速、不联网、不执行 apk add，几秒即可用；网络受限或 apk 源安装失败时可改用它继续开发，不再卡在环境下载。
 - **内置 JavaScript 引擎 `js_run`**：集成 Mozilla Rhino（离线），参数 `code` 或 `path`（工作区 .js 文件）+ 可选 `timeout_ms`，支持 `print/console.log` 与表达式返回值；可离线计算、验证算法与脚本，无需安装 Node。
 - **修复 Android 环境安装失败**：安装脚本中 `JAVA_HOME` 改为分步变量赋值，避免 BusyBox ash 对多层嵌套引号命令替换报 `syntax error: unexpected end of file (expecting ")")`；安装成功后会继续下载 SDK/Gradle 并做二次校验。
 - **文件完整性警告**：write/append/edit 的结果返回 `warnings`（未闭合括号、省略占位、HTML 结构不完整）；后续成功写入会清除旧警告；交付校验会读取这些警告并在结束前拦截半成品。
 
-## v0.1.58 简易环境默认就绪与检测信息折叠
+## v0.1.58 开发环境默认就绪与检测信息折叠
 
 - **默认环境自动加载（无需手动安装）**：`lite`（BusyBox Shell + 内置 JS 引擎 js_run + 文件/逆向工具）离线即时就绪，已从「内置环境」安装列表与「已安装与已登记」列表移除；`reverse`（逆向分析）、`compile`（编译）、`quick`（快速开发）、`android`（APK 构建）在启动后按顺序在后台自动安装（已就绪跳过，进度显示在进度卡），无需用户手动点安装。AI 可直接 `env_call name=lite` / `js_run`；其余环境就绪后直接 `env_call`，安装中会返回「正在后台自动安装中」。
 - **内置环境检测信息收缩展开**：内置环境页的检测信息默认收起为一行摘要（「检测信息 · 展开 ▾」），点击标题栏展开/收起完整日志；报错时标题变红并保留「点击复制报错原因」。
@@ -69,7 +69,7 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 
 - **下载中断保留断点**：环境安装或工具下载被取消/失败/断网时不再清理已下载内容（apk 缓存、kotlinc/jadx/apktool/gradle/Android SDK 压缩包与半成品目录、`.part` 文件全部保留），再次 `env_install` 自动从断点续传/复用已下载文件。
 - **清理未完成下载**：内置环境页新增「清理未完成下载」按钮，只有点击它才会删除保留的未完成压缩包、SDK 半成品、`.part` 与 apk 包缓存，并提示释放的空间。
-- **简易开发环境 lite 仍默认就绪**；其余四种环境（逆向/编译/快速/Android）启动后按网络自动安装（WiFi 自动 / 流量询问）。
+- **开发环境 lite 仍默认就绪**；其余四种环境（逆向/编译/快速/Android）启动后按网络自动安装（WiFi 自动 / 流量询问）。
 - **内置即时终端（免下载免加载）**：终端页默认进入「内置沙箱」纯 Kotlin 终端，安装后立即可用；支持 `ls/cd/cat/echo > 文件/>> 追加/mkdir/touch/rm/cp/mv/grep/find/head/tail/wc/tree/uname/whoami/id/date/df/ps/env/which/js/help`、引号、管道 `|` 与重定向 `>`/`>>`；`js` 调用内置 Rhino 引擎离线运行 JavaScript。Alpine Linux 容器或 Root 就绪后可切换标签使用完整 Linux 命令。
 
 ## 安全确认与边界（v0.1.60）

@@ -309,12 +309,12 @@ fi
     }
 
     /**
-     * v0.1.58：简易开发环境（lite）默认随应用自动就绪，不在「内置环境」页面作为可安装条目展示（无需手动安装）。
+     * v0.1.58：开发环境（lite）默认随应用自动就绪，不在「内置环境」页面作为可安装条目展示（无需手动安装）。
      * 其余四套（quick / compile / reverse / android）仍在真实 Alpine Linux 容器中通过 apk / 官方源安装。
      */
     private val liteEnv: BuiltinEnv = BuiltinEnv(
             key = "lite",
-            name = "简易开发环境（离线内置）",
+            name = "开发环境（离线内置）",
             subtitle = "BusyBox Shell · awk/sed/grep · tar/gzip · 内置 JS 引擎 · 文件工具 · 原生 APK 分析",
             desc = "随 APK 离线就绪、全程零下载：直接复用内置 Alpine rootfs 的 busybox 命令（sh/awk/sed/grep/find/tar/gzip），" +
                 "加上应用内置 JavaScript 引擎（js_run，Rhino）、沙盒文件写入/编辑/搜索/预览与原生 APK/DEX/AXML 解析；" +
@@ -328,7 +328,7 @@ fi
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== 简易开发环境（离线内置，无需联网下载） =="
+echo "== 开发环境（离线内置，无需联网下载） =="
 for c in sh awk sed grep find tar gzip wget; do
   if command -v "§c" >/dev/null 2>&1; then echo "可用: §c"; else echo "缺少: §c"; fi
 done
@@ -341,7 +341,7 @@ uname -a 2>/dev/null || true
             approxSize = "约 8 MB（随包内置，零下载）",
         )
 
-    /** 默认自动就绪、无需安装的内置环境（仅简易开发环境 lite）。 */
+    /** 默认自动就绪、无需安装的内置环境（仅开发环境 lite）。 */
     val defaultEnvs: List<BuiltinEnv> get() = listOf(liteEnv)
 
     const val LITE_KEY = "lite"
@@ -911,16 +911,16 @@ java -version 2>&1 | head -n 1
     }
 
     /**
-     * v0.1.58：简易开发环境（lite）默认自动安装并保持就绪（离线、零下载，不需要用户手动安装）。
+     * v0.1.58：开发环境（lite）默认自动安装并保持就绪（离线、零下载，不需要用户手动安装）。
      * 仅在 rootfs 可用时执行轻量校验脚本并写入标记与清单；已就绪直接返回。
      */
     fun ensureLiteInstalled(context: Context, workspaceRoot: File): EnvOpResult {
         if (!LinuxEnv.isInstalled(context)) {
             val base = LinuxEnv.ensureInstalled(context)
-            if (!base.ok) return EnvOpResult(false, "简易开发环境默认初始化失败：${base.output}")
+            if (!base.ok) return EnvOpResult(false, "开发环境默认初始化失败：${base.output}")
         }
         if (isBuiltinReady(context, LITE_KEY)) {
-            return EnvOpResult(true, "简易开发环境（离线内置）已就绪，无需安装", list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == LITE_KEY })
+            return EnvOpResult(true, "开发环境（离线内置）已就绪，无需安装", list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == LITE_KEY })
         }
         return installBuiltin(context, workspaceRoot, LITE_KEY)
     }
@@ -995,7 +995,7 @@ java -version 2>&1 | head -n 1
             if (cancelledNow()) return cleanupCancelled()
             if (mirror.isNotBlank()) LinuxEnv.updateApkRepositories(context, mirror)
             val mirrorHost = if (mirror.isNotBlank()) mirror.substringAfter("://").substringBefore("/") else "离线内置（无需网络）"
-            if (offline) update("正在启用离线简易开发环境（零下载）…", 0.11f, "离线内置环境，不访问任何软件源")
+            if (offline) update("正在启用离线开发环境（零下载）…", 0.11f, "离线内置环境，不访问任何软件源")
             else update("正在容器内安装「${env.name}」（软件源 $mirrorHost，可随时取消）…", 0.11f, "已选择最快软件源：$mirrorHost")
             var lineCount = 0
             val tail = StringBuilder()
@@ -1060,7 +1060,8 @@ java -version 2>&1 | head -n 1
             // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
             if (env.verifyCommand.isNotBlank()) {
                 update("正在校验已安装工具…", 0.94f)
-                val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = 60L, cancel = { cancelledNow() })
+                val verifyTimeout = if (env.key == LITE_KEY) 180L else 90L
+                val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = verifyTimeout, cancel = { cancelledNow() })
                 if (verify.cancelled || cancelledNow()) return cleanupCancelled()
                 if (!verify.ok) {
                     if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
@@ -1673,8 +1674,12 @@ java -version 2>&1 | head -n 1
             val autoAliasCmd = if (aliasKey != null && command.isBlank()) aliasDefaultCommand(q) else ""
             val cmd = if (command.isBlank()) autoAliasCmd.ifBlank { builtin.defaultCommand } else command
             val fullCmd = builtin.prelude + cmd
-            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；其他环境保持 3 分钟
-            val timeout = if (builtin.key == "android") 900L else 180L
+            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；默认开发环境（lite）冷启动放宽到 5 分钟；其他环境 3 分钟
+            val timeout = when (builtin.key) {
+                "android" -> 900L
+                LITE_KEY -> 300L
+                else -> 180L
+            }
             val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout)
             // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销
             val now = System.currentTimeMillis()
@@ -1755,6 +1760,8 @@ java -version 2>&1 | head -n 1
             pb.directory(root)
             pb.redirectErrorStream(true)
             pb.redirectOutput(outFile)
+            // v0.1.64：非交互脚本同样关闭 stdin，避免等待输入卡到超时
+            runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
             pb.environment()["ENV_ROOT"] = root.absolutePath
             pb.environment()["WORKSPACE"] = workspaceRoot.absolutePath
             val process = pb.start()

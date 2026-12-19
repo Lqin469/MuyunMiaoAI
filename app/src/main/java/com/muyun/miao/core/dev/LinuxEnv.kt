@@ -354,6 +354,8 @@ object LinuxEnv {
         val pb = ProcessBuilder(argv)
         pb.directory(workspaceRoot?.takeIf { it.isDirectory } ?: linuxDir(context))
         pb.redirectErrorStream(true)
+        // v0.1.64：非交互命令统一把 stdin 接到 /dev/null，避免 cat/python/node 等等待输入导致误报「命令执行超时」
+        runCatching { pb.redirectInput(ProcessBuilder.Redirect.from(File("/dev/null"))) }
         pb.environment().apply {
             put("PROOT_TMP_DIR", tmpDir.absolutePath)
             put("PROOT_LOADER", loader.absolutePath)

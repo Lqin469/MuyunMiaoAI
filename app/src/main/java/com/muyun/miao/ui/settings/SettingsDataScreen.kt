@@ -1,6 +1,7 @@
 package com.muyun.miao.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +104,7 @@ fun SettingsDataScreen(
     var pendingClean by remember { mutableStateOf<PendingClean?>(null) }
     var envItems by remember { mutableStateOf<List<EnvRecord>>(emptyList()) }
     var pendingEnvDelete by remember { mutableStateOf<EnvRecord?>(null) }
+    var expandedEnvId by remember { mutableStateOf<String?>(null) }
     // v0.1.32：统一开发数据管理位置（MuyunData）与自定义数据项
     var dataEntries by remember { mutableStateOf<List<DataEntry>>(emptyList()) }
     var dataRootPath by remember { mutableStateOf("") }
@@ -119,20 +121,20 @@ fun SettingsDataScreen(
             val convBytes = state.conversations.sumOf { c ->
                 80L + textBytes(c.title) + c.messages.sumOf { m -> textBytes(m.content) + textBytes(m.reasoning) + 70L }
             }
-            val noteBytes = (state.notes + state.knowledge).sumOf { n ->
-                textBytes(n.title) + textBytes(n.body) + 60L
+            val noteBytes = state.notes.sumOf { n -> textBytes(n.title) + textBytes(n.body) + 60L }
+            val knowledgeBytes = state.knowledge.sumOf { n -> textBytes(n.title) + textBytes(n.body) + 60L }
+            val pluginBytes = state.skills.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.instructions) }
+            val mcpBytes = state.mcpServers.sumOf { s ->
+                textBytes(s.name) + textBytes(s.url) + textBytes(s.headers) + s.tools.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.inputSchema) }
             }
-            val pluginBytes = state.skills.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.instructions) } +
-                state.mcpServers.sumOf { s ->
-                    textBytes(s.name) + textBytes(s.url) + textBytes(s.headers) + s.tools.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.inputSchema) }
-                }
-            val memoryBytes = textBytes(
+            val userMemoryBytes = textBytes(
                 listOf(
                     state.userMemory.nickname, state.userMemory.identity, state.userMemory.preferences,
                     state.userMemory.habits, state.userMemory.notes,
                 ).joinToString(""),
-            ) + state.tavernCards.sumOf { textBytes(it.name) + textBytes(it.persona) + textBytes(it.greeting) + textBytes(it.scenario) } +
-                state.subAgentRuns.sumOf { textBytes(it.task) + textBytes(it.result) + 60L }
+            )
+            val tavernBytes = state.tavernCards.sumOf { textBytes(it.name) + textBytes(it.persona) + textBytes(it.greeting) + textBytes(it.scenario) }
+            val subAgentBytes = state.subAgentRuns.sumOf { textBytes(it.task) + textBytes(it.result) + 60L }
             val attachmentDir = File(context.filesDir, "attachments")
             val attachBytes = dirSize(attachmentDir)
             val cacheBytes = dirSize(context.cacheDir)
@@ -142,20 +144,27 @@ fun SettingsDataScreen(
             val wsBytes = wsFiles.sumOf { it.size }
             loadedEnv = DevEnvironment.refreshSizes(context, wsRoot)
             val envBytes = DevEnvironment.totalBytes(wsRoot) + DevEnvironment.dirSize(LinuxEnv.rootfsDir(context))
+            val incompleteBytes = runCatching { DevEnvironment.incompleteDownloadsSize(context, wsRoot) }.getOrDefault(0L)
             val dataRoot = DataWorkspace.resolveRoot(context).first
             loadedDataRoot = dataRoot.absolutePath
             loadedDataEntries = DataWorkspace.listItems(dataRoot)
+            val customSkillCount = state.skills.count { !it.builtin }
+            val builtinSkillCount = state.skills.count { it.builtin }
 
             listOf(
                 StorageItem("chat", "对话记录", "${state.conversations.size} 个会话 · ${state.conversations.sumOf { it.messages.size }} 条消息", convBytes, palette.primary, if (state.conversations.isNotEmpty()) "清空" else ""),
-                StorageItem("notes", "笔记与知识库", "${state.notes.size} 条笔记 · ${state.knowledge.size} 条知识库", noteBytes, palette.success),
-                StorageItem("plugin", "插件 · 技能 · MCP", "${state.skills.size} 个插件/技能 · ${state.mcpServers.size} 个 MCP 服务", pluginBytes, palette.accent),
-                StorageItem("memory", "记忆 · 酒馆 · 子代理", "${state.tavernCards.size} 张角色卡 · ${state.subAgentRuns.size} 条子代理记录", memoryBytes, Color(0xFF7C5CE6), if (state.subAgentRuns.isNotEmpty()) "清理记录" else ""),
+                StorageItem("notes", "笔记", "${state.notes.size} 条", noteBytes, Color(0xFF4F6BED), if (state.notes.isNotEmpty()) "清空" else ""),
+                StorageItem("knowledge", "知识库", "${state.knowledge.size} 条", knowledgeBytes, palette.accent, if (state.knowledge.isNotEmpty()) "清空" else ""),
+                StorageItem("plugin", "插件 / 技能", "自定义 $customSkillCount 个 · 内置 $builtinSkillCount 个", pluginBytes, Color(0xFF0E8A8A), if (customSkillCount > 0) "清空自定义" else ""),
+                StorageItem("mcp", "MCP 服务", "${state.mcpServers.size} 个服务", mcpBytes, Color(0xFF7C5CE6), if (state.mcpServers.isNotEmpty()) "清空" else ""),
+                StorageItem("usermemory", "用户记忆", "自动生成 / 手动微调", userMemoryBytes, Color(0xFF64748B)),
+                StorageItem("tavern", "酒馆角色卡", "${state.tavernCards.size} 张", tavernBytes, Color(0xFFD97706), if (state.tavernCards.isNotEmpty()) "清空" else ""),
+                StorageItem("subagent", "子代理记录", "${state.subAgentRuns.size} 条", subAgentBytes, Color(0xFF7C5CE6), if (state.subAgentRuns.isNotEmpty()) "清空" else ""),
                 StorageItem("attach", "附件（拍照/相册文件）", if (attachBytes > 0) "可清理以释放空间" else "暂无附件", attachBytes, Color(0xFFD97706), if (attachBytes > 0) "清理" else ""),
                 StorageItem("cache", "应用缓存", "临时文件与 WebView 缓存", cacheBytes, Color(0xFF16A36A), if (cacheBytes > 0) "清理" else ""),
+                StorageItem("workspace", "开发产物 Mychangwu", "${wsFiles.size} 个产物文件（仅存放产物）", wsBytes, palette.primaryDeep, if (wsFiles.isNotEmpty()) "清空产物" else ""),
+                StorageItem("env", "开发环境与工具", "${loadedEnv.size} 项环境/工具 + ${loadedDataEntries.size} 项统一数据", envBytes + DataWorkspace.totalBytes(dataRoot), Color(0xFF0E8A8A), if (incompleteBytes > 0) "清理残留" else ""),
                 StorageItem("other", "其他应用数据", "设置、主题、记忆与本地配置", otherDataBytes, Color(0xFF64748B)),
-                StorageItem("workspace", "开发产物 Mychangwu", "${wsFiles.size} 个产物文件（仅存放产物）· 在「开发沙盒」中逐个管理", wsBytes, palette.primaryDeep),
-                StorageItem("env", "统一数据：环境与软件数据", "${loadedEnv.size} 项环境/工具 + ${loadedDataEntries.size} 项统一数据 · MuyunData + Linux rootfs", envBytes + DataWorkspace.totalBytes(dataRoot), Color(0xFF7C5CE6)),
             )
         }
         items = computed
@@ -219,8 +228,9 @@ fun SettingsDataScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            // 图例（两列）
-            visible.chunked(2).forEach { pair ->
+            // 图例（两列，仅展示占用最大的前 6 项，其余见下方明细）
+            val legend = visible.sortedByDescending { it.bytes }.take(6)
+            legend.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,6 +252,7 @@ fun SettingsDataScreen(
                                 color = palette.textSub,
                                 fontSize = 11.sp,
                                 maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -249,15 +260,22 @@ fun SettingsDataScreen(
                 }
                 Spacer(Modifier.height(2.dp))
             }
+            if (visible.size > legend.size) {
+                Text(
+                    text = "另有 ${visible.size - legend.size} 项较小占用，见下方明细",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                )
+            }
             if (visible.isEmpty()) {
                 Text("暂无存储数据", color = palette.textFaint, fontSize = 11.sp)
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "统计范围：应用内部数据与 Mychangwu 沙盒产物（不含其他应用与系统数据）",
+                text = "统计范围：应用内部数据、开发产物与统一环境数据（不含其他应用）",
                 color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -316,6 +334,30 @@ fun SettingsDataScreen(
                                             title = "清空全部对话记录",
                                             message = "将删除 ${state.conversations.size} 个会话的全部消息记录，不影响笔记、知识库、插件与配置。确定继续吗？",
                                         ) { vm.clearAllConversations(); refresh++ }
+                                        "notes" -> pendingClean = PendingClean(
+                                            title = "清空全部笔记",
+                                            message = "将删除 ${state.notes.size} 条常规笔记，不影响知识库、待办与对话记录。确定继续吗？",
+                                        ) { vm.clearNotes(); refresh++ }
+                                        "knowledge" -> pendingClean = PendingClean(
+                                            title = "清空知识库",
+                                            message = "将删除 ${state.knowledge.size} 条知识库条目，不影响常规笔记、待办与对话记录。确定继续吗？",
+                                        ) { vm.clearKnowledge(); refresh++ }
+                                        "plugin" -> pendingClean = PendingClean(
+                                            title = "清空自定义插件 / 技能",
+                                            message = "将卸载全部自定义插件与技能（内置技能保留），不影响对话、MCP 与配置。确定继续吗？",
+                                        ) { vm.clearCustomSkills(); refresh++ }
+                                        "mcp" -> pendingClean = PendingClean(
+                                            title = "清空 MCP 服务",
+                                            message = "将删除 ${state.mcpServers.size} 个 MCP 服务配置及其工具缓存，不影响其他设置。确定继续吗？",
+                                        ) { vm.clearMcpServers(); refresh++ }
+                                        "tavern" -> pendingClean = PendingClean(
+                                            title = "清空酒馆角色卡",
+                                            message = "将删除 ${state.tavernCards.size} 张酒馆角色卡，不影响已有对话记录与用户记忆。确定继续吗？",
+                                        ) { vm.clearTavernCards(); refresh++ }
+                                        "subagent" -> pendingClean = PendingClean(
+                                            title = "清空子代理执行记录",
+                                            message = "将清空 ${state.subAgentRuns.size} 条子代理执行记录，保留用户记忆。确定继续吗？",
+                                        ) { vm.clearSubAgentRuns(); refresh++ }
                                         "attach" -> pendingClean = PendingClean(
                                             title = "清理附件文件",
                                             message = "将删除应用私有 attachments 目录下的拍照/附件缓存文件，不影响已有对话文本。确定继续吗？",
@@ -336,12 +378,40 @@ fun SettingsDataScreen(
                                                 refresh++
                                             }
                                         }
-                                        "memory" -> pendingClean = PendingClean(
-                                            title = "清理子代理执行记录",
-                                            message = "将清空 ${state.subAgentRuns.size} 条子代理执行记录，保留酒馆角色卡与用户记忆。确定继续吗？",
+                                        "workspace" -> pendingClean = PendingClean(
+                                            title = "清空开发产物",
+                                            message = "将删除 Mychangwu 中全部开发产物文件（不影响开发环境、统一数据与对话记录）。确定继续吗？",
                                         ) {
-                                            vm.clearSubAgentRuns()
-                                            refresh++
+                                            scope.launch {
+                                                val freed = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                                        var sum = 0L
+                                                        DevWorkspace.listFiles(root).forEach { f ->
+                                                            val file = File(f.filePath)
+                                                            if (DevWorkspace.delete(root, file)) sum += f.size
+                                                        }
+                                                        sum
+                                                    }.getOrDefault(0L)
+                                                }
+                                                vm.notify("已清空开发产物，释放 ${DevWorkspace.sizeLabel(freed)}")
+                                                refresh++
+                                            }
+                                        }
+                                        "env" -> pendingClean = PendingClean(
+                                            title = "清理未完成下载与环境残留",
+                                            message = "将清理下载中断留下的临时压缩包、半成品目录与 .part 断点（已安装环境与工具不受影响）。确定继续吗？",
+                                        ) {
+                                            scope.launch {
+                                                val msg = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val (root, _) = DevWorkspace.resolveRoot(context)
+                                                        DevEnvironment.clearIncompleteDownloads(context, root).message
+                                                    }.getOrDefault("清理未完成下载失败")
+                                                }
+                                                vm.notify(msg)
+                                                refresh++
+                                            }
                                         }
                                     }
                                 },
@@ -356,7 +426,7 @@ fun SettingsDataScreen(
         // 内置环境与工具：统一目录 环境/ 的逐项自定义删除（v0.1.21）
         if (envItems.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            SettingsGroupLabel("内置环境与工具（真实 Linux 环境 · 可自定义删除）")
+            SettingsGroupLabel("开发环境与工具（点击详情展开）")
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
@@ -367,45 +437,67 @@ fun SettingsDataScreen(
                     if (index > 0) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                    val expanded = expandedEnvId == record.id
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { expandedEnvId = if (expanded) null else record.id }
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = record.name,
+                                    color = palette.text,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${record.kindLabel} · ${DevWorkspace.sizeLabel(record.sizeBytes)}",
+                                    color = palette.textFaint,
+                                    fontSize = 10.5.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${record.name} · ${record.kindLabel}",
-                                color = palette.text,
-                                fontSize = 13.5.sp,
+                                text = if (expanded) "收起 ▴" else "详情 ▾",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Medium,
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "环境 ${record.envKey} · 入口 ${record.entry} · 来源 ${record.source}",
-                                color = palette.textFaint,
-                                fontSize = 11.sp,
-                                lineHeight = 15.sp,
-                            )
-                            Text(
-                                text = DevWorkspace.sizeLabel(record.sizeBytes),
-                                color = palette.textSub,
-                                fontSize = 11.sp,
-                            )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        PillChip(
-                            text = "删除",
-                            selected = false,
-                            onClick = { pendingEnvDelete = record },
-                        )
+                        if (expanded) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "环境 ${record.envKey} · 入口 ${record.entry} · 来源 ${record.source}",
+                                    color = palette.textSub,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                PillChip(
+                                    text = "删除",
+                                    selected = false,
+                                    onClick = { pendingEnvDelete = record },
+                                )
+                            }
+                        }
                     }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "删除某一项只会清理该环境/工具自己的文件，并同步更新环境/manifest.json 与 工具清单.md，不影响其他项；在「设置 → 内置环境」也可管理。",
+                text = "展开某项后可单独删除，只清理它自己的文件并同步更新清单，不影响其他项。",
                 color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }

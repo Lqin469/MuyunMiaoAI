@@ -12,7 +12,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
@@ -3523,9 +3522,9 @@ private fun Composer(
 }
 
 /**
- * v0.1.62：输入框左下角「询问模式」按钮。
- * 中文文案 + 胶囊样式与「项目」按钮一致；点击展开三项策略（按风险 / 调用和执行都需要询问 / 全部无需询问），
- * 选择后立即写入 FeatureSettings 并影响后续工具调用与执行。
+ * v0.1.62：输入框左下角询问模式按钮；v0.1.64 按策略显示短标签与语义色：
+ * 默认（按需询问风险，绿色）/ 询问（调用和执行都询问，淡蓝色）/ 危险（全部无需询问，红色）。
+ * 点击展开三档策略菜单，选择后立即写入 FeatureSettings 并影响后续工具调用与执行。
  */
 @Composable
 private fun AskModeChip(
@@ -3536,20 +3535,20 @@ private fun AskModeChip(
     val palette = MiaoColors.current
     val mode = ToolPolicy.askModeOf(selectedKey)
     var menuOpen by remember { mutableStateOf(false) }
-    val accent = when (mode) {
+    val contentColor = when (mode) {
         ToolPolicy.AskMode.ALL -> palette.primary
-        ToolPolicy.AskMode.NONE -> palette.warning
-        ToolPolicy.AskMode.RISK -> palette.textSub
+        ToolPolicy.AskMode.NONE, ToolPolicy.AskMode.RISK -> Color.White
     }
+    // v0.1.64：默认=绿色背景，询问=淡蓝色背景，危险=红色背景
     val bg = when (mode) {
-        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.10f)
-        ToolPolicy.AskMode.NONE -> palette.warning.copy(alpha = 0.12f)
-        ToolPolicy.AskMode.RISK -> palette.text.copy(alpha = 0.04f)
+        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.16f)
+        ToolPolicy.AskMode.NONE -> palette.danger
+        ToolPolicy.AskMode.RISK -> palette.success
     }
     val borderColor = when (mode) {
-        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.28f)
-        ToolPolicy.AskMode.NONE -> palette.warning.copy(alpha = 0.35f)
-        ToolPolicy.AskMode.RISK -> palette.hairline
+        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.35f)
+        ToolPolicy.AskMode.NONE -> palette.danger
+        ToolPolicy.AskMode.RISK -> palette.success
     }
     val shape = RoundedCornerShape(999.dp)
     Box(modifier = modifier) {
@@ -3559,21 +3558,21 @@ private fun AskModeChip(
                 .background(bg)
                 .border(1.dp, borderColor, shape)
                 .pressable(onClick = { menuOpen = true }, shape = shape, scaleDown = 0.94f)
-                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .padding(horizontal = 9.dp, vertical = 6.dp)
                 .semantics { contentDescription = "询问模式：${mode.label}，点击切换" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = MiaoIcons.Shield,
                 contentDescription = null,
-                tint = accent,
+                tint = contentColor,
                 modifier = Modifier.size(12.dp),
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                // v0.1.63：左下角按钮文案缩短为「询问」，具体当前策略在顶部语义与下拉菜单中展示
-                text = "询问",
-                color = accent,
+                // 按当前策略显示短标签：默认 / 询问 / 危险
+                text = mode.label,
+                color = contentColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -3582,7 +3581,7 @@ private fun AskModeChip(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = accent,
+                tint = contentColor,
                 modifier = Modifier.size(12.dp),
             )
         }
@@ -3596,15 +3595,15 @@ private fun AskModeChip(
                 val active = option.key == mode.key
                 val optionAccent = when (option) {
                     ToolPolicy.AskMode.ALL -> palette.primary
-                    ToolPolicy.AskMode.NONE -> palette.warning
-                    ToolPolicy.AskMode.RISK -> palette.textSub
+                    ToolPolicy.AskMode.NONE -> palette.danger
+                    ToolPolicy.AskMode.RISK -> palette.success
                 }
                 DropdownMenuItem(
                     text = {
                         Column {
                             Text(
                                 text = option.label,
-                                color = if (active) palette.primary else palette.text,
+                                color = if (active) optionAccent else palette.text,
                                 fontSize = 12.5.sp,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
@@ -3637,7 +3636,7 @@ private fun AskModeChip(
                             Icon(
                                 imageVector = Icons.Rounded.CheckCircle,
                                 contentDescription = "当前模式",
-                                tint = palette.primary,
+                                tint = optionAccent,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -3881,7 +3880,7 @@ private fun InlineMeteredEnvPrompt(
         }
         Spacer(Modifier.height(5.dp))
         Text(
-            text = "内置环境体积较大，是否允许在后台自动下载安装？WiFi 下会自动安装；暂不安装仍可使用离线简易环境、内置终端与 JS 引擎。",
+            text = "开发环境体积较大，是否允许在后台自动下载安装？WiFi 下会自动安装；暂不安装仍可使用离线开发环境、内置终端与 JS 引擎。",
             color = palette.textSub,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
@@ -4788,8 +4787,8 @@ private fun SendButton(
 }
 
 /**
- * v0.1.59：聊天输入框上方显示后台自动安装的内置环境名称、阶段与进度条。
- * v0.1.63：点击可把进度卡折叠为窄胶囊（158dp）只保留「安装环境 + 百分比 + 细进度条」，再次点击恢复完整宽度。
+ * v0.1.64：聊天输入框上方的环境下载横条——与输入框同宽、更矮（30dp），
+ * 仅显示正在下载的环境名称与下载进度条，不再展示阶段/字节/百分比或折叠交互。
  */
 @Composable
 private fun EnvAutoInstallBanner(
@@ -4799,86 +4798,37 @@ private fun EnvAutoInstallBanner(
     val palette = MiaoColors.current
     val frac = progress.progress.coerceIn(0f, 1f)
     val pct = (frac * 100f).toInt().coerceIn(0, 100)
-    val name = progress.title.ifBlank { progress.envKey.ifBlank { "内置环境" } }
-    // 折叠状态跨重组保留（安装任务完成/切换阶段不自动展开，用户再次点击才展开）
-    var collapsed by rememberSaveable { mutableStateOf(false) }
-    val shape = RoundedCornerShape(if (collapsed) 999.dp else 16.dp)
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val compactWidth = minOf(158.dp, maxWidth)
-        val cardWidth by animateDpAsState(
-            targetValue = if (collapsed) compactWidth else maxWidth,
-            animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-            label = "envBannerWidth",
+    val name = progress.title.ifBlank { progress.envKey.ifBlank { "开发环境" } }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.95f))
+            .border(1.dp, palette.hairline, shape)
+            .padding(horizontal = 10.dp)
+            .semantics { contentDescription = "正在下载环境：$name，进度 $pct%" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = name,
+            color = palette.text,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(0.42f),
         )
-        Column(
+        Spacer(Modifier.width(8.dp))
+        LinearProgressIndicator(
+            progress = { frac },
             modifier = Modifier
-                .width(cardWidth)
-                .clip(shape)
-                .background(palette.surface.copy(alpha = 0.97f))
-                .border(1.dp, palette.hairline, shape)
-                .pressable(
-                    onClick = { collapsed = !collapsed },
-                    shape = shape,
-                    scaleDown = 0.98f,
-                )
-                .padding(
-                    horizontal = if (collapsed) 10.dp else 12.dp,
-                    vertical = if (collapsed) 7.dp else 9.dp,
-                )
-                .semantics {
-                    contentDescription = "安装环境进度 $pct%，点击${if (collapsed) "展开" else "收起"}"
-                },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (collapsed) "安装环境" else "正在后台安装环境：$name",
-                    color = palette.text,
-                    fontSize = if (collapsed) 10.5.sp else 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(if (collapsed) 5.dp else 8.dp))
-                Text(
-                    text = "$pct%",
-                    color = palette.primary,
-                    fontSize = if (collapsed) 10.5.sp else 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (collapsed) "展开安装进度" else "收起安装进度",
-                    tint = palette.textSub,
-                    modifier = Modifier
-                        .size(if (collapsed) 13.dp else 15.dp)
-                        .rotate(if (collapsed) 0f else 180f),
-                )
-            }
-            Spacer(Modifier.height(if (collapsed) 4.dp else 6.dp))
-            LinearProgressIndicator(
-                progress = { frac },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (collapsed) 3.dp else 4.dp)
-                    .clip(RoundedCornerShape(99.dp)),
-                color = palette.primary,
-                trackColor = palette.primary.copy(alpha = 0.15f),
-            )
-            if (!collapsed) {
-                val stage = progress.stage.ifBlank { "正在准备…" }
-                val bytes = if (progress.bytesTotal > 0) " · ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesDone)}/${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesTotal)}" else ""
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = stage + bytes,
-                    color = palette.textSub,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+                .weight(0.58f)
+                .height(4.dp)
+                .clip(RoundedCornerShape(99.dp)),
+            color = palette.primary,
+            trackColor = palette.primary.copy(alpha = 0.15f),
+        )
     }
 }

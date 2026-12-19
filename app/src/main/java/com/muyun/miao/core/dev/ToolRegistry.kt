@@ -88,7 +88,7 @@ object ToolRegistry {
         "dex_analysis" to "dex_info", "dex_classes" to "dex_info",
         "dex_string" to "dex_strings", "dex_str" to "dex_strings",
         "dex_find" to "dex_search", "search_dex" to "dex_search",
-        // v0.1.57：内置 Rhino JS 运行时（简易开发环境脚本引擎）
+        // v0.1.57：内置 Rhino JS 运行时（开发环境脚本引擎）
         "run_js" to "js_run", "eval_js" to "js_run", "node" to "js_run", "javascript" to "js_run", "js" to "js_run",
         "执行js" to "js_run", "运行javascript" to "js_run",
     )

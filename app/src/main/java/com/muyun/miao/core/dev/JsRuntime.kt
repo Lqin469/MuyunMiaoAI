@@ -7,7 +7,7 @@ import org.mozilla.javascript.ScriptableObject
 
 /**
  * 内置离线 JavaScript 运行时（v0.1.57，集成高星开源项目 Mozilla Rhino，MPL-2.0）：
- * - 无需下载 Node.js / 外部环境即可运行 JS 代码与计算逻辑，作为「简易开发环境」的脚本引擎；
+ * - 无需下载 Node.js / 外部环境即可运行 JS 代码与计算逻辑，作为「开发环境」的脚本引擎；
  * - 解释模式运行（optimizationLevel=-1）兼容 Android；定时检查指令数超过 timeoutMs 立即中断，避免死循环卡死；
  * - 提供 print / console.log 收集输出，最后一行附带表达式结果。
  */

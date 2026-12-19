@@ -63,6 +63,15 @@ object MiaoLiveActivity {
         val totalSteps: Int = 0,
         /** 任务形态：running / waiting / done / failed（参考 dsh-Go LiveContent.Kind）。 */
         val kind: String = "running",
+        /** v0.1.64：当前阶段短标签（思考中 / 生成回复 / 执行工具 / 等待确认 / 持续执行等）。 */
+        val phase: String = "",
+        /** v0.1.64：当前步骤关键详情（工具名 / 文件 / 校验结果等）。 */
+        val detail: String = "",
+        /** v0.1.64：当前模型与供应商信息，在通知副标题中展示。 */
+        val model: String = "",
+        val provider: String = "",
+        /** v0.1.64：排队等待发送的消息数（有则显示在副标题）。 */
+        val queued: Int = 0,
     )
 
     /** 实时活动可用性快照（设置页展示与引导用）。 */
@@ -261,6 +270,25 @@ object MiaoLiveActivity {
         )
         val total = c.totalSteps.coerceIn(0, 12)
         val done = c.step.coerceIn(0, if (total > 0) total else 0)
+        // v0.1.64：扩展灵动岛/实时活动信息——阶段、步骤详情、模型/供应商、步数与排队数
+        val phase = c.phase.trim().take(10)
+        val chipText = (phase.ifBlank { c.chip.orEmpty() }).take(12)
+        val stepLine = if (total > 0) "第 $done/$total 步" else ""
+        val modelLine = buildString {
+            val m = c.model.trim().take(24)
+            val p = c.provider.trim().take(12)
+            if (p.isNotBlank()) append(p)
+            if (p.isNotBlank() && m.isNotBlank()) append(" · ")
+            if (m.isNotBlank()) append(m)
+        }
+        val extraLine = listOf(stepLine, if (c.queued > 0) "排队 ${c.queued}" else "").filter { it.isNotBlank() }.joinToString(" · ")
+        val subLine = listOf(modelLine, extraLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val bodyText = buildString {
+            if (phase.isNotBlank()) append("$phase · ")
+            append(c.text)
+            val detail = c.detail.trim()
+            if (detail.isNotBlank() && !c.text.contains(detail)) append("\n").append(detail.take(80))
+        }
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             // 步数进度条：每个操作一步一段；未知总步数时回退不确定进度条
             val segments = if (total > 0) {
@@ -283,7 +311,7 @@ object MiaoLiveActivity {
                 .setSmallIcon(R.drawable.ic_stat_miao)
                 .setColor(ACCENT)
                 .setContentTitle(c.title)
-                .setContentText(c.text)
+                .setContentText(bodyText)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
@@ -295,8 +323,8 @@ object MiaoLiveActivity {
                 .setTimeoutAfter(TIMEOUT_MS)
                 .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
                 .setStyle(progressStyle)
-            if (total > 0) builder.setSubText("第 $done/$total 步")
-            c.chip?.takeIf { it.isNotBlank() }?.let { builder.setShortCriticalText(it.take(12)) }
+            if (subLine.isNotBlank()) builder.setSubText(subLine)
+            if (chipText.isNotBlank()) builder.setShortCriticalText(chipText)
             val built = builder.build()
             // 结构自检：样式 / ongoing / contentTitle / 已请求提升；不满足时系统会静默降级为普通通知
             val promotable = runCatching { built.hasPromotableCharacteristics() }.getOrDefault(false)
@@ -311,8 +339,9 @@ object MiaoLiveActivity {
                 .setSmallIcon(R.drawable.ic_stat_miao)
                 .setColor(ACCENT)
                 .setContentTitle(c.title)
-                .setContentText(c.text)
-                .setSubText(if (total > 0) "第 $done/$total 步" else null)
+                .setContentText(bodyText)
+                .setSubText(subLine.takeIf { it.isNotBlank() })
+                .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(bodyText, subLine).filter { it.isNotBlank() }.joinToString("\n")))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)

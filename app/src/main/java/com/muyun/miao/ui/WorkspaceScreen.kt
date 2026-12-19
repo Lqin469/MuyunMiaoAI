@@ -139,7 +139,7 @@ fun WorkspaceScreen(
         item {
             ScreenTitle(
                 title = "开发沙盒",
-                subtitle = "/storage/emulated/0/${DevWorkspace.ROOT_NAME}",
+                subtitle = "AI 开发产物 · 点击直接预览",
                 onBack = onBack,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -160,96 +160,82 @@ fun WorkspaceScreen(
             )
         }
 
-        // 内置开发环境状态卡
+        // 简洁状态条：工作区 + 产物数量/占用 + 权限状态（仅未授权时显示授权提示）
         item {
+            val sizeText = remember(files) { DevWorkspace.sizeLabel(files.sumOf { it.size }) }
+            val (statusText, statusColor) = when (access) {
+                DevStorageAccess.PUBLIC_OK -> "公共目录就绪" to palette.success
+                DevStorageAccess.NEED_PERMISSION -> "待授权" to palette.warning
+                DevStorageAccess.FALLBACK -> "应用目录" to palette.warning
+            }
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                elevation = 4.dp,
-                contentPadding = PaddingValues(16.dp),
+                shape = RoundedCornerShape(18.dp),
+                elevation = 2.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.primary.copy(alpha = 0.12f)),
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.primary.copy(alpha = 0.11f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = MiaoIcons.Grid,
                             contentDescription = null,
                             tint = palette.primary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(17.dp),
                         )
                     }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Mychangwu 工作区",
+                                color = palette.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(statusColor.copy(alpha = 0.12f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    color = statusColor,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "内置开发环境 · 本地沙盒",
-                            color = palette.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "AI 可直接写文件 / 建目录 / 运行 HTML 应用",
-                            color = palette.textSub,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    val (statusText, statusColor) = when (access) {
-                        DevStorageAccess.PUBLIC_OK -> "公共目录就绪" to palette.success
-                        DevStorageAccess.NEED_PERMISSION -> "待授权" to palette.warning
-                        DevStorageAccess.FALLBACK -> "应用目录" to palette.warning
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(statusColor.copy(alpha = 0.12f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = statusText,
-                            color = statusColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            text = if (loading) "读取中…" else "${files.size} 个产物 · $sizeText · ${root.absolutePath}",
+                            color = palette.textFaint,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "在 AI 对话里描述开发需求，模型会调用内置沙盒工具完成开发；成品按类型自动分类存入 Mychangwu，并在下方与对话交付卡片中直接显示。点击文件可预览，HTML 应用在 WebView 中直接运行。",
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "当前目录：${root.absolutePath}",
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                )
                 if (access != DevStorageAccess.PUBLIC_OK) {
-                    Spacer(Modifier.height(10.dp))
-                    val shape = RoundedCornerShape(14.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shape)
-                            .background(palette.warning.copy(alpha = 0.10f))
-                            .border(1.dp, palette.warning.copy(alpha = 0.25f), shape)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "要把产物保存到 /storage/emulated/0/${DevWorkspace.ROOT_NAME}，需要授予「所有文件访问权限」。未授权期间产物暂存在应用专属目录。",
+                            text = "未授权：产物暂存应用目录，授权后写入公共 Mychangwu。",
                             color = palette.textSub,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.width(8.dp))
                         PillChip(
-                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "去授予所有文件访问权限" else "授予存储权限",
+                            text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) "去授权" else "授权存储",
                             selected = true,
                             onClick = {
                                 runCatching {
@@ -303,17 +289,14 @@ fun WorkspaceScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "产物文件",
+                    text = if (category == "all") "产物文件" else DevCategories.firstOrNull { it.key == category }?.label ?: "产物文件",
                     color = palette.text,
-                    fontSize = 14.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = when {
-                        loading -> "读取中…"
-                        else -> "${filtered.size} 个 · 点击预览"
-                    },
+                    text = if (loading) "读取中…" else "${filtered.size} 个 · 点击预览",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
@@ -324,22 +307,22 @@ fun WorkspaceScreen(
             item {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     elevation = 2.dp,
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(14.dp),
                 ) {
                     Text(
-                        text = if (category == "all") "Mychangwu 里还没有产物" else "这个分类里还没有产物",
+                        text = if (category == "all") "还没有产物" else "这个分类里还没有产物",
                         color = palette.text,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "回到 AI 对话，发送例如「开发一个番茄钟网页应用」或「写一份项目周报 Markdown」，AI 会在沙盒中创建文件并自动分类保存到这里。",
+                        text = "在 AI 对话里描述开发需求，产物会自动归类保存在这里。",
                         color = palette.textSub,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
                     )
                 }
             }
@@ -351,16 +334,6 @@ fun WorkspaceScreen(
                     onDelete = { deleteTarget = item },
                 )
             }
-        }
-
-        item {
-            Text(
-                text = "内置沙盒支持：写文件、读文件、列目录、建目录、基础 shell（mkdir/ls/cat/echo/pwd/rm）与 HTML/CSS/JS 的 WebView 运行预览。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
         }
     }
 

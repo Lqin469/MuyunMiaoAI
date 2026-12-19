@@ -1509,6 +1509,43 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("已清空子代理执行记录")
     }
 
+    /** v0.1.64：存储空间细粒度清理——分别清空笔记 / 知识库 / 自定义插件技能 / MCP / 酒馆角色卡。 */
+    fun clearNotes() {
+        if (_ui.value.notes.isEmpty()) return
+        _ui.update { it.copy(notes = emptyList()) }
+        persist { store.saveNotes(emptyList()) }
+        toast("已清空笔记")
+    }
+
+    fun clearKnowledge() {
+        if (_ui.value.knowledge.isEmpty()) return
+        _ui.update { it.copy(knowledge = emptyList()) }
+        persist { store.saveKnowledge(emptyList()) }
+        toast("已清空知识库")
+    }
+
+    fun clearCustomSkills() {
+        val kept = _ui.value.skills.filter { it.builtin }
+        if (kept.size == _ui.value.skills.size) return
+        _ui.update { it.copy(skills = kept) }
+        persistSkills()
+        toast("已清空自定义插件 / 技能")
+    }
+
+    fun clearMcpServers() {
+        if (_ui.value.mcpServers.isEmpty()) return
+        _ui.update { it.copy(mcpServers = emptyList()) }
+        persistMcpServers()
+        toast("已清空 MCP 服务")
+    }
+
+    fun clearTavernCards() {
+        if (_ui.value.tavernCards.isEmpty()) return
+        _ui.update { it.copy(tavernCards = emptyList()) }
+        persist { store.saveTavernCards(emptyList()) }
+        toast("已清空酒馆角色卡")
+    }
+
     /** 拉取模型后自动移除无效模型（不在最新清单里的模型与模型配置），返回移除数量。 */
     fun pruneProviderModels(providerId: Long, fetched: List<String>): Int {
         if (!_ui.value.features.autoPruneModels) return 0
@@ -3021,7 +3058,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.56：灵动岛/实时活动显示具体任务进度与操作步数进度条（dsh-Go LiveContent 状态口径 + 步数分段进度）
         var liveCompleted = 0
         var liveTotal = LIVE_STEP_BASELINE
-        fun publishLive(chip: String, text: String, step: Int = liveCompleted, total: Int = liveTotal, kind: String = "running") {
+        fun publishLive(
+            chip: String,
+            text: String,
+            step: Int = liveCompleted,
+            total: Int = liveTotal,
+            kind: String = "running",
+            phase: String = "",
+            detail: String = "",
+        ) {
             if (!liveEnabled) return
             runCatching {
                 MiaoLiveActivity.update(
@@ -3035,11 +3080,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         step = step,
                         totalSteps = total,
                         kind = kind,
+                        phase = phase,
+                        detail = detail,
+                        model = cfg.model.takeIf { it.isNotBlank() }.orEmpty(),
+                        provider = when (cfg.provider) {
+                            CloudProvider.ANTHROPIC -> "Claude"
+                            CloudProvider.GEMINI -> "Gemini"
+                            else -> "OpenAI"
+                        },
+                        queued = queuedCount(),
                     ),
                 )
             }
         }
-        if (liveEnabled) publishLive("0/$liveTotal", "第 1 步/$liveTotal · 正在思考…", step = 0, total = liveTotal) else runCatching { MiaoLiveActivity.stop(getApplication()) }
+        if (liveEnabled) publishLive("0/$liveTotal", "正在分析需求并规划步骤", step = 0, total = liveTotal, phase = "思考中", detail = "分析需求") else runCatching { MiaoLiveActivity.stop(getApplication()) }
 
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
             chatJob = viewModelScope.launch {
@@ -3177,7 +3231,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                     if (liveStage != "reply") {
                                         liveStage = "reply"
-                                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在生成回复…")
+                                        publishLive("$liveCompleted/$liveTotal", "正在输出回复", phase = "生成回复", detail = "第 ${liveCompleted + 1} 步")
                                     }
                                 }
                                 is ChatChunk.Reasoning -> {
@@ -3186,7 +3240,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     flushOverlay()
                                     if (liveStage != "think") {
                                         liveStage = "think"
-                                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考…")
+                                        publishLive("$liveCompleted/$liveTotal", "正在推理下一步", phase = "思考中", detail = "第 ${liveCompleted + 1} 步")
                                     }
                                     updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
                                 }
@@ -3284,10 +3338,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 val initialDetail = devCallDetailOf(devCall.args)
                                 val stepPrefix = prefix.trimEnd().removeSuffix("·").trim()
+                                val detailNow = listOf(stepPrefix.trimEnd().removeSuffix("·").trim(), initialDetail).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "执行中" }
                                 publishLive(
                                     "$liveCompleted/$liveTotal",
-                                    "第 ${liveCompleted + 1} 步/$liveTotal · ${if (stepPrefix.isNotBlank()) "$stepPrefix · " else ""}${initialDetail.ifBlank { "执行中" }} · 执行中",
-                                    step = liveCompleted, total = liveTotal,
+                                    "正在执行工具",
+                                    step = liveCompleted,
+                                    total = liveTotal,
+                                    phase = "执行工具",
+                                    detail = detailNow,
                                 )
                                 appendMessage(
                                     convId,
@@ -3399,8 +3457,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 if (liveTotal < liveCompleted + 1) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 1)
                                 publishLive(
                                     "$liveCompleted/$liveTotal",
-                                    "第 $liveCompleted 步/$liveTotal · ${if (stepPrefix.isNotBlank()) "$stepPrefix · " else ""}${result.detail.ifBlank { result.title }} · ${if (result.ok) "完成" else "失败"}",
-                                    step = liveCompleted, total = liveTotal,
+                                    if (result.ok) "工具执行完成" else "工具执行失败",
+                                    step = liveCompleted,
+                                    total = liveTotal,
+                                    phase = if (result.ok) "工具完成" else "工具失败",
+                                    detail = listOf(stepPrefix.trimEnd().removeSuffix("·").trim(), result.detail.ifBlank { result.title }).filter { it.isNotBlank() }.joinToString(" · "),
                                 )
                                 // 长输出保留头尾（Gradle / 安装报错通常在尾部，不能只看开头）
                                 val clippedOutput = if (result.output.length <= 6000) result.output
@@ -3441,7 +3502,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             handled = true
                             liveStage = "think"
-                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考下一步…")
+                            publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     } else if (!localMode) {
@@ -3493,7 +3554,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
                             if (liveTotal < liveCompleted + 2) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 2)
-                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 外部 MCP · ${call.tool} · 执行中", step = liveCompleted, total = liveTotal)
+                            publishLive("$liveCompleted/$liveTotal", "正在调用外部 MCP 工具", step = liveCompleted, total = liveTotal, phase = "外部 MCP", detail = "${server.name}/${call.tool}")
                             // v0.1.60（安全审计问题 1）：外部 MCP 工具一律先经用户确认
                             val mcpApproved = awaitApproval("mcp:${call.tool}", call.arguments, force = true)
                             val outcome = if (!mcpApproved) {
@@ -3511,7 +3572,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 it.copy(content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
                             }
                             liveCompleted++
-                            publishLive("$liveCompleted/$liveTotal", "第 $liveCompleted 步/$liveTotal · 外部 MCP · ${call.tool} · ${if (outcome.isError) "失败" else "完成"}", step = liveCompleted, total = liveTotal)
+                            publishLive("$liveCompleted/$liveTotal", if (outcome.isError) "外部 MCP 调用失败" else "外部 MCP 调用完成", step = liveCompleted, total = liveTotal, phase = if (outcome.isError) "MCP 失败" else "MCP 完成", detail = call.tool)
                             currentAiId = nextId()
                             appendMessage(
                                 convId,
@@ -3526,7 +3587,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             rounds++
                             handled = true
                             liveStage = "think"
-                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考下一步…")
+                            publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
@@ -3606,7 +3667,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         rounds++
                         flushOverlay(force = true)
                         liveStage = "think"
-                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 工具调用格式有误，已要求模型重发")
+                        publishLive("$liveCompleted/$liveTotal", "工具调用格式有误，已要求重发", phase = "校正调用", detail = "模型重发")
                         continue
                     }
 
@@ -3659,8 +3720,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         liveStage = "think"
                         publishLive(
                             "$liveCompleted/$liveTotal",
-                            if (deliveryBlocked && !pendingStop) "第 ${liveCompleted + 1} 步/$liveTotal · 交付校验未通过，自动继续完善成品（$autoContinues/$AUTO_CONTINUE_MAX）"
-                            else "第 ${liveCompleted + 1} 步/$liveTotal · 持续驱动工具调用（$autoContinues/$AUTO_CONTINUE_MAX）",
+                            if (deliveryBlocked && !pendingStop) "交付校验未通过，自动继续完善" else "持续驱动工具调用",
+                            phase = "持续执行",
+                            detail = if (deliveryBlocked && !pendingStop) "补齐成品 $autoContinues/$AUTO_CONTINUE_MAX" else "自动续跑 $autoContinues/$AUTO_CONTINUE_MAX",
                         )
                         continue
                     }
