@@ -5,11 +5,11 @@
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "pending",
+    "commit": "150b17b",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.51：仅思考链折叠/正文完整展示、apk 硬链接安装修复（PRoot --link2symlink + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 /sdcard 与 env_check 读写自检；待推送与发布 Release v0.1.51（测试版，未实机）",
+  "phase": "v0.1.51：仅思考链折叠/正文完整展示、apk 硬链接安装修复（PRoot --link2symlink + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 /sdcard 与 env_check 读写自检；业务提交 150b17b 已推送 main，Release v0.1.51（测试版，单 APK MuyunMiaoAI-v0.1.51-test.apk）已发布，旧 v0.1.50 Release/tag 已清理（未实机）",
   "now": {
     "task": "只有思考链收缩、正常回复正文完整展示；检测沙箱安卓目录挂载与文件读写；修复安装「编译 APK 与其他内容环境」失败（Failed to create usr/bin/zipinfo: Permission denied / failed to rename usr/bin/.apk.*），参考 Aiqyll 快速配置",
     "started_at": "2026-12-19T14:02:00+08:00",
