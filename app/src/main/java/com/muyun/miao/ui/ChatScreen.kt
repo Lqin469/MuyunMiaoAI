@@ -70,6 +70,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -80,11 +82,13 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -158,6 +162,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.core.ui.pressableLong
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
@@ -226,6 +231,9 @@ fun ChatScreen(
     var promptOriginal by remember { mutableStateOf<String?>(null) }
     var optimizedInput by remember { mutableStateOf<String?>(null) }
     var promptCanRevert by remember { mutableStateOf(false) }
+    // Aiqyll 风格：长按灯泡可填写「优化要求」（如更简洁/更详细/保留术语）
+    var optimizeReqOpen by remember { mutableStateOf(false) }
+    var optimizeReqText by remember { mutableStateOf("") }
     fun clearPromptOptimizeIfEdited(next: String) {
         if (promptCanRevert && next != optimizedInput) {
             promptCanRevert = false
@@ -233,13 +241,13 @@ fun ChatScreen(
             promptOriginal = null
         }
     }
-    fun startOptimizePrompt() {
+    fun startOptimizePrompt(requirement: String = "") {
         if (state.promptOptimizing) return
         if (input.isBlank()) return
         promptOriginal = input
         optimizedInput = null
         promptCanRevert = false
-        vm.optimizePrompt(input)
+        vm.optimizePrompt(input, requirement)
     }
     fun revertPrompt() {
         val original = promptOriginal
@@ -650,6 +658,10 @@ fun ChatScreen(
                     attachOpen = true
                 },
                 onOptimize = { startOptimizePrompt() },
+                onOptimizeLong = {
+                    if (state.promptOptimizing || promptCanRevert) startOptimizePrompt()
+                    else optimizeReqOpen = true
+                },
                 promptCanRevert = promptCanRevert,
                 onRevertPrompt = { revertPrompt() },
                 onSend = { sendCurrent() },
@@ -776,6 +788,46 @@ fun ChatScreen(
                     onDismiss = { apkSheetOpen = false },
                 )
             }
+        }
+
+        // 提示词优化要求（Aiqyll onOptimizeWithRequest）：长按灯泡弹窗填写额外优化要求
+        if (optimizeReqOpen) {
+            AlertDialog(
+                onDismissRequest = { optimizeReqOpen = false },
+                containerColor = palette.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("优化提示词要求（可选）", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "填写你希望如何优化当前输入，例如：更简洁、分步骤、保留专业术语、改成开发任务清单…",
+                            color = palette.textSub,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                        MiaoInput(
+                            value = optimizeReqText,
+                            onValueChange = { if (it.length <= 120) optimizeReqText = it },
+                            placeholder = "留空则按默认风格优化",
+                            singleLine = true,
+                            minHeight = 42.dp,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        optimizeReqOpen = false
+                        startOptimizePrompt(optimizeReqText.trim())
+                    }) {
+                        Text("开始优化", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { optimizeReqOpen = false }) {
+                        Text("取消", color = palette.textSub)
+                    }
+                },
+            )
         }
 
         // 全屏输入（150 字及以上出现展开按钮）
@@ -3017,6 +3069,7 @@ private fun Composer(
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onOptimize: () -> Unit,
+    onOptimizeLong: (() -> Unit)? = null,
     promptCanRevert: Boolean = false,
     onRevertPrompt: () -> Unit = {},
     onSend: () -> Unit,
@@ -3141,10 +3194,17 @@ private fun Composer(
                     )
                 }
             }
-            // 上排：透明文本输入区（留出与视频一致的较高文本区，占位文字贴近左上）
+            // 上排：透明文本输入区（参考 Aiqyll ChatInputBar：自持 TextFieldValue，外部改值时光标移到末尾不跳位）
+            var fieldValue by remember { mutableStateOf(TextFieldValue(input, TextRange(input.length))) }
+            LaunchedEffect(input) {
+                if (fieldValue.text != input) fieldValue = TextFieldValue(input, TextRange(input.length))
+            }
             BasicTextField(
-                value = input,
-                onValueChange = onInputChange,
+                value = fieldValue,
+                onValueChange = { fv ->
+                    fieldValue = fv
+                    if (fv.text != input) onInputChange(fv.text)
+                },
                 modifier = Modifier.fillMaxWidth(),
                 textStyle = textStyle,
                 cursorBrush = SolidColor(palette.primary),
@@ -3175,6 +3235,16 @@ private fun Composer(
             ) {
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
                 if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
+                // 参考 Aiqyll tokenProgress：显示当前会话估算上下文占用（受模型配置的总窗口/输入上限约束）
+                val ctxTokens = state.config.contextTokens
+                if (ctxTokens > 0) {
+                    val budget = state.config.inputTokens.takeIf { it > 0 }?.coerceAtMost(ctxTokens) ?: ctxTokens
+                    val usedChars = state.messages.sumOf { it.content.length + it.reasoning.length }
+                    val usedTok = (usedChars / 1.6f).toInt()
+                    val pct = if (budget > 0) (usedTok * 100f / budget).coerceIn(0f, 100f) else 0f
+                    Spacer(Modifier.width(8.dp))
+                    ContextUsageChip(usedTokens = usedTok, budgetTokens = budget, percent = pct)
+                }
                 Spacer(Modifier.weight(1f))
                 Column(
                     horizontalAlignment = Alignment.End,
@@ -3213,7 +3283,7 @@ private fun Composer(
                             contentDescription = when {
                                 optimizing -> "正在优化提示词"
                                 promptCanRevert -> "撤回原内容"
-                                else -> "优化提示词"
+                                else -> "优化提示词（长按填写优化要求）"
                             },
                             onClick = {
                                 when {
@@ -3222,6 +3292,7 @@ private fun Composer(
                                     else -> onOptimize()
                                 }
                             },
+                            onLongClick = onOptimizeLong,
                             tint = if (optimizing || promptCanRevert) palette.primary else null,
                             loading = optimizing,
                         )
@@ -3841,12 +3912,19 @@ private fun ComposerRoundButton(
     modifier: Modifier = Modifier,
     tint: Color? = null,
     loading: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     Box(
         modifier = modifier
             .requiredSize(36.dp)
-            .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
+            .then(
+                if (onLongClick != null) {
+                    Modifier.pressableLong(onClick = onClick, onLongClick = onLongClick, shape = CircleShape, scaleDown = 0.88f)
+                } else {
+                    Modifier.pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (loading) {
@@ -4001,6 +4079,47 @@ private fun FullScreenInputDialog(
 }
 
 /** 视频同款 Aiqyll 发送键：36dp 素圆键（无外圈用量弧），空闲浅灰底深色上箭，发送/插话跟随主题主色，停止固定红色不随主题。 */
+/** 输入框左下角上下文占用小条（参考 Aiqyll 输入栏 tokenProgress 环）：显示估算 tokens / 输入预算。 */
+@Composable
+private fun ContextUsageChip(usedTokens: Int, budgetTokens: Int, percent: Float) {
+    val palette = MiaoColors.current
+    val barColor = when {
+        percent >= 90f -> palette.danger
+        percent >= 70f -> Color(0xFFD97706)
+        else -> palette.primary
+    }
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.text.copy(alpha = 0.05f))
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(28.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.text.copy(alpha = 0.10f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(percent.coerceIn(0f, 1f))
+                    .height(4.dp)
+                    .background(barColor),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        fun shortTok(v: Int): String = if (v >= 1_000_000) "${v / 1_000_000}M" else if (v >= 1000) "${v / 1000}K" else "$v"
+        Text(
+            text = "上下文 ${percent.toInt()}% · ${shortTok(usedTokens)}/${shortTok(budgetTokens)}",
+            color = palette.textFaint,
+            fontSize = 9.5.sp,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun SendButton(
     state: MiaoUiState,

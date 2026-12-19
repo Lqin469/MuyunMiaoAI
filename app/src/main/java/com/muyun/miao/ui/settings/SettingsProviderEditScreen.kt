@@ -634,6 +634,7 @@ fun SettingsProviderEditScreen(
                             )
                             val cfgInfo = buildList {
                                 add("上下文 ${formatTokensShort(cfg.contextTokens).ifBlank { "—" }}")
+                                if (cfg.inputTokens > 0) add("输入 ${formatTokensShort(cfg.inputTokens)}")
                                 add("输出 ${formatTokensShort(cfg.maxOutputTokens).ifBlank { "—" }}")
                                 add(if (cfg.supportsImage) "识图" else "文本")
                                 if (cfg.thinking) add("思考")

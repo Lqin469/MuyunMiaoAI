@@ -14,8 +14,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import java.util.zip.ZipInputStream
 
 /**
  * 内置真实开发环境 + AI 统一工具目录（v0.1.22）：
@@ -59,7 +61,11 @@ data class EnvRecord(
     val note: String = "",
     val sha256: String = "",
 ) {
-    val kindLabel: String get() = if (kind == "environment") "内置环境" else "工具"
+    val kindLabel: String get() = when {
+        kind == "environment" && source.startsWith("local:") -> "本地环境"
+        kind == "environment" -> "内置环境"
+        else -> "工具"
+    }
 }
 
 data class EnvOpResult(
@@ -153,6 +159,62 @@ object DevEnvironment {
             l.contains("下载") || l.contains("download") || l.contains("curl ") -> "下载软件包…"
             else -> current
         }
+    }
+
+    // ---------------- 软件源测速（修复 Alpine 镜像下载慢） ----------------
+    private val ALPINE_MIRRORS = listOf(
+        "https://mirrors.aliyun.com",
+        "https://mirrors.tuna.tsinghua.edu.cn",
+        "https://mirrors.ustc.edu.cn",
+        "https://dl-cdn.alpinelinux.org",
+    )
+    @Volatile private var mirrorCacheAt = 0L
+    @Volatile private var mirrorCacheBase = ""
+    private const val MIRROR_CACHE_MS = 15 * 60_000L
+
+    private fun probeMirror(base: String): Long? = runCatching {
+        val t0 = System.nanoTime()
+        val conn = (URL("$base/alpine/v3.21/main/x86_64/APKINDEX.tar.gz").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 1800
+            readTimeout = 2600
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.48")
+            setRequestProperty("Range", "bytes=0-32767")
+        }
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) return@runCatching null
+            var total = 0
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8192)
+                while (total < 32768) {
+                    val n = input.read(buf, 0, minOf(buf.size, 32768 - total))
+                    if (n <= 0) break
+                    total += n
+                }
+            }
+            if (total < 4096) null else ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }.getOrNull()
+
+    /** 并行测速候选 Alpine 镜像（3 秒窗口），选择最快可达源；15 分钟内复用结果。 */
+    fun fastestAlpineMirror(): String {
+        val now = System.currentTimeMillis()
+        val cached = mirrorCacheBase
+        if (cached.isNotBlank() && now - mirrorCacheAt in 0..MIRROR_CACHE_MS) return cached
+        val results = ConcurrentHashMap<String, Long>()
+        val threads = ALPINE_MIRRORS.map { base ->
+            Thread({
+                probeMirror(base)?.let { ms -> results[base] = ms }
+            }, "muyun-mirror-probe").apply { isDaemon = true; start() }
+        }
+        threads.forEach { runCatching { it.join(3200L) } }
+        val best = results.minByOrNull { it.value }?.key ?: ALPINE_MIRRORS.first()
+        mirrorCacheBase = best
+        mirrorCacheAt = now
+        return best
     }
 
     // ---------------- manifest 读写（带文件级短缓存） ----------------
@@ -439,7 +501,11 @@ java -version 2>&1 | head -n 1
         // 内置环境记录必须在真实 rootfs 内校验通过才保留（清掉旧版误记为已安装的失效记录）；
         // 内置环境共享同一 Alpine 基础环境，单条大小记 0（rootfs 在空间分析里单独计一次）
         val valid = if (context != null) {
-            source.filter { rec -> rec.kind != "environment" || LinuxEnv.isEnvInstalled(context, rec.envKey) }
+            source.filter { rec ->
+                if (rec.kind != "environment") return@filter true
+                if (builtin(rec.envKey) != null) LinuxEnv.isEnvInstalled(context, rec.envKey)
+                else File(root, rec.entry).exists()
+            }
         } else source
         val updated = valid.map { rec ->
             val bytes = if (rec.kind == "environment") 0L else maxOf(dirSize(File(root, rec.entry)), 0L)
@@ -647,7 +713,12 @@ java -version 2>&1 | head -n 1
             }
             if (base.cancelled || cancelledNow()) return cleanupCancelled()
             if (!base.ok) return EnvOpResult(false, base.output)
-            update("正在容器内安装「${env.name}」（联网下载软件包，可随时取消）…", 0.10f)
+            update("正在测速选择最快的 Alpine 软件源…", 0.10f)
+            val mirror = fastestAlpineMirror()
+            if (cancelledNow()) return cleanupCancelled()
+            LinuxEnv.updateApkRepositories(context, mirror)
+            val mirrorHost = mirror.substringAfter("://").substringBefore("/")
+            update("正在容器内安装「${env.name}」（软件源 $mirrorHost，可随时取消）…", 0.11f, "已选择最快软件源：$mirrorHost")
             var lineCount = 0
             val tail = StringBuilder()
             var lastEmit = 0L
@@ -1050,13 +1121,25 @@ java -version 2>&1 | head -n 1
         val touched = record.copy(lastUsedAt = usedAt)
         if (usedAt - record.lastUsedAt > 60_000L) upsert(context, workspaceRoot, touched)
 
-        val ext = entryFile.name.substringAfterLast('.', "").lowercase()
+        // 目录入口（本地导入的环境/工具）：自动寻找目录内启动脚本；无脚本时列出目录内容
+        val actualFile: File = if (entryFile.isDirectory) {
+            val files = entryFile.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
+            files.firstOrNull { it.name in setOf("run.sh", "start.sh", "entry.sh", "main.sh", "${record.name}.sh") }
+                ?: files.firstOrNull { it.name.endsWith(".sh") || it.name.endsWith(".py") || it.name.endsWith(".js") }
+                ?: return CallResult(
+                    true,
+                    "「${touched.name}」是目录入口（环境/${touched.entry}），未找到启动脚本。目录内容：\n" +
+                        (files.joinToString("\n") { "  - ${it.name}" }.ifBlank { "（空目录）" }),
+                    touched,
+                )
+        } else entryFile
+        val ext = actualFile.name.substringAfterLast('.', "").lowercase()
         val isScript = ext in setOf("sh", "bash", "ash") || runCatching {
-            entryFile.isFile && entryFile.bufferedReader().use { it.readLine()?.startsWith("#!") == true }
+            actualFile.isFile && actualFile.bufferedReader().use { it.readLine()?.startsWith("#!") == true }
         }.getOrDefault(false)
         if (!isScript) {
             if (ext in setOf("md", "txt", "json", "csv", "log", "js", "py", "kt", "java")) {
-                val text = runCatching { entryFile.readText(Charsets.UTF_8).take(6000) }.getOrDefault("")
+                val text = runCatching { actualFile.readText(Charsets.UTF_8).take(6000) }.getOrDefault("")
                 return CallResult(true, "「${touched.name}」不是可执行脚本，返回文件内容（环境/${touched.entry}）：\n${text.ifBlank { "（空文件）" }}", touched)
             }
             return CallResult(
@@ -1065,10 +1148,13 @@ java -version 2>&1 | head -n 1
                 touched,
             )
         }
-        // 优先在真实 Linux 容器中执行（统一目录绑定到 /root/workspace/环境）
+        // 优先在真实 Linux 容器中执行（统一目录绑定到容器 /root/env）
         if (LinuxEnv.isInstalled(context)) {
-            val guestPath = "/root/workspace/环境/${touched.entry}"
-            val cmd = "sh \"$guestPath\" ${command}"
+            val guestRel = runCatching { actualFile.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }
+                .getOrElse { touched.entry }
+            val guestPath = "/root/env/$guestRel"
+            val runner = when (ext) { "py" -> "python3"; "js" -> "node"; else -> "sh" }
+            val cmd = "$runner \"$guestPath\" ${command}"
             val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L)
             return CallResult(res.ok, res.output, touched)
         }
@@ -1076,7 +1162,7 @@ java -version 2>&1 | head -n 1
         val outFile = runCatching { File.createTempFile("env_call_", ".out", root) }.getOrNull()
             ?: return CallResult(false, "无法创建临时输出文件")
         return try {
-            val args = mutableListOf("sh", entryFile.absolutePath)
+            val args = mutableListOf("sh", actualFile.absolutePath)
             if (command.isNotBlank()) args += splitArgs(command)
             val pb = ProcessBuilder(args)
             pb.directory(root)
@@ -1121,6 +1207,201 @@ java -version 2>&1 | head -n 1
         }
         if (sb.isNotEmpty()) out += sb.toString()
         return out
+    }
+
+    // ---------------- 本地一键添加/安装（离线导入） ----------------
+
+    /**
+     * 从本地文件一键添加环境/工具（离线）：
+     * - zip / tar.gz / tgz 压缩包自动解压到 环境/<key>/<名称>/ 并探测启动脚本（run.sh / start.sh / main.py 等）；
+     * - 单个脚本或二进制直接复制到 环境/<key>/ 并登记，自动加可执行权限；
+     * - asEnvironment=true 记为「本地环境」，false 记为工具；取消时清理半成品目录。
+     */
+    fun installFromLocalFile(
+        context: Context?,
+        workspaceRoot: File,
+        name: String,
+        sourceFile: File,
+        envKey: String = "local",
+        asEnvironment: Boolean = true,
+        extractArchive: Boolean = true,
+        note: String = "",
+    ): EnvOpResult {
+        if (!sourceFile.isFile) return EnvOpResult(false, "本地文件不存在或不可读：${sourceFile.name}")
+        if (sourceFile.length() <= 0L) return EnvOpResult(false, "本地文件为空：${sourceFile.name}")
+        val cleanName = name.trim().ifBlank { sourceFile.nameWithoutExtension }.ifBlank { sourceFile.name }
+        val key = sanitize(envKey.ifBlank { "local" })
+        val root = envRoot(workspaceRoot)
+        val rootCanon = runCatching { root.canonicalFile.path.trimEnd(File.separatorChar) }.getOrNull().orEmpty()
+        val srcCanon = runCatching { sourceFile.canonicalFile }.getOrNull() ?: return EnvOpResult(false, "本地文件不可读")
+        if (rootCanon.isNotBlank() && srcCanon.path.startsWith(rootCanon + File.separator)) {
+            return EnvOpResult(false, "该文件已在统一环境目录内，无需重复导入")
+        }
+        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/下载任务进行中，请等待完成或先取消后再试")
+        val token = EnvCancelToken()
+        activeCancel.set(token)
+        val lower = sourceFile.name.lowercase()
+        val baseName = sanitize(cleanName)
+        val isZip = extractArchive && lower.endsWith(".zip")
+        val isTarGz = extractArchive && (lower.endsWith(".tar.gz") || lower.endsWith(".tgz"))
+        var createdDir: File? = null
+        var createdTmp: File? = null
+        fun publish(stage: String, progress: Float, canCancel: Boolean = true) {
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = key, title = cleanName, stage = stage,
+                    progress = progress.coerceIn(0f, 1f), logTail = stage, canCancel = canCancel && !token.cancelled,
+                ),
+            )
+        }
+        try {
+            publish("正在导入本地文件 ${sourceFile.name}（${DevWorkspace.sizeLabel(sourceFile.length())}）…", 0.12f)
+            val entry: String
+            val size: Long
+            var digest = ""
+            if (isZip || isTarGz) {
+                val destDir = File(root, "$key/$baseName")
+                if (destDir.exists()) runCatching { destDir.deleteRecursively() }
+                destDir.mkdirs()
+                createdDir = destDir
+                var count = 0
+                if (isZip) {
+                    ZipInputStream(sourceFile.inputStream().buffered()).use { zis ->
+                        var ze = zis.nextEntry
+                        while (ze != null) {
+                            if (token.cancelled) throw InterruptedException("cancelled")
+                            val rel = ze.name.replace('\\', '/').trimStart('/')
+                            if (rel.isNotBlank() && rel.split('/').none { it == ".." || it == "." }) {
+                                val out = File(destDir, rel)
+                                val outCanon = runCatching { out.canonicalFile }.getOrNull()
+                                val dirCanon = runCatching { destDir.canonicalFile.path }.getOrNull()
+                                if (outCanon != null && dirCanon != null &&
+                                    (outCanon.path == dirCanon || outCanon.path.startsWith(dirCanon + File.separator))
+                                ) {
+                                    if (ze.isDirectory) {
+                                        outCanon.mkdirs()
+                                    } else {
+                                        outCanon.parentFile?.mkdirs()
+                                        outCanon.outputStream().buffered().use { o ->
+                                            val buf = ByteArray(64 * 1024)
+                                            while (true) {
+                                                if (token.cancelled) throw InterruptedException("cancelled")
+                                                val n = zis.read(buf)
+                                                if (n <= 0) break
+                                                o.write(buf, 0, n)
+                                            }
+                                        }
+                                        runCatching { outCanon.setExecutable(true, false) }
+                                        count++
+                                        if (count % 8 == 0) {
+                                            val frac = 0.15f + 0.68f * (1f - kotlin.math.exp(-count / 30.0)).toFloat()
+                                            publish("正在解压 ${ze.name.takeLast(36)}…", frac)
+                                        }
+                                    }
+                                }
+                            }
+                            zis.closeEntry()
+                            ze = zis.nextEntry
+                        }
+                    }
+                } else {
+                    sourceFile.inputStream().buffered().use { input ->
+                        LinuxEnv.extractTarGz(input, destDir)
+                    }
+                }
+                if (token.cancelled) {
+                    runCatching { destDir.deleteRecursively() }
+                    return EnvOpResult(false, "已取消导入「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                }
+                val files = destDir.walkTopDown().filter { it.isFile }.toList()
+                if (files.isEmpty()) {
+                    runCatching { destDir.deleteRecursively() }
+                    return EnvOpResult(false, "压缩包「${sourceFile.name}」解压后没有文件")
+                }
+                files.forEach { runCatching { if (it.name.endsWith(".sh") || it.canExecute()) it.setExecutable(true, false) } }
+                val script = detectLocalEntry(destDir, files, baseName)
+                entry = if (script != null) "$key/$baseName/${devRelPath(destDir, script)}" else "$key/$baseName"
+                size = dirSize(destDir)
+                publish("正在校验并写入环境清单…", 0.9f, canCancel = false)
+            } else {
+                val destDir = File(root, key).apply { mkdirs() }
+                val dest = File(destDir, sanitize(sourceFile.name.ifBlank { cleanName }))
+                val tmp = File(destDir, "${dest.name}.part")
+                createdTmp = tmp
+                sourceFile.inputStream().use { input ->
+                    tmp.outputStream().buffered().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        val total = sourceFile.length().coerceAtLeast(1L)
+                        while (true) {
+                            if (token.cancelled) throw InterruptedException("cancelled")
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            done += n
+                            publish("正在复制 ${sourceFile.name}…", 0.15f + 0.7f * (done.toFloat() / total))
+                        }
+                    }
+                }
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+                runCatching { dest.setExecutable(true, false) }
+                createdTmp = null
+                entry = "$key/${dest.name}"
+                size = dest.length()
+                digest = sha256(dest).take(16)
+                publish("正在校验并写入环境清单…", 0.9f, canCancel = false)
+            }
+            val id = nextToolId(workspaceRoot, key, cleanName)
+            val record = EnvRecord(
+                id = id,
+                name = cleanName,
+                envKey = key,
+                kind = if (asEnvironment) "environment" else "tool",
+                entry = entry,
+                source = "local:${sourceFile.name}",
+                sizeBytes = size,
+                note = note.ifBlank { "本地一键导入（${sourceFile.name}），存放在 环境/$key/" },
+                sha256 = digest,
+            )
+            upsert(context, workspaceRoot, record)
+            publish("本地导入完成", 1f, canCancel = false)
+            return EnvOpResult(
+                true,
+                "已在本地添加${if (asEnvironment) "环境" else "工具"}「$cleanName」→ 环境/$entry（${DevWorkspace.sizeLabel(size)}），无需联网下载；可在环境页直接调用或删除。",
+                record,
+            )
+        } catch (e: Exception) {
+            runCatching { createdDir?.takeIf { it.exists() }?.let { d -> if (d.isDirectory) d.deleteRecursively() else d.delete() } }
+            runCatching { createdTmp?.takeIf { it.exists() && it.isFile }?.delete() }
+            cleanupEnvTemp(workspaceRoot)
+            if (token.cancelled || e is InterruptedException) {
+                return EnvOpResult(false, "已取消导入「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+            }
+            return EnvOpResult(false, "本地导入失败：${e.message ?: "未知错误"}")
+        } finally {
+            activeCancel.compareAndSet(token, null)
+            val cur = _progress.value
+            if (cur.active) publishProgress(EnvInstallProgress(active = false, envKey = key, title = cleanName, stage = cur.stage))
+            installLock.unlock()
+        }
+    }
+
+    private fun devRelPath(base: File, file: File): String =
+        runCatching { file.canonicalFile.relativeTo(base.canonicalFile).path.replace('\\', '/') }
+            .getOrDefault(file.name)
+
+    private fun detectLocalEntry(dir: File, files: List<File>, name: String): File? {
+        val names = setOf("run.sh", "start.sh", "entry.sh", "main.sh", "${name.lowercase()}.sh")
+        files.firstOrNull { it.name.lowercase() in names }?.let { return it }
+        files.firstOrNull { it.canExecute() && it.name.substringAfterLast('.', "") !in setOf("md", "txt", "json", "png", "jpg", "webp") }
+            ?.let { return it }
+        files.firstOrNull { it.name.lowercase().endsWith(".sh") || it.name.lowercase().endsWith(".py") || it.name.lowercase().endsWith(".js") }
+            ?.let { return it }
+        return null
     }
 
     // ---------------- 删除 ----------------

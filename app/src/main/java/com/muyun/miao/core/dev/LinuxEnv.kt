@@ -148,6 +148,27 @@ object LinuxEnv {
         return v
     }
 
+    /** 写入指定 Alpine 镜像源（DevEnvironment 测速后调用，安装时直接用最快源）。 */
+    fun updateApkRepositories(context: Context, mirrorBase: String) {
+        runCatching {
+            val base = mirrorBase.trim().trimEnd('/')
+            if (base.isEmpty()) return@runCatching
+            val rootfs = rootfsDir(context)
+            File(rootfs, "etc").mkdirs()
+            File(rootfs, "etc/apk/repositories").writeText(
+                "$base/alpine/$ALPINE_BRANCH/main\n" +
+                    "$base/alpine/$ALPINE_BRANCH/community\n",
+                Charsets.UTF_8,
+            )
+        }
+    }
+
+    /** 通用 tar.gz 解包（本地一键导入环境压缩包用）：复用校验过的 rootfs 解包器，跳过越界路径。 */
+    fun extractTarGz(input: InputStream, destDir: File): Int {
+        destDir.mkdirs()
+        return GZIPInputStream(input).use { gz -> extractTar(gz, destDir, { false }, {}) }
+    }
+
     /** 清理容器内 /tmp 残留（取消安装/下载失败时调用），只删除 rootfs/tmp 下的临时文件。 */
     fun cleanupTemp(context: Context) {
         runCatching {
@@ -272,6 +293,12 @@ object LinuxEnv {
         if (workspaceRoot != null && workspaceRoot.exists()) {
             argv.add("-b")
             argv.add("${workspaceRoot.absolutePath}:/root/workspace")
+            // 统一环境/工具目录（MuyunData/环境）挂载到容器 /root/env，env_call 脚本与本地导入工具可直接执行
+            val envDir = runCatching { DataWorkspace.envRootFor(workspaceRoot) }.getOrNull()
+            if (envDir != null && (envDir.exists() || envDir.mkdirs())) {
+                argv.add("-b")
+                argv.add("${envDir.absolutePath}:/root/env")
+            }
             argv.add("-w")
             argv.add(workdir)
         } else {
@@ -331,7 +358,7 @@ object LinuxEnv {
                     runCatching { process.destroyForcibly() }
                     break
                 }
-                val line = queue.poll(100, TimeUnit.MILLISECONDS)
+                val line = queue.poll(20, TimeUnit.MILLISECONDS)
                 if (line != null) {
                     appendLine(line)
                     runCatching { onOutput(line) }

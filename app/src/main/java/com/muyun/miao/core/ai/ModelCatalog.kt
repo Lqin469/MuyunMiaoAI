@@ -16,6 +16,8 @@ data class ModelSpec(
     val thinkingLevels: List<String> = emptyList(),
     /** 来源说明：远程元数据 / 内置识别 / 默认值。 */
     val source: String = "内置识别",
+    /** 接口返回的输入上限（0 = 未提供，跟随上下文窗口）。 */
+    val inputTokens: Int = 0,
 )
 
 /** 接口 /models 返回的单个模型及其附带规格（无规格字段时为 null）。 */
@@ -159,6 +161,9 @@ object ModelCatalog {
         val ctx = userSet?.contextTokens?.takeIf { it > 0 }
             ?: remote?.contextTokens?.takeIf { it > 0 }
             ?: auto.contextTokens
+        val inputCap = (userSet?.inputTokens?.takeIf { it > 0 }
+            ?: remote?.inputTokens?.takeIf { it > 0 }
+            ?: 0).coerceAtMost(ctx)
         val maxOut = userSet?.maxOutputTokens?.takeIf { it > 0 }
             ?: remote?.maxOutputTokens?.takeIf { it > 0 }
             ?: auto.maxOutputTokens
@@ -172,6 +177,7 @@ object ModelCatalog {
             id = modelId,
             name = if (saved != null && saved.name.isNotBlank()) saved.name else modelId,
             contextTokens = ctx,
+            inputTokens = inputCap,
             maxOutputTokens = maxOut.coerceAtMost(ctx),
             inputTypes = if (image) "text_image" else "text",
             thinking = thinking,
@@ -185,18 +191,25 @@ object ModelCatalog {
     fun defaultConfig(modelId: String, provider: CloudProvider, remote: ModelSpec? = null): AiModelConfig =
         mergeConfig(modelId, provider, null, remote)
 
-    /** 规范化用户保存的模型配置：补齐上限并保证输出不超过上下文。 */
+    /**
+     * 规范化用户保存的模型配置（参考 Aiqyll「0/留空 = 跟随自动」语义）：
+     * 总窗口 / 输入上限 / 输出上限允许存 0（跟随接口元数据或内置识别），合并使用时由 mergeConfig 补齐；
+     * 非 0 值时保证输入/输出不超过上下文窗口。
+     */
     fun normalizeSaved(modelId: String, provider: CloudProvider, config: AiModelConfig): AiModelConfig {
         val auto = detect(modelId, provider)
-        val ctx = config.contextTokens.takeIf { it > 0 } ?: auto.contextTokens
-        val out = (config.maxOutputTokens.takeIf { it > 0 } ?: auto.maxOutputTokens).coerceAtMost(ctx)
+        val ctxSaved = config.contextTokens.coerceAtLeast(0)
+        val capCtx = ctxSaved.takeIf { it > 0 } ?: auto.contextTokens
+        val input = config.inputTokens.coerceIn(0, capCtx)
+        val out = config.maxOutputTokens.takeIf { it > 0 }?.coerceAtMost(capCtx) ?: 0
         val levels = config.thinkingLevels.map { it.trim().lowercase(Locale.ROOT) }
             .filter { it in FULL_LEVELS }.distinct()
             .ifEmpty { if (config.thinking) BASIC_LEVELS else config.thinkingLevels }
         val effort = config.defaultEffort.trim().lowercase(Locale.ROOT)
             .takeIf { it.isNotBlank() && it != "none" && it in levels }.orEmpty()
         return config.copy(
-            contextTokens = ctx,
+            contextTokens = ctxSaved,
+            inputTokens = input,
             maxOutputTokens = out,
             inputTypes = if (config.inputTypes == "text_image") "text_image" else "text",
             thinkingLevels = levels,

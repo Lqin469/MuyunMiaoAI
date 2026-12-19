@@ -83,12 +83,20 @@ internal fun trimTurns(turns: List<ChatTurn>, budgetChars: Int): List<ChatTurn> 
     return kept.toList()
 }
 
-/** 按模型上下文窗口计算可用于历史消息的字符预算（预留输出上限与系统提示；0 = 不裁剪）。 */
+/**
+ * 按模型上下文窗口计算可用于历史消息的字符预算（参考 Aiqyll ModelContextPolicy）：
+ * 总窗口 / 输入上限 / 输出上限三项独立：实际可用输入 = min(inputTokens 或 total, total) - 输出预留，
+ * 再扣除系统提示；0 = 不裁剪。
+ */
 internal fun contextBudgetChars(config: AiConfig, system: String): Int {
     val ctx = config.contextTokens
     if (ctx <= 0) return 0
-    val totalChars = (ctx * 1.6).toInt()
-    val reserved = (config.maxTokens.coerceAtLeast(0) * 1.6).toInt() + system.length + 256
+    val inputCap = config.inputTokens.takeIf { it > 0 }?.coerceAtMost(ctx) ?: ctx
+    // 输出预留不超过窗口 1/4，避免 maxTokens 偏大把历史预算压没
+    val outReserve = config.maxTokens.coerceAtLeast(0).coerceAtMost(ctx / 4)
+    val availableTokens = (inputCap - outReserve).coerceAtLeast((ctx / 10).coerceAtLeast(1))
+    val totalChars = (availableTokens * 1.6).toInt()
+    val reserved = system.length + 256
     return (totalChars - reserved).coerceAtLeast(2048)
 }
 

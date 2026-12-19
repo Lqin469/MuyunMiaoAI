@@ -355,6 +355,7 @@ class MiaoStore(private val context: Context) {
                         .put("id", c.id)
                         .put("name", c.name)
                         .put("contextTokens", c.contextTokens)
+                        .put("inputTokens", c.inputTokens)
                         .put("maxOutputTokens", c.maxOutputTokens)
                         .put("inputTypes", c.inputTypes)
                         .put("thinking", c.thinking)
@@ -752,6 +753,7 @@ class MiaoStore(private val context: Context) {
                                 id = cid,
                                 name = c.optString("name"),
                                 contextTokens = c.optInt("contextTokens", 0),
+                                inputTokens = c.optInt("inputTokens", 0),
                                 maxOutputTokens = c.optInt("maxOutputTokens", 0),
                                 inputTypes = c.optString("inputTypes", "text"),
                                 thinking = c.optBoolean("thinking", false),

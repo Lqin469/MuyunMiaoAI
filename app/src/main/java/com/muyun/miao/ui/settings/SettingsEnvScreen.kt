@@ -1,5 +1,9 @@
 package com.muyun.miao.ui.settings
 
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,10 +49,12 @@ import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.PillChip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +86,88 @@ fun SettingsEnvScreen(
     var deleteTarget by remember { mutableStateOf<EnvRecord?>(null) }
     var detailEnv by remember { mutableStateOf<BuiltinEnv?>(null) }
     val envProgress by DevEnvironment.progress.collectAsState()
+    var localPick by remember { mutableStateOf<Pair<File, String>?>(null) }
+    var localName by remember { mutableStateOf("") }
+    var localAsEnv by remember { mutableStateOf(true) }
+    var localExtract by remember { mutableStateOf(true) }
+    var localImporting by remember { mutableStateOf(false) }
+
+    fun taskBusyGuard(): Boolean {
+        if (envProgress.active) {
+            vm.notify("已有环境安装/下载任务进行中，可在上方进度条取消或等待完成")
+            return true
+        }
+        return false
+    }
+
+    val localFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val picked = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val display = queryDisplayName(context, uri) ?: "local-import"
+                        val safe = display.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "local-import" }
+                        val tmp = File(context.cacheDir, "local_env_${System.currentTimeMillis()}_$safe")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            tmp.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+                        } ?: error("无法读取所选文件")
+                        tmp to display
+                    }.getOrNull()
+                }
+                if (picked != null) {
+                    localPick = picked
+                    localName = picked.second.substringBeforeLast('.').ifBlank { picked.second }
+                    localAsEnv = true
+                    val low = picked.second.lowercase()
+                    localExtract = low.endsWith(".zip") || low.endsWith(".tar.gz") || low.endsWith(".tgz")
+                } else {
+                    vm.notify("读取本地文件失败")
+                }
+            }
+        }
+    }
+
+    fun installLocalPicked() {
+        val picked = localPick ?: return
+        if (busyKey != null || linuxBusy || envProgress.active) {
+            vm.notify("已有环境安装/下载任务进行中，请等待完成或先取消")
+            return
+        }
+        val nameToUse = localName.trim().ifBlank { picked.second.substringBeforeLast('.').ifBlank { picked.second } }
+        localImporting = true
+        busyKey = "__local__"
+        busyLabel = "正在从本地一键导入环境/工具…"
+        lastOutput = ""
+        scope.launch {
+            var msg = "本地导入失败"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ws = DevWorkspace.resolveRoot(context).first
+                        DevEnvironment.installFromLocalFile(
+                            context = context,
+                            workspaceRoot = ws,
+                            name = nameToUse,
+                            sourceFile = picked.first,
+                            envKey = "local",
+                            asEnvironment = localAsEnv,
+                            extractArchive = localExtract,
+                        )
+                    }.getOrNull()
+                }
+                msg = result?.message ?: "本地导入失败"
+                lastOutput = msg
+            } finally {
+                localImporting = false
+                busyKey = null
+                busyLabel = ""
+                runCatching { picked.first.delete() }
+                localPick = null
+                vm.notify(msg.lineSequence().firstOrNull()?.take(80) ?: "本地导入失败")
+                refresh++
+            }
+        }
+    }
 
     LaunchedEffect(refresh) {
         loading = true
@@ -99,6 +187,7 @@ fun SettingsEnvScreen(
 
     fun initLinux() {
         if (linuxBusy) return
+        if (taskBusyGuard()) return
         linuxBusy = true
         lastOutput = ""
         scope.launch {
@@ -119,6 +208,7 @@ fun SettingsEnvScreen(
 
     fun testLinux() {
         if (linuxBusy || busyKey != null) return
+        if (taskBusyGuard()) return
         busyKey = "__linux__"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -134,6 +224,7 @@ fun SettingsEnvScreen(
 
     fun installBuiltin(key: String, force: Boolean = false) {
         if (busyKey != null || linuxBusy) return
+        if (taskBusyGuard()) return
         busyKey = key
         busyLabel = "正在真实 Linux 容器内安装（实时进度见上方进度条，可随时取消）…"
         lastOutput = ""
@@ -159,6 +250,7 @@ fun SettingsEnvScreen(
 
     fun callRecord(record: EnvRecord) {
         if (busyKey != null || linuxBusy) return
+        if (taskBusyGuard()) return
         busyKey = record.id
         scope.launch {
             var msg = "调用失败"
@@ -281,6 +373,60 @@ fun SettingsEnvScreen(
                 onCancel = { DevEnvironment.cancelActiveTask() },
             )
         }
+        Spacer(Modifier.height(14.dp))
+        // 本地一键添加安装：离线导入 zip / tar.gz / 脚本 / 二进制到统一环境目录，避免等待联网下载
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.success.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = MiaoIcons.Folder,
+                        contentDescription = null,
+                        tint = palette.success,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("本地一键添加环境 / 工具", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "无需联网下载：选择本地 zip / tar.gz / tgz 压缩包或脚本、二进制文件，自动解压、识别启动脚本并写入环境清单。",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PillChip(
+                    text = if (localImporting) "正在导入…" else "选择本地文件一键安装",
+                    selected = true,
+                    onClick = {
+                        if (!localImporting && !taskBusyGuard()) {
+                            runCatching { localFileLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { vm.notify("无法打开文件选择器") }
+                        }
+                    },
+                )
+                Text(
+                    text = "导入位置：${envRootPath.ifBlank { "MuyunData/环境" }}/local/",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                )
+            }
+        }
         Spacer(Modifier.height(18.dp))
 
         SettingsGroupLabel("内置环境（真实 Alpine Linux 内安装）")
@@ -342,6 +488,77 @@ fun SettingsEnvScreen(
             fontSize = 11.sp,
             lineHeight = 16.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+
+    localPick?.let { picked ->
+        val origName = picked.second
+        val low = origName.lowercase()
+        val archiveLike = low.endsWith(".zip") || low.endsWith(".tar.gz") || low.endsWith(".tgz")
+        AlertDialog(
+            onDismissRequest = {
+                if (!localImporting) {
+                    runCatching { picked.first.delete() }
+                    localPick = null
+                }
+            },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("本地一键添加安装", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "本地文件：$origName（${DevWorkspace.sizeLabel(picked.first.length())}）",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    MiaoInput(
+                        value = localName,
+                        onValueChange = { if (it.length <= 40) localName = it },
+                        placeholder = "名称（显示在环境/工具列表）",
+                        singleLine = true,
+                        minHeight = 40.dp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("类型", color = palette.textSub, fontSize = 11.5.sp)
+                        PillChip(text = "本地环境", selected = localAsEnv, onClick = { localAsEnv = true })
+                        PillChip(text = "工具", selected = !localAsEnv, onClick = { localAsEnv = false })
+                    }
+                    if (archiveLike) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("压缩包", color = palette.textSub, fontSize = 11.5.sp)
+                            PillChip(text = "自动解压安装", selected = localExtract, onClick = { localExtract = true })
+                            PillChip(text = "仅登记文件", selected = !localExtract, onClick = { localExtract = false })
+                        }
+                    }
+                    Text(
+                        text = if (archiveLike && localExtract) {
+                            "将解压到 环境/local/<名称>/，自动识别 run.sh / start.sh / main.py / main.js 等启动脚本并登记，可直接在 AI 环境调用或终端使用。"
+                        } else {
+                            "将复制到 环境/local/ 并登记，自动添加可执行权限；离线可用，无需等待下载。"
+                        },
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { installLocalPicked() }, enabled = !localImporting && localName.isNotBlank()) {
+                    Text(if (localImporting) "正在安装…" else "一键安装", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    if (!localImporting) {
+                        runCatching { picked.first.delete() }
+                        localPick = null
+                    }
+                }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
         )
     }
 
@@ -641,3 +858,11 @@ private fun EnvRecordRow(
         }
     }
 }
+
+
+/** 查询 SAF 文件显示名（本地一键导入用）。 */
+private fun queryDisplayName(context: android.content.Context, uri: Uri): String? = runCatching {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()

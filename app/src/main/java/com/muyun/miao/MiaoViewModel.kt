@@ -208,6 +208,7 @@ data class MiaoUiState(
                 temperature = temperature,
                 maxTokens = merged?.maxOutputTokens?.takeIf { it > 0 } ?: maxTokens,
                 contextTokens = merged?.contextTokens ?: 0,
+                inputTokens = merged?.inputTokens ?: 0,
                 customPrompt = customPrompt,
                 fullUrl = p?.fullUrl ?: false,
                 responseApi = p?.responseApi ?: false,
@@ -2049,8 +2050,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 提示词优化 ----------------
 
-    /** 用当前会话生效的云端配置把输入改写成更清晰的提示词；结果写入 optimizedPrompt 由输入框消费。 */
-    fun optimizePrompt(raw: String) {
+    /**
+     * 用当前会话生效的云端配置把输入改写成更清晰的提示词；结果写入 optimizedPrompt 由输入框消费。
+     * 参考 Aiqyll ChatInputBar 的 onOptimizeWithRequest：支持附加自定义优化要求（长按灯泡触发）。
+     */
+    fun optimizePrompt(raw: String, requirement: String = "") {
         val text = raw.trim()
         if (text.isEmpty()) {
             toast("先输入要优化的内容")
@@ -2092,8 +2096,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         promptJob?.cancel()
         promptJob = viewModelScope.launch {
+            val extraReq = requirement.trim()
             val system = "你是提示词优化助手。请把用户的输入改写成表达清晰、目标明确、便于 AI 直接执行的中文提示词。" +
-                "只输出优化后的提示词正文，不要解释、不要加引号。保留用户原意与关键信息，不编造新事实。"
+                "只输出优化后的提示词正文，不要解释、不要加引号。保留用户原意与关键信息，不编造新事实。" +
+                if (extraReq.isNotBlank()) "\n本次优化的额外要求（必须遵守）：$extraReq" else ""
             val sb = StringBuilder()
             var failure: String? = null
             try {

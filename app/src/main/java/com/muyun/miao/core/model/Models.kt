@@ -89,6 +89,8 @@ data class AiConfig(
     val maxTokens: Int = 8192,
     /** 模型上下文窗口 tokens（0 = 未知，不裁剪历史；由模型配置/自动识别填充）。 */
     val contextTokens: Int = 0,
+    /** 模型输入上限 tokens（0 = 跟随上下文窗口；参考 Aiqyll ModelContextPolicy 预留输出后的输入预算）。 */
+    val inputTokens: Int = 0,
     /** 用户自定义系统提示词（追加在内置人设之后）。 */
     val customPrompt: String = "",
     /** Base URL 即完整请求地址，不再拼接默认协议路径。 */
@@ -121,9 +123,11 @@ data class AiConfig(
 data class AiModelConfig(
     val id: String,
     val name: String = "",
-    /** 上下文长度（tokens，0 = 未设置）。 */
+    /** 上下文长度（tokens，0 = 未设置，跟随自动识别）。 */
     val contextTokens: Int = 0,
-    /** 最大输出 tokens（0 = 未设置）。 */
+    /** 输入上限 tokens（0 = 跟随上下文窗口；参考 Aiqyll 总窗口/输入上限/输出上限三项独立设置）。 */
+    val inputTokens: Int = 0,
+    /** 最大输出 tokens（0 = 未设置，跟随自动识别）。 */
     val maxOutputTokens: Int = 0,
     /** 输入类型：text / text_image（文本和图片）。 */
     val inputTypes: String = "text",
@@ -137,7 +141,7 @@ data class AiModelConfig(
 ) {
     val displayName: String get() = name.ifBlank { id }
     val supportsImage: Boolean get() = inputTypes == "text_image"
-    val hasLimits: Boolean get() = contextTokens > 0 || maxOutputTokens > 0
+    val hasLimits: Boolean get() = contextTokens > 0 || inputTokens > 0 || maxOutputTokens > 0
 }
 
 /**

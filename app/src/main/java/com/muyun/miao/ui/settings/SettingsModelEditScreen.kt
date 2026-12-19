@@ -153,6 +153,7 @@ internal fun ModelParamsForm(
         mutableStateOf(if (baseConfig.name.isNotBlank() && baseConfig.name != modelId) baseConfig.name else "")
     }
     var contextText by remember(modelId, initial) { mutableStateOf(formatTokensShort(baseConfig.contextTokens)) }
+    var inputText by remember(modelId, initial) { mutableStateOf(formatTokensShort(baseConfig.inputTokens)) }
     var maxOutputText by remember(modelId, initial) { mutableStateOf(formatTokensShort(baseConfig.maxOutputTokens)) }
     var inputType by remember(modelId, initial) { mutableStateOf(baseConfig.inputTypes) }
     var thinking by remember(modelId, initial) { mutableStateOf(baseConfig.thinking) }
@@ -171,6 +172,7 @@ internal fun ModelParamsForm(
 
     fun useRecommended() {
         contextText = formatTokensShort(ctxLimit)
+        inputText = ""
         maxOutputText = formatTokensShort(outLimit)
         val auto = ModelCatalog.detect(modelId, protocol)
         inputType = if (auto.supportsImage) "text_image" else "text"
@@ -181,10 +183,22 @@ internal fun ModelParamsForm(
         defaultEffort = ""
     }
 
+    /** 跟随自动（参考 Aiqyll「跟随自动」）：清空三项数值，保存时按接口元数据/内置识别上限补齐。 */
+    fun followAuto() {
+        contextText = ""
+        inputText = ""
+        maxOutputText = ""
+    }
+
     fun save() {
         val ctxParsed = parseTokensShort(contextText)
         if (ctxParsed == null) {
             onMessage("上下文长度格式无效，例如 128K / 1M")
+            return
+        }
+        val inputParsed = parseTokensShort(inputText)
+        if (inputParsed == null) {
+            onMessage("输入上限格式无效，例如 128K / 1M（留空=跟随自动）")
             return
         }
         val outParsed = parseTokensShort(maxOutputText)
@@ -192,8 +206,11 @@ internal fun ModelParamsForm(
             onMessage("最大输出格式无效，例如 8K / 64K")
             return
         }
-        val ctx = ctxParsed.takeIf { it > 0 } ?: ctxLimit
-        val out = (outParsed.takeIf { it > 0 } ?: outLimit).coerceAtMost(ctx)
+        // 留空 = 0 = 跟随自动（参考 Aiqyll：不固化自动值，后续接口元数据/内置识别更新仍生效）
+        val ctx = ctxParsed.takeIf { it > 0 } ?: 0
+        val capCtx = ctx.takeIf { it > 0 } ?: ctxLimit
+        val inputCap = (inputParsed.takeIf { it > 0 } ?: 0).coerceAtMost(capCtx)
+        val out = (outParsed.takeIf { it > 0 } ?: 0).coerceAtMost(capCtx)
         val levels = levelOptions.map { it.first }.filter { it in selectedLevels }
         if (thinking && levels.isEmpty()) {
             onMessage("请至少选择一个思考档位")
@@ -204,6 +221,7 @@ internal fun ModelParamsForm(
                 id = modelId,
                 name = name.trim(),
                 contextTokens = ctx,
+                inputTokens = inputCap,
                 maxOutputTokens = out,
                 inputTypes = if (inputType == "text_image") "text_image" else "text",
                 thinking = thinking,
@@ -231,6 +249,15 @@ internal fun ModelParamsForm(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "跟随自动",
+                    color = palette.textSub,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .pressable(onClick = { followAuto() }, shape = RoundedCornerShape(10.dp), scaleDown = 0.93f)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
                 Text(
                     text = "用推荐",
                     color = palette.primary,
@@ -299,6 +326,31 @@ internal fun ModelParamsForm(
                 presets = contextPresets,
                 selectedText = contextText.trim(),
                 onPick = { contextText = formatTokensShort(it) },
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "输入上限（可选，留空=跟随上下文窗口）",
+                color = palette.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(8.dp))
+            MiaoInput(
+                value = inputText,
+                onValueChange = { inputText = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "如 128K；留空跟随自动（当前 ${formatTokensShort(ctxLimit)}）",
+                minHeight = 48.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.surface.copy(alpha = 0.72f),
+                textStyle = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "总窗口 / 输入上限 / 输出上限三项独立；用于按输入上限裁剪历史消息并预留输出预算（参考 Aiqyll ModelContextPolicy）。",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
             )
             Spacer(Modifier.height(14.dp))
             Text(

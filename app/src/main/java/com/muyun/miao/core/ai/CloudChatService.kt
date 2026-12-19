@@ -292,12 +292,24 @@ object CloudChatService {
         if (base.isEmpty()) throw IOException("请先填写 Base URL")
         if (config.apiKey.trim().isEmpty()) throw IOException("请先填写 API Key")
         val http = clientFor(config)
+        // 参考 Aiqyll ModelApiService.fetchModels：完整 URL / 自定义请求头 / 多候选地址（404/405 自动切换下一路径）
         val urls = when (config.provider) {
             CloudProvider.OPENAI, CloudProvider.ANTHROPIC -> buildList {
+                if (config.fullUrl) add(base)
                 if (base.endsWith("/v1")) add("$base/models") else add("$base/v1/models")
                 if (!base.endsWith("/v1")) add("$base/models")
-            }
-            CloudProvider.GEMINI -> listOf("$base/models")
+            }.distinct()
+            CloudProvider.GEMINI -> buildList {
+                if (config.fullUrl) add(base)
+                when {
+                    base.endsWith("/models") -> add(base)
+                    base.endsWith("/v1beta") || base.endsWith("/v1") -> add("$base/models")
+                    else -> {
+                        add("$base/v1beta/models")
+                        add("$base/models")
+                    }
+                }
+            }.distinct()
         }
         var lastError: Exception? = null
         for ((index, url) in urls.withIndex()) {
@@ -309,18 +321,20 @@ object CloudChatService {
                 http.newCall(req).execute().use { resp ->
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
-                        val err = IOException(errorText(resp.code))
+                        val err = IOException("${errorText(resp.code)}（$url）")
                         lastError = err
-                        if (resp.code == 404 && index < urls.lastIndex) return@use
+                        // 404/405 说明该候选路径不存在，继续尝试下一个候选地址
+                        if ((resp.code == 404 || resp.code == 405) && index < urls.lastIndex) return@use
                         throw err
                     }
                     val infos = parseModelInfos(body, config.provider).sortedBy { it.id }
-                    if (infos.isEmpty()) throw IOException("该服务商没有返回模型")
+                    if (infos.isEmpty()) throw IOException("该服务商没有返回模型（$url）")
                     return infos
                 }
             } catch (e: IOException) {
                 lastError = e
-                if (index < urls.lastIndex && e.message?.contains("404") == true) continue
+                val msg = e.message.orEmpty()
+                if (index < urls.lastIndex && (msg.contains("404") || msg.contains("405"))) continue
                 throw e
             }
         }
@@ -399,8 +413,14 @@ object CloudChatService {
             "maxOutputTokens", "outputTokenLimit", "max_output", "output_tokens", "max_gen_tokens",
             "max_new_tokens", "generation_token_limit", "maxResponseTokens", "max_tokens",
         )
-        val ctx = findIntDeep(item, ctxKeys)
-        val out = findIntDeep(item, outKeys)
+        // Aiqyll models.dev 风格：limit.context / limit.input / limit.output 独立三项
+        val limitObj = item.optJSONObject("limit") ?: item.optJSONObject("limits")
+        val ctx = parseIntField(limitObj, listOf("context", "context_length", "context_window"))
+            ?: findIntDeep(item, ctxKeys)
+        val inputT = parseIntField(limitObj, listOf("input", "input_tokens", "max_input_tokens"))
+            ?: findIntDeep(item, listOf("max_input_tokens", "input_token_limit", "input_tokens"))
+        val out = parseIntField(limitObj, listOf("output", "output_tokens", "max_output_tokens"))
+            ?: findIntDeep(item, outKeys)
         val image = item.optBoolean("supports_image", false) || item.optBoolean("vision", false) ||
             item.optBoolean("supports_vision", false) ||
             item.optJSONObject("capabilities")?.optBoolean("vision", false) == true ||
@@ -419,7 +439,7 @@ object CloudChatService {
                 val p = params.optString(it)
                 p.contains("reasoning", ignoreCase = true) || p.contains("thinking", ignoreCase = true)
             })
-        if (ctx == null && out == null && !image && !thinking) return null
+        if (ctx == null && inputT == null && out == null && !image && !thinking) return null
         val auto = ModelCatalog.detect(modelId, provider)
         // 元数据缺上下文时用模型自动识别值（而非通用默认 128K），避免把 deepseek-flash 的 384K 输出误压回 128K
         val context = ctx ?: maxOf(auto.contextTokens, ModelCatalog.FALLBACK_CONTEXT)
@@ -432,6 +452,7 @@ object CloudChatService {
             supportsThinking = thinking,
             thinkingLevels = if (thinking) listOf("low", "medium", "high") else emptyList(),
             source = "接口识别",
+            inputTokens = (inputT ?: 0).coerceAtMost(context),
         )
     }.getOrNull()
 
