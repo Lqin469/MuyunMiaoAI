@@ -6,7 +6,7 @@
 
 - **阶段**：v0.1.56 智能序号选人（第一个/第N个会话）、自动续跑单次完成、微信等控件树不可读时本地 ML Kit 中文 OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛/实时活动具体任务内容与操作步数分段进度条；构建通过，待推送 GitHub 与发布测试版 Release
 - **正在做**：待实机验收 v0.1.56（序号发消息一次完成、自动续跑、微信 OCR 截图点击、截图自动清理、灵动岛步数进度条）
-- **GitHub**：v0.1.56 业务提交已推送 main；已发布 Release v0.1.56（单 APK 资产 `MuyunMiaoAI-v0.1.56-test.apk`，47,764,385 字节，sha256 `f39c1082…6bf3`）；旧 v0.1.55 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `95734f8` 已推送 main；已发布 Release v0.1.56（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.56 ，单 APK 资产 `MuyunMiaoAI-v0.1.56-test.apk`，47,764,385 字节，sha256 `f39c1082…6bf3`）；旧 v0.1.55 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.56（最新）：新增 `core/device/ScreenshotOcr.kt`（ML Kit 中文离线 OCR 16.0.1 + MlKit.initialize，本地识别不上传）；`PhoneAgent.kt` 新增 `parseOrdinal`/`sendToOrdinal`（contact 支持 第一个/列表第一个/第N个 或 index，控件树分组建行、不可读时 OCR 行分组坐标点击、资料页点发消息）、`device_ui` 新增 `ocr` 且 screen/dump/texts/click 自动 OCR 兜底与坐标点击、`app_send_message` 搜索 OCR 兜底、`AgentResult.screenshots` 追踪截图；`DevSandbox.kt`/`LegacyMcpBridge.kt` 传 index 与 screenshots、工具描述更新；`MiaoViewModel.kt` 新增 `needsAutoContinue`/`looksLikeActionRequest`/`AUTO_CONTINUE_MAX=4` 自动续跑（清理上一段 pending、隐藏续跑提示、耗尽不判定完成）、`turnScreenshots` 任务结束自动删除、`publishLive` 步数/阶段具体内容与 `liveCompleted/liveTotal`（基准 8 步）；`MiaoLiveActivity.kt` Content 增 step/totalSteps/kind，Android 16 ProgressStyle 分段进度条+setProgress+setSubText，低版本同步进度；提示词更新序号选人、上下文补充理解、OCR 兜底；版本 0.1.56 / code 57；APK 47,764,385 字节（含 ML Kit OCR 模型）；未实机
   - v0.1.55：

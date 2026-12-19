@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T19:06:00+08:00",
+  "updated_at": "2026-12-19T19:10:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "9ec947d",
+    "commit": "95734f8",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.56：智能序号操作（第一个/第N个会话）、自动续跑（单次消息完成，未完成不判定完成）、微信等控件树不可读时本地 ML Kit OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛/实时活动显示具体任务内容与操作步数分段进度条；构建通过，待推送与 Release",
+  "phase": "v0.1.56：智能序号选人（第一个/第N个会话）、自动续跑单次完成、本地 ML Kit 中文 OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛具体任务内容与操作步数分段进度条；构建通过，已推送 GitHub 并发布测试版 Release v0.1.56（单 APK MuyunMiaoAI-v0.1.56-test.apk，47,764,385 字节）",
   "now": {
     "task": "智能操作与自动续跑、OCR 截图识别点击、截图自动清理、灵动岛步数进度条",
     "started_at": "2026-12-19T18:54:00+08:00",
