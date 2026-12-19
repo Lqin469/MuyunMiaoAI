@@ -5,10 +5,10 @@
 ## 1. 当前
 
 - **阶段**：v0.1.61 功能优化（versionCode 62）：高危工具确认框「本轮内不再询问」、图片附件多模态输入、交付文件长按分享/用其他应用打开、内置终端路径通配符、android 环境 Gradle 阿里云镜像与关闭文件监听；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,588,008 字节；未跑单元测试、未实机**
-- **正在做**：提交、推送 GitHub 并发布测试版 Release（完成后把 Release 地址写回本节与 STATE.json）
+- **正在做**：待实机验收 v0.1.61（工具确认记忆、图片多模态、产物分享、终端通配符、Gradle 镜像加速）及 v0.1.60 项
 - **v0.1.60（已发布）**：依据《代码审计与横向对标报告》完成 18 项修复：高危工具逐次确认闸门、工具结果不可信标注、JS 运行时禁 Java 桥、Keystore 加密密钥与禁备份/明文流量、env_install 仅 HTTPS+强制 SHA-256、持久化统一兜底、Responses 去重/Anthropic 首条/90 秒看门狗、网页抓取限制与内网拦截、Shizuku stderr、MCP 分页取消、版本号收口、日志滚动落盘、7 项单元测试通过；构建通过并发布测试版 Release
-- **正在做**：待实机验收 v0.1.60（高危工具确认框、Key 加密后重启仍可用、Responses/Anthropic 长上下文、env_install https+sha256、确认框拒绝不执行）及 v0.1.59 项
-- **GitHub**：业务提交 `f15f490` 已推送 main；已发布 Release v0.1.60（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.60 ，单 APK 资产 `MuyunMiaoAI-v0.1.60-test.apk`，48,569,080 字节，sha256 `36f8b09d…7147`）；旧 v0.1.59 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **待实机验收（历史）**：v0.1.60（高危工具确认框、Key 加密后重启仍可用、Responses/Anthropic 长上下文、env_install https+sha256、确认框拒绝不执行）及 v0.1.59 项
+- **GitHub**：业务提交 `0a15d2e` 已推送 main；已发布 Release v0.1.61（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.61 ，单 APK 资产 `MuyunMiaoAI-v0.1.61-test.apk`，48,588,008 字节，sha256 `bf2361cf…25a31`）；旧 v0.1.60 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.59（最新）：`WebBrowser.kt` 搜索页前 5 条解析/反爬提示/URL 识别；`MiaoViewModel.kt` browse 单轮 3 次上限+长度裁剪+提示词禁本地任务联网；`DevEnvironment.kt` 网络检测（hasActiveNetwork/isOnUnmeteredWifi/isMeteredNetwork/hasPendingBuiltinInstalls）、autoInstallDefaults(allowMetered)、断点保留（取消/失败不清理）、clearIncompleteDownloads/incompleteDownloadsSize、脚本 curl -C - 续传与 apk 缓存；`MainActivity.kt` 流量询问 AlertDialog；`ChatScreen.kt` EnvAutoInstallBanner 输入框上方进度条；`MiaoBackgroundServices.kt` runningNotification 标题大字「沐云杪正在运行中...」、KeepAliveService 45s 心跳续锁、流式唤醒锁 6h + WiFi 锁；`BuiltinShell.kt` 内置即时终端/沙箱 + `TerminalScreen.kt` 重写（默认内置沙箱，可切 Linux 容器/Root）；`SettingsEnvScreen.kt` 清理未完成下载按钮；`turnFiles` 仅 write/append/edit 产物；版本 0.1.59 / code 60；APK 48,547,492 字节（sha256 4f58d0f1…f641）；未实机
   - v0.1.58：

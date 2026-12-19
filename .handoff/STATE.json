@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "46da9a4",
-    "dirty": true,
+    "commit": "0a15d2e",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.1.61：功能优化（工具确认「本轮内不再询问」、图片多模态输入、交付文件分享/用其他应用打开、内置终端路径通配符、Gradle 镜像与守护进程配置）；离线 compileDebugKotlin/assembleDebug 通过；未实机",
@@ -62,11 +62,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.60",
-    "tag": "v0.1.60",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.60",
-    "asset": "MuyunMiaoAI-v0.1.60-test.apk",
-    "size": 48569080,
-    "sha256": "36f8b09ddad1a156d1cb17f2df8950eb2b9ba9f612ef174ae7b7ba0851ae7147"
+    "version": "0.1.61",
+    "tag": "v0.1.61",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.61",
+    "asset": "MuyunMiaoAI-v0.1.61-test.apk",
+    "size": 48588008,
+    "sha256": "bf2361cf8de67ce7156d8e33ad00708fc88ac5840aad10c1f78eed5c00525a31"
   }
 }
