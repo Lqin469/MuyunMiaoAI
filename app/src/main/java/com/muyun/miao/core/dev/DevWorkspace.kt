@@ -360,6 +360,8 @@ object DevWorkspace {
             ext == "html" || ext == "htm" -> "web"
             ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp") -> "image"
             ext == "svg" -> "svg"
+            ext == "xml" -> "xml"
+            ext == "md" || ext == "markdown" -> "markdown"
             ext == "java" -> "java"
             ext in setOf("py", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "cs", "kt") -> "codeui"
             isTextLike(ext) -> "text"

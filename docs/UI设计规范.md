@@ -582,3 +582,15 @@
   - 调用和执行都需要询问（主色淡底/主色描边）：每次工具调用和执行前都确认。
   - 全部无需询问（警示色淡底/警示色描边）：全部自动放行，不再询问。
 - **对齐来源**：dsh-Go 审批卡（警示盾牌 + 警示细线 + 命令井 + 拒绝/允许 + 本轮不再询问）与输入框上方权限胶囊；Aiqyll `ToolPermissionPanel`/`AskUserQuestionPanel`（悬浮在输入框上方的内联面板、圆角卡片、按钮等宽、随消息区域不撑开底栏）。均为设计参考，Compose 代码按本工程主题令牌独立实现，未复制其源码。
+
+## 三十二、v0.1.63：询问按钮精简 / 环境进度可折叠 / 重新对话缩小 / 交付文件直接预览与多格式实时预览
+
+- **左下角「询问」按钮**（`ChatScreen.kt` `AskModeChip`）：按钮文案由当前策略全称缩短为「询问」（盾牌图标 + 询问 + 下箭头，高度约 28dp）；点击展开的三档策略菜单保持不变（按风险询问 / 调用和执行都需要询问 / 全部无需询问，含说明与当前勾选），按压仍为 0.94 缩放 / 90ms；语义仍读出当前策略全称。
+- **环境安装进度条可折叠**（`ChatScreen.kt` `EnvAutoInstallBanner`）：整卡可点击；展开态保持 16dp 圆角全宽卡（标题 + 百分比 + 上箭头 + 4dp 进度条 + 阶段/字节）；点击后宽度动画（`animateDpAsState`，240ms 标准缓动）收窄为 158dp 胶囊（圆角 999dp、10.5sp 标题「安装环境」+ 10.5sp 百分比 + 下箭头 + 3dp 进度条），再点恢复全宽；折叠状态用 `rememberSaveable` 保留，语义提示「安装环境进度 N%，点击收起/展开」。
+- **「重新对话」按钮缩小**（`ChatScreen.kt` `AssistantCard` 失败态）：内边距 13×7dp → 9×4dp，图标 15dp → 12dp，字号 12sp → 10.5sp/行高 14sp，间距 5dp → 3dp，底色主色 12% → 10%，保留胶囊圆角与 0.95 按压缩放。
+- **交付文件点击直接预览**（`ChatScreen.kt` `DeliveredFilesCard`）：原先行内同时叠加 `pressable` 与 `combinedClickable(onClick = {})` 导致点击被空回调吞掉；统一为 `pressableLong(onClick = { onOpenFile(rel) }, onLongClick = { actionTarget = rel })`，单击直接打开预览、长按仍弹「分享 / 用其他应用打开」菜单；保留「预览 ›」主色提示与多文件折叠。
+- **多格式实时预览**（`DevWorkspace.previewKind`、`ui/dev/DevPreview.kt`、`JavaUiPreview.renderXml`）：
+  - 新增 `xml` 类型：Android 布局 XML 解析为手机界面实时预览；Manifest / values / 普通 XML 显示等宽标签结构画面；`DevWorkspace.previewKind("*.xml")→"xml"`，`JavaUiPreview.renderXml` 输出自包含 HTML（WebView 禁止 JS/文件访问）。
+  - 新增 `markdown` 类型：`*.md/*.markdown` 使用对话正文同款 `AssistantMarkdownText` 排版渲染（13.5sp/20sp），不再只显示源码。
+  - Java（`java`）、Python / C / C++ / C# / Kotlin（`codeui`）继续走源码识别 → HTML 界面预览；全部类型 470dp 画面高度，弹窗每 500ms 轮询文件 `lastModified`，内容变化后按版本号重新生成/加载，删除后显示「文件不存在或已被删除」。
+  - 标识：XML 与 codeui 徽标/标签用青色 `#0E8A8A`，Markdown 与文本用紫色 `#7C5CE6`；标题副文案对非二进制文件统一显示「· 实时」，底部说明新增 XML / Markdown 提示。

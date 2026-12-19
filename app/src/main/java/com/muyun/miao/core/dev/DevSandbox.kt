@@ -1394,7 +1394,7 @@ object DevSandbox {
             output = "$action\n变更：新增 $addedChars 字 · 删减 $removedChars 字\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
             files = listOf(rel),
             previewFile = if (abs) "" else rel.takeIf {
-                DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
+                DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui", "xml", "markdown")
             }.orEmpty(),
             addedChars = addedChars,
             removedChars = removedChars,
@@ -1607,6 +1607,16 @@ object DevSandbox {
                 "codeui" -> DevToolResult(
                     ok = true, tool = tool, title = title, detail = rel,
                     output = "已载入多语言实时 UI 预览 $rel（支持 Python / C / C++ / C# / Kotlin 常见 GUI 框架解析并渲染界面；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "xml" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 XML 实时预览 $rel（Android 布局渲染手机界面，普通 XML 显示标签结构；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(rel), previewFile = rel,
+                )
+                "markdown" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 Markdown 实时预览 $rel（标题/列表/表格/代码排版；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(file.length())}\n点击「交付文件」卡片可打开预览。",
                     files = listOf(rel), previewFile = rel,
                 )
                 "text" -> DevToolResult(

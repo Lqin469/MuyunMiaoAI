@@ -110,6 +110,40 @@ object JavaUiPreview {
         }
     }
 
+    /**
+     * v0.1.63：XML 实时预览——Android 布局 XML 直接渲染为手机界面；普通 XML（manifest/values/资源等）输出结构化的标签内容画面。
+     * 与 [render] 一样返回自包含 HTML，由 WebView 展示；文件变动由预览弹窗轮询后重新调用本方法刷新。
+     */
+    fun renderXml(xml: String, fileName: String): String {
+        val clean = xml.replace("\r\n", "\n")
+        val root = parseXml(clean)
+        val rootTag = root?.tag.orEmpty()
+        val looksAndroidLayout = root != null && (
+            rootTag in LAYOUT_TAGS || rootTag in ANDROID_WIDGETS || rootTag == "merge" ||
+                (rootTag !in setOf("resources", "selector", "shape", "vector", "layer-list", "menu", "font", "style", "manifest") &&
+                    (clean.contains("android:layout_width") || clean.contains("android:layout_height") || clean.contains("tools:context")))
+            )
+        if (looksAndroidLayout) {
+            return buildHtml(
+                title = fileName.removeSuffix(".xml").ifBlank { "布局预览" },
+                subtitle = "Android XML 布局 · 实时界面预览",
+                tone = "android",
+                bodyHtml = renderAndroidLayout(clean, emptyMap()),
+                source = clean,
+            )
+        }
+        val body = "<pre style=\"margin:0;background:#fff;border:1px solid #E4E8F1;border-radius:16px;padding:14px;" +
+            "box-shadow:0 10px 26px rgba(20,32,80,.08);white-space:pre-wrap;word-break:break-word;" +
+            "font:12px/19px ui-monospace,Menlo,Consolas,monospace;color:#243056;\">${escapeHtml(clean)}</pre>"
+        return buildHtml(
+            title = fileName.ifBlank { "XML 预览" },
+            subtitle = "XML 结构实时预览 · 文件改动自动刷新",
+            tone = "xml",
+            bodyHtml = body,
+            source = clean,
+        )
+    }
+
     // ============================================================
     // Android XML 布局 → HTML
     // ============================================================
@@ -537,7 +571,7 @@ body{margin:0;padding:16px 14px 22px;background:#F2F4F8;color:#1F2430;font-famil
 </style></head><body>
 <div class="head"><span class="badge">实时预览</span><div><div class="headTitle">${safeTitle}</div><div class="sub">${safeSub}</div></div></div>
 <div class="stage">$bodyHtml</div>
-<div class="foot"><span>由 Java 源码解析生成 · 文件改动自动刷新</span><span>${when (tone) { "android" -> "Android"; "swing" -> "Swing"; else -> "Class" }}</span></div>
+<div class="foot"><span>由 Java/XML 源码解析生成 · 文件改动自动刷新</span><span>${when (tone) { "android" -> "Android"; "swing" -> "Swing"; "xml" -> "XML"; else -> "Class" }}</span></div>
 <details class="src"><summary>查看 Java 源码（${source.lines().size} 行）</summary><pre>${safeSource}</pre></details>
 </body></html>
         """.trimIndent()

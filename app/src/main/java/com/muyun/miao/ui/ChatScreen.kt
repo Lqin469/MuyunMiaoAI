@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
@@ -2484,12 +2485,12 @@ private fun DeliveredFilesCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pressable(onClick = { onOpenFile(rel) }, shape = RoundedCornerShape(10.dp), scaleDown = 0.985f)
-                    .combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
+                    // v0.1.63：修复点击预览被后置 combinedClickable 的空 onClick 吞掉——单击直接预览，长按仍弹出分享/打开菜单
+                    .pressableLong(
+                        onClick = { onOpenFile(rel) },
                         onLongClick = { actionTarget = rel },
+                        shape = RoundedCornerShape(10.dp),
+                        scaleDown = 0.985f,
                     )
                     .padding(vertical = 3.dp, horizontal = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2803,21 +2804,22 @@ private fun AssistantCard(
                     modifier = Modifier
                         .pressable(onClick = onRetry, shape = RoundedCornerShape(999.dp), scaleDown = 0.95f)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(palette.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 13.dp, vertical = 7.dp),
+                        .background(palette.primary.copy(alpha = 0.10f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "重新对话",
                         tint = palette.primary,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(12.dp),
                     )
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(3.dp))
                     Text(
                         text = "重新对话",
                         color = palette.primary,
-                        fontSize = 12.sp,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -3569,13 +3571,12 @@ private fun AskModeChip(
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = mode.label,
+                // v0.1.63：左下角按钮文案缩短为「询问」，具体当前策略在顶部语义与下拉菜单中展示
+                text = "询问",
                 color = accent,
-                fontSize = 10.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(Modifier.width(2.dp))
             Icon(
@@ -4786,7 +4787,10 @@ private fun SendButton(
     }
 }
 
-/** v0.1.59：聊天输入框上方显示后台自动安装的内置环境名称、阶段与进度条。 */
+/**
+ * v0.1.59：聊天输入框上方显示后台自动安装的内置环境名称、阶段与进度条。
+ * v0.1.63：点击可把进度卡折叠为窄胶囊（158dp）只保留「安装环境 + 百分比 + 细进度条」，再次点击恢复完整宽度。
+ */
 @Composable
 private fun EnvAutoInstallBanner(
     progress: com.muyun.miao.core.dev.EnvInstallProgress,
@@ -4796,46 +4800,85 @@ private fun EnvAutoInstallBanner(
     val frac = progress.progress.coerceIn(0f, 1f)
     val pct = (frac * 100f).toInt().coerceIn(0, 100)
     val name = progress.title.ifBlank { progress.envKey.ifBlank { "内置环境" } }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(palette.surface.copy(alpha = 0.97f))
-            .border(1.dp, palette.hairline, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "正在后台安装环境：$name",
-                color = palette.text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text("$pct%", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { frac },
+    // 折叠状态跨重组保留（安装任务完成/切换阶段不自动展开，用户再次点击才展开）
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    val shape = RoundedCornerShape(if (collapsed) 999.dp else 16.dp)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val compactWidth = minOf(158.dp, maxWidth)
+        val cardWidth by animateDpAsState(
+            targetValue = if (collapsed) compactWidth else maxWidth,
+            animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            label = "envBannerWidth",
+        )
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(99.dp)),
-            color = palette.primary,
-            trackColor = palette.primary.copy(alpha = 0.15f),
-        )
-        val stage = progress.stage.ifBlank { "正在准备…" }
-        val bytes = if (progress.bytesTotal > 0) " · ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesDone)}/${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesTotal)}" else ""
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = stage + bytes,
-            color = palette.textSub,
-            fontSize = 10.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+                .width(cardWidth)
+                .clip(shape)
+                .background(palette.surface.copy(alpha = 0.97f))
+                .border(1.dp, palette.hairline, shape)
+                .pressable(
+                    onClick = { collapsed = !collapsed },
+                    shape = shape,
+                    scaleDown = 0.98f,
+                )
+                .padding(
+                    horizontal = if (collapsed) 10.dp else 12.dp,
+                    vertical = if (collapsed) 7.dp else 9.dp,
+                )
+                .semantics {
+                    contentDescription = "安装环境进度 $pct%，点击${if (collapsed) "展开" else "收起"}"
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (collapsed) "安装环境" else "正在后台安装环境：$name",
+                    color = palette.text,
+                    fontSize = if (collapsed) 10.5.sp else 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(if (collapsed) 5.dp else 8.dp))
+                Text(
+                    text = "$pct%",
+                    color = palette.primary,
+                    fontSize = if (collapsed) 10.5.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (collapsed) "展开安装进度" else "收起安装进度",
+                    tint = palette.textSub,
+                    modifier = Modifier
+                        .size(if (collapsed) 13.dp else 15.dp)
+                        .rotate(if (collapsed) 0f else 180f),
+                )
+            }
+            Spacer(Modifier.height(if (collapsed) 4.dp else 6.dp))
+            LinearProgressIndicator(
+                progress = { frac },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (collapsed) 3.dp else 4.dp)
+                    .clip(RoundedCornerShape(99.dp)),
+                color = palette.primary,
+                trackColor = palette.primary.copy(alpha = 0.15f),
+            )
+            if (!collapsed) {
+                val stage = progress.stage.ifBlank { "正在准备…" }
+                val bytes = if (progress.bytesTotal > 0) " · ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesDone)}/${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesTotal)}" else ""
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = stage + bytes,
+                    color = palette.textSub,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

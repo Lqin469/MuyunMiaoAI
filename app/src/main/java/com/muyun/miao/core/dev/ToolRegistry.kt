@@ -180,16 +180,10 @@ object ToolRegistry {
                     when {
                         builtin != null && LinuxEnv.diagnose(context) != null ->
                             DevToolResult(false, tool, titleOf(tool), detailOf(args), LinuxEnv.diagnose(context).orEmpty())
-                        builtin != null && !LinuxEnv.isEnvInstalled(context, builtin.key) ->
-                            DevToolResult(
-                                false, tool, titleOf(tool), detailOf(args),
-                                if (DevEnvironment.isAutoInstalling(builtin.key))
-                                    "内置环境「${builtin.name}」（${builtin.key}）正在后台默认自动安装中，无需手动安装；请稍候片刻后用 env_call 重试（或用默认就绪的 lite / js_run 先继续开发）。"
-                                else
-                                    "内置环境「${builtin.name}」（${builtin.key}）尚未就绪（环境缺失检测）。默认会在后台自动安装，可稍等后重试 env_call；也可立即调用 env_install env=${builtin.key} 手动安装；安装失败时按报错日志提示处理。",
-                            )
+                        // v0.1.63：内置环境未就绪不再前置拦截——DevEnvironment.call 会自动下载补齐所需环境，失败时再创建快捷脚本工具兜底
                         else -> null
                     }
+                    // 兼容程序名/别名（python3/node/java/gradle/jadx 等）也交由 DevEnvironment.call 映射到对应环境
                 }
             }
             else -> null

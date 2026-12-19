@@ -50,6 +50,7 @@ import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.JavaUiPreview
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.AssistantMarkdownText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -67,8 +68,8 @@ fun DevFileBadge(
         "web" -> palette.primary
         "image", "svg" -> Color(0xFF16A36A)
         "java" -> Color(0xFFD97706)
-        "codeui" -> Color(0xFF0E8A8A)
-        "text" -> Color(0xFF7C5CE6)
+        "codeui", "xml" -> Color(0xFF0E8A8A)
+        "markdown", "text" -> Color(0xFF7C5CE6)
         else -> palette.textSub
     }
     Box(
@@ -140,7 +141,8 @@ fun DevFilePreviewDialog(
                     )
                     Text(
                         text = if (exists && file != null) {
-                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}${if (kind == "java" || kind == "web" || kind == "codeui") " · 实时" else ""}"
+                            // v0.1.63：除二进制/未知类型外，预览弹窗每 500ms 轮询文件修改时间并实时刷新画面
+                            "$relPath · ${DevWorkspace.sizeLabel(file.length())}${if (kind != "binary") " · 实时" else ""}"
                         } else {
                             relPath
                         },
@@ -169,7 +171,9 @@ fun DevFilePreviewDialog(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(if (kind == "web" || kind == "image" || kind == "java" || kind == "codeui") 470.dp else 380.dp)
+                    .height(
+                        if (kind in setOf("web", "image", "java", "codeui", "xml", "markdown")) 470.dp else 380.dp,
+                    )
                     .clip(contentShape)
                     .background(palette.text.copy(alpha = 0.04f))
                     .border(1.dp, palette.hairline, contentShape),
@@ -181,6 +185,8 @@ fun DevFilePreviewDialog(
                     kind == "web" -> WebViewPreview(file = file, version = fileVersion)
                     kind == "java" -> JavaPreview(file = file, version = fileVersion, root = root)
                     kind == "codeui" -> CodeUiPreviewView(file = file, version = fileVersion)
+                    kind == "xml" -> XmlPreview(file = file, version = fileVersion)
+                    kind == "markdown" -> MarkdownPreview(file = file, version = fileVersion)
                     kind == "image" -> ImagePreview(file = file)
                     kind == "svg" || kind == "text" -> TextPreview(file = file)
                     else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -224,6 +230,20 @@ fun DevFilePreviewDialog(
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
+            } else if (kind == "xml") {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "XML 实时预览 · Android 布局渲染为手机界面，Manifest/资源等普通 XML 展示标签结构；文件改动自动刷新",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
+            } else if (kind == "markdown") {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Markdown 实时预览 · 标题 / 列表 / 表格 / 代码块即时排版；文件改动自动刷新",
+                    color = palette.textFaint,
+                    fontSize = 11.sp,
+                )
             }
         }
     }
@@ -260,6 +280,67 @@ private fun WebViewPreview(file: File, version: Long = file.lastModified()) {
             }
         },
     )
+}
+
+/** v0.1.63：XML 实时预览（Android 布局渲染手机界面，普通 XML 显示标签结构），文件变动自动刷新。 */
+@Composable
+private fun XmlPreview(file: File, version: Long) {
+    val html = remember(file.path, version) {
+        runCatching { JavaUiPreview.renderXml(file.readText(Charsets.UTF_8), file.name) }
+            .getOrElse { e ->
+                "<html><body style=\"font-family:sans-serif;padding:16px;color:#666\">XML 预览生成失败：${e.message}</body></html>"
+            }
+    }
+    val key = file.path + ":" + version
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
+                setBackgroundColor(android.graphics.Color.rgb(242, 244, 248))
+                webChromeClient = WebChromeClient()
+                webViewClient = WebViewClient()
+                tag = key
+                loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+        update = { view ->
+            if (view.tag != key) {
+                view.tag = key
+                view.loadDataWithBaseURL("https://miao.local/", html, "text/html", "utf-8", null)
+            }
+        },
+    )
+}
+
+/** v0.1.63：Markdown 实时预览（与对话正文同一套 Markdown 排版），文件变动自动刷新。 */
+@Composable
+private fun MarkdownPreview(file: File, version: Long) {
+    val palette = MiaoColors.current
+    val text = remember(file.path, version) {
+        runCatching { DevWorkspace.readText(file, 160_000) }.getOrDefault("")
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        if (text.isBlank()) {
+            Text("（空文件）", color = palette.textSub, fontSize = 13.sp)
+        } else {
+            AssistantMarkdownText(
+                text = text,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 /** Java 实时界面预览：Java 源码 / 关联 XML 布局 → 简化 HTML 界面，由 WebView 渲染；文件变动刷新。 */

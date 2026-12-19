@@ -1442,6 +1442,184 @@ java -version 2>&1 | head -n 1
         return "$base-$i"
     }
 
+    // ---------------- v0.1.63：环境自动补齐 / 快捷脚本工具兜底 ----------------
+
+    /** 程序名/常用别名 → 内置环境 key：env_call 直接写 python3/node/java/gradle/jadx 也能命中并自动补齐环境。 */
+    private val TARGET_ENV_ALIASES: Map<String, String> = mapOf(
+        "python" to "quick", "python3" to "quick", "py" to "quick", "pip" to "quick", "pip3" to "quick",
+        "pytest" to "quick", "node" to "quick", "nodejs" to "quick", "npm" to "quick", "npx" to "quick", "git" to "quick",
+        "java" to "compile", "javac" to "compile", "jar" to "compile", "kotlin" to "compile", "kotlinc" to "compile",
+        "gradle" to "android", "gradlew" to "android", "adb" to "android", "sdkmanager" to "android",
+        "jadx" to "reverse", "jadx-gui" to "reverse", "apktool" to "reverse",
+    )
+
+    fun aliasEnvKey(target: String): String? = TARGET_ENV_ALIASES[target.trim().lowercase()]
+
+    private fun aliasDefaultCommand(target: String): String = when (target.trim().lowercase()) {
+        "python", "python3", "py" -> "python3 --version"
+        "pip", "pip3" -> "pip3 --version"
+        "node", "nodejs" -> "node -v"
+        "npm" -> "npm -v"
+        "git" -> "git --version"
+        "java" -> "java -version"
+        "javac" -> "javac -version"
+        "kotlin", "kotlinc" -> "kotlinc -version"
+        "gradle", "gradlew" -> "gradle -v"
+        "jadx", "jadx-gui" -> "jadx --version"
+        "apktool" -> "apktool --version"
+        else -> "${target.trim()} --version"
+    }
+
+    /**
+     * v0.1.63：从失败的工具/环境调用中推断需要补齐的缺失内置环境（按匹配顺序返回，含 lite 兜底）。
+     * 仅在结果中给出候选 key，实际是否缺失由 [autoRepair] 再判断。
+     */
+    fun inferEnvKeys(tool: String, args: JSONObject, errorOutput: String = ""): List<String> {
+        val out = LinkedHashSet<String>()
+        val target = args.optString("name").ifBlank { args.optString("env") }
+            .ifBlank { args.optString("environment") }.ifBlank { args.optString("tool_name") }.trim()
+        if (target.isNotBlank()) {
+            aliasEnvKey(target)?.let { out += it }
+            builtin(target)?.let { out += it.key }
+            builtinEnvs.firstOrNull { it.name.equals(target, true) || it.name.contains(target) }?.let { out += it.key }
+            if (isLiteKey(target) || target.contains("简易") || target.contains("离线")) out += LITE_KEY
+        }
+        val rawEnv = args.optString("env").ifBlank { args.optString("environment") }.trim()
+        if (rawEnv.isNotBlank()) builtin(rawEnv)?.let { out += it.key }
+
+        val path = args.optString("path").ifBlank { args.optString("file") }.trim().lowercase()
+        val command = args.optString("command").ifBlank { args.optString("cmd") }
+            .ifBlank { args.optString("args") }.ifBlank { args.optString("script") }
+        val low = (command + "\n" + errorOutput).lowercase()
+        if (Regex("""\b(node|nodejs|npm|npx|python3?|pip3?|pytest|git)\b""").containsMatchIn(low) ||
+            path.endsWith(".py") || path.endsWith(".js")
+        ) out += "quick"
+        if (Regex("""\b(java|javac|kotlinc|kotlin|jar)\b""").containsMatchIn(low) ||
+            path.endsWith(".java") || path.endsWith(".kt") || path.endsWith(".kts")
+        ) out += "compile"
+        if (Regex("""\b(gradle|gradlew|adb|sdkmanager|android)\b""").containsMatchIn(low) ||
+            low.contains("assembleDebug".lowercase())
+        ) out += "android"
+        if (Regex("""\b(jadx|apktool)\b""").containsMatchIn(low) || path.endsWith(".apk")) out += "reverse"
+        // 非环境类工具反复失败时优先补最常见的运行环境 quick（Python/Node/Git），仍不可用再走快捷脚本兜底
+        if (out.isEmpty() && tool != "env_call" && tool != "env_install") out += "quick"
+        return out.filter { it == LITE_KEY || builtinEnvs.any { e -> e.key == it } }.distinct()
+    }
+
+    /**
+     * v0.1.63：自动创建可复用的离线快捷脚本工具（登记在统一目录 环境/auto/，并写入 manifest/工具清单）。
+     * 不依赖额外软件：通过 lite（BusyBox sh/awk/sed/grep）转发 command，供 AI 在外部环境下载失败或不可用时继续开发。
+     */
+    fun ensureQuickFallbackTool(
+        context: Context?,
+        workspaceRoot: File,
+        hint: String = "",
+        note: String = "",
+    ): EnvRecord? = runCatching {
+        val root = envRoot(workspaceRoot)
+        val slug = sanitize(hint.ifBlank { "helper" }).lowercase(Locale.ROOT).take(24).ifBlank { "helper" }
+        val cleanName = "quick-$slug"
+        val existing = list(workspaceRoot).firstOrNull {
+            it.kind == "tool" && it.source == "quick-generated" && it.name == cleanName
+        }
+        val existingFile = existing?.let { File(root, it.entry) }
+        if (existing != null && existingFile != null && existingFile.isFile) return@runCatching existing
+        val dir = File(root, "auto")
+        if (!dir.exists() && !dir.mkdirs()) return@runCatching null
+        val file = File(dir, "$cleanName.sh")
+        val noteLine = note.lineSequence().firstOrNull().orEmpty().replace('\n', ' ').take(160)
+        val script = buildString {
+            appendLine("#!/bin/sh")
+            appendLine("# 沐云杪AI 自动创建的快捷脚本工具（离线兜底，不依赖未安装软件）")
+            if (noteLine.isNotBlank()) appendLine("# $noteLine")
+            appendLine("# 用法：env_call name=$cleanName command=\"<基础 sh 命令或工作区脚本；lite 兼容 sh/awk/sed/grep/cat/ls/cp/mv/mkdir/rm>\"")
+            appendLine("set -u")
+            appendLine("if [ -z \"${'$'}{1:-}\" ]; then")
+            appendLine("  echo \"快捷脚本工具「$cleanName」已就绪：请在 command 中传入基础 sh 命令或工作区脚本路径。\"")
+            appendLine("  exit 0")
+            appendLine("fi")
+            appendLine("exec sh -c \"${'$'}*\"")
+        }
+        file.writeText(script, Charsets.UTF_8)
+        runCatching { file.setExecutable(true, false) }
+        val record = EnvRecord(
+            id = nextToolId(workspaceRoot, "auto", cleanName),
+            name = cleanName,
+            envKey = "auto",
+            kind = "tool",
+            version = "1.0",
+            entry = "auto/${file.name}",
+            source = "quick-generated",
+            sizeBytes = file.length(),
+            note = note.ifBlank { "自动创建的快捷脚本工具（lite 离线兜底）" },
+            sha256 = sha256(file).take(16),
+        )
+        upsert(context, workspaceRoot, record)
+        // 确保基础容器就绪（若失败，call 仍有宿主 sh 兜底可运行脚本本身）
+        runCatching { ensureLiteInstalled(context ?: return@runCatching record, workspaceRoot) }
+        record
+    }.getOrNull()
+
+    /**
+     * v0.1.63：工具/环境失败达到阈值（3-6 次，本工程取 4）后的自动补齐：
+     * 1) 根据失败调用/报错推断缺失内置环境，自动后台下载安装（env_install 同一套断点续传流程）；
+     * 2) 无缺失环境可补、安装失败或正在安装时，自动创建/复用离线快捷脚本工具（quick-*），并返回下一步建议。
+     */
+    fun autoRepair(
+        context: Context,
+        workspaceRoot: File,
+        tool: String,
+        args: JSONObject,
+        errorOutput: String = "",
+        maxEnvs: Int = 2,
+    ): EnvOpResult {
+        runCatching { ensureLiteInstalled(context, workspaceRoot) }
+        val inferred = inferEnvKeys(tool, args, errorOutput)
+        val installable = inferred.filter { key ->
+            builtinEnvs.any { it.key == key } && !isBuiltinReady(context, key)
+        }.take(maxEnvs.coerceIn(1, 3))
+        val messages = mutableListOf<String>()
+        val installed = mutableListOf<String>()
+        installable.forEach { key ->
+            if (isAutoInstalling(key)) {
+                messages += "「${builtin(key)?.name ?: key}」正在后台自动安装补齐中，请稍后重试。"
+                return@forEach
+            }
+            val r = runCatching { installBuiltin(context, workspaceRoot, key) }
+                .getOrElse { EnvOpResult(false, "自动安装异常：${it.message ?: "未知错误"}") }
+            if (r.ok) {
+                installed += key
+                messages += "已自动下载并补齐缺失环境「${builtin(key)?.name ?: key}」（$key）。"
+            } else {
+                messages += "自动补齐「${builtin(key)?.name ?: key}」未成功：${r.message.take(500)}"
+            }
+        }
+        if (installed.isNotEmpty()) {
+            return EnvOpResult(
+                ok = true,
+                message = messages.joinToString("\n") + "\n环境已就绪，可直接重试原工具/环境调用；若仍失败，请改用 lite / js_run 或快捷脚本工具。",
+                record = recordOrNull(workspaceRoot, installed.first()),
+            )
+        }
+        val hint = inferred.firstOrNull() ?: tool
+        val fallback = ensureQuickFallbackTool(
+            context = context,
+            workspaceRoot = workspaceRoot,
+            hint = hint,
+            note = "自动兜底（$tool 调用失败）：${errorOutput.lineSequence().firstOrNull().orEmpty().take(120)}",
+        )
+        val fallbackMsg = if (fallback != null) {
+            "已创建离线快捷脚本工具「${fallback.name}」：可改用 env_call name=${fallback.name} command=\"<基础 sh 命令>\"，或 env_call name=lite / js_run 继续开发。"
+        } else {
+            "离线快捷脚本工具创建失败，请改用 env_call name=lite 或 js_run 继续开发。"
+        }
+        return EnvOpResult(
+            ok = false,
+            message = (messages + fallbackMsg).joinToString("\n"),
+            record = fallback,
+        )
+    }
+
     // ---------------- 调用 ----------------
 
     data class CallResult(
@@ -1450,7 +1628,7 @@ java -version 2>&1 | head -n 1
         val record: EnvRecord? = null,
     )
 
-    /** 直接调用已安装的内置环境（真实 Linux 容器）或已登记工具，不重新下载/安装。 */
+    /** 直接调用已安装的内置环境（真实 Linux 容器）或已登记工具；v0.1.63：缺失环境自动下载补齐，失败则给快捷脚本工具兜底。 */
     fun call(context: Context, workspaceRoot: File, nameOrId: String, command: String = ""): CallResult {
         val q = nameOrId.trim().lowercase()
         if (q.isBlank()) {
@@ -1459,28 +1637,48 @@ java -version 2>&1 | head -n 1
                     val tools = items.filter { it.kind == "tool" }.map { it.name }
                     if (tools.isEmpty()) "" else "、${tools.joinToString("、")}"
                 }
-            return CallResult(false, "env_call 需要 name（环境 key 或工具名）。可用：${avail.ifBlank { "无，请先 env_install 安装/登记" }}")
+            return CallResult(false, "env_call 需要 name（环境 key、程序名或工具名）。可用：${avail.ifBlank { "无，请先 env_install 安装/登记" }}")
         }
-        // 1) 内置环境（lite 默认自动就绪，无需手动安装）
-        val builtin = builtinEnvs.firstOrNull { it.key.equals(q, true) || it.name.lowercase() == q || it.key.contains(q) || it.name.lowercase().contains(q) }
+        // 1) 内置环境（lite 默认自动就绪；python/node/java/gradle/jadx 等程序名按别名映射到对应环境）
+        val directBuiltin = builtinEnvs.firstOrNull { it.key.equals(q, true) || it.name.lowercase() == q || it.key.contains(q) || it.name.lowercase().contains(q) }
             ?: liteEnv.takeIf { isLiteKey(q) || q.contains("简易") || q.contains("离线") }
+        val aliasKey = if (directBuiltin == null) aliasEnvKey(q) else null
+        val builtin = directBuiltin ?: aliasKey?.let { key -> builtinEnvs.firstOrNull { it.key == key } }
         if (builtin != null) {
             val base = LinuxEnv.ensureInstalled(context)
-            if (!base.ok) return CallResult(false, base.output)
+            if (!base.ok) {
+                val fb = ensureQuickFallbackTool(context, workspaceRoot, builtin.key, "基础容器释放失败：${base.output.take(120)}")
+                return CallResult(false, base.output + (fb?.let { "\n已创建离线快捷脚本工具「${it.name}」，可改用 env_call name=${it.name} 或 js_run。" } ?: ""))
+            }
             if (builtin.key == LITE_KEY && !LinuxEnv.isEnvInstalled(context, builtin.key)) {
                 val auto = ensureLiteInstalled(context, workspaceRoot)
                 if (!auto.ok) return CallResult(false, auto.message)
             }
             if (!LinuxEnv.isEnvInstalled(context, builtin.key)) {
-                return CallResult(false, "内置环境「${builtin.name}」尚未安装：请先调用 env_install env=${builtin.key}（会在真实 Alpine Linux 容器中安装）")
+                // v0.1.63：无法调用已有环境时不再只提示手动安装，自动下载补齐所需内置环境
+                if (isAutoInstalling(builtin.key)) {
+                    return CallResult(false, "内置环境「${builtin.name}」正在后台自动安装补齐中（无需手动安装）；请稍后重试 env_call，或先用 lite / js_run 继续开发。")
+                }
+                val auto = installBuiltin(context, workspaceRoot, builtin.key)
+                if (!auto.ok) {
+                    val fb = ensureQuickFallbackTool(context, workspaceRoot, builtin.key, "自动补齐失败：${auto.message.take(120)}")
+                    return CallResult(
+                        false,
+                        "自动下载安装内置环境「${builtin.name}」未成功：${auto.message.take(700)}\n" +
+                            (fb?.let { "已自动创建离线快捷脚本工具「${it.name}」：可 env_call name=${it.name} command=\"...\"，或 env_call name=lite / js_run 继续开发，无需反复重试下载。" }
+                                ?: "可改用 env_call name=lite 或 js_run 继续开发。"),
+                    )
+                }
             }
-            val cmd = if (command.isBlank()) builtin.defaultCommand else builtin.prelude + command
+            val autoAliasCmd = if (aliasKey != null && command.isBlank()) aliasDefaultCommand(q) else ""
+            val cmd = if (command.isBlank()) autoAliasCmd.ifBlank { builtin.defaultCommand } else command
+            val fullCmd = builtin.prelude + cmd
             // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；其他环境保持 3 分钟
             val timeout = if (builtin.key == "android") 900L else 180L
-            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = timeout)
+            val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout)
             // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销
             val now = System.currentTimeMillis()
-            list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == builtin.key }?.let {
+            recordOrNull(workspaceRoot, builtin.key)?.let {
                 if (now - it.lastUsedAt > 60_000L) upsert(context, workspaceRoot, it.copy(lastUsedAt = now))
             }
             return CallResult(res.ok, res.output, recordOrNull(workspaceRoot, builtin.key))
@@ -1491,12 +1689,13 @@ java -version 2>&1 | head -n 1
             ?: items.firstOrNull { it.kind == "tool" && (it.name.lowercase().contains(q) || it.id.lowercase().contains(q)) }
             ?: return CallResult(
                 false,
-                "未找到「$nameOrId」的记录。已安装内置环境：${(defaultEnvs + builtinEnvs).filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name }.ifBlank { "无" }}；请先 env_install 安装/登记。",
+                "未找到「$nameOrId」的环境/工具记录。已安装内置环境：${(defaultEnvs + builtinEnvs).filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name }.ifBlank { "无" }}；" +
+                    "系统会在失败累计达阈值时自动补齐或创建快捷脚本工具；也可直接用 env_call name=lite / js_run 继续开发。",
             )
         val root = envRoot(workspaceRoot)
         val entryFile = File(root, record.entry)
         if (!entryFile.exists()) {
-            return CallResult(false, "记录存在但入口文件缺失：环境/${record.entry}。可 env_remove 后重新 env_install。", record)
+            return CallResult(false, "记录存在但入口文件缺失：环境/${record.entry}。可 env_remove 后重新 env_install（系统也会在失败达阈值时自动补齐）。", record)
         }
         val usedAt = System.currentTimeMillis()
         val touched = record.copy(lastUsedAt = usedAt)
@@ -1539,7 +1738,14 @@ java -version 2>&1 | head -n 1
             val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L)
             return CallResult(res.ok, res.output, touched)
         }
-        // 未初始化 Linux 时回退宿主 sh（仅运行脚本本身）
+        // 未初始化 Linux 时回退宿主 sh（仅运行脚本本身）：先确保离线 lite 就绪再走容器，避免宿主缺 awk/sed 等能力
+        val ensured = runCatching { ensureLiteInstalled(context, workspaceRoot) }.getOrNull()
+        if (ensured?.ok == true && LinuxEnv.isInstalled(context)) {
+            val guestRel = runCatching { actualFile.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }
+                .getOrElse { touched.entry }
+            val res = LinuxEnv.run(context, workspaceRoot, "sh \"/root/env/$guestRel\" $command", timeoutSec = 120L)
+            return CallResult(res.ok, res.output, touched)
+        }
         val outFile = runCatching { File.createTempFile("env_call_", ".out", root) }.getOrNull()
             ?: return CallResult(false, "无法创建临时输出文件")
         return try {

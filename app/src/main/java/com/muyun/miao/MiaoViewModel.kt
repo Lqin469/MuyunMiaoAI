@@ -98,6 +98,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** 高危工具执行前的用户确认请求（v0.1.60，安全审计问题 1）。 */
@@ -308,6 +309,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.59：本轮联网读取次数（限制乱搜索浪费 Token）。 */
     @Volatile
     private var turnBrowseReads: Int = 0
+    /** v0.1.63：本轮工具/环境失败累计；同 key 或总失败达到 4 次（3-6 次区间）自动补齐缺失环境/创建快捷脚本工具。 */
+    private val TURN_FAILURE_REPAIR_THRESHOLD = 4
+    private val TURN_AUTO_REPAIR_MAX = 3
+    private val turnFailureCounts = ConcurrentHashMap<String, Int>()
+    private val turnFailureTotal = AtomicInteger(0)
+    private val turnAutoRepairAttempts = AtomicInteger(0)
 
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
@@ -688,8 +695,63 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("询问模式：${mode.label}")
     }
 
+    private fun failureKeyOf(tool: String, args: JSONObject): String {
+        val target = args.optString("name").ifBlank { args.optString("env") }
+            .ifBlank { args.optString("environment") }.ifBlank { args.optString("tool") }.trim().lowercase()
+        return when (tool) {
+            "env_call" -> "环境调用:${target.ifBlank { "未指定" }}"
+            "env_install" -> "环境安装:${target.ifBlank { "all" }}"
+            "env_remove" -> "环境移除:${target.ifBlank { "未指定" }}"
+            else -> "工具:$tool"
+        }
+    }
+
     /**
-     * 工具调用/执行前挂起等待用户决定（v0.1.60；v0.1.62 支持询问模式）：
+     * v0.1.63：工具/环境调用失败达到阈值（3-6 次取 4）后自动补齐缺失环境；无法补齐时创建离线快捷脚本工具兜底。
+     * 同一轮最多自动触发 3 次，触发后清零计数，避免每次失败都重复安装。
+     */
+    private suspend fun maybeAutoRepairToolFailure(tool: String, call: DevCall, result: DevToolResult): String {
+        val key = failureKeyOf(tool, call.args)
+        val keyCount = turnFailureCounts.merge(key, 1) { a, b -> a + b } ?: 1
+        val total = turnFailureTotal.incrementAndGet()
+        if (turnAutoRepairAttempts.get() >= TURN_AUTO_REPAIR_MAX) return ""
+        if (keyCount < TURN_FAILURE_REPAIR_THRESHOLD && total < TURN_FAILURE_REPAIR_THRESHOLD) return ""
+        turnAutoRepairAttempts.incrementAndGet()
+        turnFailureCounts.clear()
+        turnFailureTotal.set(0)
+        val failures = if (keyCount >= TURN_FAILURE_REPAIR_THRESHOLD) keyCount else total
+        val app = getApplication<Application>()
+        val workspaceRoot = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull() ?: return ""
+        // 使用 runDevIoBlocking：用户停止/插话打断时立即取消正在进行的自动补齐下载
+        val repair = runCatching {
+            runDevIoBlocking {
+                DevEnvironment.autoRepair(
+                    context = app,
+                    workspaceRoot = workspaceRoot,
+                    tool = tool,
+                    args = call.args,
+                    errorOutput = result.output.ifBlank { result.log },
+                )
+            }
+        }.getOrElse { e ->
+            com.muyun.miao.core.dev.EnvOpResult(false, "自动补齐环境异常：${e.message ?: "未知错误"}")
+        }
+        return buildString {
+            append("【系统自动环境策略】")
+            if (repair.ok) {
+                append("检测到「$key」本轮失败 $failures 次，已自动下载/补齐缺失环境。\n")
+            } else {
+                append("检测到「$key」本轮失败 $failures 次，自动补齐未完全成功，已启用快捷脚本工具兜底。\n")
+            }
+            append(repair.message.take(1400))
+            if (repair.ok) {
+                append("\n请直接重试刚才的调用；若仍失败，改用已就绪的 lite / js_run 或快捷脚本工具继续开发，不要原样重复失败调用。")
+            }
+        }
+    }
+
+    /**
+     * 工具调用/执行前挂起等待用户决定（v0.1.60；v0.1.62 支持询问模式；v0.1.63 环境自动补齐与阈值自愈）：
      * - NONE：全部直接放行；
      * - ALL：任何工具调用/执行都先确认；
      * - RISK：仅 ToolPolicy 判定的高危工具与外部 MCP（force=true）确认，其余直接放行。
@@ -2733,8 +2795,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
         sb.append("\n- env_list：查看真实内置 Linux 环境（Alpine PRoot）与已安装环境/工具记录。")
         sb.append("\n- env_check：检测沙箱环境——容器信息、安卓目录挂载（/root/workspace←Mychangwu、/root/env←MuyunData/环境、/sdcard←安卓共享存储）以及各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。")
-        sb.append("\n- env_install：内置环境默认全部在应用启动后自动加载（无需手动安装）：lite（离线 BusyBox + js_run，即时就绪）、reverse（apktool/jadx 逆向分析）、compile（JDK 17+Kotlin 编译）、quick（Node.js/Python/Git）、android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1，用于编译 APK）；插件的 env_install 仅在自动安装失败或需要强制重装时使用，参数 env=quick/compile/reverse/android/all，或 name + url / name + path 下载登记工具。已就绪环境直接用 env_call；若返回「正在后台自动安装中」，先用默认就绪的 lite 或 js_run 继续，稍后重试即可，不要反复重复安装。")
-        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）；默认就绪的 lite 环境可直接用 sh/awk/sed/grep/tar；reverse/compile/quick/android 启动后会自动在后台安装，就绪后直接 env_call 使用，无需手动安装。容器内命令都用 env_call。")
+        sb.append("\n- env_install：内置环境默认全部在应用启动后自动加载（无需手动安装），也可在缺失时立即调用 env_install env=quick/compile/reverse/android 下载补齐：lite（离线 BusyBox + js_run，即时就绪）、reverse（apktool/jadx 逆向分析）、compile（JDK 17+Kotlin 编译）、quick（Node.js/Python/Git）、android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1，用于编译 APK）。参数 env=quick/compile/reverse/android/all，或 name + url（+sha256）/ name + path 下载登记工具；同一工具/环境本轮失败达到 3-6 次（系统取 4 次）会自动补齐，无需手动反复安装。")
+        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key、程序名别名或工具名，如 python3/node/java/javac/gradle/jadx 会自动映射对应环境并在缺失时自动下载补齐）、command（如 node -v、python3 app.py、javac Hello.java、gradle assembleDebug）；默认就绪的 lite 环境可直接用 sh/awk/sed/grep/tar。无法调用已有环境时系统会自动下载所需环境后执行；若下载失败或正在安装，会返回「快捷脚本工具 quick-*」或 lite/js_run 兜底提示。容器内命令都用 env_call。")
+        sb.append("\n- 环境自愈与低依赖策略（v0.1.63）：不要因为缺少某个外部软件或预置环境就停下任务。收到「已自动下载并补齐缺失环境」提示后，直接重试原 env_call/命令一次；若仍失败或系统提示已创建「快捷脚本工具（quick-*）」，立即改用 env_call name=lite（sh/awk/sed/grep/文本处理，零下载）与 js_run（内置 Rhino JS 引擎）自行编写可复用脚本完成核心逻辑：用 write_file 把脚本写入工作区（如 tools/xxx.js 或 tools/xxx.sh），需要登记为快捷工具时调用 env_install name=工具名 path=工作区脚本路径；不要反复重复同一失败调用，也不要把失败归因于用户未装软件。")
         sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。\n- js_run：运行 JavaScript 代码（内置 Rhino 引擎，完全离线、无需 Node）：参数 code（JS 源码，支持 print / console.log 输出与表达式返回值）或 path（工作区 .js 文件），可选 timeout_ms；用于脚本计算、算法验证、数据处理，不联网。")
         sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称，或「第一个 / 列表第一个 / 第N个」直接选择会话列表第 N 个会话，也可传 index=N）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给第一个人发消息 / 列表第一个发消息」时直接调用它并让 contact=「第一个」，不要反问收件人是谁；缺少 message 时只问消息内容。用户只补充上一轮所问的信息时，按上一轮问题理解并沿用已确定的另一项参数（例如上一轮问消息内容，用户回复「love」就是 message，不要把「love」当成联系人）。")
         sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面，树文本少时自动附截图 OCR）/ observe（同时返回控件树 + 本地 OCR 文字与中心坐标，界面看不懂时优先用）/ dump（界面节点树）/ texts（可见文本）/ ocr（仅截图 OCR）/ click（text 或 desc，控件找不到自动 OCR 定位并坐标点击）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down，可选 amount=1-5；先滚动可滚动节点，无节点/无效再用手机势滑动，并报告内容是否变化）/ find（text=要查找的文字，向下滚动最多 max_scrolls 次查找，不点击，返回中心坐标供 tap 或 click）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（传 text + present=true/false 等待界面文字出现/消失，超时 timeout_ms；不传 text 则等待 ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 observe 或 dump/texts 查看当前界面再决定；列表里找不到目标时用 find 滚动查找；页面看似没响应时用 scroll 的「内容是否变化」判断是否已到底。")
@@ -2750,7 +2813,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
         sb.append("\n- 交付前必须完成成品校验（系统会在结束前自动校验，不通过会自动让你继续补齐）：写入/编辑的文件不能有省略占位、未闭合括号，HTML 必须包含完整 <html>…</html> 并用 run preview 校验；用户要求安卓应用/APK 时必须真实构建并交付 .apk 成品（构建日志出现 BUILD SUCCESSFUL / 产出 .apk）；要求网页/页面时必须交付完整 .html 文件；任何一项未达成前不得输出「已完成 / 全部完成 / 任务完成」等完成结论。")
         sb.append("\n- 环境内执行 Android/Gradle 构建：android 环境默认会在后台自动安装（首次较久；若尚未就绪可稍等或 env_install env=android 续装），就绪后 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
-        sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制），可直接重试 env_install 续装；若网络/软件源不稳定反复下载失败，直接改用默认就绪的 lite 环境（env_call name=lite command=\"...\" 执行 sh/awk/sed/grep，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具完成开发，不要卡在联网安装上；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
+        sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制）。同一工具或环境本轮失败累计达 4 次时系统自动补齐缺失环境或创建离线快捷脚本工具；若网络/软件源不稳定反复下载失败，不要卡在联网安装上——立即改用默认就绪的 lite 环境（env_call name=lite command=\"...\" 执行 sh/awk/sed/grep，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具自行完成开发，将可复用逻辑写成工作区脚本并登记为快捷脚本工具；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
         // ---------- 统一数据位置 ----------
         sb.append("\n\n## 数据位置")
         sb.append("\n- 开发环境、工具与默认软件数据统一位于 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("（MuyunData：环境/软件/数据/模型/配置，清单见 数据清单.md）。")
@@ -2854,6 +2917,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        // v0.1.63：新一轮用户消息重置本轮工具/环境失败计数与自动补齐次数（含插话/重发）
+        turnFailureCounts.clear()
+        turnFailureTotal.set(0)
+        turnAutoRepairAttempts.set(0)
         // v0.1.61：图片多模态输入——图片（data URL）只随本轮最后一条用户消息发送，下一轮用户消息开始时清空
         if (images.isNotEmpty()) turnImages = images.take(MAX_TURN_IMAGES)
         // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
@@ -3286,7 +3353,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 // v0.1.57：移除「同参数失败缓存跳过」——OCR 初始化/环境首次就绪等瞬时失败后模型重试会直接执行，
                                 // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
-                                val result: DevToolResult = try {
+                                var result: DevToolResult = try {
                                     executeDevCall(cfg, devCall, convId)
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
@@ -3301,6 +3368,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     throw e
                                 } finally {
                                     progressJob.cancel()
+                                }
+                                // v0.1.63：失败达阈值自动补齐缺失环境/创建快捷脚本工具；成功则清掉该工具失败计数
+                                // 用户主动拒绝或计划模式拦截属于策略决定，不计入环境故障，避免误触发自动下载
+                                val policyBlocked = result.output.contains("用户拒绝执行") ||
+                                    result.output.contains("当前已开启计划模式")
+                                if (!result.ok && !policyBlocked) {
+                                    val repairNote = maybeAutoRepairToolFailure(canonTool, devCall, result)
+                                    if (repairNote.isNotBlank()) {
+                                        result = result.copy(output = result.output.trimEnd() + "\n\n" + repairNote)
+                                    }
+                                } else if (result.ok) {
+                                    turnFailureCounts.remove(failureKeyOf(canonTool, devCall.args))
                                 }
                                 // v0.1.59：只把本轮实际写入/编辑的文件作为交付文件，避免把 preview/read 等无关文件挂成交付导致干扰与误结束
                                 if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file")) {
