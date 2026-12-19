@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T16:30:00+08:00",
+  "updated_at": "2026-12-19T16:40:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "150b17b",
+    "commit": "2e4f057",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.52：修复请求 400 模型名（模型 ID 清理 + 可用模型中文提示）、模型上下文 128K/8K（DeepSeek v4/flash 1M/384K 内置识别 + 元数据匹配清理 + 启动加载）、拉取模型 URL 无协议（自动补 https 与剥离端点后缀）、Shizuku 接入 Shizuku-API 13.1.5 应用内弹窗授权（ShizukuProvider + ShizukuSupport）；APK 已归档（未实机），待推送 GitHub 与 Release",
+  "phase": "v0.1.52：修复请求 400 模型名（模型 ID 清理 + 可用模型中文提示）、模型上下文 128K/8K（DeepSeek v4/flash 1M/384K 内置识别 + 元数据匹配清理 + 启动加载）、拉取模型 URL 无协议（自动补 https 与剥离端点后缀）、Shizuku 接入 Shizuku-API 13.1.5 应用内弹窗授权（ShizukuProvider + ShizukuSupport）；APK 已归档并推送 GitHub 发布测试版 Release v0.1.52（未实机）",
   "now": {
     "task": "修复聊天 HTTP 400 passed DeepSeek、模型上下文 128K/8K、拉取模型 Expected URL scheme、Shizuku 识别不到且需跳转授权",
     "started_at": "2026-12-19T16:13:00+08:00",
@@ -40,7 +40,7 @@
       ".handoff/STATE.md",
       ".handoff/FEATURES.md"
     ],
-    "note": "0.1.52 / versionCode 53；compileDebugKotlin（43s）、assembleDebug（8s）离线通过；APK 36,319,014 字节 sha256 e76bec758ab547d5fa11c0da8e63d3dd207dcb94ba903bcbfdb19e2e1689c794；归档 e开发产物/测试版/a沐云杪AI-v0.1.52-20261219测试版.apk（旧 v0.1.51 删除）；未实机"
+    "note": "0.1.52 / versionCode 53；compileDebugKotlin（43s）、assembleDebug（8s）离线通过；APK 36,319,014 字节 sha256 e76bec758ab547d5fa11c0da8e63d3dd207dcb94ba903bcbfdb19e2e1689c794；归档 e开发产物/测试版/a沐云杪AI-v0.1.52-20261219测试版.apk（旧 v0.1.51 删除）；已推送 origin/main 并发布 Release v0.1.52（单 APK 资产 MuyunMiaoAI-v0.1.52-test.apk，旧 v0.1.51 Release/tag 已清理）；未实机"
   },
   "next": [
     "实机验收 v0.1.52：拉取 DeepSeek 模型成功；选 deepseek-flash/v4-pro 不再 HTTP 400；模型上下文显示 1M/384K；Shizuku 行点「授权」应用内弹窗并授权成功；终端 Shizuku 模式可执行 shell",
@@ -73,5 +73,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.51"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.52"
 }
