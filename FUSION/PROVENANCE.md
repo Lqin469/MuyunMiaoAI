@@ -158,3 +158,5 @@
 | 项 | 来源 | 使用方式 |
 |---|---|---|
 | Shizuku 接入（应用内直接授权、ShizukuProvider、shell 执行） | `RikkaApps/Shizuku-API`（MIT，13.1.5 版本：`dev.rikka.shizuku:api/provider/aidl/shared`） | 按官方开发指南接入：Manifest 声明 `rikka.shizuku.ShizukuProvider`（authorities `${applicationId}.shizuku`、exported、`INTERACT_ACROSS_USERS_FULL`）与 `<queries>`；`core/device/ShizukuSupport.kt` 为自有 Kotlin 桥接（`Shizuku.requestPermission` 应用内弹窗、`IShizukuService.newProcess` 执行 shell）；依赖均来自本机离线 Gradle 缓存 |
+
+> **v0.1.54 移除说明**：内置 LOCAmcp 引擎（`core/dev/LocAmcpServer.kt`、`LocAmcpCatalog.kt`、`jniLibs/{arm64-v8a,x86_64}/liblocamcp.so`）已于 v0.1.54 移除，内置能力改为 AI 直接通过 `<<<DEV_CALL>>>` 调用的工具，不再使用 MCP。许可文件 `assets/licenses/LOCAmcp-LICENSE.txt` 保留以供查阅。

@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 54
-        versionName = "0.1.53"
+        versionCode = 55
+        versionName = "0.1.54"
     }
 
     buildTypes {
@@ -34,8 +34,6 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // Go 构建的 LOCAmcp 可执行文件以 .so 随包，禁止 NDK strip 破坏
-            keepDebugSymbols += "**/liblocamcp.so"
         }
     }
 

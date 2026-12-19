@@ -128,7 +128,7 @@ fun AllFeaturesScreen(
                 ),
                 FeatureCell(
                     key = "locamcp", icon = MiaoIcons.Shield, title = "设备控制与权限",
-                    subtitle = "缺少权限检测 · 内置逆向与系统能力（按权限开启）",
+                    subtitle = "缺少权限检测 · 直连内置工具（按权限可用）",
                     keywords = "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 服务器",
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SettingsPhoneControl) },
                 ),

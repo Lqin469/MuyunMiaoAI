@@ -185,7 +185,7 @@ fun BrowserScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "提示：在 AI 对话中可让 AI 调用内置浏览器（browse open/read）打开网页或读取正文；也可以让 AI 通过内置能力（app_launch）跳转到其他应用。",
+            text = "提示：在 AI 对话中可让 AI 调用内置浏览器（browse open/read）打开网页或读取正文；也可以让 AI 通过 device_ui（action=open）打开其他应用。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

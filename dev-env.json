@@ -73,9 +73,7 @@
     "app/src/main/assets/models.json",
     "app/src/main/assets/config/model_sources.json",
     "app/src/main/jniLibs/arm64-v8a/libproot.so",
-    "app/src/main/jniLibs/x86_64/libproot.so",
-    "app/src/main/jniLibs/arm64-v8a/liblocamcp.so",
-    "app/src/main/jniLibs/x86_64/liblocamcp.so"
+    "app/src/main/jniLibs/x86_64/libproot.so"
   ],
   "verify": {
     "compile": ":app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true",

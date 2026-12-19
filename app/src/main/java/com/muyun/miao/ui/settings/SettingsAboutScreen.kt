@@ -72,7 +72,7 @@ fun SettingsAboutScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "版本 0.1.53（测试版 · 全新重写）",
+                        text = "版本 0.1.54（测试版 · 全新重写）",
                         color = palette.textSub,
                         fontSize = 12.sp,
                     )
@@ -96,7 +96,7 @@ fun SettingsAboutScreen(
             Text(text = "许可与来源", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "本应用以 GPL-3.0 发布；云端协议层参考 Aiqyll（GPL-3.0），动效曲线与抽屉布局参考 dsh-Go（AGPL-3.0，仅参考设计未复制代码）；内置逆向与系统控制组件含 MIT 开源代码（版权声明与许可全文随包见 licenses 目录与开源许可页）。",
+                text = "本应用以 GPL-3.0 发布；云端协议层参考 Aiqyll（GPL-3.0），动效曲线与抽屉布局参考 dsh-Go（AGPL-3.0，仅参考设计未复制代码）；PRoot / Alpine 等第三方组件许可全文随包见 licenses 目录与开源许可页。",
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,

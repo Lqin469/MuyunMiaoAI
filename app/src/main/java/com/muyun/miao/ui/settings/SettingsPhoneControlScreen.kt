@@ -28,7 +28,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,8 +48,6 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.BuiltinPermissionSnapshot
 import com.muyun.miao.core.dev.BuiltinPermissions
-import com.muyun.miao.core.dev.LocAmcpCatalog
-import com.muyun.miao.core.dev.LocAmcpServer
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.device.ShizukuSupport
 import com.muyun.miao.core.ui.GlassCard
@@ -62,6 +59,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+
+private data class DirectToolGroup(
+    val title: String,
+    val tools: String,
+    val required: String,
+    val granted: Boolean,
+    val grantTarget: String,
+)
 
 /** 权限缺失检测项：缺什么权限、哪些功能不可调用、去哪里授权。 */
 private data class MissingPermissionItem(
@@ -89,13 +94,6 @@ fun SettingsPhoneControlScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val features = state.features
-
-    val server = state.mcpServers.firstOrNull { it.builtin == "locamcp" }
-    val locState by LocAmcpServer.state.collectAsState()
-    val binaryAvailable = remember { LocAmcpServer.resolveBinary(context) != null }
-    val builtinEnabled = server?.enabled == true
-    val tools = server?.tools.orEmpty()
-    val enabledTools = tools.count { it.enabled }
 
     var refresh by remember { mutableStateOf(0) }
     var detected by remember { mutableStateOf(false) }
@@ -143,8 +141,6 @@ fun SettingsPhoneControlScreen(
         shizukuInstalled = installed
         shizukuBinder = binder
         detected = true
-        // 权限变化同步：收回→关闭分组；新满足→自动开启逆向分析/文件系统/系统控制/网络部署等默认分组
-        vm.syncBuiltinPermissions()
     }
 
     fun openAllFilesSettings() {
@@ -297,66 +293,36 @@ fun SettingsPhoneControlScreen(
         subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 内置能力分组（权限满足自动开启）",
         onBack = onBack,
     ) {
-        // —— 1. 最上层：两个总开关 ——
+        // —— 1. 内置工具直连说明（v0.1.54：不再使用 MCP，AI 通过 DEV_CALL 直接调用） ——
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
             elevation = 5.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(
-                                when {
-                                    builtinEnabled && locState.running -> palette.success
-                                    builtinEnabled -> palette.primary
-                                    else -> palette.textFaint
-                                },
-                            ),
+                            .background(palette.success),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("启用内置逆向与系统能力", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = when {
-                                !binaryAvailable -> "当前设备架构不支持（仅支持 arm64-v8a / x86_64）"
-                                builtinEnabled && locState.running -> "已就绪 · ${tools.size} 个工具，已启用 $enabledTools 个（AI 直接调用，无需启动服务）"
-                                builtinEnabled -> "正在初始化内置工具…"
-                                else -> "已关闭 · 开启后 AI 可直接调用，不作为外部 MCP 服务"
-                            },
-                            color = if (!binaryAvailable) palette.danger else palette.textSub,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    MiaoSwitch(
-                        checked = builtinEnabled,
-                        onCheckedChange = { want ->
-                            if (want && !binaryAvailable) {
-                                vm.notify("当前设备架构不支持内置工具（仅支持 arm64-v8a / x86_64）")
-                            } else {
-                                vm.toggleLocAmcp(want)
-                            }
-                        },
-                    )
-                }
-                if (locState.lastError.isNotBlank() && builtinEnabled && !locState.running) {
                     Text(
-                        text = "初始化失败：${locState.lastError}",
-                        color = palette.danger,
-                        fontSize = 10.5.sp,
-                        lineHeight = 15.sp,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        "内置工具 · 直接调用（无需 MCP）",
+                        color = palette.text,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "AI 通过 DEV_CALL 直接调用全部内置能力：开发沙盒、内置 Linux 环境、应用发消息、设备界面操作与系统命令；无需添加 MCP 服务器，权限满足即可使用。",
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 15.5.sp,
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -546,8 +512,8 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        // —— 4. 能力分组与工具（统一内置分组，不再展示重复的手机控制工具） ——
-        SettingsGroupLabel("能力分组与工具（权限满足自动开启）")
+        // —— 4. 直连能力分组与权限要求（无 MCP 开关，按权限自动可用） ——
+        SettingsGroupLabel("直连工具分组（权限满足即可调用）")
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -555,87 +521,69 @@ fun SettingsPhoneControlScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Column {
-                LocAmcpCatalog.CATEGORIES.forEachIndexed { index, cat ->
+                val groups = listOf(
+                    DirectToolGroup(
+                        "开发沙盒与内置环境",
+                        "write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list",
+                        "无需额外权限（沙盒写入 Mychangwu / 容器环境在应用内运行）",
+                        true,
+                        "none",
+                    ),
+                    DirectToolGroup(
+                        "应用发消息与界面自动化",
+                        "app_send_message / device_ui（screen / dump / texts / click / type / tap / swipe / back / open / apps / screenshot 等）",
+                        "无障碍服务或 Root 权限",
+                        snapshot.accessibility || snapshot.root,
+                        "accessibility",
+                    ),
+                    DirectToolGroup(
+                        "系统命令",
+                        "device_shell（以 Root 或 Shizuku 身份执行 shell 命令）",
+                        "Root 权限或 Shizuku 已授权",
+                        snapshot.root || snapshot.shizuku,
+                        "system",
+                    ),
+                )
+                groups.forEachIndexed { index, g ->
                     if (index > 0) SettingsDivider()
-                    val access = BuiltinPermissions.accessFor(cat, snapshot)
-                    val catTools = tools.filter { LocAmcpCatalog.categoryOf(it.name) == cat }
-                    val catEnabled = access.granted && catTools.isNotEmpty() && catTools.all { it.enabled }
                     Column(modifier = Modifier.padding(vertical = 9.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "$cat · ${catTools.size} 个",
-                                        color = palette.text,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    SettingsStatusPill(
-                                        text = when {
-                                            !detected -> "检测中"
-                                            !access.granted -> "权限不足"
-                                            catEnabled -> "已启用"
-                                            else -> "可开启"
-                                        },
-                                        active = detected && access.granted,
-                                    )
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = when (cat) {
-                                        LocAmcpCatalog.REVERSE -> "APK/DEX/Smali/ARSC/AXML/ELF/SO 解析、反编译、签名与校验"
-                                        LocAmcpCatalog.FILES -> "文件读写、复制、移动、删除、搜索与哈希（统一提供共享存储文件能力）"
-                                        LocAmcpCatalog.SYSTEM -> "Shell 脚本、进程、应用管理、系统属性与设置（统一提供应用与系统能力）"
-                                        LocAmcpCatalog.INPUT -> "截图录屏、UI 树、坐标点击、滑动与文本输入"
-                                        LocAmcpCatalog.NETDEPLOY -> "HTTP 请求、Ping、本地静态服务与远程站点发布部署"
-                                        else -> "其他扩展能力"
-                                    },
-                                    color = palette.textFaint,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 15.sp,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = "所需权限：${access.required}",
-                                    color = if (access.granted) palette.textSub else palette.danger,
-                                    fontSize = 10.5.sp,
-                                    lineHeight = 14.sp,
-                                )
-                                if (detected && !access.granted) {
-                                    Text(
-                                        text = access.missingHint,
-                                        color = palette.danger,
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 14.sp,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Box(modifier = Modifier.alpha(if (detected && access.granted) 1f else 0.42f)) {
-                                MiaoSwitch(
-                                    checked = catEnabled,
-                                    onCheckedChange = { want ->
-                                        if (want && !access.granted) {
-                                            vm.notify(if (!detected) "正在检测权限，请稍候" else access.missingHint)
-                                        } else {
-                                            vm.setLocAmcpCategoryEnabled(cat, want)
-                                        }
-                                    },
-                                )
-                            }
+                            Text(
+                                text = g.title,
+                                color = palette.text,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            SettingsStatusPill(
+                                text = when {
+                                    !detected -> "检测中"
+                                    g.granted -> "已就绪"
+                                    else -> "需授权"
+                                },
+                                active = detected && g.granted,
+                            )
                         }
-                        if (detected && !access.granted) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(g.tools, color = palette.textSub, fontSize = 10.5.sp, lineHeight = 15.sp)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "所需权限：${g.required}",
+                            color = if (g.granted) palette.textSub else palette.danger,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                        )
+                        if (detected && !g.granted) {
                             Spacer(Modifier.height(5.dp))
                             PillChip(
-                                text = when (access.grantTarget) {
-                                    "files" -> "去开启所有文件访问权限"
-                                    "system" -> "去授权 Root / Shizuku（应用内弹窗）"
+                                text = when (g.grantTarget) {
                                     "accessibility" -> "去开启无障碍服务"
+                                    "system" -> "去授权 Root / Shizuku（应用内弹窗）"
                                     else -> "去授权"
                                 },
                                 selected = true,
-                                onClick = { grantFor(access.grantTarget) },
+                                onClick = { grantFor(g.grantTarget) },
                             )
                         }
                     }
@@ -644,7 +592,7 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "说明：原「手机控制」中与内置能力重复的工具（手机文件列表/读取、打开应用、打开网页、全局动作、Shell、状态）已移除，统一由内置逆向与系统能力提供；权限满足时自动开启逆向分析、文件系统、系统控制、网络与部署分组，无权限不可开启，AI 调用时还会再次校验。无权限时工具会返回明确的授权提示，不会伪造操作结果。",
+            text = "说明：v0.1.54 起内置能力不再注册为 MCP 服务，也不使用 MCP_CALL 标记；AI 只通过 DEV_CALL 直接调用上述工具。旧的手机控制 phone_*、screen_*、input_* 重复工具与内置 MCP 条目已移除；权限不足时工具会返回明确授权提示，不会伪造结果。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

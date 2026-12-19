@@ -2,6 +2,8 @@ package com.muyun.miao.core.dev
 
 import android.content.Context
 import com.muyun.miao.core.device.PhoneAgent
+import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.ShizukuSupport
 import org.json.JSONObject
 import java.io.File
 
@@ -27,6 +29,10 @@ data class DevToolResult(
     val previewFile: String = "",
     /** 完整输出 / 报错日志（工具失败时供「报错日志详情」一键复制排查）。 */
     val log: String = "",
+    /** v0.1.54：文件写入/删除本次新增的字数（折叠工具行仍展示变更量）。 */
+    val addedChars: Int = 0,
+    /** v0.1.54：文件写入/删除本次删减的字数。 */
+    val removedChars: Int = 0,
 )
 
 object DevSandbox {
@@ -57,8 +63,9 @@ object DevSandbox {
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
-        "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送",
-        "device_ui" to "原生设备界面操作（无障碍）：action=screen 当前界面 / dump 界面结构 / texts 可见文本 / click(text) / type(text) / tap(x,y) / swipe / back / home / recents / open(app) / wait(ms) / screenshot / send_message",
+        "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送",
+        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message",
+        "device_shell" to "以 Root 或 Shizuku 授权执行系统 shell 命令（command 参数）；未授权时返回明确授权引导",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
@@ -696,6 +703,10 @@ object DevSandbox {
                 val target = DevWorkspace.resolveTarget(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
                 val existedBefore = target.exists()
+                // v0.1.54：写入前读取原内容（≤2MB）用于统计本次新增/删减字数，折叠工具行也能看到变更量
+                val oldText = if (existedBefore) runCatching {
+                    if (target.length() <= 2_000_000L) target.readText() else null
+                }.getOrNull() else null
                 if (!DevWorkspace.writeResolved(target, content, append)) {
                     return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
                 }
@@ -708,16 +719,23 @@ object DevSandbox {
                 }
                 val warn = contentWarnings(target.name, content)
                 val lineCount = if (content.isEmpty()) 0 else content.count { it == '\n' } + if (content.endsWith('\n')) 0 else 1
+                val (addedChars, removedChars) = when {
+                    append -> content.length to 0
+                    oldText != null -> DiffStats.between(oldText, content)
+                    else -> content.length to 0
+                }
                 DevToolResult(
                     ok = true,
                     tool = tool,
                     title = title,
                     detail = rel,
-                    output = "$action\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
+                    output = "$action\n变更：新增 $addedChars 字 · 删减 $removedChars 字\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
                     files = listOf(rel),
                     previewFile = rel.takeIf {
                         DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
                     }.orEmpty(),
+                    addedChars = addedChars,
+                    removedChars = removedChars,
                 )
             }
             "read_file" -> {
@@ -841,8 +859,13 @@ object DevSandbox {
                 val file = resolveExisting(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, file)
+                val removedChars = runCatching { file.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }.getOrDefault(0)
                 val ok = DevWorkspace.delete(root, file)
-                DevToolResult(ok, tool, title, rel, if (ok) "已删除 $rel" else "删除失败：$rel")
+                DevToolResult(
+                    ok, tool, title, rel,
+                    if (ok) "已删除 $rel\n变更：删减 $removedChars 字" else "删除失败：$rel",
+                    removedChars = if (ok) removedChars else 0,
+                )
             }
             "run" -> runInSandbox(root, tool, title, rawPath, project, args)
             "data_list" -> {
@@ -982,6 +1005,40 @@ object DevSandbox {
                 val res = PhoneAgent.deviceUi(ctx, args)
                 DevToolResult(res.ok, tool, res.title, res.detail, res.output)
             }
+            // v0.1.54：系统命令直连工具（替代旧内置 MCP 的 shell_exec；需 Root 或 Shizuku 授权）
+            "device_shell" -> {
+                val command = args.optString("command").ifBlank { args.optString("cmd") }
+                    .ifBlank { args.optString("script") }.trim()
+                if (command.isBlank()) {
+                    return DevToolResult(false, tool, title, "", "device_shell 需要 command 参数（要执行的 shell 命令）")
+                }
+                val preferRoot = !args.optString("mode").equals("shizuku", true) && PhoneControl.hasRoot()
+                val result = when {
+                    preferRoot -> PhoneControl.runRootShell(command, 25_000L)
+                    ShizukuSupport.hasPermission() -> ShizukuSupport.runShell(command, 25_000L)
+                    else -> null
+                }
+                if (result == null) {
+                    val reason = if (PhoneControl.hasRoot()) {
+                        "Shizuku 未授权（Root 可用但执行失败）"
+                    } else {
+                        "未获得 Root 或 Shizuku 授权"
+                    }
+                    DevToolResult(
+                        false, tool, title, command.replace("\n", " ").take(60),
+                        "$reason：device_shell 需要 Root（su 已授权）或 Shizuku 授权。请到「设置 → 设备控制与权限」完成授权后重试；容器内命令请改用 env_call。",
+                    )
+                } else {
+                    val clipped = if (result.output.length <= 6000) result.output else
+                        result.output.take(1500) + "\n…（中间省略）…\n" + result.output.takeLast(4000)
+                    DevToolResult(
+                        ok = result.ok, tool = tool, title = title,
+                        detail = command.replace("\n", " ").take(80),
+                        output = if (clipped.isBlank()) "（无输出）" else clipped,
+                        log = result.output,
+                    )
+                }
+            }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
                 val result = DevEnvironment.remove(context, root, target)
@@ -999,6 +1056,57 @@ object DevSandbox {
                 }
                 DevToolResult(false, tool, title, call.tool, msg)
             }
+        }
+    }
+
+    /**
+     * v0.1.54：文本变更统计（按行 LCS 统计新增/删减的字符数，超大数据自动降级为公共前后缀估算）。
+     * 用于写文件/覆盖/追加后展示「+N 字 / -N 字」，AI 输出折叠时仍能一眼看到改动规模。
+     */
+    private object DiffStats {
+        fun between(oldText: String, newText: String): Pair<Int, Int> {
+            if (oldText == newText) return 0 to 0
+            val oldLines = oldText.split('\n')
+            val newLines = newText.split('\n')
+            val n = oldLines.size
+            val m = newLines.size
+            if (n.toLong() * m.toLong() > 4_000_000L || n > 4000 || m > 4000) {
+                return prefixSuffix(oldText, newText)
+            }
+            // LCS 表（(n+1)*(m+1) Int），回溯统计新增行/删减行的字符数
+            val dp = Array(n + 1) { IntArray(m + 1) }
+            for (i in n - 1 downTo 0) {
+                for (j in m - 1 downTo 0) {
+                    dp[i][j] = if (oldLines[i] == newLines[j]) dp[i + 1][j + 1] + 1
+                    else maxOf(dp[i + 1][j], dp[i][j + 1])
+                }
+            }
+            var i = 0
+            var j = 0
+            var added = 0
+            var removed = 0
+            while (i < n && j < m) {
+                when {
+                    oldLines[i] == newLines[j] -> { i++; j++ }
+                    dp[i + 1][j] >= dp[i][j + 1] -> { removed += oldLines[i].length; i++ }
+                    else -> { added += newLines[j].length; j++ }
+                }
+            }
+            while (i < n) { removed += oldLines[i].length; i++ }
+            while (j < m) { added += newLines[j].length; j++ }
+            return added to removed
+        }
+
+        private fun prefixSuffix(oldText: String, newText: String): Pair<Int, Int> {
+            val maxCommon = minOf(oldText.length, newText.length)
+            var prefix = 0
+            while (prefix < maxCommon && oldText[prefix] == newText[prefix]) prefix++
+            var suffix = 0
+            while (suffix < maxCommon - prefix &&
+                oldText[oldText.length - 1 - suffix] == newText[newText.length - 1 - suffix]
+            ) suffix++
+            return (newText.length - prefix - suffix).coerceAtLeast(0) to
+                (oldText.length - prefix - suffix).coerceAtLeast(0)
         }
     }
 

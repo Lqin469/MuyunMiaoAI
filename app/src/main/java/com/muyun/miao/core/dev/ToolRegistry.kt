@@ -30,6 +30,7 @@ object ToolRegistry {
         "data_list" to "统一数据清单",
         "app_send_message" to "应用发消息",
         "device_ui" to "设备界面操作",
+        "device_shell" to "系统命令",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */
@@ -42,9 +43,11 @@ object ToolRegistry {
         "read" to "read_file", "readfile" to "read_file", "读取" to "read_file",
         "list" to "list_files", "ls" to "list_files", "listfiles" to "list_files", "列出" to "list_files",
         "mkdir" to "make_dir", "makedir" to "make_dir", "mkdir_p" to "make_dir",
-        "run" to "run", "exec" to "run", "execute" to "run", "shell" to "run", "运行" to "run",
-        "shell_exec" to "run", "shell-exec" to "run", "shell_execute" to "run",
-        "bash" to "run", "sh" to "run", "cmd" to "run", "command" to "run",
+        "run" to "run", "running" to "run", "运行" to "run",
+        "shell_exec" to "device_shell", "shell-exec" to "device_shell", "shell_execute" to "device_shell",
+        "exec" to "device_shell", "execute" to "device_shell", "shell" to "device_shell",
+        "bash" to "device_shell", "sh" to "device_shell", "root_shell" to "device_shell",
+        "系统命令" to "device_shell", "shell命令" to "device_shell",
         "preview" to "preview", "open_preview" to "preview", "openpreview" to "preview", "预览" to "preview",
         "delete" to "delete_file", "deletefile" to "delete_file", "rm" to "delete_file", "删除" to "delete_file",
         "browser" to "browse", "web_browse" to "browse", "open_url" to "browse",
@@ -55,15 +58,13 @@ object ToolRegistry {
         "environment_install" to "env_install", "install_env" to "env_install",
         "environment_call" to "env_call", "call_env" to "env_call",
         "environment_remove" to "env_remove", "uninstall_env" to "env_remove",
-        // v0.1.53 原生设备工具（替代旧 LOCAmcp 屏幕/输入工具的不可用路径）
+        // 设备自动化：仅保留直连工具 app_send_message / device_ui / device_shell 的常见别名
         "send_message" to "app_send_message", "send_app_message" to "app_send_message",
         "app_message" to "app_send_message", "send_qq" to "app_send_message", "qq_send" to "app_send_message",
         "send_wechat" to "app_send_message", "wechat_send" to "app_send_message",
-        "send_sms" to "app_send_message", "发送消息" to "app_send_message", "发消息" to "app_send_message",
-        "device_action" to "device_ui", "ui_action" to "device_ui", "screen_action" to "device_ui",
-        "phone_ui" to "device_ui", "phone_action" to "device_ui", "ui_click" to "device_ui",
-        "screen_tap" to "device_ui", "screen_click" to "device_ui", "click_text" to "device_ui",
-        "屏幕操作" to "device_ui", "界面操作" to "device_ui",
+        "发送消息" to "app_send_message", "发消息" to "app_send_message",
+        "device_action" to "device_ui", "ui_action" to "device_ui", "ui_click" to "device_ui",
+        "click_text" to "device_ui", "屏幕操作" to "device_ui", "界面操作" to "device_ui",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -108,8 +109,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("请直接使用规范工具名（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / app_send_message / device_ui）；")
-            append("打开应用发消息用 app_send_message（app/contact/message），界面操作用 device_ui；若想调用内置工具请用 <<<MCP_CALL>>> 标记块而不是把 mcp_call 写进 DEV_CALL。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / app_send_message / device_ui / device_shell。")
         }
     }
 

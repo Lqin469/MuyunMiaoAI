@@ -326,3 +326,13 @@
 | 自定义主题四槽位取色器（主题色/强调色/背景顶/背景底 + HSV 滑条 + hex + 图片主题色块） | ui, theme | done | `core/model/Models.kt` `CustomThemeColors`、`core/ui/Theme.kt`、`SettingsAppearanceScreen.kt`、`MiaoViewModel.kt` | v0.1.53（未实机） |
 | 主页发送/插话按钮鲜艳绿 `#12C46A` | ui | done | `ui/ChatScreen.kt` `SendVividGreen` | v0.1.53（未实机） |
 | 全新原生设备自动化（`app_send_message` / `device_ui`，无障碍 UI 树/点击/输入/手势/截图；旧 `screen_*`/`input_*`/`app_*` 原生接管） | device, dev, ui, vm | done | `core/device/MiaoAccessibilityService.kt`、`core/device/PhoneAgent.kt`、`core/dev/ToolRegistry.kt`、`DevSandbox.kt`、`BuiltinPermissions.kt`、`MiaoViewModel.kt` | v0.1.53（未实机） |
+
+
+## v0.1.54 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| AI 输出代码默认折叠 + 文件工具「+N 字 / -N 字」变更量 + 错误折叠摘要 | ui, dev, model | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` `DevToolMessage`、`core/dev/DevSandbox.kt` `DiffStats`、`core/model/Models.kt`、`core/data/MiaoStore.kt` | v0.1.54（未实机） |
+| 思考链平滑上移窗口（只追加不截断 + 渐隐遮罩） | ui | done | `ui/ChatScreen.kt` `ReasoningTickerWindow` | v0.1.54（未实机） |
+| 内置工具去 MCP 直连（移除 LOCAmcp 引擎/二进制、device_shell、MCP_CALL 纠偏、设置页直连分组） | dev, vm, ui, settings | done | `MiaoViewModel.kt`、`core/dev/ToolRegistry.kt`、`core/dev/DevSandbox.kt`、`ui/settings/SettingsPhoneControlScreen.kt`、`core/dev/BuiltinPermissions.kt` | v0.1.54（未实机） |
+| 应用自动化修复（精确应用解析、资料页点发消息、发送按钮/表情面板/回车兜底、device_ui 新动作） | device | done | `core/device/PhoneAgent.kt`、`core/device/PhoneControl.kt` | v0.1.54（未实机） |

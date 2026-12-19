@@ -115,33 +115,19 @@ object PhoneControl {
     fun runAppShell(command: String, timeoutMs: Long = 20_000L): ShellResult =
         runProcess(listOf("sh", "-c", command), timeoutMs)
 
-    /** 按应用名称或包名打开应用（返回中文结果或失败原因）。 */
+    /**
+     * 按应用名称 / 别名 / 包名打开应用（返回中文结果或失败原因）。
+     * v0.1.54：复用 PhoneAgent.resolveApp——精确包名/别名/全名优先，避免「QQ」被模糊匹配成「QQ邮箱」。
+     */
     fun openApp(context: Context, query: String): Result<String> = runCatching {
         val q = query.trim()
         if (q.isBlank()) throw IllegalArgumentException("请提供应用名称或包名")
-        val pm = context.packageManager
-        // 包名精确匹配优先
-        pm.getLaunchIntentForPackage(q)?.let { intent ->
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            return@runCatching "已打开应用：$q"
-        }
-        val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        @Suppress("DEPRECATION")
-        val activities = pm.queryIntentActivities(main, 0)
-        val lower = q.lowercase()
-        val hit = activities.firstOrNull { ri ->
-            val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault("")
-            ri.activityInfo.packageName.lowercase() == lower ||
-                label.lowercase().contains(lower) ||
-                ri.activityInfo.packageName.lowercase().contains(lower)
-        } ?: throw IllegalArgumentException("没有找到名称或包名匹配「$q」的应用")
-        val label = runCatching { hit.loadLabel(pm).toString() }.getOrDefault(hit.activityInfo.packageName)
-        val launch = Intent(Intent.ACTION_MAIN).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-            component = android.content.ComponentName(hit.activityInfo.packageName, hit.activityInfo.name)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        }
-        context.startActivity(launch)
-        "已打开应用：$label（${hit.activityInfo.packageName}）"
+        val resolved = PhoneAgent.resolveApp(context, q)
+            ?: throw IllegalArgumentException("没有找到名称或包名匹配「$q」的应用")
+        val pkg = resolved.first
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+            ?: throw IllegalArgumentException("应用「${resolved.second}」（$pkg）没有可启动的入口")
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        "已打开应用：${resolved.second}（$pkg）"
     }
 }

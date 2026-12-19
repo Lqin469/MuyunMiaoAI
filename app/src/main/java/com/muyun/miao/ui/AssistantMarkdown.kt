@@ -183,14 +183,12 @@ private fun MdInlineText(
     }
 }
 
-/** 长代码块默认只显示前几行，点击展开全部，避免大段源码占满聊天区。 */
-private const val CODE_COLLAPSE_LINES = 12
-
 /**
- * AI 回复正文的轻量 Markdown 排版（v0.1.29 紧凑字号）：
+ * AI 回复正文的轻量 Markdown 排版（v0.1.29 紧凑字号，v0.1.54 代码默认折叠）：
  * 正文 14sp / 行高 1.5（21sp），标题 h1 17sp、h2 15.5sp、h3 14.5sp，
  * 代码/行内代码为正文的 0.875 倍（12.25sp）；块间距收紧到 4dp。
- * 长代码块默认完全收起（只显示「语言 · N 行 · 展开」），点击后才展开源码，聊天区不展示 AI 生成的整段代码。
+ * 所有围栏代码块默认完全收起（只显示「语言 · N 行 · M 字 · 查看代码」），点击后才展开源码，
+ * 对话区不展示 AI 生成的整段代码（参考 Aiqyll 折叠代码的展示方式）。
  */
 @Composable
 fun AssistantMarkdownText(
@@ -292,7 +290,6 @@ fun AssistantMarkdownText(
                 }
                 is MdBlock.Code -> {
                     val lines = remember(block.text) { block.text.split('\n') }
-                    val collapsible = lines.size > CODE_COLLAPSE_LINES
                     var expanded by remember(block.text) { mutableStateOf(false) }
                     val langLabel = block.lang.lowercase().ifBlank { "code" }
                     Column(
@@ -305,32 +302,29 @@ fun AssistantMarkdownText(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 9.dp),
+                                .pressable(
+                                    onClick = { expanded = !expanded },
+                                    shape = RoundedCornerShape(6.dp),
+                                    scaleDown = 0.985f,
+                                )
+                                .padding(horizontal = 9.dp, vertical = 1.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (collapsible) "$langLabel · ${lines.size} 行" else langLabel,
+                                text = "$langLabel · ${lines.size} 行 · ${block.text.length} 字",
                                 color = palette.textFaint,
                                 fontSize = 10.sp,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (collapsible) {
-                                Text(
-                                    text = if (expanded) "收起" else "查看代码",
-                                    color = palette.primary,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier
-                                        .pressable(
-                                            onClick = { expanded = !expanded },
-                                            shape = RoundedCornerShape(6.dp),
-                                            scaleDown = 0.94f,
-                                        )
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                )
-                            }
+                            Text(
+                                text = if (expanded) "收起" else "查看代码",
+                                color = palette.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            )
                         }
-                        if (!collapsible || expanded) {
+                        if (expanded) {
                             Spacer(Modifier.height(3.dp))
                             Box(
                                 modifier = Modifier

@@ -39,6 +39,10 @@ data class ChatMessage(
     val files: List<String> = emptyList(),
     /** 本条 AI 回复匹配使用的技能名（role = assistant 时展示「使用技能」行）。 */
     val skillName: String = "",
+    /** v0.1.54：文件类工具本次新增/更改的字数（AI 输出折叠时仍展示「+N 字」）。 */
+    val toolAddedChars: Int = 0,
+    /** v0.1.54：文件类工具本次删减/覆盖掉的字数（折叠时展示「-N 字」）。 */
+    val toolRemovedChars: Int = 0,
 )
 
 /** 一次会话（会话历史，参考 Aiqyll / dsh-Go 的多会话结构）。 */

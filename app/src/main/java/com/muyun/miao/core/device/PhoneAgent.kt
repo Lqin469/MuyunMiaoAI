@@ -17,16 +17,17 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 原生设备自动化引擎（v0.1.53 全新替代方案）：
- * - 基于应用自身无障碍服务（MiaoAccessibilityService）读取 UI 树、点击、输入、手势与截图，不依赖 Root / Shizuku / LOCAmcp 屏幕工具；
- * - 对 AI 暴露两个新的沙盒工具：app_send_message（打开应用并按联系人发送消息）与 device_ui（通用界面操作）；
- * - 同时为旧内置工具名（app_info / app_launch / app_stop 之外的 screen_*、input_*）提供原生实现，修复旧工具失效问题。
+ * 原生设备自动化引擎（v0.1.54 重写）：
+ * - 基于应用自身无障碍服务（MiaoAccessibilityService）读取 UI 树、点击、输入、手势与截图，不依赖 Root / Shizuku / 外部 MCP；
+ * - 对 AI 只暴露三个直连 DEV_CALL 工具：app_send_message（一步发消息）、device_ui（通用界面操作）、device_shell（系统命令）；
+ * - v0.1.54 修复：应用名精确匹配（QQ 不再误开 QQ 邮箱）、点击联系人后若停在资料页自动点「发消息」进入聊天、
+ *   发送按钮只在底部对话区匹配并排除表情面板、「发送」失败时退回输入法回车、表情面板自动收起后重试。
  */
 object PhoneAgent {
     data class AgentResult(val ok: Boolean, val title: String, val detail: String, val output: String)
 
     private const val ACCESSIBILITY_HINT =
-        "无法执行界面自动化：沐云杪AI 的无障碍服务未开启或未连接。请到「设置 → 设备控制与权限 → 屏幕输入」开启沐云杪AI 的无障碍服务后重试（无需 Root）。"
+        "无法执行界面自动化：沐云杪AI 的无障碍服务未开启或未连接。请到「设置 → 设备控制与权限 → 查找权限」开启沐云杪AI 的无障碍服务后重试（无需 Root）。"
 
     private val APP_ALIASES = mapOf(
         "qq" to "com.tencent.mobileqq",
@@ -39,33 +40,47 @@ object PhoneAgent {
         "支付宝" to "com.eg.android.AlipayGphone",
         "短信" to "com.android.mms",
         "信息" to "com.android.mms",
+        "qq邮箱" to "com.tencent.androidqqmail",
     )
 
     private fun labelOf(pm: PackageManager, pkg: String): String =
         runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
-    /** 按应用名 / 别名 / 包名解析目标应用；找不到返回 null。 */
+    /**
+     * 按应用名 / 别名 / 包名解析目标应用。
+     * 优先级：自带别名 → 包名精确 → 应用名精确 → 应用名前缀 → 包含匹配（按名称长度最短优先，避免 QQ 匹配到 QQ 邮箱）。
+     */
     fun resolveApp(context: Context, raw: String): Pair<String, String>? {
         val pm = context.packageManager
         val q = raw.trim()
         if (q.isBlank()) return null
         val lower = q.lowercase(Locale.ROOT).replace(" ", "")
-        val alias = APP_ALIASES[lower]
-        if (alias != null && runCatching { pm.getPackageInfo(alias, 0) }.isSuccess) {
-            return alias to labelOf(pm, alias)
-        }
         if (runCatching { pm.getPackageInfo(q, 0) }.isSuccess) return q to labelOf(pm, q)
+        APP_ALIASES[lower]?.let { pkg ->
+            // 别名命中时只认该包名：未安装就明确失败，避免「QQ」被模糊匹配成「QQ邮箱」
+            return if (runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess) pkg to labelOf(pm, pkg) else null
+        }
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         @Suppress("DEPRECATION")
         val acts = runCatching { pm.queryIntentActivities(main, 0) }.getOrDefault(emptyList())
-        val hit = acts.firstOrNull { it.activityInfo.packageName.equals(q, true) } ?: acts.firstOrNull {
-            val lbl = runCatching { it.loadLabel(pm).toString() }.getOrDefault("").lowercase(Locale.ROOT).replace(" ", "")
-            lbl == lower || lbl.contains(lower) || it.activityInfo.packageName.lowercase(Locale.ROOT).contains(lower)
+        data class Cand(val pkg: String, val label: String, val score: Int)
+        val cands = acts.mapNotNull { ri ->
+            val pkg = ri.activityInfo.packageName
+            val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault(pkg)
+            val normLabel = label.lowercase(Locale.ROOT).replace(" ", "")
+            val normPkg = pkg.lowercase(Locale.ROOT)
+            val score = when {
+                normLabel == lower -> 100
+                normLabel.startsWith(lower) -> 80 - (normLabel.length - lower.length).coerceAtMost(20)
+                normLabel.contains(lower) -> 60 - (normLabel.length - lower.length).coerceAtMost(20)
+                normPkg == lower -> 90
+                normPkg.contains(lower) -> 40
+                else -> 0
+            }
+            if (score > 0) Cand(pkg, label, score) else null
         }
-        return hit?.let {
-            val pkg = it.activityInfo.packageName
-            pkg to runCatching { it.loadLabel(pm).toString() }.getOrDefault(pkg)
-        }
+        val best = cands.maxByOrNull { it.score + if (it.label.length <= 6) 5 else 0 } ?: return null
+        return best.pkg to best.label
     }
 
     private fun visibleTexts(svc: MiaoAccessibilityService, limit: Int = 18): String {
@@ -97,39 +112,149 @@ object PhoneAgent {
 
     /** 向输入框写入文本：优先无障碍 ACTION_SET_TEXT，失败时退回剪贴板粘贴。 */
     private fun setTextWithFallback(context: Context, svc: MiaoAccessibilityService, node: AccessibilityNodeInfo, text: String): Boolean {
-        if (runCatching { svc.setText(node, text) }.getOrDefault(false)) return true
+        if (runCatching { svc.setText(node, text) }.getOrDefault(false)) {
+            // 多数输入框设置成功后能读回内容；读回为空时再兜底尝试剪贴板粘贴一次
+            val readBack = svc.textOf(node)
+            if (readBack.isNotEmpty() || text.isEmpty()) return true
+        }
         return runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             cm?.setPrimaryClip(ClipData.newPlainText("miao", text))
             node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            return@runCatching node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            if (pasted) return@runCatching true
+            // 再试一次 SET_TEXT
+            svc.setText(node, text)
         }.getOrDefault(false)
     }
 
     private fun findEditable(svc: MiaoAccessibilityService): AccessibilityNodeInfo? {
-        val nodes = svc.collectNodes(260).filter { svc.isVisible(it) && svc.isEditable(it) }
+        val nodes = svc.collectNodes(320).filter { svc.isVisible(it) && svc.isEditable(it) }
         return nodes.maxByOrNull { svc.boundsOf(it).bottom }
     }
 
-    private fun findSendButton(svc: MiaoAccessibilityService): AccessibilityNodeInfo? {
-        val nodes = svc.collectNodes(260)
-        // 1) 文本或描述为「发送」的按钮；2) 常见发送按钮 id
-        return nodes.firstOrNull { n ->
-            if (!svc.isVisible(n) || svc.isEditable(n)) return@firstOrNull false
+    /** 表情/贴纸面板是否展开（出现收藏、GIF、颜文字等特征文本或表情面板 id）。 */
+    private fun emojiPanelOpen(svc: MiaoAccessibilityService): Boolean {
+        val markers = setOf("收藏", "常用表情", "颜文字", "GIF", "动画表情", "我的表情", "表情商城")
+        return svc.collectNodes(320).any { n ->
+            if (!svc.isVisible(n)) return@any false
             val t = svc.textOf(n)
             val d = svc.descOf(n)
-            (t == "发送" || d == "发送") || ((t.contains("发送") || d.contains("发送")) && svc.boundsOf(n).bottom > svc.boundsOf(n).top + 20)
-        } ?: nodes.firstOrNull { n ->
-            if (!svc.isVisible(n) || svc.isEditable(n)) return@firstOrNull false
             val id = svc.idOf(n).lowercase(Locale.ROOT)
-            (id.endsWith("send_btn") || id.endsWith("/send") || id.contains("btn_send") || id.contains("send_button")) &&
-                runCatching { n.isClickable }.getOrDefault(false)
+            t in markers || d in markers || id.contains("emoji_panel") || id.contains("sticker_panel") ||
+                id.contains("emotion_panel")
         }
     }
 
     /**
-     * 打开应用并按联系人发送消息（全新替代旧屏幕工具的一步到位工具）：
-     * 步骤：启动应用 → 点击搜索入口 → 输入联系人 → 点击匹配联系人 → 底部输入框输入消息 → 点击发送并校验。
+     * 查找底部对话区的发送按钮：
+     * 只接受屏幕下半区、可点击、文本/描述精确为「发送」或常见发送按钮 id；
+     * 排除表情面板与键盘区域（要求位于底部一带且靠右），避免点到表情包/工具栏上的「发送」。
+     */
+    private fun findSendButton(context: Context, svc: MiaoAccessibilityService): AccessibilityNodeInfo? {
+        val dm = context.resources.displayMetrics
+        val h = dm.heightPixels.toFloat()
+        val w = dm.widthPixels.toFloat()
+        data class Hit(val node: AccessibilityNodeInfo, val score: Int)
+        val hits = svc.collectNodes(360).mapNotNull { n ->
+            if (!svc.isVisible(n) || svc.isEditable(n)) return@mapNotNull null
+            val b = svc.boundsOf(n)
+            if (b.top < h * 0.45f || b.bottom > h + 4) return@mapNotNull null
+            val t = svc.textOf(n)
+            val d = svc.descOf(n)
+            val id = svc.idOf(n).lowercase(Locale.ROOT)
+            if (t.contains("表情") || d.contains("表情") || t.contains("取消") || d.contains("取消")) return@mapNotNull null
+            val exactText = t == "发送" || d == "发送"
+            val idHit = id.endsWith("send_btn") || id.endsWith("/send") || id.endsWith("_send") ||
+                id.contains("btn_send") || id.contains("send_button") || id.contains("id_send")
+            if (!exactText && !idHit) return@mapNotNull null
+            val clickable = runCatching { n.isClickable }.getOrDefault(false)
+            var score = 0
+            if (exactText) score += 12
+            if (idHit) score += 6
+            if (clickable) score += 4
+            if (b.left > w * 0.45f) score += 4
+            if (b.width() in 1..((w * 0.45f).toInt())) score += 2
+            Hit(n, score)
+        }
+        return hits.maxByOrNull { it.score }?.node
+    }
+
+    private fun clickableNode(svc: MiaoAccessibilityService, node: AccessibilityNodeInfo?): Boolean = svc.clickNode(node)
+
+    /** 点击发送按钮；按钮找不到时先收起表情面板再找，仍找不到则用输入框的输入法回车提交。 */
+    private fun pressSend(
+        context: Context,
+        svc: MiaoAccessibilityService,
+        input: AccessibilityNodeInfo?,
+    ): Pair<Boolean, String> {
+        var btn = findSendButton(context, svc)
+        if (btn == null && emojiPanelOpen(svc)) {
+            svc.globalBack()
+            Thread.sleep(450)
+            btn = findSendButton(context, svc)
+        }
+        if (btn != null) {
+            val ok = clickableNode(svc, btn)
+            if (ok) return true to "点击发送按钮"
+        }
+        // 退回输入法回车 / 无障碍 ACTION_IME_ENTER（API 30+）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val box = input ?: findEditable(svc)
+            if (box != null) {
+                runCatching { box.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+                val enterId = runCatching { AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id }.getOrNull()
+                if (enterId != null && runCatching { box.performAction(enterId) }.getOrDefault(false)) {
+                    return true to "输入法回车"
+                }
+            }
+        }
+        return false to "未找到发送按钮"
+    }
+
+    /** 发送后校验：输入框不再保留刚输入的内容，视为发送成功。 */
+    private fun finishSend(
+        svc: MiaoAccessibilityService,
+        log: StringBuilder,
+        sent: Boolean,
+        how: String,
+        text: String,
+        title: String,
+        detail: String,
+    ): AgentResult {
+        Thread.sleep(700)
+        val probe = text.replace("\n", "").take(10)
+        val stillThere = svc.collectNodes(260).any { n ->
+            svc.isVisible(n) && svc.isEditable(n) && svc.textOf(n).contains(probe)
+        }
+        val ok = sent && !stillThere
+        log.appendLine("6. 发送方式：$how → ${if (ok) "成功" else if (sent) "已点击（输入框仍有内容，请确认）" else "失败"}")
+        return if (ok) {
+            AgentResult(true, title, detail, log.toString() + "消息已发送给「${detail.substringAfter("→ ", detail)}」。")
+        } else {
+            AgentResult(false, title, detail, log.toString() + "发送未能确认，请检查当前界面：\n" + svc.dumpNodes(18))
+        }
+    }
+
+    /** 找到可点击的「发消息 / 发送消息」按钮（联系人资料页进入聊天用）。 */
+    private fun findEnterChatButton(svc: MiaoAccessibilityService): AccessibilityNodeInfo? {
+        val labels = setOf("发消息", "发送消息", "进入聊天", "和TA聊天", "聊天")
+        return svc.collectNodes(320)
+            .filter { n ->
+                if (!svc.isVisible(n) || svc.isEditable(n)) return@filter false
+                val t = svc.textOf(n)
+                val d = svc.descOf(n)
+                t in labels || d in labels
+            }
+            .sortedWith(compareByDescending<AccessibilityNodeInfo> { runCatching { it.isClickable }.getOrDefault(false) }
+                .thenBy { svc.boundsOf(it).width().toLong() * svc.boundsOf(it).height() })
+            .firstOrNull()
+    }
+
+    /**
+     * 打开应用并按联系人发送消息（一步到位工具）：
+     * 启动应用 → 搜索框输入联系人 → 点击匹配联系人 → 若停在资料页自动点「发消息」进入聊天 →
+     * 底部输入框输入消息 → 点击发送并校验。
      */
     fun sendMessage(
         context: Context,
@@ -147,116 +272,126 @@ object PhoneAgent {
         val app = resolveApp(context, appQuery.ifBlank { "QQ" })
             ?: return AgentResult(
                 false, title, detail,
-                "未找到应用「$appQuery」。请使用应用名称或包名（QQ = com.tencent.mobileqq，微信 = com.tencent.mm）；可先用 device_ui action=open 或 app_list 确认已安装应用。",
+                "未找到应用「$appQuery」。请使用应用名称或包名（QQ = com.tencent.mobileqq，微信 = com.tencent.mm）；可先用 device_ui action=apps 确认已安装应用。",
             )
         val svc = MiaoAccessibilityService.instance()
             ?: return AgentResult(false, title, detail, ACCESSIBILITY_HINT)
         val log = StringBuilder()
+        val dm = context.resources.displayMetrics
         // 1. 启动应用
         val opened = PhoneControl.openApp(context, app.first)
         opened.onFailure { return AgentResult(false, title, detail, "启动应用「${app.second}」失败：${it.message ?: "未知错误"}") }
         log.appendLine("1. 已启动应用：${app.second}（${app.first}）")
-        waitFind(svc, 5000) { s -> s.collectNodes(120).firstOrNull { s.packageOf(it) == app.first } }
-        Thread.sleep(750)
+        waitFind(svc, 5000) { s -> s.collectNodes(140).firstOrNull { s.packageOf(it) == app.first } }
+        Thread.sleep(800)
 
-        // 2. 点击搜索入口（不同应用名称可能不同：搜索 / 搜索... / search 控件）
-        val searchEntry = waitFind(svc, 2200) { s ->
-            s.collectNodes(240).firstOrNull { n ->
-                if (!s.isVisible(n) || s.isEditable(n)) return@firstOrNull false
-                val t = s.textOf(n)
-                val d = s.descOf(n)
-                val id = s.idOf(n).lowercase(Locale.ROOT)
-                t == "搜索" || d == "搜索" || t.startsWith("搜索") && t.length <= 6 ||
-                    d.contains("搜索") || (id.contains("search") && (t.isNotBlank() || d.isNotBlank() || runCatching { n.isClickable }.getOrDefault(false)))
+        // 2. 搜索入口：若当前页顶部已有可编辑搜索框则直接用，否则点击「搜索」入口（排除「搜索表情」等干扰项）
+        var searchBox = runCatching {
+            svc.collectNodes(260).firstOrNull { n ->
+                svc.isVisible(n) && svc.isEditable(n) && svc.boundsOf(n).top < dm.heightPixels * 0.45f
             }
-        }
-        if (searchEntry != null) {
-            val clicked = svc.clickNode(searchEntry)
-            log.appendLine("2. 点击搜索入口：${svc.textOf(searchEntry).ifBlank { svc.descOf(searchEntry).ifBlank { "搜索" } }} → ${if (clicked) "成功" else "未响应"}")
-            if (clicked) Thread.sleep(700)
+        }.getOrNull()
+        if (searchBox == null) {
+            val entry = waitFind(svc, 2400) { s ->
+                s.collectNodes(320).filter { n ->
+                    if (!s.isVisible(n) || s.isEditable(n)) return@filter false
+                    val t = s.textOf(n)
+                    val d = s.descOf(n)
+                    val id = s.idOf(n).lowercase(Locale.ROOT)
+                    val label = t.ifBlank { d }
+                    (label == "搜索" || label.startsWith("搜索") || d.contains("搜索") || id.contains("search")) &&
+                        !t.contains("表情") && !d.contains("表情") && !t.contains("聊天记录") && !d.contains("聊天记录")
+                }.sortedWith(compareBy<AccessibilityNodeInfo> { s.boundsOf(it).top }
+                    .thenByDescending { runCatching { it.isClickable }.getOrDefault(false) }).firstOrNull()
+            }
+            if (entry != null) {
+                val clicked = svc.clickNode(entry)
+                val label = svc.textOf(entry).ifBlank { svc.descOf(entry).ifBlank { "搜索" } }
+                log.appendLine("2. 点击搜索入口：$label → ${if (clicked) "成功" else "未响应"}")
+                if (clicked) Thread.sleep(650)
+            } else {
+                log.appendLine("2. 未发现独立搜索入口，尝试直接定位输入框")
+            }
+            searchBox = waitFind(svc, 2800) { s -> findEditable(s) }
         } else {
-            log.appendLine("2. 未发现独立搜索入口，尝试直接定位输入框")
+            log.appendLine("2. 当前页已有搜索输入框")
+        }
+        if (searchBox == null) {
+            return AgentResult(
+                false, title, detail,
+                log.toString() + "2. 未找到搜索输入框，界面可能已更新或当前应用不支持搜索。当前界面：\n" + svc.dumpNodes(20),
+            )
         }
 
-        // 3. 在搜索框输入联系人
-        val searchBox = waitFind(svc, 2800) { s -> findEditable(s) }
-            ?: return AgentResult(
-                false, title, detail,
-                log.toString() + "3. 未找到搜索输入框，界面可能已更新或当前应用不支持搜索。当前界面：\n" + svc.dumpNodes(20),
-            )
+        // 3. 输入联系人
         if (!setTextWithFallback(context, svc, searchBox, who)) {
             return AgentResult(false, title, detail, log.toString() + "3. 无法向搜索框输入联系人「$who」。当前界面：\n" + svc.dumpNodes(20))
         }
         log.appendLine("3. 已在搜索框输入联系人：$who")
-        Thread.sleep(1400)
+        Thread.sleep(1300)
 
-        // 4. 点击匹配的联系人
-        fun matches(n: AccessibilityNodeInfo): Boolean {
-            if (svc.isEditable(n) || !svc.isVisible(n)) return false
-            val t = svc.textOf(n)
-            val d = svc.descOf(n)
-            return t == who || d == who || (t.isNotBlank() && t.contains(who)) || (d.isNotBlank() && d.contains(who))
-        }
-        val exact = waitFind(svc, 1500) { s -> s.collectNodes(260).firstOrNull { matches(it) && (s.textOf(it) == who || s.descOf(it) == who) } }
-        val fuzzy = exact ?: waitFind(svc, 1500) { s -> s.collectNodes(260).firstOrNull { matches(it) } }
-        if (fuzzy == null) {
+        // 4. 点击匹配的联系人（精确匹配优先，排除搜索/取消/添加等按钮，优先点可点击条目）
+        val excluded = setOf("搜索", "取消", "添加", "删除", "清空", "更多")
+        fun contactCandidates(s: MiaoAccessibilityService, exactOnly: Boolean): List<AccessibilityNodeInfo> =
+            s.collectNodes(340).filter { n ->
+                if (!s.isVisible(n) || s.isEditable(n)) return@filter false
+                val t = s.textOf(n)
+                val d = s.descOf(n)
+                if (t in excluded || d in excluded) return@filter false
+                if (t.contains("搜索") || d.contains("搜索")) return@filter false
+                if (exactOnly) t == who || d == who
+                else (t.isNotBlank() && t.contains(who)) || (d.isNotBlank() && d.contains(who))
+            }.sortedWith(
+                compareByDescending<AccessibilityNodeInfo> { runCatching { it.isClickable }.getOrDefault(false) }
+                    .thenBy { s.boundsOf(it).height().toLong() * s.boundsOf(it).width() },
+            )
+
+        val exact = waitFind(svc, 1500) { s -> contactCandidates(s, true).firstOrNull() }
+        val target = exact ?: waitFind(svc, 1500) { s -> contactCandidates(s, false).firstOrNull() }
+        if (target == null) {
             return AgentResult(
                 false, title, detail,
                 log.toString() + "4. 未找到联系人「$who」的搜索结果。当前界面文本：\n" + visibleTexts(svc),
             )
         }
-        val clickedContact = svc.clickNode(fuzzy)
+        val clickedContact = svc.clickNode(target)
         log.appendLine("4. 点击联系人「$who」：${if (clickedContact) "成功" else "未响应"}")
         if (!clickedContact) {
             return AgentResult(false, title, detail, log.toString() + "4. 联系人条目无法点击。当前界面：\n" + svc.dumpNodes(20))
         }
-        Thread.sleep(1500)
+        Thread.sleep(1300)
 
-        // 5. 在会话底部输入框输入消息
-        val inputBox = waitFind(svc, 3000) { s -> findEditable(s) }
-            ?: return AgentResult(
+        // 5. 进入聊天：点击联系人后可能停在资料页（有「发消息」按钮、无输入框），自动点「发消息」进入会话
+        var inputBox = findEditable(svc)
+        if (inputBox == null) {
+            val enterBtn = waitFind(svc, 1600) { s -> findEnterChatButton(s) }
+            if (enterBtn != null) {
+                val label = svc.textOf(enterBtn).ifBlank { svc.descOf(enterBtn).ifBlank { "发消息" } }
+                val clicked = svc.clickNode(enterBtn)
+                log.appendLine("5. 检测到资料页，点击「$label」进入聊天：${if (clicked) "成功" else "未响应"}")
+                if (clicked) Thread.sleep(1200)
+                inputBox = waitFind(svc, 2600) { s -> findEditable(s) }
+            }
+        }
+        if (inputBox == null) {
+            return AgentResult(
                 false, title, detail,
-                log.toString() + "5. 未找到消息输入框（可能未进入会话）。当前界面：\n" + svc.dumpNodes(22),
+                log.toString() + "5. 未找到消息输入框（未能进入聊天页）。当前界面文本：${visibleTexts(svc, 24)}\n" + svc.dumpNodes(18),
             )
+        }
+        // 5.1 输入消息内容
         if (!setTextWithFallback(context, svc, inputBox, text)) {
             return AgentResult(false, title, detail, log.toString() + "5. 无法向消息输入框输入内容。当前界面：\n" + svc.dumpNodes(20))
         }
         log.appendLine("5. 已输入消息：${text.replace("\n", " ").take(40)}${if (text.length > 40) "…" else ""}")
-        Thread.sleep(500)
+        Thread.sleep(450)
         if (!autoSend) {
-            return AgentResult(true, title, detail, log.toString() + "已输入消息，按要求未点击发送（autoSend=false）。")
+            return AgentResult(true, title, detail, log.toString() + "已输入消息，按要求未点击发送（send=false）。")
         }
 
-        // 6. 点击发送并校验输入框是否被清空
-        val sendNode = waitFind(svc, 1800) { s -> findSendButton(s) }
-        if (sendNode == null) {
-            return AgentResult(false, title, detail, log.toString() + "6. 未找到发送按钮，消息已填入输入框，请手动点击发送。")
-        }
-        val sent = svc.clickNode(sendNode)
-        Thread.sleep(800)
-        return finishSend(svc, log, sent, text, title, detail)
-    }
-
-    /** 发送后校验：输入框不再保留刚输入的内容，视为发送成功。 */
-    private fun finishSend(
-        svc: MiaoAccessibilityService,
-        log: StringBuilder,
-        sent: Boolean,
-        text: String,
-        title: String,
-        detail: String,
-    ): AgentResult {
-        val probe = text.replace("\n", "").take(10)
-        val stillThere = svc.collectNodes(240).any { n ->
-            svc.isVisible(n) && svc.isEditable(n) && svc.textOf(n).contains(probe)
-        }
-        val ok = sent && !stillThere
-        log.appendLine("6. 点击发送：${if (ok) "成功" else if (sent) "已点击（输入框仍有内容，请确认）" else "失败"}")
-        return if (ok) {
-            AgentResult(true, title, detail, log.toString() + "消息已发送给「${detail.substringAfter("→ ")}」。")
-        } else {
-            AgentResult(false, title, detail, log.toString() + "发送未能确认，请检查当前界面：\n" + svc.dumpNodes(18))
-        }
+        // 6. 点击发送并校验
+        val (sent, how) = pressSend(context, svc, findEditable(svc) ?: inputBox)
+        return finishSend(svc, log, sent, how, text, title, detail)
     }
 
     /** 通用设备界面操作（device_ui 工具）。 */
@@ -270,19 +405,23 @@ object PhoneAgent {
                 onFailure = { AgentResult(false, "打开应用", q, "打开应用失败：${it.message ?: "未知错误"}") },
             )
         }
+        if (action == "apps" || action == "app_list") return appList(context)
+        if (action == "app_info") return appInfo(context, args)
         if (action == "wait" || action == "sleep") {
             val ms = args.optInt("ms", args.optInt("duration", 500)).coerceIn(50, 5000)
             Thread.sleep(ms.toLong())
             return AgentResult(true, "等待", "${ms}ms", "已等待 ${ms}ms")
         }
         if (action == "send_message" || action == "send") {
-            return sendMessage(
-                context = context,
-                appQuery = args.optString("app").ifBlank { args.optString("package") }.ifBlank { "QQ" },
-                contact = args.optString("contact").ifBlank { args.optString("to") }.ifBlank { args.optString("receiver") },
-                message = args.optString("message").ifBlank { args.optString("content") }.ifBlank { args.optString("text") },
-                autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
-            )
+            if (action == "send_message") {
+                return sendMessage(
+                    context = context,
+                    appQuery = args.optString("app").ifBlank { args.optString("package") }.ifBlank { "QQ" },
+                    contact = args.optString("contact").ifBlank { args.optString("to") }.ifBlank { args.optString("receiver") },
+                    message = args.optString("message").ifBlank { args.optString("content") }.ifBlank { args.optString("text") },
+                    autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
+                )
+            }
         }
         val svc = MiaoAccessibilityService.instance() ?: return AgentResult(false, "设备界面", action, ACCESSIBILITY_HINT)
         return when (action) {
@@ -301,23 +440,23 @@ object PhoneAgent {
                 val target = args.optString("text").ifBlank { args.optString("desc") }.ifBlank { args.optString("id") }.trim()
                 if (target.isBlank()) return AgentResult(false, "点击", "", "click 需要 text / desc / id 参数")
                 val exact = args.optBoolean("exact", false)
-                val node = waitFind(svc, 2000) { s ->
-                    s.collectNodes(260).firstOrNull { n ->
-                        if (!s.isVisible(n)) return@firstOrNull false
-                        val t = s.textOf(n)
-                        val d = s.descOf(n)
-                        val id = s.idOf(n)
-                        if (exact) t == target || d == target || id == target || id.endsWith("/$target")
-                        else t.contains(target, true) || d.contains(target, true) || id.contains(target, true)
-                    }
-                }
+                val node = findClickNode(context, svc, target, exact)
                 if (node == null) {
                     AgentResult(false, "点击", target, "未找到「$target」。当前界面文本：${visibleTexts(svc)}")
                 } else {
                     val ok = svc.clickNode(node)
-                    Thread.sleep(400)
+                    Thread.sleep(450)
                     AgentResult(ok, "点击", target, if (ok) "已点击「$target」" else "已找到「$target」但无法点击（不可点击）")
                 }
+            }
+            "long_press", "long_click" -> {
+                val target = args.optString("text").ifBlank { args.optString("desc") }.trim()
+                if (target.isBlank()) return AgentResult(false, "长按", "", "long_press 需要 text / desc 参数")
+                val node = findClickNode(context, svc, target, args.optBoolean("exact", false))
+                    ?: return AgentResult(false, "长按", target, "未找到「$target」。当前界面文本：${visibleTexts(svc)}")
+                val ok = longClickNode(svc, node)
+                Thread.sleep(350)
+                AgentResult(ok, "长按", target, if (ok) "已长按「$target」" else "长按失败（节点不可长按）")
             }
             "type", "input", "set_text" -> {
                 val text = args.optString("text").ifBlank { args.optString("content") }.ifBlank { args.optString("message") }
@@ -327,9 +466,24 @@ object PhoneAgent {
                     AgentResult(false, "输入文本", text.take(20), "当前界面未找到可编辑输入框。可见文本：${visibleTexts(svc)}")
                 } else {
                     val ok = setTextWithFallback(context, svc, node, text)
-                    Thread.sleep(250)
-                    AgentResult(ok, "输入文本", text.replace("\n", " ").take(24), if (ok) "已输入文本" else "输入失败（输入框可能禁止程序写入）")
+                    Thread.sleep(300)
+                    if (ok && args.optBoolean("submit", args.optBoolean("send", false))) {
+                        val (sent, how) = pressSend(context, svc, findEditable(svc) ?: node)
+                        AgentResult(sent, "输入并发送", text.replace("\n", " ").take(24), if (sent) "已输入并提交（$how）" else "已输入，但提交失败（未找到发送按钮/输入法回车）")
+                    } else {
+                        AgentResult(ok, "输入文本", text.replace("\n", " ").take(24), if (ok) "已输入文本" else "输入失败（输入框可能禁止程序写入）")
+                    }
                 }
+            }
+            "clear", "clear_text" -> {
+                val node = findEditable(svc) ?: return AgentResult(false, "清空输入框", "", "当前界面未找到可编辑输入框")
+                val ok = runCatching { svc.setText(node, "") }.getOrDefault(false)
+                AgentResult(ok, "清空输入框", "", if (ok) "已清空当前输入框" else "清空失败")
+            }
+            "send" -> {
+                val box = findEditable(svc)
+                val (sent, how) = pressSend(context, svc, box)
+                AgentResult(sent, "发送", how, if (sent) "已执行发送（$how）" else "未找到发送按钮或输入法回车，请先确认输入框有内容")
             }
             "tap", "click_xy" -> {
                 val x = args.optDouble("x", -1.0).toFloat()
@@ -351,6 +505,17 @@ object PhoneAgent {
                 Thread.sleep(300)
                 AgentResult(ok, "滑动", "(${x1.toInt()},${y1.toInt()})→(${x2.toInt()},${y2.toInt()})", if (ok) "已滑动" else "滑动手势派发失败")
             }
+            "scroll" -> {
+                val dir = args.optString("direction").ifBlank { args.optString("dir") }.ifBlank { "down" }.lowercase(Locale.ROOT)
+                val dm = context.resources.displayMetrics
+                val cx = dm.widthPixels * 0.5f
+                val up = dir == "up" || dir == "上"
+                val y1 = dm.heightPixels * (if (up) 0.42f else 0.72f)
+                val y2 = dm.heightPixels * (if (up) 0.72f else 0.42f)
+                val ok = svc.swipe(cx, y1, cx, y2, 320L)
+                Thread.sleep(320)
+                AgentResult(ok, "滚动", if (up) "向上" else "向下", if (ok) "已${if (up) "向上" else "向下"}滚动" else "滚动手势派发失败")
+            }
             "back" -> AgentResult(svc.globalBack(), "返回", "返回键", "已执行返回")
             "home" -> AgentResult(svc.globalHome(), "回到桌面", "Home", "已回到桌面")
             "recents" -> AgentResult(svc.globalRecents(), "最近任务", "Recents", "已打开最近任务")
@@ -358,12 +523,76 @@ object PhoneAgent {
                 val ok = runCatching { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false)
                 AgentResult(ok, "通知栏", "下拉通知栏", if (ok) "已展开通知栏" else "无法展开通知栏")
             }
+            "key", "press_key" -> {
+                val key = args.optString("key").ifBlank { args.optString("name") }.ifBlank { args.optString("keycode") }.trim().lowercase(Locale.ROOT)
+                when (key) {
+                    "back", "返回" -> AgentResult(svc.globalBack(), "按键", "BACK", "已执行返回")
+                    "home", "主页" -> AgentResult(svc.globalHome(), "按键", "HOME", "已回到桌面")
+                    "recents", "recent", "最近任务" -> AgentResult(svc.globalRecents(), "按键", "RECENTS", "已打开最近任务")
+                    "notifications", "通知栏" -> {
+                        val ok = runCatching { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false)
+                        AgentResult(ok, "按键", "NOTIFICATIONS", if (ok) "已展开通知栏" else "无法展开通知栏")
+                    }
+                    "enter", "回车", "send" -> {
+                        val (sent, how) = pressSend(context, svc, findEditable(svc))
+                        AgentResult(sent, "按键", "ENTER", if (sent) "已提交（$how）" else "提交失败")
+                    }
+                    else -> AgentResult(false, "按键", key, "不支持的按键「$key」；可用：back / home / recents / notifications / enter")
+                }
+            }
             "screenshot", "screen_shot", "capture" -> screenshotToFile(context, svc, args.optString("name"))
             else -> AgentResult(
                 false, "设备界面", action,
-                "不支持的 action「$action」。可用：screen / dump / texts / click / type / tap / swipe / back / home / recents / notifications / open / wait / screenshot / send_message。",
+                "不支持的 action「$action」。可用：screen / dump / texts / click / long_press / type / clear / send / tap / swipe / scroll / back / home / recents / notifications / key / open / apps / app_info / wait / screenshot / send_message。",
             )
         }
+    }
+
+    /** 找到最匹配的点击节点：精确文本/描述优先，其次包含匹配；可点击、面积更小（更具体）优先。 */
+    private fun findClickNode(
+        context: Context,
+        svc: MiaoAccessibilityService,
+        target: String,
+        exact: Boolean,
+    ): AccessibilityNodeInfo? {
+        fun pick(s: MiaoAccessibilityService): AccessibilityNodeInfo? {
+            data class Cand(val node: AccessibilityNodeInfo, val score: Int)
+            return s.collectNodes(360).mapNotNull { n ->
+                if (!s.isVisible(n) || s.isEditable(n)) return@mapNotNull null
+                val t = s.textOf(n)
+                val d = s.descOf(n)
+                val id = s.idOf(n)
+                val exactT = t == target
+                val exactD = d == target
+                val exactId = id == target || id.endsWith("/$target")
+                val contains = t.contains(target, true) || d.contains(target, true) || id.contains(target, true)
+                if (!exactT && !exactD && !exactId && (exact || !contains)) return@mapNotNull null
+                var score = 0
+                if (exactT) score += 14
+                if (exactD) score += 12
+                if (exactId) score += 10
+                if (contains) score += 4
+                if (runCatching { n.isClickable }.getOrDefault(false)) score += 6
+                val b = s.boundsOf(n)
+                val area = b.width().coerceAtLeast(0) * b.height().coerceAtLeast(0)
+                if (area in 1..40_000) score += 2
+                Cand(n, score)
+            }.maxByOrNull { it.score }?.node
+        }
+        return waitFind(svc, 1800) { s -> pick(s) }
+    }
+
+    private fun longClickNode(svc: MiaoAccessibilityService, node: AccessibilityNodeInfo?): Boolean {
+        var cur = node ?: return false
+        repeat(7) {
+            val clickable = runCatching { cur.isClickable }.getOrDefault(false)
+            if (clickable) {
+                val ok = runCatching { cur.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }.getOrDefault(false)
+                if (ok) return true
+            }
+            cur = runCatching { cur.parent }.getOrNull() ?: return false
+        }
+        return false
     }
 
     private fun screenshotToFile(context: Context, svc: MiaoAccessibilityService, rawName: String = ""): AgentResult {
@@ -388,103 +617,9 @@ object PhoneAgent {
         }
     }
 
-    // ---------------- 旧内置工具名原生适配（修复旧 screen_*/input_* 工具失效） ----------------
-
-    /** 这些旧内置 LOCAmcp 工具名由原生实现接管，不再依赖 Root/Shizuku 与 LOCAmcp 屏幕能力。 */
-    private val NATIVE_LEGACY = setOf(
-        "app_info", "app_list", "app_launch",
-        "screen_foreground", "screen_screenshot", "screen_read",
-        "input_tap", "input_swipe", "input_text", "input_key",
-    )
-
-    fun handlesLegacy(tool: String): Boolean = tool in NATIVE_LEGACY
-
-    /** 原生执行旧内置工具名；未接管返回 null。 */
-    fun nativeForLegacy(context: Context, tool: String, args: JSONObject): AgentResult? = when (tool) {
-        "app_info" -> appInfo(context, args)
-        "app_list" -> appList(context)
-        "app_launch" -> {
-            val q = args.optString("package").ifBlank { args.optString("app") }.ifBlank { args.optString("query") }
-            val app = resolveApp(context, q)
-            if (app == null) AgentResult(false, "打开应用", q, "未找到应用「$q」")
-            else PhoneControl.openApp(context, app.first).fold(
-                onSuccess = { AgentResult(true, "打开应用", app.second, "已启动应用：$it") },
-                onFailure = { AgentResult(false, "打开应用", app.second, "启动应用失败：${it.message ?: "未知错误"}") },
-            )
-        }
-        "screen_foreground" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "前台界面", "screen_foreground", ACCESSIBILITY_HINT)
-            val pkg = svc.packageOf(svc.rootNode())
-            AgentResult(true, "前台界面", pkg, "前台应用：$pkg\n可见文本：${visibleTexts(svc, 24)}")
-        }
-        "screen_read" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "界面文本", "screen_read", ACCESSIBILITY_HINT)
-            AgentResult(true, "界面文本", "当前界面", visibleTexts(svc, 40))
-        }
-        "screen_screenshot" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "截图", "screen_screenshot", ACCESSIBILITY_HINT)
-            screenshotToFile(context, svc)
-        }
-        "input_tap" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "点击坐标", "input_tap", ACCESSIBILITY_HINT)
-            val x = args.optDouble("x", -1.0).toFloat()
-            val y = args.optDouble("y", -1.0).toFloat()
-            if (x < 0 || y < 0) AgentResult(false, "点击坐标", "input_tap", "input_tap 需要 x、y 参数")
-            else {
-                val ok = svc.tap(x, y)
-                AgentResult(ok, "点击坐标", "(${x.toInt()},${y.toInt()})", if (ok) "已点击 ($x, $y)" else "手势派发失败")
-            }
-        }
-        "input_swipe" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "滑动", "input_swipe", ACCESSIBILITY_HINT)
-            val x1 = args.optDouble("x1", args.optDouble("fromX", -1.0)).toFloat()
-            val y1 = args.optDouble("y1", args.optDouble("fromY", -1.0)).toFloat()
-            val x2 = args.optDouble("x2", args.optDouble("toX", -1.0)).toFloat()
-            val y2 = args.optDouble("y2", args.optDouble("toY", -1.0)).toFloat()
-            if (x1 < 0 || y1 < 0 || x2 < 0 || y2 < 0) AgentResult(false, "滑动", "input_swipe", "input_swipe 需要 x1、y1、x2、y2 参数")
-            else {
-                val ok = svc.swipe(x1, y1, x2, y2, args.optLong("duration", 300L))
-                AgentResult(ok, "滑动", "(${x1.toInt()},${y1.toInt()})→(${x2.toInt()},${y2.toInt()})", if (ok) "已滑动" else "滑动手势派发失败")
-            }
-        }
-        "input_text" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "输入文本", "input_text", ACCESSIBILITY_HINT)
-            val text = args.optString("text").ifBlank { args.optString("content") }
-            if (text.isBlank()) AgentResult(false, "输入文本", "input_text", "input_text 需要 text 参数")
-            else {
-                val node = findEditable(svc)
-                if (node == null) AgentResult(false, "输入文本", text.take(20), "未找到可编辑输入框。可见文本：${visibleTexts(svc)}")
-                else {
-                    val ok = setTextWithFallback(context, svc, node, text)
-                    AgentResult(ok, "输入文本", text.take(20), if (ok) "已输入文本" else "输入失败")
-                }
-            }
-        }
-        "input_key" -> {
-            val svc = MiaoAccessibilityService.instance()
-                ?: return AgentResult(false, "按键", "input_key", ACCESSIBILITY_HINT)
-            when (val key = args.optString("key").ifBlank { args.optString("keycode") }.ifBlank { args.optString("name") }.trim().lowercase(Locale.ROOT)) {
-                "back", "返回" -> AgentResult(svc.globalBack(), "按键", "BACK", "已执行返回")
-                "home", "主页" -> AgentResult(svc.globalHome(), "按键", "HOME", "已回到桌面")
-                "recents", "recent", "最近任务" -> AgentResult(svc.globalRecents(), "按键", "RECENTS", "已打开最近任务")
-                "notifications", "通知栏" -> {
-                    val ok = runCatching { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false)
-                    AgentResult(ok, "按键", "NOTIFICATIONS", if (ok) "已展开通知栏" else "无法展开通知栏")
-                }
-                else -> AgentResult(false, "按键", key, "不支持的按键「$key」；可用：back / home / recents / notifications。需要点击界面文字请用 device_ui action=click。")
-            }
-        }
-        else -> null
-    }
-
-    private fun appInfo(context: Context, args: JSONObject): AgentResult {
-        val q = args.optString("package").ifBlank { args.optString("app") }.ifBlank { args.optString("query") }.ifBlank { args.optString("name") }.trim()
+    fun appInfo(context: Context, args: JSONObject): AgentResult {
+        val q = args.optString("package").ifBlank { args.optString("app") }.ifBlank { args.optString("query") }
+            .ifBlank { args.optString("name") }.trim()
         if (q.isBlank()) return AgentResult(false, "应用信息", "app_info", "app_info 需要 package 或应用名参数")
         val app = resolveApp(context, q) ?: return AgentResult(false, "应用信息", q, "未找到已安装应用「$q」")
         val pm = context.packageManager
@@ -508,7 +643,7 @@ object PhoneAgent {
         }.getOrElse { AgentResult(false, "应用信息", app.first, "读取应用信息失败：${it.message ?: "未知错误"}") }
     }
 
-    private fun appList(context: Context): AgentResult {
+    fun appList(context: Context): AgentResult {
         val pm = context.packageManager
         return runCatching {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

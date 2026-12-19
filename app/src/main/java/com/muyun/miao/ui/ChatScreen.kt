@@ -109,6 +109,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -116,8 +117,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -156,6 +159,7 @@ import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
@@ -471,7 +475,7 @@ fun ChatScreen(
             refs.forEach { ref ->
                 val body = when (ref.kind) {
                     "file" -> if (ref.detail.endsWith(".apk", ignoreCase = true)) {
-                        "APK 文件已保存在工作区：${ref.detail}（请直接用内置逆向工具分析：apk_info / apk_analyze / apk_sign_v2 / dex_strings / axml_dump 等，不要把 APK 当文本读取）"
+                        "APK 文件已保存在工作区：${ref.detail}（请用 device_ui action=app_info 读取应用信息；授权 Root/Shizuku 后可用 device_shell 或 env_call 分析，不要把 APK 当文本读取）"
                     } else runCatching {
                         val (root, _) = DevWorkspace.resolveRoot(context)
                         val file = java.io.File(root, ref.detail)
@@ -2108,7 +2112,12 @@ private fun SkillUsedRow(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 内置沙盒工具调用：dsh-Go 风格可展开工具行 + 交付文件卡片。 */
+/**
+ * 内置工具调用行（v0.1.54）：
+ * - 默认折叠，不在对话里平铺代码/日志；点击标题行展开完整输出；
+ * - 写文件/追加/删除即使折叠也始终显示「+N 字 / -N 字」变更量（参考 Aiqyll 的改动统计）；
+ * - 出错时折叠态只显示两行简短错误摘要，展开后再显示完整输出与「报错日志详情 · 点击复制」。
+ */
 @Composable
 private fun DevToolMessage(
     message: ChatMessage,
@@ -2116,9 +2125,8 @@ private fun DevToolMessage(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    // 报错工具行默认展开，直接看到报错原因与日志尾部
-    var open by remember(message.id) { mutableStateOf(message.error) }
-    val tool = message.toolName
+    var open by remember(message.id) { mutableStateOf(false) }
+    val tool = remember(message.toolName) { ToolRegistry.canonical(message.toolName) }
     val title = when (tool) {
         "write_file" -> "写入文件"
         "append_file" -> "追加写入文件"
@@ -2130,40 +2138,28 @@ private fun DevToolMessage(
         "delete_file" -> "删除文件"
         "browse" -> "内置浏览器"
         "subagent" -> "子代理"
-        "phone_list_files" -> "手机文件列表"
-        "phone_read_file" -> "读取手机文件"
-        "phone_open_app" -> "打开应用"
-        "phone_open_url" -> "打开网页"
-        "phone_action" -> "手机操作"
-        "phone_shell" -> "Shell"
-        "phone_status" -> "手机控制状态"
         "env_list" -> "环境与工具清单"
+        "env_check" -> "沙箱读写检测"
         "env_install" -> "安装环境/工具"
-        "app_send_message" -> "应用发消息"
-        "device_ui" -> "设备界面操作"
         "env_call" -> "调用环境工具"
         "env_remove" -> "移除环境/工具"
         "data_list" -> "统一数据清单"
+        "app_send_message" -> "应用发消息"
+        "device_ui" -> "设备界面操作"
+        "device_shell" -> "系统命令"
         else -> "工具"
     }
     val icon = when (tool) {
         "write_file", "append_file" -> Icons.Rounded.Edit
         "read_file", "list_files" -> Icons.Rounded.List
         "make_dir" -> MiaoIcons.Folder
-        "run" -> Icons.Rounded.PlayArrow
+        "run", "device_shell" -> Icons.Rounded.PlayArrow
         "preview" -> MiaoIcons.Image
         "delete_file" -> Icons.Rounded.Delete
         "browse" -> MiaoIcons.Layers
         "subagent" -> MiaoIcons.Spark
-        "phone_list_files", "phone_read_file" -> MiaoIcons.Folder
-        "phone_open_app" -> MiaoIcons.Grid
-        "phone_open_url" -> MiaoIcons.Layers
-        "phone_action" -> Icons.Rounded.Edit
-        "phone_shell" -> Icons.Rounded.PlayArrow
-        "phone_status" -> MiaoIcons.Spark
-        "env_list", "env_install", "env_call", "env_remove", "data_list" -> MiaoIcons.Folder
+        "env_list", "env_check", "env_install", "env_call", "env_remove", "data_list" -> MiaoIcons.Folder
         "app_send_message" -> MiaoIcons.Spark
-        "device_ui" -> MiaoIcons.Grid
         else -> MiaoIcons.Grid
     }
     val detail = message.toolDetail.ifBlank {
@@ -2175,9 +2171,14 @@ private fun DevToolMessage(
     // 展开区显示裁剪版避免超长日志拖慢页面；「报错日志详情」复制仍使用完整日志
     val shownOutput = if (output.length <= 12_000) output else
         output.take(3_000) + "\n…（中间省略，完整日志请点击下方「报错日志详情」复制）…\n" + output.takeLast(8_500)
+    val added = message.toolAddedChars
+    val removed = message.toolRemovedChars
+    val isFileTool = tool in setOf("write_file", "append_file", "delete_file")
+    val errorPreview = if (message.error) {
+        output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" ").take(160)
+    } else ""
     val rowShape = RoundedCornerShape(14.dp)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // v0.1.27：工具运行行去除边框与卡片底色，裸排展示（只保留交付产物卡片）
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2210,6 +2211,27 @@ private fun DevToolMessage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (isFileTool && (added > 0 || removed > 0)) {
+                    Spacer(Modifier.width(6.dp))
+                    if (added > 0) {
+                        Text(
+                            text = "+$added 字",
+                            color = palette.success,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (removed > 0) {
+                        if (added > 0) Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "-$removed 字",
+                            color = palette.danger,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
                 val rotation by animateFloatAsState(
                     targetValue = if (open) 180f else 0f,
                     animationSpec = tween(MiaoMotion.QUICK_MS),
@@ -2224,6 +2246,17 @@ private fun DevToolMessage(
                         .rotate(rotation),
                 )
             }
+            if (!open && message.error && errorPreview.isNotBlank()) {
+                Text(
+                    text = errorPreview,
+                    color = palette.danger,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
+                )
+            }
             AnimatedVisibility(
                 visible = open,
                 enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
@@ -2231,21 +2264,23 @@ private fun DevToolMessage(
                 ),
                 exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
             ) {
-                Text(
-                    text = shownOutput.ifBlank { "（无输出）" },
-                    color = if (message.error) palette.danger else palette.textSub,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
-                )
-            }
-            if (message.error) {
-                ErrorLogCopyPill(
-                    id = message.id,
-                    logText = message.toolOutput.ifBlank { message.content },
-                    modifier = Modifier.padding(start = 27.dp, top = 4.dp, bottom = 2.dp),
-                )
+                Column {
+                    Text(
+                        text = shownOutput.ifBlank { "（无输出）" },
+                        color = if (message.error) palette.danger else palette.textSub,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
+                    )
+                    if (message.error) {
+                        ErrorLogCopyPill(
+                            id = message.id,
+                            logText = message.toolOutput.ifBlank { message.content },
+                            modifier = Modifier.padding(start = 27.dp, top = 6.dp, bottom = 2.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -2669,36 +2704,16 @@ private fun attachDeliveredFilesToReply(messages: List<ChatMessage>): List<ChatM
  * 思考区（嵌在 [AssistantCard] 顶部）：淡主色底，默认收起显示摘要，点击展开完整思考过程并可选翻译。
  * 与回复正文同卡但底色/字号/字色不同，形成「一体但可区分」的层次。
  */
-/** 流式思考实时窗口行数（参考 dsh-Go ThinkingTicker：恒高三行，文字从底部走进、写满一行平滑上滑一行）。 */
+/** 流式思考实时窗口行数（恒高三行，文字从底部平滑走进，写满一行继续上滑）。 */
 private const val REASONING_WINDOW_LINES = 3
 
-/** 实时窗口只排尾部这么多字（v0.1.41：1200 → 640，降低每帧重排成本；配合 50ms 节流更平滑）。 */
-private const val REASONING_TAIL_CHARS = 640
-
-private val REASONING_BLANK_RUN = Regex("\\n{3,}")
-
-/** 实时窗口文字：先截取尾部再清理标记（避免整段长思考重复复制），截断点对齐换行防止每个字整段重排。 */
-private fun reasoningTickerTail(text: String): String {
-    val cut0 = (text.length - REASONING_TAIL_CHARS - 200).coerceAtLeast(0)
-    var tail = if (cut0 > 0) {
-        val nl0 = text.indexOf('\n', cut0)
-        if (nl0 in cut0 until text.length) text.substring(nl0 + 1) else text.substring(cut0)
-    } else {
-        text
-    }
-    tail = tail.trimEnd()
-    if (tail.length > REASONING_TAIL_CHARS) {
-        val cut = tail.length - REASONING_TAIL_CHARS
-        val nl = tail.indexOf('\n', cut)
-        tail = tail.substring(if (nl in cut until (cut + 200).coerceAtMost(tail.length)) nl + 1 else cut)
-    }
-    return tail.replace("**", "").replace(REASONING_BLANK_RUN, "\n\n").trimStart()
-}
-
 /**
- * 流式思考的实时窗口（移植 dsh-Go ThinkingTicker 的防抖设计，自有 Compose 实现）：
- * 窗口恒高三行，文字比窗口长时用 translationY 匀速向上平移露出最后三行；
- * 高度从头到尾不变 —— 流式期间列表不会被一行一行顶得上下抖，也不会出现整段跳动。
+ * 流式思考实时窗口（v0.1.54 重写，参考视频/Aiqyll 的思考链上移效果）：
+ * - 渲染完整思考文本（只追加不截断前缀），保证每次更新只会在底部新增行、上方已显示内容布局完全不变；
+ * - 窗口高度恒为三行并裁剪，文字高度超过窗口后通过 graphcisLayer 的 translationY 连续向上平移，
+ *   新行先在底部出现再平滑上移，不会因为替换 tail 前缀导致重排跳动/抽搐；
+ * - 上下边缘做渐隐遮罩，观感与视频里的「文字从底部浮出、顶部淡出」一致；
+ * - 50ms 节流刷新文本 + 180ms 线性动画，每帧只更新图层偏移，不重排整段文本。
  */
 @Composable
 private fun ReasoningTickerWindow(
@@ -2710,14 +2725,12 @@ private fun ReasoningTickerWindow(
     val fontSize = 11.sp
     val lineHeight = 16.sp
     val windowPx = with(density) { (lineHeight.value * REASONING_WINDOW_LINES).sp.roundToPx() }
-    // v0.1.41 平滑优化：思考文本按 ~50ms 节流刷新排版（不再每个 token 重排整段），
-    // 相邻两次排版之间由 180ms 线性 translationY 动画连续上滑，视觉上是匀速滚动而不是一跳一跳。
     val latestText = rememberUpdatedState(text)
-    var shown by remember { mutableStateOf(reasoningTickerTail(text)) }
+    var shown by remember { mutableStateOf(text) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(50L)
-            val next = reasoningTickerTail(latestText.value)
+            delay(48L)
+            val next = latestText.value
             if (next != shown) shown = next
         }
     }
@@ -2727,36 +2740,53 @@ private fun ReasoningTickerWindow(
         animationSpec = tween(durationMillis = 180, easing = LinearEasing),
         label = "reasoningTickerShift",
     )
-    // 自定义 Layout：窗口高度固定三行，但文本按无界高度完整排版（Box 会把子项高度也限制在三行，
-    // 导致 onTextLayout 拿不到真实内容高度、无法计算上滑距离）；平移放在 graphicsLayer 的绘制阶段，
-    // 每帧只更新图层偏移，不触发文本重排。
-    Layout(
+    // 上下渐隐遮罩 + 固定三行裁剪窗口；文字只追加不替换前缀，保证上滑过程无重排跳动
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(with(density) { windowPx.toDp() })
-            .clipToBounds(),
-        content = {
-            Text(
-                text = shown,
-                color = palette.textSub,
-                fontSize = fontSize,
-                lineHeight = lineHeight,
-                onTextLayout = { result ->
-                    val h = result.size.height
-                    if (h != textHeightPx) textHeightPx = h
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { translationY = -shift },
+            .clipToBounds()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                if (textHeightPx > windowPx) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.16f to Color.Black,
+                            0.86f to Color.Black,
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            },
+    ) {
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                Text(
+                    text = shown,
+                    color = palette.textSub,
+                    fontSize = fontSize,
+                    lineHeight = lineHeight,
+                    onTextLayout = { result ->
+                        val h = result.size.height
+                        if (h != textHeightPx) textHeightPx = h
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationY = -shift },
+                )
+            },
+        ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val placeable = measurables.first().measure(
+                Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
             )
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val placeable = measurables.first().measure(
-            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
-        )
-        layout(width, windowPx) {
-            placeable.place(0, 0)
+            layout(width, windowPx) {
+                placeable.place(0, 0)
+            }
         }
     }
 }
