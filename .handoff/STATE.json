@@ -1,45 +1,51 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T19:10:00+08:00",
+  "updated_at": "2026-12-19T19:55:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "95734f8",
+    "commit": "f73103a",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.56：智能序号选人（第一个/第N个会话）、自动续跑单次完成、本地 ML Kit 中文 OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛具体任务内容与操作步数分段进度条；构建通过，已推送 GitHub 并发布测试版 Release v0.1.56（单 APK MuyunMiaoAI-v0.1.56-test.apk，47,764,385 字节）",
+  "phase": "v0.1.57：交付前成品校验（文件完整性警告/APK 构建/HTML 成品，未达标自动续跑且不标完成）、容错 DEV_CALL 标记（<<</DEV_CALL>>> 等）与裸 JSON 兜底、移除失败调用缓存跳过、修复 Android 环境 ash 语法错误 + 离线 lite 简易环境 + 内置 Rhino JS 引擎 js_run、融合 Mika 界面观察/滚动/等待/查找策略；构建通过，已推送并发布测试版 Release",
   "now": {
-    "task": "智能操作与自动续跑、OCR 截图识别点击、截图自动清理、灵动岛步数进度条",
-    "started_at": "2026-12-19T18:54:00+08:00",
+    "task": "交付前成品校验、工具调用失败判定修复、开发环境修复+离线简易环境、GitHub 高星项目融合",
+    "started_at": "2026-12-19T19:35:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/device/ScreenshotOcr.kt",
-      "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LegacyMcpBridge.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/build.gradle.kts",
-      "gradle/libs.versions.toml",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/JsRuntime.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/build.gradle.kts",
+      "gradle/libs.versions.toml",
       "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/assets/docs/guide/dev-sandbox.md",
       "app/src/main/assets/docs/guide/reverse-control.md",
-      "FUSION/PROVENANCE.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
+      "FUSION/PROVENANCE.md",
+      "FUSION/DECISIONS.md",
       ".handoff/FEATURES.md",
       ".handoff/STATE.json",
       ".handoff/STATE.md"
     ],
-    "note": "0.1.56 / versionCode 57；普通离线 compileDebugKotlin / assembleDebug 通过（ML Kit 依赖已缓存）；APK 47,764,385 字节 sha256 f39c1082979b46f1728df6149d2bb00d3a54cd512c0e9dcdc827c0a864f26bf3；归档 e开发产物/测试版/a沐云杪AI-v0.1.56-20261219测试版.apk（旧 v0.1.55 删除）；未实机"
+    "note": "0.1.57 / versionCode 58；联网 compileDebugKotlin（拉取 Rhino 1.7.14）与离线 assembleDebug 通过；APK 48,488,216 字节 sha256 72e338d4fc755217fd71bb77fe070112e4e3b196e9f77f7567374872124e725a；归档 e开发产物/测试版/a沐云杪AI-v0.1.57-20261219测试版.apk（旧 v0.1.56 删除）；已推送并发布 Release v0.1.57；未实机"
   },
   "next": [
-    "实机验收 v0.1.56：「打开QQ给第一个人发消息：你好」一次完成（不反问联系人、点列表第1个）；模型停在「接下来…」自动续跑无需发继续；微信控件树不可读时自动 OCR 截图识别并点击发送成功；截图任务结束后从 Mychangwu/截图自动删除；灵动岛/实时活动显示第 N/M 步与分段进度条",
+    "实机验收 v0.1.57：开发未完成品（截断 HTML/占位代码/未构建 APK）不再提示完成并自动续跑补齐；写坏标记 <<</DEV_CALL>>>/</DEV_CALL>>> 能正常执行且不泄露正文；设备界面 observe/find/wait/scroll 行为；env_install env=android 不再报 ash 语法错误；env_install env=lite 秒装离线可用；js_run 执行 JS 输出正确",
+    "实机验收 v0.1.56：序号发消息一次完成、自动续跑、微信 OCR 截图点击、截图自动清理、灵动岛步数进度条",
     "实机验收 v0.1.55/54：首次启动权限页、旧 MCP 调用兼容、系统控制/文件/逆向直连、模型拉取前隐藏、代码折叠与思考链上滑",
-    "后续批次：真实云端 Key 多机型验证；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
+    "后续批次：按 FUSION/DECISIONS 评估终端增强/代码编辑器融合；真实云端 Key 多机型验证；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [
     {
@@ -66,5 +72,12 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.53"
+  "release": {
+    "version": "0.1.57",
+    "tag": "v0.1.57",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.57",
+    "asset": "MuyunMiaoAI-v0.1.57-test.apk",
+    "size": 48488216,
+    "sha256": "72e338d4fc755217fd71bb77fe070112e4e3b196e9f77f7567374872124e725a"
+  }
 }

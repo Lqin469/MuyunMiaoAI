@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.56 智能序号选人（第一个/第N个会话）、自动续跑单次完成、微信等控件树不可读时本地 ML Kit 中文 OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛/实时活动具体任务内容与操作步数分段进度条；构建通过，待推送 GitHub 与发布测试版 Release
-- **正在做**：待实机验收 v0.1.56（序号发消息一次完成、自动续跑、微信 OCR 截图点击、截图自动清理、灵动岛步数进度条）
-- **GitHub**：业务提交 `95734f8` 已推送 main；已发布 Release v0.1.56（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.56 ，单 APK 资产 `MuyunMiaoAI-v0.1.56-test.apk`，47,764,385 字节，sha256 `f39c1082…6bf3`）；旧 v0.1.55 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.57 交付前成品校验（文件完整性警告/APK 真实构建/HTML 成品；未达标自动续跑补齐≤4次且绝不标完成）、容错 DEV_CALL 标记（<<</DEV_CALL>>> 等）与裸 JSON 兜底、移除失败调用缓存跳过、修复 Android 环境 ash 语法错误 + 离线 lite 简易环境 + 内置 Rhino JS 引擎 js_run、融合 Mika 界面观察/滚动/等待/查找；构建通过，已推送并发布测试版 Release
+- **正在做**：待实机验收 v0.1.57（交付校验不误标完成、写坏标记容错、lite/js_run、Android 环境安装、Mika 设备界面动作）
+- **GitHub**：业务提交 `f73103a` 已推送 main；已发布 Release v0.1.57（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.57 ，单 APK 资产 `MuyunMiaoAI-v0.1.57-test.apk`，48,488,216 字节，sha256 `72e338d4…e725a`）；旧 v0.1.56 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.56（最新）：新增 `core/device/ScreenshotOcr.kt`（ML Kit 中文离线 OCR 16.0.1 + MlKit.initialize，本地识别不上传）；`PhoneAgent.kt` 新增 `parseOrdinal`/`sendToOrdinal`（contact 支持 第一个/列表第一个/第N个 或 index，控件树分组建行、不可读时 OCR 行分组坐标点击、资料页点发消息）、`device_ui` 新增 `ocr` 且 screen/dump/texts/click 自动 OCR 兜底与坐标点击、`app_send_message` 搜索 OCR 兜底、`AgentResult.screenshots` 追踪截图；`DevSandbox.kt`/`LegacyMcpBridge.kt` 传 index 与 screenshots、工具描述更新；`MiaoViewModel.kt` 新增 `needsAutoContinue`/`looksLikeActionRequest`/`AUTO_CONTINUE_MAX=4` 自动续跑（清理上一段 pending、隐藏续跑提示、耗尽不判定完成）、`turnScreenshots` 任务结束自动删除、`publishLive` 步数/阶段具体内容与 `liveCompleted/liveTotal`（基准 8 步）；`MiaoLiveActivity.kt` Content 增 step/totalSteps/kind，Android 16 ProgressStyle 分段进度条+setProgress+setSubText，低版本同步进度；提示词更新序号选人、上下文补充理解、OCR 兜底；版本 0.1.56 / code 57；APK 47,764,385 字节（含 ML Kit OCR 模型）；未实机
+  - v0.1.57（最新）：`DevSandbox.kt` 调用标记正则容错（`<<</DEV_CALL>>>`/`</DEV_CALL>>>`/空白/大小写/1-4 尖括号）、`stripCalls` 清孤立标记、流式快路径识别变体、`parseBareJsonCalls` 裸 JSON 兜底；`DevToolResult.warnings` + `contentWarningItems`（未闭合/占位/HTML 缺 `<html>…</html>`）；`js_run`/`run_js`/`eval_js` 工具；`MiaoViewModel.kt` 新增 `deliveryProblems`/`requiresProductDelivery`/`requiresApkProduct`/`requiresWebProduct`/`isApkProductOutput`，`turnWarnings`+`turnApkBuilt`，循环末尾交付校验未通过自动续跑（≤4 次）并用尽标记 `outputIncomplete`+错误提示，`finishAssistant(outputComplete=contentReady&&deliveryOk)`、`completionOk` 加 `deliveryOk`，删除 `failedCallCache` 失败跳过；`DevEnvironment.kt` Android 脚本 `JAVA_BIN/JAVA_REAL/JAVA_HOME` 分步修复 ash 语法错误，新增 `lite` 离线零下载内置环境（跳过测速/联网，BusyBox 校验）；新增 `core/dev/JsRuntime.kt`（Rhino 1.7.14，离线 JS、超时中断）；`PhoneAgent.kt` 新增 `observe`、`find`、`wait(text/present/timeout)`，`scroll` 节点优先→手势回退+内容变化检测，screen/dump/texts 树文本<3 自动 OCR 补充且 OCR 失败不误判失败；提示词/设置页/工具标签/手册/`FUSION/PROVENANCE.md`、`DECISIONS.md` 同步；版本 0.1.57 / code 58；APK 48,488,216 字节（sha256 72e338d4…e725a）；未实机
+  - v0.1.56：
   - v0.1.55：
   - v0.1.54：
   - v0.1.53：
@@ -67,6 +68,13 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 19:50 — v0.1.57：交付前成品校验防半成品完成 / 容错 DEV_CALL 与移除失败跳过 / 环境脚本修复+离线 lite+Rhino JS / 融合 Mika 界面观察与滚动查找（versionCode 58）
+- 交付校验：`DevToolResult.warnings` + `contentWarningItems`；`MiaoViewModel.deliveryProblems` 检查文件完整性警告、APK 真实构建（BUILD SUCCESSFUL / outputs/apk/*.apk）、网页 .html 交付、开发成品文件；未通过自动续跑补齐≤4次，用尽 `outputIncomplete` + 明确「交付校验未通过，本轮任务未完成」；`finishAssistant(outputComplete=contentReady&&deliveryOk)`、`completionOk` 需 `deliveryOk`。
+- 工具失败修复：`DEV_OPEN/CLOSE_REGEX` 容错 `<<</DEV_CALL>>>`、`</DEV_CALL>>>`、空白/大小写/1-4 尖括号；`stripCalls` 清孤立标记；`parseBareJsonCalls` 裸 JSON 兜底；删除 `failedCallCache` 同参数失败跳过，瞬时失败后重试真实执行。
+- 环境：Android 安装脚本 `JAVA_HOME` 嵌套引号在 BusyBox ash 报语法错误 → 改为 `JAVA_BIN`/`JAVA_REAL`/`JAVA_HOME` 分步（五套脚本渲染 `sh -n` 全部通过）；新增 `lite` 离线零下载简易环境（跳过测速/联网，释放 rootfs 即可用 BusyBox sh/awk/sed/grep/tar/gzip）；新增 `js_run` + `core/dev/JsRuntime.kt`（Mozilla Rhino 1.7.14，离线 JS、指令计数超时中断、print/console 与返回值、code/path/timeout_ms）。
+- GitHub 高星融合：检索 Mika(11.7k★/Apache-2.0)、termux(67.4k)、jadx(52.4k)、Acode(8.3k)、Xed-Editor(2.5k)、sora-editor(1.5k)、tiny_container(4.5k) 等；本轮融合 Mika 设计到 `PhoneAgent.deviceUi`：`observe`（控件树+OCR 文字坐标）、`find`（滚动查找不点击）、`wait` 支持 text/present/timeout、`scroll` 节点优先→手势回退+内容变化检测、screen/dump/texts 树文本<3 自动 OCR 且 OCR 失败不误判失败；Rhino 作为离线 JS 引擎。
+- 构建：联网 compileDebugKotlin（拉取 Rhino 1.7.14）与离线 assembleDebug 通过；APK 48,488,216 字节 sha256 `72e338d4fc755217fd71bb77fe070112e4e3b196e9f77f7567374872124e725a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.57-20261219测试版.apk`（旧 v0.1.56 删除）；已推送 `f73103a` 并发布 Release v0.1.57（`MuyunMiaoAI-v0.1.57-test.apk`），旧 v0.1.56 Release/tag 清理。**未实机**。
 
 ### 2026-12-19 19:05 — v0.1.56：智能序号选人 + 自动续跑单次完成 / 微信 OCR 截图识别点击 / 截图自动清理 / 灵动岛步数进度条（versionCode 57）
 - 智能操作：`app_send_message` 支持 contact=「第一个/列表第一个/第N个」或 index；`sendToOrdinal` 控件树按纵向分组取第 N 个会话行点击，不可读时 OCR 行分组坐标点击；资料页自动发消息；提示词明确不反问联系人、补充信息按上一轮问题理解。
