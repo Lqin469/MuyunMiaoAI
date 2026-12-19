@@ -56,10 +56,14 @@ object PhoneControl {
         r.ok && r.output.contains("uid=0")
     }.getOrDefault(false)
 
+    /** Shizuku 是否已安装（Android 11+ 需配合 Manifest 的 queries 声明才能查到）。 */
     fun isShizukuInstalled(context: Context): Boolean = runCatching {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(SHIZUKU_PKG, 0) != null
     }.getOrDefault(false)
+
+    /** 是否已经真正获得 Shizuku 授权（不再把「仅安装」当成已授权）。 */
+    fun hasShizukuAccess(): Boolean = ShizukuSupport.hasPermission()
 
     fun hasAllFilesAccess(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

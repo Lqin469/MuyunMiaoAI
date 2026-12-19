@@ -159,8 +159,13 @@ object ModelMetadataCatalog {
         val current = catalog ?: return null
         val raw = modelId.trim()
         if (raw.isEmpty()) return null
-        val normalized = if (raw.startsWith("models/", ignoreCase = true)) raw.substring("models/".length) else raw
-        val names = listOf(normalized) + vendorStrippedCandidates(normalized)
+        val strippedPrefix = if (raw.startsWith("models/", ignoreCase = true)) raw.substring("models/".length) else raw
+        // 清理用户误输入的尾部标点与空格（"DeepSeek," → "DeepSeek"；"Deep Seek" → "DeepSeek"）
+        val normalized = strippedPrefix.trimEnd(',', '。', '，', '.', ';', '；').trim()
+        val compact = normalized.replace(Regex("[\\s,，、]+"), "")
+        val names = (listOf(normalized, compact) + vendorStrippedCandidates(normalized) + vendorStrippedCandidates(compact))
+            .distinct()
+            .filter { it.isNotEmpty() }
         val preferred = preferredProviders(provider)
         for (name in names) {
             lookup(current.byProvider, preferred, listOf(name))?.let { return toSpec(it) }

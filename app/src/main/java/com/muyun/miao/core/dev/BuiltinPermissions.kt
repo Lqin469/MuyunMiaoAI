@@ -37,7 +37,7 @@ object BuiltinPermissions {
         return BuiltinPermissionSnapshot(
             allFiles = runCatching { PhoneControl.hasAllFilesAccess(app) }.getOrDefault(false),
             accessibility = runCatching { PhoneControl.accessibilityEnabled(app) }.getOrDefault(false),
-            shizuku = runCatching { PhoneControl.isShizukuInstalled(app) }.getOrDefault(false),
+            shizuku = runCatching { PhoneControl.hasShizukuAccess() }.getOrDefault(false),
             root = if (detectRoot) runCatching { PhoneControl.hasRoot() }.getOrDefault(false) else false,
         )
     }
@@ -64,8 +64,8 @@ object BuiltinPermissions {
         LocAmcpCatalog.SYSTEM -> BuiltinCategoryAccess(
             category = category,
             granted = snap.root || snap.shizuku,
-            required = "Root 权限或已安装 Shizuku（Shell 脚本、进程与系统设置）",
-            missingHint = "权限不足：开启「系统控制」需要 Root 授权或已安装 Shizuku，请先检测 Root 或安装 Shizuku",
+            required = "Root 权限或 Shizuku 已授权（Shell 脚本、进程与系统设置）",
+            missingHint = "权限不足：开启「系统控制」需要 Root 授权或 Shizuku 授权，请在「设备控制与权限」点「授权」并在弹窗中允许",
             grantTarget = "system",
         )
         LocAmcpCatalog.INPUT -> BuiltinCategoryAccess(

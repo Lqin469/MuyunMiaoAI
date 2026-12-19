@@ -22,6 +22,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
+    <!-- 让 Shizuku（含 Sui）能识别沐云杪AI 并回传 binder；应用内直接弹授权框，无需跳转 Shizuku 应用 -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application
         android:name=".MiaoApp"
         android:allowBackup="true"
@@ -30,6 +35,14 @@
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Miao">
+        <!-- Shizuku 官方接入声明（rikka.shizuku.ShizukuProvider，authorities/exported/permission 必须完全一致） -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

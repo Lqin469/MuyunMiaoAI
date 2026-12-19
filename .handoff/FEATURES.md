@@ -306,3 +306,12 @@
 | 本地 MNN 推理 | 用户拍板首期先云端 | 需要离线对话时独立接入 MNN 模块 |
 | RAG / 文档入库 / 文件索引 | MVP 范围外 | 第二轮功能扩展 |
 | 局域网 / 设备自检 / 模型管理 | MVP 范围外 | 用户要求对齐旧工程完整功能时 |
+
+## v0.1.52 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 请求 400 模型不支持的提示与模型 ID 清理 | ai | done | `core/ai/ModelFetch.kt` `normalizeModelId`、`CloudChatService.kt` `describeHttpError`、`CloudProtocols.kt` `requestModelId` | v0.1.52（未实机） |
+| 模型上下文 128K/8K 修复（DeepSeek v4/flash 1M/384K） | ai | done | `ModelCatalog.kt` `detect`、`ModelMetadataCatalog.kt` `specFor`、`MainActivity.kt` `MiaoApp` | v0.1.52（未实机） |
+| 拉取模型 URL 规范化与响应兼容 | ai | done | `ModelFetch.kt` `ensureUrlScheme`/`normalizeBaseUrl`、`CloudChatService.kt` `doFetchModelOutcome`/`parseModelInfos` | v0.1.52（未实机） |
+| Shizuku 应用内直接授权与执行（ShizukuProvider + 13.1.5 API） | device, settings | done | `core/device/ShizukuSupport.kt`、`AndroidManifest.xml`、`SettingsPhoneControlScreen.kt`、`BuiltinPermissions.kt`、`TerminalScreen.kt` | v0.1.52（未实机） |

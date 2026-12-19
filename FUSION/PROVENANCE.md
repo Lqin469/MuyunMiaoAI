@@ -152,3 +152,9 @@
 | 长按消息菜单样式（消息预览 + 图标动作 + 副标题说明） | dsh-Go `app/lib/ui/chat/widgets/message_menu.dart`（AGPL-3.0）设计参考 | 仅参考菜单结构与交互思路，`ui/ChatScreen.kt` `MessageActionOverlay` 为自有 Compose 实现，未复制 Dart 代码 |
 | 底部操作面板交互 | Aiqyll `MessageActionsBottomSheet.kt`（GPL-3.0）设计参考 | 参考底部面板 + 图标行交互形态，自有 Compose 实现 |
 | 任务中发送策略（steer / queue） | dsh-Go `lib/ui/chat/chat_screen.dart` `SendMode` 设计参考 | 自有 `sendMessage(queue)` + `queuedSends` 队列实现 |
+
+## v0.1.52 补充（2026-12-19）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| Shizuku 接入（应用内直接授权、ShizukuProvider、shell 执行） | `RikkaApps/Shizuku-API`（MIT，13.1.5 版本：`dev.rikka.shizuku:api/provider/aidl/shared`） | 按官方开发指南接入：Manifest 声明 `rikka.shizuku.ShizukuProvider`（authorities `${applicationId}.shizuku`、exported、`INTERACT_ACROSS_USERS_FULL`）与 `<queries>`；`core/device/ShizukuSupport.kt` 为自有 Kotlin 桥接（`Shizuku.requestPermission` 应用内弹窗、`IShizukuService.newProcess` 执行 shell）；依赖均来自本机离线 Gradle 缓存 |

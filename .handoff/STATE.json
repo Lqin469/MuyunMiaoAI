@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T14:20:00+08:00",
+  "updated_at": "2026-12-19T16:30:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
@@ -9,39 +9,44 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.51：仅思考链折叠/正文完整展示、apk 硬链接安装修复（PRoot --link2symlink + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 /sdcard 与 env_check 读写自检；业务提交 150b17b 已推送 main，Release v0.1.51（测试版，单 APK MuyunMiaoAI-v0.1.51-test.apk）已发布，旧 v0.1.50 Release/tag 已清理（未实机）",
+  "phase": "v0.1.52：修复请求 400 模型名（模型 ID 清理 + 可用模型中文提示）、模型上下文 128K/8K（DeepSeek v4/flash 1M/384K 内置识别 + 元数据匹配清理 + 启动加载）、拉取模型 URL 无协议（自动补 https 与剥离端点后缀）、Shizuku 接入 Shizuku-API 13.1.5 应用内弹窗授权（ShizukuProvider + ShizukuSupport）；APK 已归档（未实机），待推送 GitHub 与 Release",
   "now": {
-    "task": "只有思考链收缩、正常回复正文完整展示；检测沙箱安卓目录挂载与文件读写；修复安装「编译 APK 与其他内容环境」失败（Failed to create usr/bin/zipinfo: Permission denied / failed to rename usr/bin/.apk.*），参考 Aiqyll 快速配置",
-    "started_at": "2026-12-19T14:02:00+08:00",
+    "task": "修复聊天 HTTP 400 passed DeepSeek、模型上下文 128K/8K、拉取模型 Expected URL scheme、Shizuku 识别不到且需跳转授权",
+    "started_at": "2026-12-19T16:13:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelFetch.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/device/ShizukuSupport.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/AndroidManifest.xml",
       "app/src/main/assets/docs/guide/chat.md",
-      "app/src/main/assets/docs/guide/builtin-env.md",
-      "app/src/main/assets/docs/guide/dev-sandbox.md",
+      "app/src/main/assets/docs/guide/reverse-control.md",
+      "gradle/libs.versions.toml",
+      "app/build.gradle.kts",
+      "FUSION/PROVENANCE.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
       ".handoff/STATE.json",
       ".handoff/STATE.md",
-      ".handoff/FEATURES.md",
-      "README.md",
-      "app/build.gradle.kts"
+      ".handoff/FEATURES.md"
     ],
-    "note": "0.1.51 / versionCode 52；compileDebugKotlin（13s）、assembleDebug（6s）离线通过；APK 35,412,750 字节 sha256 ce9a7ad97b4f185e947db8ff020d01233fb2b4be514de7ce9a0f622c2acd2d5a；归档 e开发产物/测试版/a沐云杪AI-v0.1.51-20261219测试版.apk（旧 v0.1.50 删除）；bootstrap --verify-assets 通过；未实机"
+    "note": "0.1.52 / versionCode 53；compileDebugKotlin（43s）、assembleDebug（8s）离线通过；APK 36,319,014 字节 sha256 e76bec758ab547d5fa11c0da8e63d3dd207dcb94ba903bcbfdb19e2e1689c794；归档 e开发产物/测试版/a沐云杪AI-v0.1.52-20261219测试版.apk（旧 v0.1.51 删除）；未实机"
   },
   "next": [
-    "实机验证 v0.1.51：AI 回复只折叠思考链、正文完整显示（无「展开全文」）；重装 compile 环境不再报 zipinfo Permission denied / failed to rename（验证 PRoot --link2symlink 生效）；env_check 与「内置环境 → 检测沙箱挂载与读写」输出 /sdcard、/root/workspace、/root/env 的读写结果",
-    "实机验证 v0.1.50：模型拉取调试/元数据上下文、环境缺失提示与下载重试续传、统一工具链路、截断不判定完成、统一提示词",
-    "实机复核 v0.1.49 报错日志复制/apk 加固、v0.1.48 镜像测速/本地一键导入/30 动作桌宠",
-    "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
+    "实机验收 v0.1.52：拉取 DeepSeek 模型成功；选 deepseek-flash/v4-pro 不再 HTTP 400；模型上下文显示 1M/384K；Shizuku 行点「授权」应用内弹窗并授权成功；终端 Shizuku 模式可执行 shell",
+    "实机验收 v0.1.51（正文完整显示、compile 环境重装硬链接修复、env_check /sdcard 读写）",
+    "实机验收 v0.1.50（模型拉取调试/元数据、环境下载重试续传、统一工具链路、完成判定）",
+    "后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [
     {
@@ -55,7 +60,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T14:20:00+08:00"
+    "last_checked": "2026-12-19T16:30:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

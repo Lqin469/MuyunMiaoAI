@@ -35,7 +35,8 @@ object ModelCatalog {
      * 规则参考各服务商公开文档口径，仅作预填与上限参考，用户可在模型参数里手动修改。
      */
     fun detect(modelId: String, provider: CloudProvider = CloudProvider.OPENAI): ModelSpec {
-        val m = modelId.trim().lowercase(Locale.ROOT)
+        // 去空白/标点后再匹配，避免用户误输入「DeepSeek,」「Deep Seek」时识别失败回退 128K/8K
+        val m = modelId.trim().lowercase(Locale.ROOT).replace(Regex("[\\s,，、;；:：]+"), "")
         if (m.isEmpty()) return ModelSpec(FALLBACK_CONTEXT, FALLBACK_OUTPUT)
         // 优先使用已加载的模型元数据目录（models.dev 风格：limit.context/input/output、modalities、reasoning）
         ModelMetadataCatalog.specFor(modelId, provider)?.let { return it }
@@ -68,17 +69,19 @@ object ModelCatalog {
                 thinkingLevels = if (thinking) listOf("low", "medium", "high", "max") else emptyList(),
             )
         }
-        // DeepSeek 系（v0.1.44：deepseek-flash 最大输出 384K、上下文 1M；思考模型 64K）
+        // DeepSeek 系（v0.1.44：deepseek-flash 最大输出 384K、上下文 1M；v4 系列同为 1M/384K；旧 chat 8K、reasoner 64K）
         if (m.contains("deepseek")) {
-            if (m.contains("flash")) {
+            val v4 = m.contains("flash") || m.contains("v4") || m == "deepseek"
+            if (v4) {
                 return ModelSpec(
                     contextTokens = 1_048_576,
                     maxOutputTokens = 393_216,
+                    supportsImage = m.contains("v4"),
                     supportsThinking = true,
                     thinkingLevels = BASIC_LEVELS,
                 )
             }
-            val reasoning = m.contains("reasoner") || m.contains("r1") || m.contains("deepseek-r") || m.contains("thinking")
+            val reasoning = m.contains("reasoner") || m.contains("r1") || m.contains("deepseek-r") || m.contains("thinking") || m.contains("v3.2")
             return if (reasoning) {
                 ModelSpec(
                     contextTokens = 131_072,

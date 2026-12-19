@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.51 仅思考链折叠（正文完整展示）、apk 硬链接安装修复（PRoot `--link2symlink` + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 `/sdcard` 与 `env_check` 读写自检；已推送 GitHub，Release v0.1.51（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.51-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.51（正文完整显示/仅思考链收起、compile 环境重装成功、`env_check` 的 `/sdcard` 挂载与读写报告）
-- **GitHub**：业务提交 `150b17b` 已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.51 （资产 `MuyunMiaoAI-v0.1.51-test.apk`，35,412,750 字节，sha256 `ce9a7ad9…2d5a`）；旧 v0.1.50 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.52 修复请求 400 模型名、模型上下文 128K/8K、拉取模型 URL 无协议、Shizuku 应用内直接授权（接入 Shizuku-API 13.1.5 + ShizukuProvider）；构建通过，待推送 GitHub 与发布测试版 Release（单 APK `MuyunMiaoAI-v0.1.52-test.apk`）
+- **正在做**：待实机验收 v0.1.52（HTTP 400 中文可用模型提示、1M/384K 上下文、拉取模型不再报 no scheme、Shizuku 应用内弹窗授权与终端 Shizuku shell）
+- **GitHub**：v0.1.52 业务提交推送 main 后发布 Release v0.1.52（资产 `MuyunMiaoAI-v0.1.52-test.apk`，36,319,014 字节，sha256 `e76bec75…c794`）；旧 v0.1.51 Release/tag 待清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.51（最新）：`ChatScreen` `AssistantCard` 移除长正文折叠（只保留思考链 `ReasoningStrip` 可收起，正文始终完整展示）；`LinuxEnv.run` PRoot 参数加 `--link2symlink` 并挂载 `/sdcard`←`/storage/emulated/0`，新增 `mountSummary()`/`checkSandbox()`；`DevEnvironment.apkInstallScript` 改为清残留→apk update→apk fix→apk add --no-cache（失败才 df/free + apk fix + -v）、6 镜像候选、`netFail` 精确匹配；`DevSandbox` 新增 `env_check`（env_list 带挂载摘要）+ `ToolRegistry` 别名 + `MiaoViewModel` 提示词 + `SettingsEnvScreen`「检测沙箱挂载与读写」；版本 0.1.51 code 52；未实机
+  - v0.1.52（最新）：`ModelFetch.kt` 新增 `ensureUrlScheme`/`normalizeBaseUrl`（补 https、剥离误粘贴 `/chat/completions` `/models` 等后缀）/`normalizeModelId`（去尾逗号句号与空白）；`CloudChatService` 拉取模型规范化 URL、捕获 IllegalArgumentException 中文提示、加 Accept/UA、`/models` 兼容根数组/字符串/`data.models`/`result`、400 模型不支持解析可用模型中文提示；`CloudProtocols` 三协议请求规范化 URL 与模型 ID；`ModelCatalog.detect` 去空白标点匹配 + DeepSeek flash/v4/裸 deepseek → 1M/393,216 支持思考（v4 识图）；`ModelMetadataCatalog.specFor` 清理尾标点/空格候选；`MiaoApp` 启动同步加载内置 models.json；保存供应商/添加模型清理模型 ID 与 baseUrl；Shizuku-API 13.1.5（api/provider/aidl/shared，MIT）接入：Manifest `<queries>` + `ShizukuProvider`（`com.muyun.miao.shizuku`），新增 `ShizukuSupport.kt`（真实授权检测、`Shizuku.requestPermission` 应用内弹窗、监听回调、`IShizukuService.newProcess` 执行 shell），`BuiltinPermissions.snapshot.shizuku` 改真实授权，`SettingsPhoneControlScreen` 应用内授权（无 Root 时先尝试后台启动 Shizuku 服务，不再跳转），`TerminalScreen` Shizuku 模式执行命令；版本 0.1.52 code 53；未实机
+  - v0.1.51：`ChatScreen` `AssistantCard` 移除长正文折叠（只保留思考链 `ReasoningStrip` 可收起，正文始终完整展示）；`LinuxEnv.run` PRoot 参数加 `--link2symlink` 并挂载 `/sdcard`←`/storage/emulated/0`，新增 `mountSummary()`/`checkSandbox()`；`DevEnvironment.apkInstallScript` 改为清残留→apk update→apk fix→apk add --no-cache（失败才 df/free + apk fix + -v）、6 镜像候选、`netFail` 精确匹配；`DevSandbox` 新增 `env_check`（env_list 带挂载摘要）+ `ToolRegistry` 别名 + `MiaoViewModel` 提示词 + `SettingsEnvScreen`「检测沙箱挂载与读写」；版本 0.1.51 code 52；未实机
   - v0.1.50：`dev-env.json` + `scripts/bootstrap.sh/.ps1` + `docs/DEV_SETUP.md` + settings.gradle 镜像优先/官方兜底；`ModelMetadataCatalog`（assets/models.json 46 模型 + model_sources.json 多源重试/TTL/磁盘缓存 + Aiqyll 匹配规则）；`ModelCatalog` 接入元数据优先级；`CloudChatService.fetchModelInfosWithDebug` + 调试弹窗/重试/复制；`ToolRegistry` 统一别名/环境检测/降级/建议 + 同轮失败调用缓存跳过；`LinuxEnv.diagnose*`；`installFromUrl` 3 次重试 + Range 续传 + 取消清理；`installBuiltin` 失败备用镜像重试；`finishAssistant` 持久化成功才允许完成 + Done 结束原因截断检测 + 未完整提示；`buildSystemPrompt` 重写为 dsh-Go/Aiqyll 单一路线；版本 0.1.50 code 51
   - v0.1.49（最新）：`DevEnvironment` 新增 `apkInstallScript`（df -h/free -m 资源检查 → apk fix → apk update --no-check-certificate → apk add --no-check-certificate，失败自动 apk add -v 重试抓详细错误）用于 quick/compile/reverse/android；`extractErrorSummary` 提取 ERROR/No space 等关键行；`EnvOpResult.log` 完整日志；失败消息带摘要 + 日志尾部 4000 字；`LinuxEnv` 输出裁剪 16k→40k；`DevSandbox` `DevToolResult.log` 透传、`shell_exec/shell-exec/shell_execute/bash/sh` 映射 `run`、run 提示改用 `env_call`、`<DEV_CALL>`/`<<DEV_CALL>>`/`<<<DEV_CALL>>>` 正则解析与剥离；`MiaoViewModel` 失败工具保留完整报错日志（30k）供复制、系统提示禁 shell_exec 并指引容器内命令；`ChatScreen` 工具失败默认展开 + `ErrorLogCopyPill`「报错日志详情 · 点击复制」（工具行与 AI 回复错误处）+ 移除输入框 `ContextUsageChip` 上下文使用量；`SettingsEnvScreen` 报错日志详情卡 + 点击复制报错原因；手册与版本 0.1.49 code 50
   - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
@@ -52,16 +53,23 @@
   - 引用文件和对话：ChatScreen 输入 @（或点输入框 @ 按钮）打开 `ReferencePickerSheet`（Mychangwu 文件 + 最近对话），引用以 chip 显示在输入区上方；发送时拼接 `[引用文件/对话：名称]` 上下文，用户气泡只显示正文 + 引用标签。
   - 酒馆：`TavernCard`（名称/人设/开场白/场景）+ 默认 2 张角色卡；`TavernScreen` 增删改与开始对话（开场白作为首条消息、会话 tavernCardId 持久化、系统提示注入角色设定）；`Models`/`MiaoStore` 已存储 tavern_cards_json。
   - 全部功能页 `AllFeaturesScreen`（参考 dsh-Go 网格：当前对话 / 扩展 / 自动化与开关）；设置搜索框 `SettingsCenterScreen`；数据管理重写为「存储空间分析与清理」（8 类占用占比条 + 单项清理确认：对话/附件/缓存/子代理记录）；思考过程翻译（`features.thinkingTranslate` + `vm.translateText` 在思考展开处点翻译）。
-- **卡在哪**：未实机；Shizuku 未接入 binder 依赖（当前仅检测安装并降级为应用 shell）；通知/悬浮窗/无障碍/所有文件访问均需用户在系统设置授权；phone_* 与 browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
+- **卡在哪**：未实机；Shizuku 已接入 binder 依赖与应用内授权弹窗，待实机确认 Shizuku 服务版本与授权弹窗（Shizuku 服务未运行且无 Root 时仍需用户先在 Shizuku 内启动服务）；通知/悬浮窗/无障碍/所有文件访问均需用户在系统设置授权；browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.51（正文完整显示且仅思考链可收起、compile 环境重装是否通过硬链接修复、`env_check`/内置环境页检测 `/sdcard` 挂载与读写）
-2. 实机验收 v0.1.50（模型拉取调试/元数据上下文填充、环境缺失提示/下载重试续传/镜像回退、统一工具链路与失败跳过、截断不判定完成、统一提示词）
-3. 实机复核 v0.1.49 报错日志复制/apk 加固安装、v0.1.48 镜像测速/本地一键导入/30 动作桌宠
-4. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；Shizuku binder、MCP OAuth/stdio
+1. 实机验收 v0.1.52（拉取 DeepSeek 模型成功、选 deepseek-flash/v4-pro 不再 400、上下文显示 1M/384K、Shizuku 行点「授权」应用内弹窗、授权后系统控制/终端可用）
+2. 实机验收 v0.1.51（正文完整显示且仅思考链收起、compile 环境重装是否通过硬链接修复、`env_check`/内置环境页检测 `/sdcard` 挂载与读写）
+3. 实机验收 v0.1.50（模型拉取调试/元数据上下文填充、环境缺失提示/下载重试续传/镜像回退、统一工具链路与失败跳过、截断不判定完成、统一提示词）
+4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 16:30 — v0.1.52：修复请求 400 模型名 / 模型上下文 128K·8K / 拉取模型 URL 异常 / Shizuku 应用内直接授权（versionCode 53）
+- 请求失败：模型 ID 统一 `normalizeModelId`（去空白/零宽/尾逗号句号）；`describeHttpError` 解析服务商 error.message，400 模型不支持时输出「模型 X 不被支持（可用模型：deepseek-flash,deepseek-v4-pro），请拉取模型重新选择」。
+- 上下文 128K/8K：`ModelCatalog.detect` 去空白标点匹配；DeepSeek `flash`/`v4`/裸 `deepseek` 内置 1M / 393,216 / 支持思考（v4 文本+图片）；`ModelMetadataCatalog.specFor` 清理尾标点/空格；`MiaoApp` 启动同步加载 models.json。
+- 拉取模型：`ensureUrlScheme`/`normalizeBaseUrl` 补 https 并剥离误粘贴端点后缀，修复 `Expected URL scheme ... for 1/v1/models`；构造请求捕获 IllegalArgumentException；`/models` 加 Accept/UA 并兼容根数组、字符串条目、`data.models`、`result`。
+- Shizuku：接入 Shizuku-API 13.1.5（api/provider/aidl/shared，MIT，离线缓存）；Manifest 声明 `<queries>` 与 `ShizukuProvider`（`com.muyun.miao.shizuku`）；新增 `ShizukuSupport.kt`（binder 存活 + checkSelfPermission 真实授权、应用内 `requestPermission`、授权结果监听、`IShizukuService.newProcess` 执行 shell）；`BuiltinPermissions.snapshot.shizuku` 改真实授权；设备权限页点「授权」直接应用内弹窗（无 Root 且服务未运行时先尝试 Root 后台启动），不再跳转 Shizuku 应用；终端 Shizuku 模式经 Shizuku 执行命令。
+- 版本 0.1.52 / code 53；compileDebugKotlin（43s）、assembleDebug（8s）离线通过；APK 36,319,014 字节 sha256 `e76bec758ab547d5fa11c0da8e63d3dd207dcb94ba903bcbfdb19e2e1689c794`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.52-20261219测试版.apk`（旧 v0.1.51 删除）。**未实机**。
 
 ### 2026-12-19 14:20 — v0.1.51：仅思考链折叠/正文完整展示 + apk 硬链接安装修复（link2symlink）+ 沙箱安卓目录挂载与读写自检（versionCode 52）
 - 聊天：`AssistantCard` 删除 `isLongContent/bodyExpanded/collapsedMarkdownPreview` 与「展开全文/点击内容可收起」，正文始终完整渲染；仅 `ReasoningStrip` 保留默认收起/展开/点击内容收回与翻译；长按菜单仍由外层处理。

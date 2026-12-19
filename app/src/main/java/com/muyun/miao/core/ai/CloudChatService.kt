@@ -85,7 +85,7 @@ object CloudChatService {
                             retryNext = true
                             return@use
                         }
-                        emit(ChatChunk.Failure(describeHttpError(resp.code, raw)))
+                        emit(ChatChunk.Failure(describeHttpError(resp.code, raw, config.model)))
                         return@use
                     }
                     val source = resp.body?.source()
@@ -201,8 +201,15 @@ object CloudChatService {
 
     private suspend fun doFetchModelOutcome(config: AiConfig): ModelFetchOutcome {
         val startNs = System.nanoTime()
-        val base = config.baseUrl.trim().trimEnd('/')
-        if (base.isEmpty()) throw ModelFetchException("请先填写 Base URL", ModelFetchDebug())
+        val rawBase = config.baseUrl.trim()
+        // fullUrl 保留用户完整地址，仅补协议；普通 Base URL 额外剥离误粘贴的 /chat/completions、/models 等后缀
+        val base = if (config.fullUrl) ensureUrlScheme(rawBase) else normalizeBaseUrl(rawBase)
+        if (base.isEmpty()) {
+            throw ModelFetchException(
+                "请先填写 Base URL（如 https://api.deepseek.com/v1）",
+                ModelFetchDebug(errorDetail = "Base URL 为空"),
+            )
+        }
         if (config.apiKey.trim().isEmpty()) throw ModelFetchException("请先填写 API Key", ModelFetchDebug())
         val http = clientFor(config)
         // 参考 Aiqyll ModelApiService.fetchModels：完整 URL / 自定义请求头 / 多候选地址（404/405 自动切换下一路径）
@@ -231,10 +238,19 @@ object CloudChatService {
             val maxTry = 2
             for (tryNo in 1..maxTry) {
                 totalAttempts++
-                val req: Request = Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
-                    .newBuilder()
-                    .withCustomHeaders(config)
-                    .build()
+                val req: Request = try {
+                    Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
+                        .newBuilder()
+                        .header("Accept", "application/json")
+                        .header("User-Agent", "MuyunMiaoAI/0.1.52")
+                        .withCustomHeaders(config)
+                        .build()
+                } catch (e: IllegalArgumentException) {
+                    throw ModelFetchException(
+                        "Base URL 格式不正确（$url）：请填写 https:// 开头的完整地址，如 https://api.deepseek.com/v1",
+                        ModelFetchDebug(requestUrl = url, errorDetail = e.message.orEmpty(), attempts = totalAttempts),
+                    )
+                }
                 val shownHeaders = redactHeaders(req.headers.toMultimap().mapValues { it.value.joinToString(", ") })
                 var retrySame = false
                 var nextUrl = false
@@ -471,19 +487,31 @@ object CloudChatService {
         return null
     }
 
-    /** 解析 /models 返回：兼容 data[]（OpenAI/Anthropic 兼容）与 models[]（Gemini）；附带字段存在时识别规格。 */
+    /** 解析 /models 返回：兼容 data[]（OpenAI/Anthropic 兼容）、models[]（Gemini）与根数组；附带字段存在时识别规格。 */
     private fun parseModelInfos(body: String, provider: CloudProvider): List<RemoteModelInfo> {
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        val arr = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+        val trimmed = body.trim()
+        val arr = (if (trimmed.startsWith("[")) {
+            runCatching { JSONArray(trimmed) }.getOrNull()
+        } else {
+            val root = runCatching { JSONObject(trimmed) }.getOrNull() ?: return emptyList()
+            root.optJSONArray("data") ?: root.optJSONArray("models")
+                ?: root.optJSONObject("data")?.optJSONArray("models")
+                ?: root.optJSONArray("result")
+        }) ?: return emptyList()
         val out = mutableListOf<RemoteModelInfo>()
         for (i in 0 until arr.length()) {
-            val item = arr.optJSONObject(i) ?: continue
+            val item = when (val raw = arr.opt(i)) {
+                is JSONObject -> raw
+                is String -> JSONObject().put("id", raw)
+                else -> null
+            } ?: continue
             val rawId = when (provider) {
                 CloudProvider.GEMINI -> item.optString("name").removePrefix("models/")
                 else -> item.optString("id").ifBlank { item.optString("name") }
-            }.trim()
-            if (rawId.isBlank()) continue
-            out.add(RemoteModelInfo(rawId, parseRemoteSpec(item, rawId, provider)))
+            }
+            val id = normalizeModelId(rawId)
+            if (id.isBlank()) continue
+            out.add(RemoteModelInfo(id, parseRemoteSpec(item, id, provider)))
         }
         return out.distinctBy { it.id }
     }
@@ -548,15 +576,36 @@ object CloudChatService {
         else -> "请求失败（HTTP $code）"
     }
 
-    private fun describeHttpError(code: Int, raw: String): String {
+    private fun describeHttpError(code: Int, raw: String, model: String = ""): String {
+        val apiMessage = runCatching {
+            val obj = JSONObject(raw)
+            obj.optJSONObject("error")?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: obj.optString("message").takeIf { it.isNotBlank() }
+                ?: obj.optString("detail").takeIf { it.isNotBlank() }
+        }.getOrNull()
+        // 模型名填错（如把显示名 "DeepSeek" 当模型 ID 传给 DeepSeek 官方接口）单独给出可操作的中文提示
+        if (code == 400 && model.isNotBlank() && !apiMessage.isNullOrBlank() &&
+            (apiMessage.contains("model", ignoreCase = true) || apiMessage.contains("模型"))
+        ) {
+            val supported = Regex(
+                "model names? (?:are|is)\\s*[:：]?\\s*([A-Za-z0-9._/\\-]+(?:\\s*[,，]\\s*[A-Za-z0-9._/\\-]+)*)",
+                RegexOption.IGNORE_CASE,
+            ).find(apiMessage)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+            return buildString {
+                append("模型「${model.trim()}」不被服务商支持")
+                if (supported != null) append("（可用模型：$supported）")
+                append("；请到「设置 → 模型与供应商」点「拉取模型」后重新选择模型")
+            }
+        }
         val hint = when (code) {
+            400 -> "请求参数有误，请检查模型名与参数"
             401, 403 -> "认证失败，请检查 API Key"
             404 -> "接口不存在，请检查 API 地址与所选协议是否匹配"
             429 -> "请求过于频繁，请稍后再试"
             in 500..599 -> "服务端错误，请稍后再试"
             else -> "请求失败（HTTP $code）"
         }
-        val brief = raw.take(120).replace(Regex("\\s+"), " ").trim()
+        val brief = (apiMessage ?: raw.take(120)).replace(Regex("\\s+"), " ").trim()
         return if (brief.isEmpty()) hint else "$hint · $brief"
     }
 

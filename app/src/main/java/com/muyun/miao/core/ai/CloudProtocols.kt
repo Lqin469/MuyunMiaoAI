@@ -142,10 +142,14 @@ private fun openAiMaxTokensField(model: String): String {
 // ============================================================
 // OpenAI 兼容协议：POST {base}/chat/completions
 // ============================================================
+
+/** 请求体中的模型 ID 统一清理（去空白/零宽字符/误输入尾部标点），避免 400 "you passed DeepSeek."。 */
+private fun requestModelId(model: String): String = normalizeModelId(model)
 private object OpenAiCodec : ProtocolCodec {
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
-        val base = config.baseUrl.trim().trimEnd('/')
+        // 修复裸域名/缺协议（Expected URL scheme 'http' or 'https'）与误粘贴端点后缀导致的地址拼错
+        val base = if (config.fullUrl) ensureUrlScheme(config.baseUrl) else normalizeBaseUrl(config.baseUrl)
         val budgetChars = contextBudgetChars(config, system)
         // Response API（新版，/responses）：input 为消息数组，system 走 instructions
         if (config.responseApi) {
@@ -165,7 +169,7 @@ private object OpenAiCodec : ProtocolCodec {
                 )
             }
             val body = JSONObject()
-                .put("model", config.model.trim())
+                .put("model", requestModelId(config.model))
                 .put("stream", true)
                 .put("input", input)
             if (system.isNotBlank()) body.put("instructions", system)
@@ -193,7 +197,7 @@ private object OpenAiCodec : ProtocolCodec {
             messages.put(JSONObject().put("role", turn.role).put("content", turn.content))
         }
         val body = JSONObject()
-            .put("model", config.model.trim())
+            .put("model", requestModelId(config.model))
             .put("stream", true)
             .put("stream_options", JSONObject().put("include_usage", true))
             .put("messages", messages)
@@ -365,7 +369,7 @@ private object AnthropicCodec : ProtocolCodec {
     private const val VERSION = "2023-06-01"
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
-        val base = config.baseUrl.trim().trimEnd('/')
+        val base = if (config.fullUrl) ensureUrlScheme(config.baseUrl) else normalizeBaseUrl(config.baseUrl)
         val url = when {
             config.fullUrl -> base
             base.endsWith("/v1") -> "$base/messages"
@@ -398,7 +402,7 @@ private object AnthropicCodec : ProtocolCodec {
             config.maxTokens.coerceAtLeast(1)
         }
         val body = JSONObject()
-            .put("model", config.model.trim())
+            .put("model", requestModelId(config.model))
             .put("max_tokens", maxTokens)
             .put("stream", true)
             .put("messages", messages)
@@ -490,8 +494,8 @@ private object AnthropicCodec : ProtocolCodec {
 private object GeminiCodec : ProtocolCodec {
 
     override fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request {
-        val base = config.baseUrl.trim().trimEnd('/')
-        val model = config.model.trim().removePrefix("models/")
+        val base = if (config.fullUrl) ensureUrlScheme(config.baseUrl) else normalizeBaseUrl(config.baseUrl)
+        val model = normalizeModelId(config.model).removePrefix("models/")
         val url = if (config.fullUrl) base else "$base/models/$model:streamGenerateContent?alt=sse"
         val contents = JSONArray()
         trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->

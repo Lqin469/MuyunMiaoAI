@@ -208,6 +208,8 @@ class MiaoApp : Application() {
         MiaoServices.init(this)
         // 通知渠道（完成 / 错误 / 后台服务 / 防烧屏 / 悬浮窗）
         runCatching { MiaoNotificationCenter.ensureChannels(this) }
+        // 启动即加载 APK 内置模型元数据，避免首屏保存/选择模型时识别不到 1M/384K 而回退 128K/8K
+        runCatching { com.muyun.miao.core.ai.ModelMetadataCatalog.ensureLoaded(this) }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         val app = this
         Thread {

@@ -2,8 +2,11 @@ package com.muyun.miao.ui.settings
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,13 +52,16 @@ import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.LocAmcpCatalog
 import com.muyun.miao.core.dev.LocAmcpServer
 import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.ShizukuSupport
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 /** 权限缺失检测项：缺什么权限、哪些功能不可调用、去哪里授权。 */
 private data class MissingPermissionItem(
@@ -94,21 +100,48 @@ fun SettingsPhoneControlScreen(
     var refresh by remember { mutableStateOf(0) }
     var detected by remember { mutableStateOf(false) }
     var snapshot by remember { mutableStateOf(BuiltinPermissionSnapshot()) }
+    var shizukuInstalled by remember { mutableStateOf(false) }
+    var shizukuBinder by remember { mutableStateOf(false) }
 
     val filePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { refresh++ }
+
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    // Shizuku 应用内授权结果（Shizuku.requestPermission 弹窗点允许/拒绝后回调，无需跳转 Shizuku 应用）
+    val shizukuPermissionListener = remember {
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == ShizukuSupport.REQUEST_CODE) {
+                val granted = grantResult == PackageManager.PERMISSION_GRANTED
+                vm.notify(if (granted) "Shizuku 已授权" else "Shizuku 授权被拒绝，可再次点「授权」重试")
+                refresh++
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) refresh++
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        ShizukuSupport.addPermissionListener(shizukuPermissionListener, mainHandler)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ShizukuSupport.removePermissionListener(shizukuPermissionListener)
+        }
     }
 
     LaunchedEffect(refresh) {
-        snapshot = withContext(Dispatchers.IO) { BuiltinPermissions.snapshot(context, detectRoot = true) }
+        val (snap, installed, binder) = withContext(Dispatchers.IO) {
+            Triple(
+                BuiltinPermissions.snapshot(context, detectRoot = true),
+                PhoneControl.isShizukuInstalled(context),
+                ShizukuSupport.isBinderAlive(),
+            )
+        }
+        snapshot = snap
+        shizukuInstalled = installed
+        shizukuBinder = binder
         detected = true
         // 权限变化同步：收回→关闭分组；新满足→自动开启逆向分析/文件系统/系统控制/网络部署等默认分组
         vm.syncBuiltinPermissions()
@@ -142,16 +175,62 @@ fun SettingsPhoneControlScreen(
         vm.notify("请在无障碍列表中找到「沐云杪AI」并开启后返回")
     }
 
-    fun openShizuku() {
+    fun downloadShizuku() {
         runCatching {
-            if (snapshot.shizuku) {
-                val launch = context.packageManager.getLaunchIntentForPackage(PhoneControl.SHIZUKU_PKG)
-                if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                else context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
-            } else {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure { vm.notify("无法打开下载页，请稍后重试") }
+    }
+
+    /**
+     * 直接获取 Shizuku 权限：服务已运行则调用 Shizuku.requestPermission 在当前应用内弹授权框（不跳转 Shizuku）；
+     * 服务未运行且有 Root 时先尝试后台自动启动 Shizuku 服务。
+     */
+    fun requestShizukuPermission() {
+        scope.launch {
+            val installed = withContext(Dispatchers.IO) { PhoneControl.isShizukuInstalled(context) }
+            if (!installed) {
+                downloadShizuku()
+                vm.notify("未检测到 Shizuku：已打开下载页，安装并启动服务后返回本页点「授权」")
+                return@launch
             }
-        }.onFailure { vm.notify("无法打开 Shizuku，请稍后重试") }
+            var alive = withContext(Dispatchers.IO) { ShizukuSupport.isBinderAlive() }
+            if (!alive) {
+                alive = withContext(Dispatchers.IO) {
+                    if (!PhoneControl.hasRoot()) return@withContext false
+                    val started = PhoneControl.runRootShell(
+                        "sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh", 8000L,
+                    ).ok || PhoneControl.runRootShell(
+                        "sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh", 8000L,
+                    ).ok || PhoneControl.runRootShell("sh /data/local/tmp/shizuku_starter.sh", 8000L).ok
+                    if (!started) return@withContext false
+                    repeat(15) {
+                        delay(200)
+                        if (ShizukuSupport.isBinderAlive()) return@withContext true
+                    }
+                    false
+                }
+            }
+            if (!alive) {
+                vm.notify("Shizuku 服务未运行：请先在 Shizuku 中启动服务，返回本页点「授权」即可直接弹窗授权")
+                refresh++
+                return@launch
+            }
+            if (withContext(Dispatchers.IO) { ShizukuSupport.hasPermission() }) {
+                vm.notify("已获得 Shizuku 权限")
+                refresh++
+                return@launch
+            }
+            if (ShizukuSupport.shouldShowRationale()) {
+                vm.notify("Shizuku 权限已被拒绝且不再询问：请在 Shizuku 应用内重置本应用权限后再点「授权」")
+                refresh++
+                return@launch
+            }
+            val requested = ShizukuSupport.requestPermission()
+            vm.notify(if (requested) "已弹出 Shizuku 授权请求，请点「允许」" else "无法发起 Shizuku 授权，请确认 Shizuku 服务已启动")
+        }
     }
 
     fun grantFor(target: String) {
@@ -170,8 +249,8 @@ fun SettingsPhoneControlScreen(
                         vm.notify("检测到 Root 权限")
                         refresh++
                     } else {
-                        openShizuku()
-                        vm.notify("未检测到 Root：可安装并授权 Shizuku，或授予 Root 后返回刷新")
+                        // 无 Root：直接走应用内 Shizuku 授权弹窗，不再跳转 Shizuku 应用授权
+                        requestShizukuPermission()
                     }
                 }
             }
@@ -208,7 +287,7 @@ fun SettingsPhoneControlScreen(
 
     val capability = when {
         (features.phoneMode == "root" || features.phoneMode == "auto") && snapshot.root -> "Root"
-        features.phoneMode == "shizuku" && snapshot.shizuku -> "Shizuku"
+        snapshot.shizuku && features.phoneMode != "accessibility" && features.phoneMode != "root" -> "Shizuku"
         snapshot.accessibility -> "无障碍"
         else -> "应用权限"
     }
@@ -309,7 +388,7 @@ fun SettingsPhoneControlScreen(
                 Spacer(Modifier.height(5.dp))
                 val modeDesc = when (features.phoneMode) {
                     "root" -> "优先使用 Root（su）执行 Shell 与全局操作；未授权时提示失败。"
-                    "shizuku" -> "使用 Shizuku 能力；未安装或未授权时降级为应用 shell。"
+                    "shizuku" -> "优先使用 Shizuku 能力（应用内弹窗授权，无需跳转 Shizuku）；未授权时降级为应用 shell。"
                     "accessibility" -> "仅使用无障碍执行基础操作（返回/主页/最近任务/通知栏），不执行 Shell。"
                     else -> "自动：有 Root 用 Root，否则可用无障碍；基础文件读取仅需「所有文件访问权限」。"
                 }
@@ -346,12 +425,21 @@ fun SettingsPhoneControlScreen(
                 SettingsDivider()
                 PermissionRow(
                     title = "Shizuku",
-                    desc = if (snapshot.shizuku) "已安装：请在 Shizuku 内启动服务并授权本应用"
-                    else "未安装：安装 Shizuku 可获得免 Root 的 shell 与系统控制能力",
+                    desc = when {
+                        snapshot.shizuku -> "已授权：可直接以 Shizuku 身份执行 shell 命令与系统控制"
+                        !shizukuInstalled -> "未安装：安装 Shizuku 可获得免 Root 的 shell 与系统控制能力"
+                        !shizukuBinder -> "已安装但服务未运行：点「授权」将尝试自动启动，或先在 Shizuku 内启动服务"
+                        else -> "已识别本应用：点「授权」直接在当前页面弹窗，无需跳转到 Shizuku 授权"
+                    },
                     ok = snapshot.shizuku,
-                    actionText = if (snapshot.shizuku) "打开" else "去下载",
-                    enabled = true,
-                    onClick = { openShizuku() },
+                    actionText = when {
+                        snapshot.shizuku -> "已授权"
+                        !shizukuInstalled -> "去下载"
+                        !shizukuBinder -> "启动"
+                        else -> "授权"
+                    },
+                    enabled = !snapshot.shizuku,
+                    onClick = { requestShizukuPermission() },
                 )
                 SettingsDivider()
                 PermissionRow(
@@ -542,7 +630,7 @@ fun SettingsPhoneControlScreen(
                             PillChip(
                                 text = when (access.grantTarget) {
                                     "files" -> "去开启所有文件访问权限"
-                                    "system" -> "去授权 Root / Shizuku"
+                                    "system" -> "去授权 Root / Shizuku（应用内弹窗）"
                                     "accessibility" -> "去开启无障碍服务"
                                     else -> "去授权"
                                 },

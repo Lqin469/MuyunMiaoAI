@@ -81,6 +81,7 @@ import com.muyun.miao.core.ai.ModelFetchDebug
 import com.muyun.miao.core.ai.ModelFetchException
 import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.ai.ModelSpec
+import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.AiModelConfig
@@ -171,7 +172,7 @@ fun SettingsProviderEditScreen(
 
     /** 添加模型并自动预填参数配置（接口元数据 > 内置识别），已配置过的模型参数保持不变。 */
     fun addModel(raw: String) {
-        val m = raw.trim()
+        val m = normalizeModelId(raw)
         if (m.isEmpty()) return
         val merged = (form.models + m).distinct()
         val cfg = ModelCatalog.mergeConfig(

@@ -13,6 +13,9 @@ import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.ai.ModelMetadataCatalog
+import com.muyun.miao.core.ai.ensureUrlScheme
+import com.muyun.miao.core.ai.normalizeBaseUrl
+import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
@@ -1664,8 +1667,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     // ---------------- AI 设置：多供应商 / 模型 / 参数 / 余额 ----------------
 
     private fun sanitizeProvider(input: AiProvider): AiProvider {
-        val models = input.models.map { it.trim() }.filter { it.isNotBlank() }.distinct()
-        val model = input.model.trim().let { selected ->
+        val models = input.models.map { normalizeModelId(it) }.filter { it.isNotBlank() }.distinct()
+        val model = normalizeModelId(input.model).let { selected ->
             when {
                 selected.isNotBlank() -> selected
                 models.isNotEmpty() -> models.first()
@@ -1682,7 +1685,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return input.copy(
             name = input.name.trim().ifBlank { input.protocol.label },
             protocol = input.protocol,
-            baseUrl = input.baseUrl.trim().trimEnd('/'),
+            baseUrl = if (input.fullUrl) ensureUrlScheme(input.baseUrl) else normalizeBaseUrl(input.baseUrl),
             apiKey = input.apiKey.trim(),
             model = model,
             models = mergedModels,
