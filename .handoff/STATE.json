@@ -1,25 +1,39 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T13:05:00+08:00",
+  "updated_at": "2026-12-19T13:40:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "f7e313f",
+    "commit": "3fa75f4",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.49：报错日志详情一键复制、apk 安装加固与 -v 抓错、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；业务提交 f7e313f 已推送，Release v0.1.49（测试版，单 APK MuyunMiaoAI-v0.1.49-test.apk）已发布，旧 v0.1.48 Release/tag 已清理（待实机）",
+  "phase": "v0.1.50：AI 快速初始化配置/脚本入库与镜像回退；Aiqyll 模型拉取调试+元数据上下文目录完整迁移；ToolRegistry 统一工具链路与环境缺失检测；下载重试/续传/镜像回退；完整生成+持久化完成判定；提示词格式统一；构建通过并归档，待提交推送 Release v0.1.50（待实机）",
   "now": {
-    "task": "加入报错日志详情一键复制；修复 env_install 1 error 无细节、shell_exec 未知工具、裸 <DEV_CALL> 泄漏；移除输入框上下文使用量",
-    "started_at": "2026-12-19T12:52:00+08:00",
+    "task": "项目 AI 快速拉取/初始化与环境配置入库；迁移 Aiqyll 拉取模型与获取上下文；修复环境缺失/下载重试/中断恢复/工具降级/重复识别；重构工具调用链路；完整输出+持久化完成判定；提示词格式与 dsh-Go/Aiqyll 一致",
+    "started_at": "2026-12-19T13:19:00+08:00",
     "files_touched": [
+      "dev-env.json",
+      "scripts/bootstrap.sh",
+      "scripts/bootstrap.ps1",
+      "settings.gradle.kts",
+      "docs/DEV_SETUP.md",
+      "README.md",
+      ".gitignore",
+      "app/src/main/assets/models.json",
+      "app/src/main/assets/config/model_sources.json",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelFetch.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
       "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/assets/docs/guide/chat.md",
@@ -28,15 +42,17 @@
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
+      ".handoff/AGENT.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.49 / versionCode 50；compileDebugKotlin、assembleDebug 离线通过（10s）；APK 35,358,588 字节 sha256 6c658510bd8118ceb6d17673fa085625484ab851a62030e2c22077def178b908；归档 e开发产物/测试版/a沐云杪AI-v0.1.49-20261219测试版.apk（旧 v0.1.48 删除）；未实机"
+    "note": "0.1.50 / versionCode 51；bootstrap 检查+compileDebugKotlin、assembleDebug 离线通过（6s）；APK 36,014,478 字节 sha256 a29fd77dc6f4efa4915622b7f5d644e06f570513cca18a7da05907e27d3c6e0f；归档 e开发产物/测试版/a沐云杪AI-v0.1.50-20261219测试版.apk（旧 v0.1.49 删除）；未实机"
   },
   "next": [
-    "实机验证报错日志详情：工具失败默认展开并显示「报错日志详情 · 点击复制」，点击后剪贴板包含完整报错日志；环境页失败卡片可点击复制报错原因",
-    "实机验证环境安装：android/quick 等安装输出含 df -h / free -m、apk fix、apk update --no-check-certificate、apk add --no-check-certificate；失败时 -v 输出真正 ERROR 行；安装成功后 verify 通过",
-    "实机验证 shell_exec 误调用被映射为沙盒 run 并提示用 env_call；模型输出 <DEV_CALL>/<<DEV_CALL>> 时能执行且正文不泄漏 JSON",
-    "实机确认主页聊天输入框不再显示上下文使用量小条，输入区布局正常",
+    "实机验证模型拉取：失败时点错误信息打开调试弹窗（地址/状态码/耗时/请求头/响应），复制详情与重试；成功拉取后模型自动补全上下文/输入/输出/识图/思考",
+    "实机验证模型上下文：模型参数表单「跟随自动/用推荐」读取元数据目录数值；models.dev/jsDelivr 刷新失败回退内置 models.json",
+    "实机验证环境缺失提示与下载：env_call 未安装环境前置提示；installFromUrl 断网重试/续传；安装失败自动切备用镜像",
+    "实机验证工具与完成判定：shell_exec/重复失败调用跳过；截断(length)不判定完成；正常完整输出持久化后才显示完成/回复完成通知",
+    "实机验证统一提示词后工具调用格式稳定、不再左右脑冲突",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -47,11 +63,11 @@
     }
   ],
   "health": {
-    "install": "unknown",
+    "install": "ok",
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T13:05:00+08:00"
+    "last_checked": "2026-12-19T13:40:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -64,5 +80,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.49"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.50"
 }

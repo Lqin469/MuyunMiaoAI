@@ -280,7 +280,15 @@
 | 调用兼容修复（shell_exec 映射 run + 引导 env_call；<DEV_CALL>/<<DEV_CALL>>/<<<DEV_CALL>>> 解析剥离） | dev | done | `DevSandbox.kt` | v0.1.49（未实机） |
 | 移除主页输入框上下文使用量显示 | ui | done | `ChatScreen.kt` | v0.1.49（未实机） |
 
-- 总计 257 项：done 251 / doing 0 / todo 4 / deferred 2 / broken 0
+| AI 快速初始化配置与脚本（dev-env.json、bootstrap.sh/.ps1、Gradle 镜像回退、DEV_SETUP） | repo, build | done | `dev-env.json`、`scripts/`、`settings.gradle.kts`、`docs/DEV_SETUP.md` | v0.1.50（脚本已验证，未实机） |
+| 模型元数据目录与上下文自动获取（models.dev 目录、多源重试/TTL/缓存/回退、Aiqyll 匹配规则） | ai, model | done | `ModelMetadataCatalog.kt`、`assets/models.json`、`model_sources.json`、`ModelCatalog.kt` | v0.1.50（未实机） |
+| 拉取模型调试与重试（调试信息、脱敏头、状态/耗时/响应预览、弹窗复制/重试、原 UI 不变） | ai, ui | done | `ModelFetch.kt`、`CloudChatService.kt`、`SettingsProviderEditScreen.kt` | v0.1.50（未实机） |
+| 工具调用链路重构与降级（ToolRegistry 统一入口/别名/环境检测/近似建议、LinuxEnv.diagnose、同轮失败调用跳过） | dev, vm | done | `ToolRegistry.kt`、`LinuxEnv.kt`、`DevSandbox.kt`、`MiaoViewModel.kt` | v0.1.50（未实机） |
+| 下载重试/断点续传/镜像回退（installFromUrl 3 次重试+Range 续传；内置环境备用镜像重试） | dev | done | `DevEnvironment.kt` | v0.1.50（未实机） |
+| 任务完成判定（完整生成+非截断+持久化成功；截断/中断/空正文不完成；finishAssistant 返回持久化结果） | vm, data | done | `MiaoViewModel.kt` | v0.1.50（未实机） |
+| 系统提示词格式统一（dsh-Go/Aiqyll 风格单一路线，仅推荐 DEV_CALL/MCP_CALL） | vm | done | `MiaoViewModel.kt` | v0.1.50（未实机） |
+
+- 总计 264 项：done 258 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
