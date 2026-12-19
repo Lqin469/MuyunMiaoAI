@@ -198,3 +198,14 @@
   - 不复制 dsh-Go（AGPL-3.0）Dart 代码，也不复制 Aiqyll（GPL-3.0）Compose 源码；按本工程主题与动效令牌独立实现。
 - **代价**：工具确认卡不再能按系统返回键取消（需明确点拒绝/允许）；移动数据安装确认只在聊天页输入框顶部展示（离开聊天页时保留状态，进入聊天页可见）；`ALL` 模式下每次只读工具也会确认，交互更繁琐但更保守。
 - **证据**：`core/dev/ToolPolicy.kt`、`ui/ChatScreen.kt`、`MiaoViewModel.kt`、`core/model/Models.kt`、`core/data/MiaoStore.kt`、`MainActivity.kt`、`docs/UI设计规范.md` 第三十一节
+
+## D-018 询问按钮精简 + 环境进度可折叠 + 预览修复/扩展 + 环境自动补齐与失败自愈（v0.1.63）
+
+- **状态**：accepted（用户 2026-12-20 00:47 指令）
+- **背景**：左下角询问按钮显示策略全称偏宽；环境安装进度卡占满全宽且不可收起；重新对话按钮偏大；交付文件行因 `pressable` + `combinedClickable(onClick={})` 叠加导致点击预览失效；md/xml 仅当纯文本显示；AI 缺少环境时只提示手动 `env_install`，反复失败无自动补齐。
+- **决定**：
+  - `AskModeChip` 按钮文案固定「询问」，策略全称/说明保留在三档下拉菜单与语义；环境进度卡点击折叠为 158dp 胶囊（`animateDpAsState` 240ms）；重新对话按钮缩至 9×4dp / 12dp 图标 / 10.5sp；交付文件行统一 `pressableLong` 单手势（单击预览、长按分享）。
+  - `previewKind` 新增 `xml`/`markdown`：Android 布局 XML 渲染手机界面、普通 XML 显示标签结构；md 用 `AssistantMarkdownText` 排版；弹窗保持 500ms 轮询并在文件变化后按版本重建/重载画面。
+  - `DevEnvironment.call` 支持程序名别名并自动安装缺失内置环境，失败创建 `环境/auto/quick-<slug>.sh`；`MiaoViewModel` 在本轮工具/环境失败达 4 次（3–6 区间）时调用 `DevEnvironment.autoRepair` 补齐环境或创建快捷工具（每轮最多 3 次，用户拒绝/计划模式不计），提示词新增低依赖自愈策略。
+- **代价**：环境自动补齐可能触发较大下载并占用当前工具等待时间（有进度卡与停止取消）；快捷脚本工具仅提供 lite 兼容 sh 转发，不替代完整 Python/Node/Java 运行时；XML 普通文件仅结构视图，非 Android 布局不做浏览器渲染；Markdown 预览复用对话排版，不支持 HTML 内嵌。
+- **证据**：`ui/ChatScreen.kt`、`ui/dev/DevPreview.kt`、`core/dev/DevEnvironment.kt`、`core/dev/JavaUiPreview.kt`、`core/dev/ToolRegistry.kt`、`core/dev/DevSandbox.kt`、`MiaoViewModel.kt`、`docs/UI设计规范.md` 第三十二节

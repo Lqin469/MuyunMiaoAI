@@ -127,3 +127,6 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | `build/`、`app/build/` | 构建产物 |
 | `local.properties` | 本机 SDK 路径，禁止提交 |
 | `LICENSE` | GPL-3.0 法律文本 |
+| 改询问按钮文案 / 环境进度折叠 / 重新对话缩小 / 交付文件点击预览（v0.1.63） | `ui/ChatScreen.kt` `AskModeChip`/`EnvAutoInstallBanner`/`AssistantCard`/`DeliveredFilesCard` | 「询问」两字按钮；进度卡 158dp 折叠胶囊；删除行内重复 clickable 改 `pressableLong` |
+| 改 XML / Markdown / Java / py / C / C++ / C# 实时预览 | `core/dev/DevWorkspace.kt` `previewKind`、`core/dev/JavaUiPreview.kt` `renderXml`、`ui/dev/DevPreview.kt` `XmlPreview`/`MarkdownPreview`、`core/dev/DevSandbox.kt` `previewFile` | 弹窗 500ms 轮询文件时间刷新；md 走 `AssistantMarkdownText`，xml 走 Android 布局/标签结构 HTML |
+| 改 AI 环境自动补齐 / 失败自愈 / 快捷脚本工具（v0.1.63） | `core/dev/DevEnvironment.kt` `TARGET_ENV_ALIASES`/`call`/`ensureQuickFallbackTool`/`inferEnvKeys`/`autoRepair`、`core/dev/ToolRegistry.kt` `preflight`、`MiaoViewModel.kt` `maybeAutoRepairToolFailure`/`buildSystemPrompt` | env_call 缺失环境自动安装；失败 4 次触发自愈（每轮≤3 次）；兜底工具 `环境/auto/quick-*.sh` |

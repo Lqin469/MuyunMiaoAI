@@ -4,15 +4,15 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.62 交互改造（versionCode 63）：工具调用/执行确认与移动数据安装确认改为聊天输入框顶部内联卡片（移除 MainActivity 的系统 AlertDialog）；输入框左下角新增中文「询问模式」按钮（按风险询问 / 调用和执行都需要询问 / 全部无需询问），切换即时影响后续工具调用与执行流程；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,617,044 字节；已发布 v0.1.62 测试版 Release；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.62 测试版 Release（旧 v0.1.61 Release 已删除）；待实机验收 v0.1.62 及 v0.1.61/v0.1.60 历史项
+- **阶段**：v0.1.63 体验与自愈优化（versionCode 64）：左下角「询问」按钮精简、环境安装进度卡点击折叠/展开、重新对话按钮缩小、交付文件恢复单击预览、XML/Markdown 实时预览与文件改动刷新；AI 环境调用支持程序名别名映射与缺失自动下载、快捷脚本工具 `quick-*` 兜底、失败 4 次自动补齐；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,636,336 字节；已发布 v0.1.63 测试版；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.63 测试版 Release（旧 v0.1.62 Release 已删除）；待实机验收 v0.1.63 及历史项
+- **v0.1.62（已发布）**：工具调用/执行确认与移动数据安装确认改为聊天输入框顶部内联卡片（移除系统 AlertDialog）；输入框左下角新增中文询问模式按钮（按风险询问 / 调用和执行都需要询问 / 全部无需询问），切换即时影响后续工具调用与执行流程；APK 48,617,044 字节
 - **v0.1.61（已发布）**：高危工具确认框「本轮内不再询问」、图片附件多模态输入、交付文件长按分享/用其他应用打开、内置终端路径通配符、android 环境 Gradle 阿里云镜像与关闭文件监听；APK 48,588,008 字节
-- **v0.1.60（已发布）**：依据《代码审计与横向对标报告》完成 18 项修复：高危工具逐次确认闸门、工具结果不可信标注、JS 运行时禁 Java 桥、Keystore 加密密钥与禁备份/明文流量、env_install 仅 HTTPS+强制 SHA-256、持久化统一兜底、Responses 去重/Anthropic 首条/90 秒看门狗、网页抓取限制与内网拦截、Shizuku stderr、MCP 分页取消、版本号收口、日志滚动落盘、7 项单元测试通过；构建通过并发布测试版 Release
-- **待实机验收（历史）**：v0.1.62（输入框顶部内联确认卡、拒绝不执行、本轮不再询问、三档询问模式切换即时生效、深色主题样式、移动数据安装确认卡）及 v0.1.61/v0.1.60/v0.1.59 项
-- **GitHub**：业务提交 `103f46c` 已推送 main；已发布 Release v0.1.62（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.62 ，单 APK 资产 `MuyunMiaoAI-v0.1.62-test.apk`，48,617,044 字节，sha256 `48e26b43…e35b00`，Pre-release 标题「沐云杪AI v0.1.62（测试版）」）；旧 v0.1.61 Release 已清理（清理 tag 时提示远端无 v0.1.61 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **待实机验收（历史）**：v0.1.63（询问按钮两字、环境进度卡折叠动画与再次展开、重新对话按钮尺寸、交付文件单击预览/长按分享、md/xml/java/py/c/c++/cs 实时预览刷新、程序名 env_call 自动下载环境、连续失败 4 次自动补齐或生成 quick-* 脚本工具）及 v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `854f56c` 已推送 main；已发布 Release v0.1.63（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.63 ，单 APK 资产 `MuyunMiaoAI-v0.1.63-test.apk`，48,636,336 字节，sha256 `3bd4c754…a042c4`，Pre-release 标题「沐云杪AI v0.1.63（测试版）」）；旧 v0.1.62 Release 已清理（清理 tag 时提示远端无 v0.1.62 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.62（最新）：工具确认（`pendingApproval`）与移动数据安装确认（`showMeteredEnvPrompt`）从系统 AlertDialog 改为 `ChatScreen` 输入框顶部内联卡片（`InlineToolApprovalHost`/`InlineApprovalCard`/`InlineMeteredEnvPrompt`/`ConfirmActionButton`）；`ToolPolicy.AskMode` 三档（`risk` 按风险询问默认 / `all` 调用和执行都需要询问 / `none` 全部无需询问）+ 中文标签与说明，`FeatureSettings.askMode` 持久化（`MiaoStore`），`MiaoViewModel.setAskMode` 清空本轮记忆、NONE 立即放行挂起确认、Toast 提示，`awaitApproval` 实时读模式并调用 `ToolPolicy.needsApproval`；`ChatScreen` 输入框左下角新增 `AskModeChip`（盾牌+中文当前模式+下拉菜单，样式沿用项目胶囊/主题色/动效）；`MainActivity` 移除两处 AlertDialog 与 Checkbox 导入；版本 0.1.62 / code 63；离线 compileDebugKotlin/assembleDebug 通过；APK 48,617,044 字节 sha256 `48e26b435c1e5d60fb295b421b2d77f9d1e2efc646b3826b0ffc66a6b9e35b00`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.62-20261220测试版.apk`（旧 v0.1.61 本地包已删）；未实机
-  - v0.1.61：高危工具确认框「本轮内不再询问」、图片附件多模态输入、交付文件长按分享/用其他应用打开、内置终端路径通配符、android 环境 Gradle 阿里云镜像与关闭文件监听；版本 0.1.61/code 62；APK 48,588,008 字节（已发布，归档 `a沐云杪AI-v0.1.61-20261219测试版.apk` 已清理）
+  - v0.1.63（最新）：`ChatScreen.kt` `AskModeChip` 文案缩短为「询问」；`EnvAutoInstallBanner` 支持点击折叠为 158dp 胶囊（`BoxWithConstraints`+`animateDpAsState`，再点展开）；`AssistantCard` 重新对话按钮缩小；`DeliveredFilesCard` 改单 `pressableLong` 修复点击被 `combinedClickable` 吞掉、单击预览长按菜单保留；`DevWorkspace.previewKind` 新增 `xml`/`markdown`，`JavaUiPreview.renderXml` 渲染 Android 布局/普通 XML，`DevPreview` 新增 `XmlPreview`/`MarkdownPreview` 并保持 500ms 轮询刷新，`DevSandbox` 写入/run 标记可预览；`DevEnvironment.kt` 新增别名映射、`call` 缺失环境自动安装与兜底、`ensureQuickFallbackTool`（`环境/auto/quick-*.sh`）、`inferEnvKeys`/`autoRepair`，`ToolRegistry.preflight` 不再拦截未安装内置环境；`MiaoViewModel.kt` 失败计数阈值 4 次自动自愈（每轮最多 3 次、用户拒绝/计划模式不计、新一轮重置）+ 提示词「环境自愈与低依赖策略」；版本 0.1.63/code 64；APK 48,636,336 字节 sha256 `3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.63-20261220测试版.apk`（旧 v0.1.62 本地测试包已删）；未实机、未跑单测
+  - v0.1.62：工具确认（`pendingApproval`）与移动数据安装确认（`showMeteredEnvPrompt`）从系统 AlertDialog 改为 `ChatScreen` 输入框顶部内联卡片（`InlineToolApprovalHost`/`InlineApprovalCard`/`InlineMeteredEnvPrompt`/`ConfirmActionButton`）；`ToolPolicy.AskMode` 三档（`risk` 按风险询问默认 / `all` 调用和执行都需要询问 / `none` 全部无需询问）+ 中文标签与说明，`FeatureSettings.askMode` 持久化（`MiaoStore`），`MiaoViewModel.setAskMode` 清空本轮记忆、NONE 立即放行挂起确认、Toast 提示，`awaitApproval` 实时读模式并调用 `ToolPolicy.needsApproval`；`ChatScreen` 输入框左下角新增 `AskModeChip`；`MainActivity` 移除两处 AlertDialog 与 Checkbox 导入；版本 0.1.62 / code 63；APK 48,617,044 字节；归档已清理
   - v0.1.59：`WebBrowser.kt` 搜索页前 5 条解析/反爬提示/URL 识别；`MiaoViewModel.kt` browse 单轮 3 次上限+长度裁剪+提示词禁本地任务联网；`DevEnvironment.kt` 网络检测（hasActiveNetwork/isOnUnmeteredWifi/isMeteredNetwork/hasPendingBuiltinInstalls）、autoInstallDefaults(allowMetered)、断点保留（取消/失败不清理）、clearIncompleteDownloads/incompleteDownloadsSize、脚本 curl -C - 续传与 apk 缓存；`MainActivity.kt` 流量询问 AlertDialog；`ChatScreen.kt` EnvAutoInstallBanner 输入框上方进度条；`MiaoBackgroundServices.kt` runningNotification 标题大字「沐云杪正在运行中...」、KeepAliveService 45s 心跳续锁、流式唤醒锁 6h + WiFi 锁；`BuiltinShell.kt` 内置即时终端/沙箱 + `TerminalScreen.kt` 重写（默认内置沙箱，可切 Linux 容器/Root）；`SettingsEnvScreen.kt` 清理未完成下载按钮；`turnFiles` 仅 write/append/edit 产物；版本 0.1.59 / code 60；APK 48,547,492 字节（sha256 4f58d0f1…f641）；未实机
   - v0.1.58：
   - v0.1.57：
@@ -69,11 +69,17 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.62（输入框顶部内联确认卡替代 AlertDialog、拒绝不执行、本轮不再询问勾选、左下角询问模式按钮三档切换并即时影响后续 DEV_CALL/外部 MCP、NONE 放行挂起确认、深色/自定义主题、移动数据安装确认卡）
-2. 实机验收 v0.1.61（工具确认记忆、图片多模态、产物分享、终端通配符、Gradle 镜像加速）与 v0.1.60 历史项
-3. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
+1. 实机验收 v0.1.63（左下角按钮只显示「询问」；环境进度卡点击折叠 158dp/再点展开；重新对话按钮缩小；交付文件单击直接预览、长按分享菜单；md/xml/java/py/c/c++/cs 预览与文件变化刷新；env_call 程序名自动映射并下载环境；连续失败 4 次自动补齐或生成 `环境/auto/quick-*.sh` 快捷工具）
+2. 实机验收 v0.1.62（输入框顶部内联确认卡替代 AlertDialog、拒绝不执行、本轮不再询问勾选、三档询问模式切换即时生效、深色主题、移动数据安装确认卡）
+3. 实机验收 v0.1.61/v0.1.60 历史项（图片多模态、产物分享、终端通配符、Gradle 镜像加速、高危确认闸门、Key 加密、协议修复等）
+4. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 01:05 — v0.1.63：询问按钮精简 / 环境进度可折叠 / 重新对话缩小 / 预览修复与 XML·Markdown 实时预览 / 环境自动补齐与失败自愈（versionCode 64）
+- 需求：左下角按钮文案缩短为「询问」；安装环境进度条点击缩小/折叠宽度并可再次展开；「重新对话」按钮改小；恢复交付文件等点击直接预览，支持 Java/py/C/C++/C#/xml/md 实时预览且文件变化同步刷新；AI 调不到已有环境时自动下载或创建快捷脚本工具，失败 3–6 次自动补齐缺失环境。
+- 实现：`ChatScreen` `AskModeChip` 文案「询问」；`EnvAutoInstallBanner` 支持折叠为 158dp 胶囊（宽度动画+语义+rememberSaveable）；`AssistantCard` 重新对话按钮缩小；`DeliveredFilesCard` 改用 `pressableLong` 单手势修复点击预览（长按分享保留）；`DevWorkspace.previewKind` 增 `xml`/`markdown`，`JavaUiPreview.renderXml` + `DevPreview` `XmlPreview`/`MarkdownPreview` + 500ms 轮询刷新，`DevSandbox` 预览文件类型补齐；`DevEnvironment` 增别名映射、`call` 缺失环境自动安装与兜底、`ensureQuickFallbackTool`（`环境/auto/quick-*.sh`）、`inferEnvKeys`、`autoRepair`，`ToolRegistry.preflight` 不再拦截未安装环境；`MiaoViewModel` 失败计数阈值 4 次自动自愈（每轮最多 3 次、拒绝/计划模式不计、新一轮重置）+ 提示词「环境自愈与低依赖策略」。
+- 验证：离线 `:app:compileDebugKotlin` 与 `:app:assembleDebug` 通过；APK 48,636,336 字节 sha256 `3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.63-20261220测试版.apk`（旧 v0.1.62 本地包已删）；**未实机、未跑单测**。
 
 ### 2026-12-20 00:10 — v0.1.62：输入框顶部内联确认卡 + 左下角中文询问模式（versionCode 63）
 - 需求：工具调用/执行等确认弹窗从系统弹窗改为聊天输入框顶部（参考 dsh-Go 审批卡与 Aiqyll 内联权限面板）；输入框左下角新增中文询问模式按钮，至少含「调用和执行都需要询问」「全部无需询问」，切换同步影响后续工具调用与执行；保持原聊天输入体验与样式。

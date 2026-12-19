@@ -416,3 +416,16 @@
 | 移动数据安装确认改为输入框顶部内联卡片 | chat, dev, ui | done | `ui/ChatScreen.kt` `InlineMeteredEnvPrompt`、`MiaoUiState.showMeteredEnvPrompt`、`MiaoViewModel.allowMeteredEnvInstall/dismissMeteredEnvInstall` | v0.1.62（未实机）；暂不安装 / 允许安装；进入聊天页时展示 |
 | 输入框左下角中文询问模式按钮（三档确认策略）与持久化 | chat, dev, data, vm | done | `core/dev/ToolPolicy.kt` `AskMode`/`askModeOf`/`needsApproval`、`ui/ChatScreen.kt` `AskModeChip`/`Composer`、`Models.kt` `FeatureSettings.askMode`、`MiaoStore.kt` `saveFeatures`/`decodeFeatures`、`MiaoViewModel.kt` `setAskMode` | v0.1.62（未实机）；按风险询问（默认）/ 调用和执行都需要询问 / 全部无需询问 |
 | 询问模式即时影响后续工具调用与执行流程 | vm, dev | done | `MiaoViewModel.kt` `awaitApproval`（实时读模式）、`setAskMode`（清空本轮记忆、NONE 立即放行挂起请求）、`executeDevCall`/外部 MCP 调用路径复用 | v0.1.62（未实机）；ALL 每次工具都确认，NONE 全部自动放行，RISK 保留高危与外部 MCP 确认 |
+
+## v0.1.63 追加（2026-12-20，versionCode 64）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 左下角询问模式按钮文案缩短为「询问」 | chat, ui | done | `ui/ChatScreen.kt` `AskModeChip` | v0.1.63（未实机）；三档策略下拉菜单与状态语义保留 |
+| 环境安装进度卡点击折叠为窄胶囊并可再次展开 | dev, ui | done | `ui/ChatScreen.kt` `EnvAutoInstallBanner`（`BoxWithConstraints`/`animateDpAsState`/`rememberSaveable`） | v0.1.63（未实机）；158dp 宽、3dp 细进度条、圆角 999，点击切换 |
+| 失败态「重新对话」按钮缩小 | chat, ui | done | `ui/ChatScreen.kt` `AssistantCard` | v0.1.63（未实机）；padding 9×4dp / 图标 12dp / 10.5sp |
+| 交付文件恢复点击直接预览（修复被 combinedClickable 空回调吞点击）、长按分享保留 | chat, ui | done | `ui/ChatScreen.kt` `DeliveredFilesCard`（`pressableLong` 单手势） | v0.1.63（未实机） |
+| XML / Markdown 实时预览与所有文本/代码预览改动自动刷新 | dev, ui | done | `core/dev/DevWorkspace.kt` `previewKind`、`core/dev/JavaUiPreview.kt` `renderXml`、`ui/dev/DevPreview.kt` `XmlPreview`/`MarkdownPreview`、`DevSandbox.kt` `previewFile` | v0.1.63（未实机）；覆盖 Java/py/C/C++/C#/Kotlin/xml/md；500ms 轮询 |
+| env_call 程序名别名映射与缺失环境自动下载后执行 | dev, vm | done | `core/dev/DevEnvironment.kt` `TARGET_ENV_ALIASES`/`aliasEnvKey`/`aliasDefaultCommand`/`call`、`core/dev/ToolRegistry.kt` `preflight` | v0.1.63（未实机）；python/node/git→quick、java/javac/kotlinc→compile、gradle/adb→android、jadx/apktool→reverse |
+| 环境/基础容器不可用时自动创建离线快捷脚本工具兜底 | dev | done | `core/dev/DevEnvironment.kt` `ensureQuickFallbackTool`（`环境/auto/quick-<slug>.sh`，source `quick-generated`） | v0.1.63（未实机）；经 lite sh 转发，提示改用 lite/js_run |
+| 工具/环境失败达阈值（3–6 次取 4）自动补齐缺失环境/创建快捷脚本工具 + 提示词降依赖 | vm, dev | done | `MiaoViewModel.kt` `turnFailureCounts`/`turnFailureTotal`/`turnAutoRepairAttempts`/`maybeAutoRepairToolFailure`/`buildSystemPrompt`、`DevEnvironment.kt` `inferEnvKeys`/`autoRepair` | v0.1.63（未实机）；每轮最多 3 次，拒绝/计划模式不计，新一轮重置 |

@@ -1,25 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T00:15:00+08:00",
+  "updated_at": "2026-12-20T01:05:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "103f46c",
+    "commit": "854f56c",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.62：工具调用/执行确认与移动数据安装确认改为聊天输入框顶部内联卡片；输入框左下角新增中文询问模式按钮（按风险询问 / 调用和执行都需要询问 / 全部无需询问），切换即时影响后续工具调用与执行流程；离线 compileDebugKotlin/assembleDebug 通过；未实机",
+  "phase": "v0.1.63：询问按钮缩短为「询问」；环境安装进度卡点击折叠为 158dp 胶囊并可再点展开；重新对话按钮缩小；交付文件恢复单击直接预览、长按分享保留；新增 XML/Markdown 实时预览并支持文件变更自动刷新（覆盖 Java/py/C/C++/C#/Kotlin）；AI 环境支持程序名别名自动映射、缺失环境自动下载、失败 4 次自动补齐或创建离线快捷脚本工具 quick-*；离线 compileDebugKotlin/assembleDebug 通过；未实机",
   "now": {
-    "task": "v0.1.62 交互改造：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.61",
-    "started_at": "2026-12-19T23:56:00+08:00",
+    "task": "v0.1.63 体验与自愈优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.62",
+    "started_at": "2026-12-20T00:47:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/JavaUiPreview.kt",
+      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
@@ -32,12 +34,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.62 / versionCode 63；离线 compileDebugKotlin/assembleDebug 通过；APK 48,617,044 字节 sha256 48e26b435c1e5d60fb295b421b2d77f9d1e2efc646b3826b0ffc66a6b9e35b00；归档 e开发产物/测试版/a沐云杪AI-v0.1.62-20261220测试版.apk（旧 v0.1.61 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.63 / versionCode 64；离线 compileDebugKotlin/assembleDebug 通过；APK 48,636,336 字节 sha256 3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4；归档 e开发产物/测试版/a沐云杪AI-v0.1.63-20261220测试版.apk（旧 v0.1.62 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.62：工具确认在聊天输入框顶部以卡片展示（非系统弹窗）、拒绝不执行、勾选「本轮内不再询问」后同类工具本轮放行；左下角询问模式切换三档（按风险 / 调用和执行都需要询问 / 全部无需询问）即时影响后续 DEV_CALL 与外部 MCP 调用；切到「全部无需询问」立即放行挂起确认；移动数据安装确认以同样内联卡片展示；深色与自定义主题可读",
-    "实机验收 v0.1.61：工具确认记忆、图片多模态、产物分享/用其他应用打开、终端通配符、Gradle 镜像加速",
-    "实机验收 v0.1.60/v0.1.59：高危工具确认闸门、Key 加密重启可用、Responses/Anthropic 长上下文、env_install HTTPS+SHA-256、WebView 禁文件访问、保活/通知/防烧屏等",
+    "实机验收 v0.1.63：左下角按钮只显示「询问」；环境安装进度卡点击折叠 158dp/再点展开；重新对话按钮尺寸缩小；交付文件单击直接预览、长按分享菜单；md/xml/java/py/c/c++/cs 预览与文件改动刷新；env_call 程序名自动映射并自动下载环境；连续失败 4 次自动补齐或生成 环境/auto/quick-*.sh 快捷工具",
+    "实机验收 v0.1.62：输入框顶部内联确认卡替代 AlertDialog、拒绝不执行、本轮不再询问勾选、三档询问模式切换即时生效、深色主题、移动数据安装确认卡",
+    "实机验收 v0.1.61/v0.1.60 历史项：工具确认记忆、图片多模态、产物分享、终端通配符、Gradle 镜像加速、高危工具闸门、Key 加密重启可用、协议修复",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -52,7 +54,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T00:08:00+08:00"
+    "last_checked": "2026-12-20T01:00:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -66,11 +68,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.62",
-    "tag": "v0.1.62",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.62",
-    "asset": "MuyunMiaoAI-v0.1.62-test.apk",
-    "size": 48617044,
-    "sha256": "48e26b435c1e5d60fb295b421b2d77f9d1e2efc646b3826b0ffc66a6b9e35b00"
+    "version": "0.1.63",
+    "tag": "v0.1.63",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.63",
+    "asset": "MuyunMiaoAI-v0.1.63-test.apk",
+    "size": 48636336,
+    "sha256": "3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4"
   }
 }
