@@ -24,11 +24,19 @@ data class DevToolResult(
     val files: List<String> = emptyList(),
     /** 可直接预览运行的文件（HTML / 图片 / SVG 等）。 */
     val previewFile: String = "",
+    /** 完整输出 / 报错日志（工具失败时供「报错日志详情」一键复制排查）。 */
+    val log: String = "",
 )
 
 object DevSandbox {
     const val START_MARKER = "<<<DEV_CALL>>>"
     const val END_MARKER = "<<<END_DEV_CALL>>>"
+
+    // 兼容模型偶尔只写单/双尖括号的调用标签（如 <DEV_CALL>...</DEV_CALL>），避免调用内容直接漏进正文
+    private val DEV_OPEN_REGEX = Regex("<{1,3}DEV_CALL>{1,3}")
+    private val DEV_CLOSE_REGEX = Regex("<{1,3}END_DEV_CALL>{1,3}")
+    private val MCP_OPEN_REGEX = Regex("<{1,3}MCP_CALL>{1,3}")
+    private val MCP_CLOSE_REGEX = Regex("<{1,3}END_MCP_CALL>{1,3}")
 
     /** 内置沙盒工具白名单（同时写入系统提示；解析器/执行器只认这里的真实工具名）。 */
     val tools: List<Pair<String, String>> = listOf(
@@ -54,14 +62,13 @@ object DevSandbox {
         val out = mutableListOf<DevCall>()
         var from = 0
         while (true) {
-            val start = content.indexOf(START_MARKER, from)
-            if (start < 0) break
-            val after = start + START_MARKER.length
-            val end = content.indexOf(END_MARKER, after)
-            val raw = (if (end >= 0) content.substring(after, end) else content.substring(after)).trim()
+            val start = DEV_OPEN_REGEX.find(content, from) ?: break
+            val after = start.range.last + 1
+            val end = DEV_CLOSE_REGEX.find(content, after)
+            val raw = (if (end != null) content.substring(after, end.range.first) else content.substring(after)).trim()
             parseCallJson(raw)?.let { out += it }
-            if (end < 0) break
-            from = end + END_MARKER.length
+            if (end == null) break
+            from = end.range.last + 1
         }
         out += parseDsmlCalls(content)
         return out
@@ -71,18 +78,16 @@ object DevSandbox {
     fun stripCalls(content: String): String {
         var s = content
         while (true) {
-            val start = s.indexOf(START_MARKER)
-            if (start < 0) break
-            val after = start + START_MARKER.length
-            val end = s.indexOf(END_MARKER, after)
-            s = if (end >= 0) s.removeRange(start, end + END_MARKER.length) else s.substring(0, start)
+            val start = DEV_OPEN_REGEX.find(s) ?: break
+            val after = start.range.last + 1
+            val end = DEV_CLOSE_REGEX.find(s, after)
+            s = if (end != null) s.removeRange(start.range.first, end.range.last + 1) else s.substring(0, start.range.first)
         }
         while (true) {
-            val start = s.indexOf(MCP_START_MARKER)
-            if (start < 0) break
-            val after = start + MCP_START_MARKER.length
-            val end = s.indexOf(MCP_END_MARKER, after)
-            s = if (end >= 0) s.removeRange(start, end + MCP_END_MARKER.length) else s.substring(0, start)
+            val start = MCP_OPEN_REGEX.find(s) ?: break
+            val after = start.range.last + 1
+            val end = MCP_CLOSE_REGEX.find(s, after)
+            s = if (end != null) s.removeRange(start.range.first, end.range.last + 1) else s.substring(0, start.range.first)
         }
         if (s.contains("DSML", ignoreCase = true)) {
             val unclosed = findUnclosedDsml(s)
@@ -98,7 +103,10 @@ object DevSandbox {
      * 包含调用块只输出一半、或 DSML 标签正逐字吐出（如起始标签还没拼完）的半截文本，
      * 避免原始标签、JSON 与参数里的整份代码刷在气泡里。
      */
-    private val CALL_MARKERS = arrayOf(START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER)
+    private val CALL_MARKERS = arrayOf(
+        START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER,
+        "<DEV_CALL>", "<END_DEV_CALL>", "<MCP_CALL>", "<END_MCP_CALL>",
+    )
 
     /** 末尾片段是否是某个调用标记的前缀，或正在逐字吐出的 DSML 标签片段。 */
     private fun isPotentialMarkerTail(tail: String): Boolean {
@@ -129,7 +137,7 @@ object DevSandbox {
         var s = stripCalls(content)
         // 末尾可能是刚吐到一半的 DSML 起始标签（DSML 字样还没齐）
         s = trimPartialDsmlTail(s)
-        val markers = listOf(START_MARKER, END_MARKER, MCP_START_MARKER, MCP_END_MARKER)
+        val markers = CALL_MARKERS.toList()
         var changed = true
         while (changed) {
             changed = false
@@ -149,13 +157,13 @@ object DevSandbox {
 
     /** 是否存在被截断/无法解析的调用（DEV_CALL 不完整、DSML invoke 未闭合、标签半截），用于识别未执行调用并避免把半截代码当正文。 */
     fun hasUnfinishedCall(content: String): Boolean {
-        val start = content.indexOf(START_MARKER)
-        if (start >= 0) {
-            val after = start + START_MARKER.length
-            val end = content.indexOf(END_MARKER, after)
-            if (end < 0) return true
+        val open = DEV_OPEN_REGEX.find(content)
+        if (open != null) {
+            val after = open.range.last + 1
+            val end = DEV_CLOSE_REGEX.find(content, after)
+            if (end == null) return true
             // 已闭合但 JSON 全解析失败，也按未完成处理，让模型重发
-            return parseCalls(content.substring(start)).isEmpty()
+            return parseCalls(content.substring(open.range.first, end.range.last + 1)).isEmpty()
         }
         if (content.contains("DSML", ignoreCase = true) && findUnclosedDsml(content) >= 0) return true
         return trimPartialDsmlTail(content).length < content.trimEnd().length
@@ -512,7 +520,7 @@ object DevSandbox {
             "read", "read_file", "readfile", "读取" -> "read_file"
             "list", "ls", "list_files", "listfiles", "列出" -> "list_files"
             "mkdir", "make_dir", "makedir", "mkdir_p" -> "make_dir"
-            "run", "exec", "execute", "shell", "运行" -> "run"
+            "run", "exec", "execute", "shell", "shell_exec", "shell-exec", "shell_execute", "bash", "sh", "运行" -> "run"
             "preview", "open_preview", "openpreview", "预览" -> "preview"
             "delete", "delete_file", "deletefile", "rm", "删除" -> "delete_file"
             else -> key
@@ -927,14 +935,16 @@ object DevSandbox {
                             val keys = if (envKey == "all") DevEnvironment.builtinEnvs.map { it.key } else listOf(envKey)
                             var okAll = true
                             val msgs = mutableListOf<String>()
+                            val logs = mutableListOf<String>()
                             var lastRecord: EnvRecord? = null
                             keys.forEach { k ->
                                 val r = DevEnvironment.installBuiltin(context, root, k)
                                 if (!r.ok) okAll = false
                                 msgs += r.message
+                                logs += r.log.ifBlank { r.message }
                                 lastRecord = r.record ?: lastRecord
                             }
-                            EnvOpResult(okAll, msgs.joinToString("\n"), lastRecord)
+                            EnvOpResult(okAll, msgs.joinToString("\n"), lastRecord, log = logs.joinToString("\n\n"))
                         }
                     }
                     else -> EnvOpResult(
@@ -947,6 +957,7 @@ object DevSandbox {
                     detail = listOf(toolName, envKey, url, path).firstOrNull { it.isNotBlank() }.orEmpty(),
                     output = result.message,
                     previewFile = "",
+                    log = result.log,
                 )
             }
             "env_call" -> {
@@ -1125,8 +1136,9 @@ object DevSandbox {
             }
             else -> DevToolResult(
                 ok = false, tool = tool, title = title, detail = detail,
-                output = "沙盒内置运行器仅支持：mkdir / ls / cat / echo / pwd / rm 与 HTML/JS/CSS 的 WebView 预览运行；" +
-                    "当前命令「$head」无法在手机端执行。请改用 write_file 生成文件后用 run path 预览。",
+                output = "沙盒内置运行器仅支持：mkdir / cat / echo / ls / pwd / rm 与 HTML/JS/CSS 的 WebView 预览运行；" +
+                    "当前命令「$head」无法在手机端执行。要在 Alpine 容器内执行 apk/shell 命令，请先 env_install env=<环境>，再用 " +
+                    "env_call name=<环境> command=\"...\"；不要调用 shell_exec。",
             )
         }
     }

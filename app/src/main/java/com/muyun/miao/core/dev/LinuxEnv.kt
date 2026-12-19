@@ -403,8 +403,8 @@ object LinuxEnv {
                 "命令执行超时（${timeoutSec}s）已终止" + if (text.isNotBlank()) "\n${clipOutputTail(text, 6000)}" else "",
                 -1,
             )
-            code == 0 -> Result(true, clipOutputTail(text, 16_000).ifBlank { "（无输出）" }, code)
-            else -> Result(false, clipOutputTail(text, 16_000), code)
+            code == 0 -> Result(true, clipOutputTail(text, 40_000).ifBlank { "（无输出）" }, code)
+            else -> Result(false, clipOutputTail(text, 40_000), code)
         }
     }
 

@@ -2745,6 +2745,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_install：在真实 Alpine Linux 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（OpenJDK 17+Kotlin kotlinc 编译）/reverse（apktool/jadx 逆向）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1+build-tools）/all，或下载/登记工具：name + url（下载到统一目录并记录）或 name + path（把工作区已有文件复制登记），可带 env=目标环境、note。已存在会直接复用，不重复下载。")
         sb.append("\n- env_call：直接在真实 Linux 容器内调用已安装环境/工具，参数 name（环境 key 或工具名）、command（可选：例如 command=\"node -v\" 或 \"javac Hello.java\"，会真实执行），无需重新下载/安装。")
         sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
+        sb.append("\n环境内执行注意：不要调用 shell_exec（不是本沙盒工具）；所有 apk/shell/df 等命令都在真实容器内用 env_call name=<环境> command=\"...\" 执行。env_install 失败时会返回退出码、报错摘要与日志尾部，并保留完整报错日志供用户点击复制排查；重试前先用 env_call 在已装环境中执行 df -h 与 free -m 确认磁盘/内存，如需修复依赖可执行 apk fix && apk update --no-check-certificate && apk add --no-check-certificate <包名>。")
         sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 MuyunData/环境/。编译 Android/Gradle 项目时：先 env_install env=android（真实安装 OpenJDK 17 JDK + Android SDK 36/35/34 + build-tools 36/35/34 + Gradle 8.11.1，首次下载较久；若中断可再次 env_install 续装），装好后用 env_call name=android command=\"cd /root/workspace/<分类>/<项目名> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"（首次构建需联网拉依赖；成功后可交付 代码/<项目名>/app-debug.apk，失败请读输出尾部报错调整 Gradle 配置重试；不要只说「开始安装/构建」而不调用工具）。")
         sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/Java/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML/Java 界面 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。为了能一次把项目开发完：一轮回复可以连续输出多个调用块（小文件可一次批量写多个；大文件一次写一个，系统会按顺序执行并返回结果），拿到结果后继续补齐剩余文件，直到全部文件写完、需要构建的构建完成再结束；单次任务最多可连续调用 ${DEV_MAX_CALLS} 次工具，不要因为文件多而写一半停下或分批交付。每轮结尾都要么带工具调用继续推进，要么在全部完成后写「全部完成」+交付说明；不要在中间只写一句「继续补齐…」「先确认…再写…」就停。")
@@ -3169,12 +3170,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     if (result.detail.isNotBlank()) append("：").append(result.detail)
                                     append("\n").append(clippedOutput)
                                 }
+                                // 失败时保留完整报错日志（最多 3 万字符）供点击「报错日志详情」直接复制排查；正文仍用头尾裁剪版
+                                val errorLog = if (!result.ok) {
+                                    result.log.ifBlank { result.output }.trim().take(30_000)
+                                } else ""
                                 updateMessage(toolMsgId) {
                                     it.copy(
                                         content = content,
                                         toolName = devCall.tool,
                                         toolDetail = result.detail,
-                                        toolOutput = clippedOutput,
+                                        toolOutput = if (result.ok) clippedOutput else errorLog.ifBlank { clippedOutput },
                                         error = !result.ok,
                                         pending = false,
                                     )

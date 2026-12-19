@@ -2117,7 +2117,8 @@ private fun DevToolMessage(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    var open by remember(message.id) { mutableStateOf(false) }
+    // 报错工具行默认展开，直接看到报错原因与日志尾部
+    var open by remember(message.id) { mutableStateOf(message.error) }
     val tool = message.toolName
     val title = when (tool) {
         "write_file" -> "写入文件"
@@ -2168,6 +2169,9 @@ private fun DevToolMessage(
     val output = message.toolOutput.ifBlank {
         message.content.lineSequence().drop(1).joinToString("\n").trim()
     }
+    // 展开区显示裁剪版避免超长日志拖慢页面；「报错日志详情」复制仍使用完整日志
+    val shownOutput = if (output.length <= 12_000) output else
+        output.take(3_000) + "\n…（中间省略，完整日志请点击下方「报错日志详情」复制）…\n" + output.takeLast(8_500)
     val rowShape = RoundedCornerShape(14.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // v0.1.27：工具运行行去除边框与卡片底色，裸排展示（只保留交付产物卡片）
@@ -2225,7 +2229,7 @@ private fun DevToolMessage(
                 exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
             ) {
                 Text(
-                    text = output.ifBlank { "（无输出）" },
+                    text = shownOutput.ifBlank { "（无输出）" },
                     color = if (message.error) palette.danger else palette.textSub,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -2233,7 +2237,63 @@ private fun DevToolMessage(
                     modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
                 )
             }
+            if (message.error) {
+                ErrorLogCopyPill(
+                    id = message.id,
+                    logText = message.toolOutput.ifBlank { message.content },
+                    modifier = Modifier.padding(start = 27.dp, top = 4.dp, bottom = 2.dp),
+                )
+            }
         }
+    }
+}
+
+/** 报错日志详情：点击直接复制完整报错原因/日志（供快速排查修复），复制后短暂提示。 */
+@Composable
+private fun ErrorLogCopyPill(
+    id: Long,
+    logText: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    Row(
+        modifier = modifier
+            .pressable(
+                onClick = {
+                    val text = logText.trim().ifBlank { "（无错误日志）" }
+                    clipboard.setText(AnnotatedString(text))
+                    copied = true
+                },
+                shape = RoundedCornerShape(999.dp),
+                scaleDown = 0.95f,
+            )
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.danger.copy(alpha = 0.10f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Copy,
+            contentDescription = "复制报错日志",
+            tint = palette.danger,
+            modifier = Modifier.size(12.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = if (copied) "已复制报错日志 ✓" else "报错日志详情 · 点击复制",
+            color = palette.danger,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -2588,6 +2648,14 @@ private fun AssistantCard(
                     lineHeight = 16.sp,
                 )
             }
+        }
+        if (message.error && !message.pending) {
+            Spacer(Modifier.height(2.dp))
+            ErrorLogCopyPill(
+                id = message.id,
+                logText = message.content,
+                modifier = Modifier.padding(start = 2.dp),
+            )
         }
         // v0.1.42：请求被网络异常等被迫中断后，提供「重新对话」按钮（回滚失败轮次并按原消息重发）
         if (message.error && !message.pending && onRetry != null) {
@@ -3235,16 +3303,6 @@ private fun Composer(
             ) {
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
                 if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
-                // 参考 Aiqyll tokenProgress：显示当前会话估算上下文占用（受模型配置的总窗口/输入上限约束）
-                val ctxTokens = state.config.contextTokens
-                if (ctxTokens > 0) {
-                    val budget = state.config.inputTokens.takeIf { it > 0 }?.coerceAtMost(ctxTokens) ?: ctxTokens
-                    val usedChars = state.messages.sumOf { it.content.length + it.reasoning.length }
-                    val usedTok = (usedChars / 1.6f).toInt()
-                    val pct = if (budget > 0) (usedTok * 100f / budget).coerceIn(0f, 100f) else 0f
-                    Spacer(Modifier.width(8.dp))
-                    ContextUsageChip(usedTokens = usedTok, budgetTokens = budget, percent = pct)
-                }
                 Spacer(Modifier.weight(1f))
                 Column(
                     horizontalAlignment = Alignment.End,
@@ -4079,47 +4137,6 @@ private fun FullScreenInputDialog(
 }
 
 /** 视频同款 Aiqyll 发送键：36dp 素圆键（无外圈用量弧），空闲浅灰底深色上箭，发送/插话跟随主题主色，停止固定红色不随主题。 */
-/** 输入框左下角上下文占用小条（参考 Aiqyll 输入栏 tokenProgress 环）：显示估算 tokens / 输入预算。 */
-@Composable
-private fun ContextUsageChip(usedTokens: Int, budgetTokens: Int, percent: Float) {
-    val palette = MiaoColors.current
-    val barColor = when {
-        percent >= 90f -> palette.danger
-        percent >= 70f -> Color(0xFFD97706)
-        else -> palette.primary
-    }
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(palette.text.copy(alpha = 0.05f))
-            .padding(horizontal = 7.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(28.dp)
-                .height(4.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(palette.text.copy(alpha = 0.10f)),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(percent.coerceIn(0f, 1f))
-                    .height(4.dp)
-                    .background(barColor),
-            )
-        }
-        Spacer(Modifier.width(4.dp))
-        fun shortTok(v: Int): String = if (v >= 1_000_000) "${v / 1_000_000}M" else if (v >= 1000) "${v / 1000}K" else "$v"
-        Text(
-            text = "上下文 ${percent.toInt()}% · ${shortTok(usedTokens)}/${shortTok(budgetTokens)}",
-            color = palette.textFaint,
-            fontSize = 9.5.sp,
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 private fun SendButton(
     state: MiaoUiState,

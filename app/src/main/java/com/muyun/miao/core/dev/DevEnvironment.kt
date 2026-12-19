@@ -73,6 +73,8 @@ data class EnvOpResult(
     val message: String,
     val record: EnvRecord? = null,
     val cancelled: Boolean = false,
+    /** 完整输出日志（含报错详情），供「报错日志详情」一键复制排查。 */
+    val log: String = "",
 )
 
 /** 环境安装/下载实时进度（内置环境容器安装、rootfs 释放、工具 URL 下载共用）。 */
@@ -147,6 +149,10 @@ object DevEnvironment {
     private fun stageForLine(envKey: String, line: String, current: String): String {
         val l = line.lowercase()
         return when {
+            l.contains("资源检查") || l.startsWith("df ") || l.contains("free -m") -> "检查资源与磁盘空间（df -h / free -m）…"
+            l.contains("apk fix") -> "修复系统依赖（apk fix）…"
+            l.contains("apk update") -> "刷新 Alpine 软件源索引…"
+            l.contains("apk add 失败") -> "抓取 apk 详细错误输出（-v）…"
             l.contains("apk add") -> "安装系统依赖（apk add）…"
             envKey == "compile" && (l.contains("kotlinc") || l.contains("kotlin.zip") || l.contains("kotlinc 2")) -> "安装 Kotlin 编译器（kotlinc）…"
             envKey == "reverse" && l.contains("apktool") -> "下载 apktool 2.11.1…"
@@ -228,6 +234,38 @@ object DevEnvironment {
     @Volatile
     private var manifestCache: ManifestSnapshot? = null
 
+    /**
+     * 容器内 apk 安装加固（v0.1.49）：
+     * 先输出 df -h / free -m 确认资源，再 apk fix + apk update --no-check-certificate + apk add --no-check-certificate；
+     * 首次失败时自动用 apk add -v 重试，把真正的 ERROR 行与详情输出到日志，便于「报错日志详情」复制排查。
+     */
+    private fun apkInstallScript(packages: String): String = """
+echo "== 资源检查（df -h / free -m） =="
+df -h / /tmp 2>&1 || true
+free -m 2>&1 || true
+echo "== apk fix =="
+apk fix 2>&1 || true
+echo "== apk update =="
+apk update --no-check-certificate 2>&1 || (sleep 2; apk update --no-check-certificate 2>&1)
+echo "== apk add $packages =="
+if ! apk add --no-cache --no-check-certificate $packages; then
+  echo "== apk add 失败：使用 -v 重试以抓取详细错误输出 =="
+  apk add --no-cache --no-check-certificate -v $packages 2>&1
+fi
+""".trimIndent()
+
+    /** 从安装输出中提取一行报错摘要（优先 ERROR / 空间 / 无法选择包 / 下载失败等关键行）。 */
+    private fun extractErrorSummary(output: String): String {
+        val lines = output.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val key = lines.lastOrNull { l ->
+            val low = l.lowercase()
+            low.contains("error") || low.contains("no space") || low.contains("unable to") ||
+                low.contains("failed") || low.contains("not found") || low.contains("denied") ||
+                low.contains("no such") || low.contains("tmpfs") || low.contains("killed")
+        }
+        return (key ?: lines.lastOrNull { !it.startsWith("(") } ?: lines.lastOrNull() ?: "未知错误").take(300)
+    }
+
     /** 四套内置环境：在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
     val builtinEnvs: List<BuiltinEnv> = listOf(
         BuiltinEnv(
@@ -239,8 +277,7 @@ object DevEnvironment {
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash nodejs npm python3 py3-pip git curl unzip zip =="
-apk add --no-cache bash nodejs npm python3 py3-pip git curl unzip zip
+${apkInstallScript("bash nodejs npm python3 py3-pip git curl unzip zip")}
 echo "--- 已安装的真实运行环境 ---"
 node -v
 npm -v
@@ -262,8 +299,7 @@ curl --version | head -n 1
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash openjdk17-jdk curl unzip zip =="
-apk add --no-cache bash openjdk17-jdk curl unzip zip
+${apkInstallScript("bash openjdk17-jdk curl unzip zip")}
 echo "== 安装 Kotlin 编译器 kotlinc 2.0.21 =="
 if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
   rm -rf /opt/kotlinc /tmp/kotlin.zip
@@ -297,8 +333,7 @@ java -version 2>&1 | head -n 2
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash openjdk17-jre-headless python3 curl unzip =="
-apk add --no-cache bash openjdk17-jre-headless python3 curl unzip
+${apkInstallScript("bash openjdk17-jre-headless python3 curl unzip")}
 if [ ! -s /opt/apktool.jar ]; then
   echo "== 下载 apktool 2.11.1 =="
   curl -fL --retry 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
@@ -341,8 +376,7 @@ java -version 2>&1 | head -n 1
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-echo "== apk add bash openjdk17-jdk curl unzip =="
-apk add --no-cache bash openjdk17-jdk curl unzip
+${apkInstallScript("bash openjdk17-jdk curl unzip")}
 SDK=/root/android/sdk
 mkdir -p "§SDK/cmdline-tools"
 if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
@@ -752,7 +786,10 @@ java -version 2>&1 | head -n 1
                 if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
                 LinuxEnv.cleanupTemp(context)
                 cleanupEnvTemp(workspaceRoot)
-                return EnvOpResult(false, "安装「${env.name}」失败（退出码 ${result.exitCode}）：\n${result.output.take(1500)}")
+                val log = result.output.ifBlank { "（无输出）" }
+                val summary = extractErrorSummary(log)
+                val msg = "安装「${env.name}」失败（退出码 ${result.exitCode}）：$summary\n\n${log.takeLast(4000)}"
+                return EnvOpResult(false, msg, null, false, log)
             }
             // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
             if (env.verifyCommand.isNotBlank()) {
@@ -761,9 +798,14 @@ java -version 2>&1 | head -n 1
                 if (verify.cancelled || cancelledNow()) return cleanupCancelled()
                 if (!verify.ok) {
                     if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
+                    val log = (result.output.takeLast(1200) + "\n" + verify.output).trim()
+                    val summary = extractErrorSummary(verify.output.ifBlank { log })
                     return EnvOpResult(
                         false,
-                        "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}），未标记为已安装，可重试。\n${(result.output.takeLast(800) + "\n" + verify.output).trim().takeLast(1500)}",
+                        "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}）：$summary\n\n${log.takeLast(3000)}",
+                        null,
+                        false,
+                        log,
                     )
                 }
             }

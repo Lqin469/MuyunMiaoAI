@@ -34,7 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -346,8 +348,10 @@ fun SettingsEnvScreen(
                 Text(busyLabel, color = palette.primary, fontSize = 11.5.sp, lineHeight = 16.sp)
             }
             if (lastOutput.isNotBlank()) {
+                val clipboard = LocalClipboardManager.current
+                val isError = lastOutput.contains("失败") || lastOutput.contains("错误") || lastOutput.contains("error", ignoreCase = true)
                 Spacer(Modifier.height(10.dp))
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
@@ -355,9 +359,32 @@ fun SettingsEnvScreen(
                         .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
+                    if (isError) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "报错日志详情",
+                                color = palette.danger,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PillChip(
+                                text = "点击复制报错原因",
+                                selected = false,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(lastOutput))
+                                    vm.notify("已复制报错日志，可直接粘贴排查")
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Text(
-                        text = lastOutput.take(1600),
-                        color = palette.textSub,
+                        text = if (lastOutput.length <= 4000) lastOutput else "…（前部省略，完整日志点击复制）…\n" + lastOutput.takeLast(3800),
+                        color = if (isError) palette.danger else palette.textSub,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
                         fontFamily = FontFamily.Monospace,
