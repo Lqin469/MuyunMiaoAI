@@ -350,7 +350,7 @@ fun SettingsEnvScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "默认内置：简易开发环境（BusyBox Shell + 内置 JS 引擎 js_run + 文件/逆向工具）随应用自动就绪，无需手动安装，可直接让 AI 用 env_call name=lite 或 js_run。",
+                text = "默认自动加载（无需手动安装）：简易开发环境 lite（BusyBox + js_run，离线即时就绪），以及逆向分析 / 编译 APK / 快速开发 / Android 构建环境（启动后后台自动下载安装，进度见上方进度卡；已就绪会跳过）。",
                 color = palette.textSub,
                 fontSize = 11.sp,
                 lineHeight = 15.5.sp,
@@ -515,7 +515,7 @@ fun SettingsEnvScreen(
                     env = env,
                     record = record,
                     ready = ready && linuxReady,
-                    busy = busyKey == env.key,
+                    busy = busyKey == env.key || DevEnvironment.isAutoInstalling(env.key),
                     onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
                     onDetail = { detailEnv = env },
                 )

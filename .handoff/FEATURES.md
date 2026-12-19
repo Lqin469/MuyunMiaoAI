@@ -373,6 +373,6 @@
 | 功能 | 模块 | 状态 | 证据 | 备注 |
 |---|---|---|---|---|
 | 开启通知真实弹出系统授权框 | ui/settings | done | `SettingsNotificationsScreen.kt` requestNotificationPermission/ON_RESUME 刷新 | v0.1.58（未实机） |
-| 简易开发环境默认自动安装并移出安装列表 | dev, vm, ui | done | `DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`ensureLiteInstalled`、`MiaoViewModel.kt` init、`SettingsEnvScreen.kt` | v0.1.58（未实机） |
+| 默认环境自动加载（lite 离线即时 + 逆向/编译/快速/Android 后台自动安装）并移出 lite 安装列表 | dev, vm, ui | done | `DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`ensureLiteInstalled`/`autoInstallDefaults`/`isAutoInstalling`、`ToolRegistry.kt`、`MiaoViewModel.kt` init、`SettingsEnvScreen.kt` | v0.1.58（未实机） |
 | 内置环境检测信息收缩展开 | ui/settings | done | `SettingsEnvScreen.kt` `outputExpanded` | v0.1.58（未实机） |
 | 持续工具循环修复（动作预告续跑/防复读/多格式解析/格式纠正） | vm, dev | done | `MiaoViewModel.kt` `looksLikeToolIntent`/`AUTO_CONTINUE_MAX`/`skippedTurnIds`；`DevSandbox.kt` `<tool_call>`/裸 JSON 解析 | v0.1.58（未实机） |

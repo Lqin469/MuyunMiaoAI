@@ -1032,7 +1032,8 @@ object DevSandbox {
                 sb.appendLine("可选内置环境（在真实 Alpine Linux 容器内按需安装；未安装可直接 env_install env=<key>）：")
                 DevEnvironment.builtinEnvs.forEach { env ->
                     val ready = context != null && DevEnvironment.isBuiltinReady(context, env.key)
-                    sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (ready) "已安装（可直接 env_call name=${env.key}）" else "未安装"}｜${env.approxSize}")
+                    val auto = DevEnvironment.isAutoInstalling(env.key)
+                    sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (ready) "已安装（可直接 env_call name=${env.key}）" else if (auto) "后台默认自动安装中，无需手动安装" else "未安装（启动后会自动后台安装）"}｜${env.approxSize}")
                 }
                 sb.appendLine("已安装/登记记录（共 ${installed.size} 项）：")
                 if (installed.isEmpty()) {

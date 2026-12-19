@@ -582,8 +582,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
             runCatching { LinuxEnv.ensureInstalled(getApplication()) }
-            // v0.1.58：简易开发环境（lite）默认自动安装就绪，无需用户手动安装
-            runCatching { DevEnvironment.ensureLiteInstalled(getApplication(), DevWorkspace.resolveRoot(getApplication()).first) }
+            // v0.1.58：默认环境后台自动加载无需手动安装（lite 离线即时就绪；逆向/编译/快速/Android 环境后台自动安装）
+            runCatching { DevEnvironment.autoInstallDefaults(getApplication(), DevWorkspace.resolveRoot(getApplication()).first) }
             // 启动加载模型元数据目录（APK 内置 → 磁盘缓存 → 后台按镜像刷新，带重试/回退）
             runCatching { ModelMetadataCatalog.ensureLoaded(getApplication()) }
             runCatching { ModelMetadataCatalog.refreshIfStale(getApplication()) }
@@ -2597,8 +2597,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
         sb.append("\n- env_list：查看真实内置 Linux 环境（Alpine PRoot）与已安装环境/工具记录。")
         sb.append("\n- env_check：检测沙箱环境——容器信息、安卓目录挂载（/root/workspace←Mychangwu、/root/env←MuyunData/环境、/sdcard←安卓共享存储）以及各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。")
-        sb.append("\n- env_install：按需安装可选内置环境 env=quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。注意：简易开发环境 lite（BusyBox sh/awk/sed/grep/tar + 内置 JS 引擎 js_run）**默认随应用自动就绪，无需也不能手动安装**，直接用 env_call name=lite 或 js_run；网络受限或 apk 源安装失败时直接改用 lite，不要反复重试联网安装。")
-        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）；默认就绪的 lite 环境可直接用 sh/awk/sed/grep/tar，无需安装。容器内命令都用 env_call。")
+        sb.append("\n- env_install：内置环境默认全部在应用启动后自动加载（无需手动安装）：lite（离线 BusyBox + js_run，即时就绪）、reverse（apktool/jadx 逆向分析）、compile（JDK 17+Kotlin 编译）、quick（Node.js/Python/Git）、android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1，用于编译 APK）；插件的 env_install 仅在自动安装失败或需要强制重装时使用，参数 env=quick/compile/reverse/android/all，或 name + url / name + path 下载登记工具。已就绪环境直接用 env_call；若返回「正在后台自动安装中」，先用默认就绪的 lite 或 js_run 继续，稍后重试即可，不要反复重复安装。")
+        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）；默认就绪的 lite 环境可直接用 sh/awk/sed/grep/tar；reverse/compile/quick/android 启动后会自动在后台安装，就绪后直接 env_call 使用，无需手动安装。容器内命令都用 env_call。")
         sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。\n- js_run：运行 JavaScript 代码（内置 Rhino 引擎，完全离线、无需 Node）：参数 code（JS 源码，支持 print / console.log 输出与表达式返回值）或 path（工作区 .js 文件），可选 timeout_ms；用于脚本计算、算法验证、数据处理，不联网。")
         sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称，或「第一个 / 列表第一个 / 第N个」直接选择会话列表第 N 个会话，也可传 index=N）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给第一个人发消息 / 列表第一个发消息」时直接调用它并让 contact=「第一个」，不要反问收件人是谁；缺少 message 时只问消息内容。用户只补充上一轮所问的信息时，按上一轮问题理解并沿用已确定的另一项参数（例如上一轮问消息内容，用户回复「love」就是 message，不要把「love」当成联系人）。")
         sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面，树文本少时自动附截图 OCR）/ observe（同时返回控件树 + 本地 OCR 文字与中心坐标，界面看不懂时优先用）/ dump（界面节点树）/ texts（可见文本）/ ocr（仅截图 OCR）/ click（text 或 desc，控件找不到自动 OCR 定位并坐标点击）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down，可选 amount=1-5；先滚动可滚动节点，无节点/无效再用手机势滑动，并报告内容是否变化）/ find（text=要查找的文字，向下滚动最多 max_scrolls 次查找，不点击，返回中心坐标供 tap 或 click）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（传 text + present=true/false 等待界面文字出现/消失，超时 timeout_ms；不传 text 则等待 ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 observe 或 dump/texts 查看当前界面再决定；列表里找不到目标时用 find 滚动查找；页面看似没响应时用 scroll 的「内容是否变化」判断是否已到底。")
@@ -2613,7 +2613,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
         sb.append("\n- 交付前必须完成成品校验（系统会在结束前自动校验，不通过会自动让你继续补齐）：写入/编辑的文件不能有省略占位、未闭合括号，HTML 必须包含完整 <html>…</html> 并用 run preview 校验；用户要求安卓应用/APK 时必须真实构建并交付 .apk 成品（构建日志出现 BUILD SUCCESSFUL / 产出 .apk）；要求网页/页面时必须交付完整 .html 文件；任何一项未达成前不得输出「已完成 / 全部完成 / 任务完成」等完成结论。")
-        sb.append("\n- 环境内执行 Android/Gradle 构建：先 env_install env=android（首次较久；中断后再次 env_install 续装），再 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
+        sb.append("\n- 环境内执行 Android/Gradle 构建：android 环境默认会在后台自动安装（首次较久；若尚未就绪可稍等或 env_install env=android 续装），就绪后 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
         sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制），可直接重试 env_install 续装；若网络/软件源不稳定反复下载失败，直接改用默认就绪的 lite 环境（env_call name=lite command=\"...\" 执行 sh/awk/sed/grep，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具完成开发，不要卡在联网安装上；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
         // ---------- 统一数据位置 ----------
         sb.append("\n\n## 数据位置")

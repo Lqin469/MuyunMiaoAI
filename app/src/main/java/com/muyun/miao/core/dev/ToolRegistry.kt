@@ -183,7 +183,10 @@ object ToolRegistry {
                         builtin != null && !LinuxEnv.isEnvInstalled(context, builtin.key) ->
                             DevToolResult(
                                 false, tool, titleOf(tool), detailOf(args),
-                                "内置环境「${builtin.name}」（${builtin.key}）尚未安装（环境缺失检测）。请先调用 env_install env=${builtin.key}；安装失败时可按报错日志提示先执行 df -h / free -m 检查资源，再重试。",
+                                if (DevEnvironment.isAutoInstalling(builtin.key))
+                                    "内置环境「${builtin.name}」（${builtin.key}）正在后台默认自动安装中，无需手动安装；请稍候片刻后用 env_call 重试（或用默认就绪的 lite / js_run 先继续开发）。"
+                                else
+                                    "内置环境「${builtin.name}」（${builtin.key}）尚未就绪（环境缺失检测）。默认会在后台自动安装，可稍等后重试 env_call；也可立即调用 env_install env=${builtin.key} 手动安装；安装失败时按报错日志提示处理。",
                             )
                         else -> null
                     }

@@ -725,6 +725,39 @@ java -version 2>&1 | head -n 1
         }
     }
 
+    @Volatile
+    private var autoInstallingKey: String? = null
+
+    /** 指定内置环境是否正在后台默认自动安装中。 */
+    fun isAutoInstalling(key: String): Boolean = autoInstallingKey.equals(key.trim(), ignoreCase = true)
+
+    /**
+     * v0.1.58：默认环境后台自动加载（无需手动安装）——
+     * lite 离线即时就绪；逆向分析 / 编译 APK / 快速开发 / Android 构建环境按顺序在后台自动安装，已就绪则跳过。
+     * 启动时由 ViewModel 调用；进度在同一进度卡显示，失败时保留可手动重试。
+     */
+    fun autoInstallDefaults(context: Context, workspaceRoot: File): List<String> {
+        val installed = ArrayList<String>()
+        runCatching { ensureLiteInstalled(context, workspaceRoot) }
+        // 先装体积较小、最常用的逆向与编译环境，再装快速开发，最后装体积最大的 Android 构建环境
+        val order = listOf("reverse", "compile", "quick", "android")
+        for (key in order) {
+            if (isBuiltinReady(context, key)) continue
+            if (!LinuxEnv.isInstalled(context)) {
+                val base = LinuxEnv.ensureInstalled(context)
+                if (!base.ok) break
+            }
+            autoInstallingKey = key
+            try {
+                val r = runCatching { installBuiltin(context, workspaceRoot, key) }.getOrNull()
+                if (r?.ok == true) installed += key
+            } finally {
+                autoInstallingKey = null
+            }
+        }
+        return installed
+    }
+
     /**
      * v0.1.58：简易开发环境（lite）默认自动安装并保持就绪（离线、零下载，不需要用户手动安装）。
      * 仅在 rootfs 可用时执行轻量校验脚本并写入标记与清单；已就绪直接返回。
@@ -754,7 +787,14 @@ java -version 2>&1 | head -n 1
                 list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == env.key },
             )
         }
-        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/下载任务进行中，请等待完成或先取消后再试")
+        if (!installLock.tryLock()) {
+            val autoKey = autoInstallingKey
+            return EnvOpResult(
+                false,
+                if (autoKey != null) "默认环境正在后台自动安装中（当前：$autoKey），完成后会自动就绪，无需手动安装，请稍候"
+                else "已有环境安装/下载任务进行中，请等待完成或先取消后再试",
+            )
+        }
         val token = EnvCancelToken()
         activeCancel.set(token)
         fun cancelledNow() = token.cancelled
