@@ -12,6 +12,15 @@
 
 ## 3. 怎么跑
 
+快速初始化（先跑这个，缺什么会明确提示并可 `--download` 从镜像补齐）：
+
+```bash
+bash scripts/bootstrap.sh --check --skip-build   # 检查资源/JDK/Gradle/SDK/模型目录
+bash scripts/bootstrap.sh                        # 检查并编译验证（详见 docs/DEV_SETUP.md）
+```
+
+手动构建：
+
 ```bash
 cd "F:/AIzyqu/沐云杪AI"
 JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \

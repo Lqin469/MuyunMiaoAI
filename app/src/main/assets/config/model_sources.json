@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "ttlHours": 12,
+  "retries": 2,
+  "connectTimeoutMs": 6000,
+  "readTimeoutMs": 8000,
+  "sources": [
+    "https://models.dev/api.json",
+    "https://cdn.jsdelivr.net/gh/Lqin469/MuyunMiaoAI@main/app/src/main/assets/models.json",
+    "https://raw.githubusercontent.com/Lqin469/MuyunMiaoAI/main/app/src/main/assets/models.json"
+  ],
+  "notes": "模型元数据（总窗口/输入上限/输出上限/识图/思考/价格）。按顺序尝试，每个源自动重试 2 次；全部失败时回退到 APK 内置 models.json 与本地缓存，不会中断使用。"
+}

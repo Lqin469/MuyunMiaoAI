@@ -37,6 +37,8 @@ object ModelCatalog {
     fun detect(modelId: String, provider: CloudProvider = CloudProvider.OPENAI): ModelSpec {
         val m = modelId.trim().lowercase(Locale.ROOT)
         if (m.isEmpty()) return ModelSpec(FALLBACK_CONTEXT, FALLBACK_OUTPUT)
+        // 优先使用已加载的模型元数据目录（models.dev 风格：limit.context/input/output、modalities、reasoning）
+        ModelMetadataCatalog.specFor(modelId, provider)?.let { return it }
 
         // Gemini 系
         if (provider == CloudProvider.GEMINI || m.contains("gemini")) {
@@ -163,16 +165,17 @@ object ModelCatalog {
             ?: auto.contextTokens
         val inputCap = (userSet?.inputTokens?.takeIf { it > 0 }
             ?: remote?.inputTokens?.takeIf { it > 0 }
+            ?: auto.inputTokens.takeIf { it > 0 }
             ?: 0).coerceAtMost(ctx)
         val maxOut = userSet?.maxOutputTokens?.takeIf { it > 0 }
             ?: remote?.maxOutputTokens?.takeIf { it > 0 }
             ?: auto.maxOutputTokens
-        val autoThinking = remote?.supportsThinking ?: auto.supportsThinking
+        val autoThinking = (remote?.supportsThinking == true) || auto.supportsThinking
         val autoLevels = remote?.thinkingLevels?.takeIf { it.isNotEmpty() }
             ?: auto.thinkingLevels.ifEmpty { BASIC_LEVELS }
         val thinking = userSet?.thinking ?: autoThinking
         val levels = userSet?.thinkingLevels?.takeIf { it.isNotEmpty() } ?: autoLevels
-        val image = userSet?.let { it.inputTypes == "text_image" } ?: (remote?.supportsImage ?: auto.supportsImage)
+        val image = userSet?.let { it.inputTypes == "text_image" } ?: (remote?.supportsImage == true || auto.supportsImage)
         return AiModelConfig(
             id = modelId,
             name = if (saved != null && saved.name.isNotBlank()) saved.name else modelId,

@@ -48,10 +48,13 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +64,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +77,9 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.ai.ModelCatalog
+import com.muyun.miao.core.ai.ModelFetchDebug
+import com.muyun.miao.core.ai.ModelFetchException
+import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.ai.ModelSpec
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiProvider
@@ -85,7 +94,9 @@ import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.pressable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private fun parseHeaderText(text: String): Map<String, String> =
     text.lines().mapNotNull { line ->
@@ -105,6 +116,17 @@ fun SettingsProviderEditScreen(
     onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    val appContext = LocalContext.current
+    // 模型元数据目录（models.dev 风格）：首屏同步加载内置目录，随后后台按镜像刷新（带重试/缓存，失败自动回退）
+    remember { ModelMetadataCatalog.ensureLoaded(appContext) }
+    var catalogVersion by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            runCatching { ModelMetadataCatalog.ensureLoaded(appContext) }
+            runCatching { ModelMetadataCatalog.refreshIfStale(appContext) }
+        }
+        catalogVersion++
+    }
     val existing = remember(providerId) {
         providerId?.let { id -> state.providers.firstOrNull { it.id == id } }
     }
@@ -141,6 +163,9 @@ fun SettingsProviderEditScreen(
     var fetching by remember { mutableStateOf(false) }
     var fetched by remember { mutableStateOf(emptyList<String>()) }
     var fetchError by remember { mutableStateOf("") }
+    var fetchDebug by remember { mutableStateOf<ModelFetchDebug?>(null) }
+    var showFetchDebug by remember { mutableStateOf(false) }
+    var fetchAttempt by remember { mutableStateOf(0) }
     var sheetQuery by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -200,9 +225,12 @@ fun SettingsProviderEditScreen(
             proxy = form.proxy.trim(),
         )
         scope.launch {
-            val result = CloudChatService.fetchModelInfos(cfg)
+            fetchAttempt++
+            val result = CloudChatService.fetchModelInfosWithDebug(cfg)
             fetching = false
-            result.onSuccess { infos ->
+            result.onSuccess { outcome ->
+                val infos = outcome.models
+                fetchDebug = outcome.debug
                 fetched = infos.map { it.id }
                 remoteSpecs = remoteSpecs + infos.mapNotNull { info -> info.spec?.let { info.id to it } }
                 // 拉取模型后自动移除无效模型（不在最新清单中的已保存模型与模型配置）
@@ -221,7 +249,10 @@ fun SettingsProviderEditScreen(
                         vm.notify("已自动移除 ${removedModels.size} 个无效模型")
                     }
                 }
-            }.onFailure { fetchError = it.message ?: "拉取模型失败" }
+            }.onFailure { e ->
+                fetchError = e.message ?: "拉取模型失败"
+                fetchDebug = (e as? ModelFetchException)?.debug ?: ModelFetchDebug(errorDetail = e.message.orEmpty())
+            }
         }
     }
 
@@ -626,12 +657,14 @@ fun SettingsProviderEditScreen(
                     ) {
                         form.models.forEachIndexed { index, m ->
                             val selected = form.model == m
-                            val cfg = ModelCatalog.mergeConfig(
-                                m,
-                                form.protocol,
-                                form.modelConfigs.firstOrNull { it.id == m },
-                                remoteSpecs[m],
-                            )
+                            val cfg = remember(m, form.protocol, form.modelConfigs, remoteSpecs, catalogVersion) {
+                                ModelCatalog.mergeConfig(
+                                    m,
+                                    form.protocol,
+                                    form.modelConfigs.firstOrNull { it.id == m },
+                                    remoteSpecs[m],
+                                )
+                            }
                             val cfgInfo = buildList {
                                 add("上下文 ${formatTokensShort(cfg.contextTokens).ifBlank { "—" }}")
                                 if (cfg.inputTokens > 0) add("输入 ${formatTokensShort(cfg.inputTokens)}")
@@ -979,14 +1012,17 @@ fun SettingsProviderEditScreen(
                                 Spacer(Modifier.height(12.dp))
                                 Text(text = "正在拉取模型…", color = palette.textSub, fontSize = 13.sp)
                             }
-                            fetchError.isNotBlank() -> Box(
+                            fetchError.isNotBlank() -> Column(
                                 modifier = Modifier.fillMaxWidth().height(310.dp),
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .pressable(
-                                            onClick = { vm.notify(fetchError) },
+                                            onClick = {
+                                                if (fetchDebug != null) showFetchDebug = true else vm.notify(fetchError)
+                                            },
                                             shape = RoundedCornerShape(10.dp),
                                             scaleDown = 0.96f,
                                         )
@@ -1001,17 +1037,53 @@ fun SettingsProviderEditScreen(
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = fetchError,
+                                        text = fetchError.take(180),
                                         color = palette.danger,
-                                        fontSize = 14.sp,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.width(3.dp))
+                                    if (fetchDebug != null) {
+                                        Spacer(Modifier.width(3.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowRight,
+                                            contentDescription = "查看拉取调试信息",
+                                            tint = palette.textFaint.copy(alpha = 0.6f),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .pressable(
+                                            onClick = { openFetch() },
+                                            shape = RoundedCornerShape(999.dp),
+                                            scaleDown = 0.94f,
+                                        )
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.primary.copy(alpha = 0.12f))
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowRight,
+                                        imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
-                                        tint = palette.textFaint.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp),
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("重试拉取", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (fetchDebug != null) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "点错误信息查看调试详情（地址/状态码/耗时/响应）",
+                                        color = palette.textFaint,
+                                        fontSize = 10.5.sp,
                                     )
                                 }
                             }
@@ -1081,6 +1153,56 @@ fun SettingsProviderEditScreen(
                     }
                 }
             }
+        }
+
+        // ---------------- 拉取模型调试信息（参考 Aiqyll 调试信息：地址/状态码/耗时/请求头/响应预览） ----------------
+        val debug = fetchDebug
+        if (showFetchDebug && debug != null) {
+            val clipboard = LocalClipboardManager.current
+            val detailText = buildString {
+                appendLine("请求地址：${debug.requestUrl.ifBlank { "（未发出请求）" }}")
+                appendLine("HTTP 状态：${if (debug.responseCode > 0) debug.responseCode else "无响应（网络异常）"}")
+                appendLine("耗时：${debug.latencyMs} ms")
+                appendLine("请求次数：${debug.attempts}")
+                if (debug.requestHeaders.isNotEmpty()) {
+                    appendLine("请求头：")
+                    debug.requestHeaders.forEach { (k, v) -> appendLine("  $k: $v") }
+                }
+                if (debug.errorDetail.isNotBlank()) appendLine("错误详情：\n${debug.errorDetail}")
+                if (debug.responsePreview.isNotBlank()) appendLine("响应预览：\n${debug.responsePreview}")
+            }
+            AlertDialog(
+                onDismissRequest = { showFetchDebug = false },
+                containerColor = palette.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("拉取模型调试信息", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            text = detailText.take(4000),
+                            color = palette.textSub,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(detailText))
+                        vm.notify("已复制拉取调试信息")
+                    }) {
+                        Text("复制详情", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        showFetchDebug = false
+                        openFetch()
+                    }) {
+                        Text("重试", color = palette.primary)
+                    }
+                },
+            )
         }
 
         // ---------------- 模型参数内联弹层（初次配置供应商时即可设置上下文/输出/思考强度等） ----------------

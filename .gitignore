@@ -12,3 +12,4 @@ captures/
 
 .kotlin/
 *.log
+.tools/

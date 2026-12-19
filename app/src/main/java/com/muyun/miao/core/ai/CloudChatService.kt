@@ -173,18 +173,157 @@ object CloudChatService {
         fetchModelInfos(config).map { infos -> infos.map { it.id } }
 
     /** 拉取模型清单及其附带规格（上下文/输出/识图/思考等字段存在时解析）。 */
-    suspend fun fetchModelInfos(config: AiConfig): Result<List<RemoteModelInfo>> = withContextIo {
+    suspend fun fetchModelInfos(config: AiConfig): Result<List<RemoteModelInfo>> =
+        fetchModelInfosWithDebug(config).map { it.models }
+
+    /** 拉取模型清单 + 调试信息（参考 Aiqyll FetchModelsResult）：多候选地址、重试、网络回退。 */
+    suspend fun fetchModelInfosWithDebug(config: AiConfig): Result<ModelFetchOutcome> = withContextIo {
         try {
-            Result.success(doFetchModels(config))
+            Result.success(doFetchModelOutcome(config))
+        } catch (e: ModelFetchException) {
+            Result.failure(e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Result.failure(IOException(e.message ?: "获取模型列表失败"))
+            Result.failure(ModelFetchException(e.message ?: "获取模型列表失败", ModelFetchDebug(errorDetail = e.message.orEmpty())))
         }
     }
 
     private suspend fun <T> withContextIo(block: suspend () -> T): T =
         kotlinx.coroutines.withContext(Dispatchers.IO) { block() }
+
+    private fun redactHeaders(headers: Map<String, String>): Map<String, String> =
+        headers.mapValues { (k, v) ->
+            if (k.equals("Authorization", true) || k.equals("x-api-key", true) || k.equals("x-goog-api-key", true)) {
+                if (v.length > 12) v.take(7) + "..." + v.takeLast(4) else "***"
+            } else v
+        }
+
+    private suspend fun doFetchModelOutcome(config: AiConfig): ModelFetchOutcome {
+        val startNs = System.nanoTime()
+        val base = config.baseUrl.trim().trimEnd('/')
+        if (base.isEmpty()) throw ModelFetchException("请先填写 Base URL", ModelFetchDebug())
+        if (config.apiKey.trim().isEmpty()) throw ModelFetchException("请先填写 API Key", ModelFetchDebug())
+        val http = clientFor(config)
+        // 参考 Aiqyll ModelApiService.fetchModels：完整 URL / 自定义请求头 / 多候选地址（404/405 自动切换下一路径）
+        val urls = when (config.provider) {
+            CloudProvider.OPENAI, CloudProvider.ANTHROPIC -> buildList {
+                if (config.fullUrl) add(base)
+                if (base.endsWith("/v1")) add("$base/models") else add("$base/v1/models")
+                if (!base.endsWith("/v1")) add("$base/models")
+            }.distinct()
+            CloudProvider.GEMINI -> buildList {
+                if (config.fullUrl) add(base)
+                when {
+                    base.endsWith("/models") -> add(base)
+                    base.endsWith("/v1beta") || base.endsWith("/v1") -> add("$base/models")
+                    else -> {
+                        add("$base/v1beta/models")
+                        add("$base/models")
+                    }
+                }
+            }.distinct()
+        }
+        var lastDebug = ModelFetchDebug()
+        var totalAttempts = 0
+        for ((index, url) in urls.withIndex()) {
+            // 同一地址对网络抖动/5xx/429 重试 1 次；4xx（除 404/405）直接报错避免无效重试
+            val maxTry = 2
+            for (tryNo in 1..maxTry) {
+                totalAttempts++
+                val req: Request = Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
+                    .newBuilder()
+                    .withCustomHeaders(config)
+                    .build()
+                val shownHeaders = redactHeaders(req.headers.toMultimap().mapValues { it.value.joinToString(", ") })
+                var retrySame = false
+                var nextUrl = false
+                try {
+                    val outcome = http.newCall(req).execute().use { resp ->
+                        val body = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                        val latency = (System.nanoTime() - startNs) / 1_000_000
+                        val debug = ModelFetchDebug(
+                            latencyMs = latency,
+                            requestUrl = url,
+                            requestHeaders = shownHeaders,
+                            responseCode = resp.code,
+                            responsePreview = body.take(1200),
+                            attempts = totalAttempts,
+                            errorDetail = if (resp.isSuccessful) "" else body.take(600),
+                        )
+                        if (!resp.isSuccessful) {
+                            val friendly = errorText(resp.code)
+                            val brief = body.replace(Regex("\\s+"), " ").trim().take(160)
+                            val message = if (brief.isBlank()) friendly else "$friendly · $brief"
+                            lastDebug = debug
+                            if (resp.code == 404 || resp.code == 405) {
+                                if (index < urls.lastIndex) {
+                                    nextUrl = true
+                                    return@use null
+                                }
+                                throw ModelFetchException("$message（请求地址：$url）", debug)
+                            }
+                            if (resp.code == 429 || resp.code in 500..599) {
+                                if (tryNo < maxTry) {
+                                    retrySame = true
+                                    return@use null
+                                }
+                                if (index < urls.lastIndex) {
+                                    nextUrl = true
+                                    return@use null
+                                }
+                            }
+                            throw ModelFetchException("$message（请求地址：$url）", debug)
+                        }
+                        val infos = parseModelInfos(body, config.provider).sortedBy { it.id }
+                        if (infos.isEmpty()) {
+                            throw ModelFetchException(
+                                "服务商返回${if (body.isBlank()) "空响应" else "无法解析的模型列表"}（请求地址：$url）",
+                                debug.copy(errorDetail = "响应中没有 data[] / models[] 数组或缺少模型 id"),
+                            )
+                        }
+                        ModelFetchOutcome(infos, debug)
+                    }
+                    if (outcome != null) return outcome
+                    if (retrySame) {
+                        kotlinx.coroutines.delay(450L * tryNo)
+                        continue
+                    }
+                    if (nextUrl) break
+                } catch (e: ModelFetchException) {
+                    throw e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: IOException) {
+                    val latency = (System.nanoTime() - startNs) / 1_000_000
+                    val debug = ModelFetchDebug(
+                        latencyMs = latency,
+                        requestUrl = url,
+                        requestHeaders = shownHeaders,
+                        responseCode = 0,
+                        attempts = totalAttempts,
+                        errorDetail = e.message.orEmpty(),
+                    )
+                    lastDebug = debug
+                    if (tryNo < maxTry) {
+                        kotlinx.coroutines.delay(450L * tryNo)
+                        continue
+                    }
+                    if (index < urls.lastIndex) break
+                    throw ModelFetchException(describeIoError(e) + "（请求地址：$url）", debug)
+                }
+            }
+            // 当前候选地址失败但还有下一个候选：继续尝试下一个
+            if (index < urls.lastIndex) continue
+            val latency = (System.nanoTime() - startNs) / 1_000_000
+            throw ModelFetchException(
+                errorText(lastDebug.responseCode).let { if (lastDebug.responseCode == 0) "获取模型列表失败" else "$it（请求地址：${lastDebug.requestUrl}）" },
+                lastDebug.copy(latencyMs = latency, attempts = totalAttempts),
+            )
+        }
+        val latency = (System.nanoTime() - startNs) / 1_000_000
+        throw ModelFetchException("获取模型列表失败", lastDebug.copy(latencyMs = latency, attempts = totalAttempts))
+    }
 
     /**
      * 查询云端账户余额。不同服务商公开接口不同：
@@ -287,60 +426,6 @@ object CloudChatService {
         return null
     }
 
-    private fun doFetchModels(config: AiConfig): List<RemoteModelInfo> {
-        val base = config.baseUrl.trim().trimEnd('/')
-        if (base.isEmpty()) throw IOException("请先填写 Base URL")
-        if (config.apiKey.trim().isEmpty()) throw IOException("请先填写 API Key")
-        val http = clientFor(config)
-        // 参考 Aiqyll ModelApiService.fetchModels：完整 URL / 自定义请求头 / 多候选地址（404/405 自动切换下一路径）
-        val urls = when (config.provider) {
-            CloudProvider.OPENAI, CloudProvider.ANTHROPIC -> buildList {
-                if (config.fullUrl) add(base)
-                if (base.endsWith("/v1")) add("$base/models") else add("$base/v1/models")
-                if (!base.endsWith("/v1")) add("$base/models")
-            }.distinct()
-            CloudProvider.GEMINI -> buildList {
-                if (config.fullUrl) add(base)
-                when {
-                    base.endsWith("/models") -> add(base)
-                    base.endsWith("/v1beta") || base.endsWith("/v1") -> add("$base/models")
-                    else -> {
-                        add("$base/v1beta/models")
-                        add("$base/models")
-                    }
-                }
-            }.distinct()
-        }
-        var lastError: Exception? = null
-        for ((index, url) in urls.withIndex()) {
-            val req: Request = Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
-                .newBuilder()
-                .withCustomHeaders(config)
-                .build()
-            try {
-                http.newCall(req).execute().use { resp ->
-                    val body = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        val err = IOException("${errorText(resp.code)}（$url）")
-                        lastError = err
-                        // 404/405 说明该候选路径不存在，继续尝试下一个候选地址
-                        if ((resp.code == 404 || resp.code == 405) && index < urls.lastIndex) return@use
-                        throw err
-                    }
-                    val infos = parseModelInfos(body, config.provider).sortedBy { it.id }
-                    if (infos.isEmpty()) throw IOException("该服务商没有返回模型（$url）")
-                    return infos
-                }
-            } catch (e: IOException) {
-                lastError = e
-                val msg = e.message.orEmpty()
-                if (index < urls.lastIndex && (msg.contains("404") || msg.contains("405"))) continue
-                throw e
-            }
-        }
-        throw lastError ?: IOException("获取模型列表失败")
-    }
-
     /** 宽松解析数值字段：支持数字、数字字符串以及 384K / 1M 这类带单位写法。 */
     private fun parseTokenNumber(value: Any?): Int? = when (value) {
         is Number -> value.toLong().takeIf { it > 0 && it <= Int.MAX_VALUE }?.toInt()
@@ -440,19 +525,18 @@ object CloudChatService {
                 p.contains("reasoning", ignoreCase = true) || p.contains("thinking", ignoreCase = true)
             })
         if (ctx == null && inputT == null && out == null && !image && !thinking) return null
-        val auto = ModelCatalog.detect(modelId, provider)
-        // 元数据缺上下文时用模型自动识别值（而非通用默认 128K），避免把 deepseek-flash 的 384K 输出误压回 128K
-        val context = ctx ?: maxOf(auto.contextTokens, ModelCatalog.FALLBACK_CONTEXT)
-        val output = (out ?: auto.maxOutputTokens).coerceAtMost(context)
-        if (output <= 0) return null
+        // 只返回接口真实给出的字段（缺失=0/null），由 ModelCatalog.mergeConfig 依次回退到模型元数据目录/内置识别，
+        // 避免接口未返回上下文时把 auto 值固化进 remote 而覆盖后续 models.dev 元数据。
+        val context = ctx ?: 0
+        val output = if (context > 0 && out != null) out.coerceAtMost(context) else (out ?: 0)
         ModelSpec(
             contextTokens = context,
             maxOutputTokens = output,
             supportsImage = image,
             supportsThinking = thinking,
             thinkingLevels = if (thinking) listOf("low", "medium", "high") else emptyList(),
-            source = "接口识别",
-            inputTokens = (inputT ?: 0).coerceAtMost(context),
+            source = "接口元数据",
+            inputTokens = (inputT ?: 0).let { if (context > 0) it.coerceAtMost(context) else it },
         )
     }.getOrNull()
 

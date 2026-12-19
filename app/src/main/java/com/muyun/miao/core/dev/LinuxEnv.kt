@@ -129,6 +129,35 @@ object LinuxEnv {
         invalidateCache()
     }
 
+    /**
+     * 环境缺失诊断：返回 null 表示基础环境可用；否则返回面向用户的清晰原因与修复建议。
+     * 供工具调用前检测（ToolRegistry）与界面状态提示复用，避免运行到一半才报错。
+     */
+    /** 仅检查内置资产与原生库是否齐全（未初始化 rootfs 不算缺失，因为安装流程会负责释放）。 */
+    fun diagnosePrereqs(context: Context): String? {
+        if (!archSupported(context)) {
+            return "当前设备架构 ${Build.SUPPORTED_ABIS.joinToString("/")} 暂不支持内置 Linux（需要 arm64-v8a 或 x86_64）"
+        }
+        val asset = if (isX86(context)) ASSET_X86 else ASSET_ARM
+        val assetOk = runCatching { context.assets.open(asset).use { it.read(); true } }.getOrDefault(false)
+        if (!assetOk) {
+            return "内置 Alpine rootfs 资源缺失（assets/$asset）：请重新安装完整 APK，或在仓库运行 scripts/bootstrap.sh --verify-assets"
+        }
+        val prootDir = prootDir(context)
+        if (!File(prootDir, "libproot.so").isFile || !File(prootDir, "libproot-loader.so").isFile) {
+            return "PRoot 运行库缺失（${prootDir.absolutePath}）：请安装包含 arm64-v8a / x86_64 原生库的完整 APK"
+        }
+        return null
+    }
+
+    fun diagnose(context: Context): String? {
+        diagnosePrereqs(context)?.let { return it }
+        if (!isInstalled(context)) {
+            return "内置 Alpine Linux 基础环境尚未初始化：首次 env_install 会自动释放，也可到「设置 → 内置环境」点初始化（离线，无需联网）"
+        }
+        return null
+    }
+
     private fun archSupported(context: Context): Boolean =
         Build.SUPPORTED_ABIS.any { it == "arm64-v8a" || it == "x86_64" }
 

@@ -206,20 +206,24 @@ object DevEnvironment {
     }.getOrNull()
 
     /** 并行测速候选 Alpine 镜像（3 秒窗口），选择最快可达源；15 分钟内复用结果。 */
-    fun fastestAlpineMirror(): String {
+    fun fastestAlpineMirror(exclude: String = ""): String {
         val now = System.currentTimeMillis()
         val cached = mirrorCacheBase
-        if (cached.isNotBlank() && now - mirrorCacheAt in 0..MIRROR_CACHE_MS) return cached
+        if (exclude.isBlank() && cached.isNotBlank() && now - mirrorCacheAt in 0..MIRROR_CACHE_MS) return cached
+        val candidates = ALPINE_MIRRORS.filter { !it.equals(exclude.trim().trimEnd('/'), ignoreCase = true) }
+            .ifEmpty { ALPINE_MIRRORS }
         val results = ConcurrentHashMap<String, Long>()
-        val threads = ALPINE_MIRRORS.map { base ->
+        val threads = candidates.map { base ->
             Thread({
                 probeMirror(base)?.let { ms -> results[base] = ms }
             }, "muyun-mirror-probe").apply { isDaemon = true; start() }
         }
         threads.forEach { runCatching { it.join(3200L) } }
-        val best = results.minByOrNull { it.value }?.key ?: ALPINE_MIRRORS.first()
-        mirrorCacheBase = best
-        mirrorCacheAt = now
+        val best = results.minByOrNull { it.value }?.key ?: candidates.first()
+        if (exclude.isBlank()) {
+            mirrorCacheBase = best
+            mirrorCacheAt = now
+        }
         return best
     }
 
@@ -757,10 +761,10 @@ java -version 2>&1 | head -n 1
             val tail = StringBuilder()
             var lastEmit = 0L
             var lastStage = "安装中…"
-            val result = LinuxEnv.run(
+            fun runInstall(command: String): LinuxEnv.Result = LinuxEnv.run(
                 context = context,
                 workspaceRoot = workspaceRoot,
-                command = env.installCommand,
+                command = command,
                 timeoutSec = 1800L,
                 cancel = { cancelledNow() },
                 onOutput = { line ->
@@ -781,6 +785,23 @@ java -version 2>&1 | head -n 1
                     }
                 },
             )
+            var result = runInstall(env.installCommand)
+            // 失败回退：疑似镜像/网络导致失败时，自动切换备用 Alpine 软件源重试一次（已下载的包缓存/SDK 复用到新容器状态）
+            val netFail = !result.ok && !result.cancelled && !cancelledNow() && runCatching {
+                val low = result.output.lowercase()
+                listOf("fetch", "network", "temporary failure", "timed out", "timeout", "tls", "ssl", "connection", "resolve", "http 5").any { low.contains(it) }
+            }.getOrDefault(false)
+            if (netFail) {
+                val fallback = fastestAlpineMirror(exclude = mirror)
+                if (fallback.isNotBlank() && fallback != mirror) {
+                    val host = fallback.substringAfter("://").substringBefore("/")
+                    update("首次安装失败（网络/镜像异常），切换备用软件源 $host 重试…", 0.12f, "备用软件源：$host")
+                    runCatching { LinuxEnv.updateApkRepositories(context, fallback) }
+                    if (!cancelledNow()) {
+                        result = runInstall(env.installCommand)
+                    }
+                }
+            }
             if (result.cancelled || cancelledNow()) return cleanupCancelled()
             if (!result.ok) {
                 if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
@@ -841,7 +862,11 @@ java -version 2>&1 | head -n 1
         }
     }
 
-    /** 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用（带实时进度与取消）。 */
+    /**
+     * 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用。
+     * v0.1.50：网络异常/5xx/429 自动重试（最多 3 次，指数退避），保留 `.part` 断点并支持 Range 续传；
+     * 取消时仍会中断连接、删除临时文件并恢复状态。
+     */
     fun installFromUrl(
         context: Context?,
         workspaceRoot: File,
@@ -874,156 +899,193 @@ java -version 2>&1 | head -n 1
         dest.parentFile?.mkdirs()
         val tmp = File(dest.parentFile, "${dest.name}.part")
         var conn: HttpURLConnection? = null
+        val maxAttempts = 3
+        var lastError = ""
         try {
-            publishProgress(
-                EnvInstallProgress(
-                    active = true, envKey = key, title = cleanName,
-                    stage = "正在连接下载源…", progress = 0f, bytesTotal = -1L, canCancel = true,
-                ),
-            )
-            var current = url
-            var redirects = 0
-            var finalConn: HttpURLConnection
-            while (true) {
+            if (tmp.exists() && tmp.length() > MAX_DOWNLOAD_BYTES) tmp.delete()
+            for (attempt in 1..maxAttempts) {
                 if (token.cancelled) {
                     tmp.delete()
                     return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
                 }
-                val c = (URL(current).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.46")
-                }
-                activeConn = c
-                val code = c.responseCode
-                if (code in 300..399 && redirects < 5) {
-                    val loc = c.getHeaderField("Location")
-                    c.disconnect()
-                    if (loc.isNullOrBlank()) {
-                        tmp.delete()
-                        return EnvOpResult(false, "下载失败：重定向缺少 Location")
-                    }
-                    current = URL(URL(current), loc).toString()
-                    redirects++
-                    continue
-                }
-                if (code !in 200..299) {
-                    c.disconnect()
-                    tmp.delete()
-                    return EnvOpResult(false, "下载失败：HTTP $code（$url）")
-                }
-                finalConn = c
-                break
-            }
-            conn = finalConn
-            activeConn = finalConn
-            val total = finalConn.contentLengthLong
-            if (total > MAX_DOWNLOAD_BYTES) {
-                finalConn.disconnect()
-                tmp.delete()
-                return EnvOpResult(false, "下载中止：文件过大（${DevWorkspace.sizeLabel(total)}，上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}）")
-            }
-            publishProgress(
-                EnvInstallProgress(
-                    active = true, envKey = key, title = cleanName,
-                    stage = "正在下载 $fileName…", progress = 0f,
-                    bytesDone = 0L, bytesTotal = if (total > 0) total else -1L, canCancel = true,
-                ),
-            )
-            var written = 0L
-            var lastEmit = 0L
-            finalConn.inputStream.use { input ->
-                tmp.outputStream().buffered().use { output ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        if (token.cancelled) {
-                            throw java.io.InterruptedIOException("cancelled")
-                        }
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        written += n
-                        if (written > MAX_DOWNLOAD_BYTES) {
-                            output.close()
-                            input.close()
-                            tmp.delete()
-                            return EnvOpResult(false, "下载中止：超过大小上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}", cancelled = false)
-                        }
-                        output.write(buf, 0, n)
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmit >= 120L) {
-                            lastEmit = now
-                            publishProgress(
-                                EnvInstallProgress(
-                                    active = true, envKey = key, title = cleanName,
-                                    stage = "正在下载 $fileName…",
-                                    progress = if (total > 0) (written.toFloat() / total).coerceIn(0f, 1f) else 0f,
-                                    bytesDone = written,
-                                    bytesTotal = if (total > 0) total else -1L,
-                                    canCancel = true,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            if (token.cancelled) {
-                tmp.delete()
-                return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
-            }
-            if (tmp.length() <= 0L) {
-                tmp.delete()
-                return EnvOpResult(false, "下载失败：内容为空")
-            }
-            publishProgress(
-                EnvInstallProgress(
-                    active = true, envKey = key, title = cleanName, stage = "正在校验并写入工具目录…",
-                    progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written, canCancel = false,
-                ),
-            )
-            if (dest.exists()) dest.delete()
-            if (!tmp.renameTo(dest)) {
-                tmp.copyTo(dest, overwrite = true)
-                tmp.delete()
-            }
-            runCatching { dest.setExecutable(true, false) }
-            val digest = sha256(dest)
-            val id = nextToolId(workspaceRoot, key, cleanName)
-            val record = EnvRecord(
-                id = id,
-                name = cleanName,
-                envKey = key,
-                kind = "tool",
-                entry = "$key/$fileName",
-                source = "download:$url",
-                sizeBytes = dest.length(),
-                note = note.ifBlank { "AI 下载工具，统一存放于 环境/$key/" },
-                sha256 = digest.take(16),
-            )
-            upsert(context, workspaceRoot, record)
-            publishProgress(
-                EnvInstallProgress(
-                    active = true, envKey = key, title = cleanName, stage = "下载完成",
-                    progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written,
-                ),
-            )
-            return EnvOpResult(
-                ok = true,
-                message = "已下载「$cleanName」到 环境/${record.entry}（${DevWorkspace.sizeLabel(record.sizeBytes)}，sha256 ${digest.take(12)}…）并写入清单；后续 env_call name=$cleanName 直接调用，无需重复下载",
-                record = record,
-            )
-        } catch (e: Exception) {
-            tmp.delete()
-            if (token.cancelled) {
+                val resumeFrom = if (tmp.isFile) tmp.length() else 0L
                 publishProgress(
                     EnvInstallProgress(
                         active = true, envKey = key, title = cleanName,
-                        stage = "已取消下载，已清理临时文件", progress = 0f,
+                        stage = if (resumeFrom > 0) "正在续传连接（第 $attempt/$maxAttempts 次，已有 ${DevWorkspace.sizeLabel(resumeFrom)}）…"
+                        else "正在连接下载源（第 $attempt/$maxAttempts 次）…",
+                        progress = 0f, bytesDone = resumeFrom, bytesTotal = -1L, canCancel = true,
                     ),
                 )
-                return EnvOpResult(false, "已取消下载「$cleanName」，已删除临时文件并恢复状态", cancelled = true)
+                var current = url
+                var redirects = 0
+                var finalConn: HttpURLConnection? = null
+                try {
+                    while (true) {
+                        if (token.cancelled) throw java.io.InterruptedIOException("cancelled")
+                        val c = (URL(current).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 15_000
+                            readTimeout = 30_000
+                            instanceFollowRedirects = false
+                            setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.50")
+                            if (resumeFrom > 0) setRequestProperty("Range", "bytes=$resumeFrom-")
+                        }
+                        activeConn = c
+                        val code = c.responseCode
+                        if (code in 300..399 && redirects < 5) {
+                            val loc = c.getHeaderField("Location")
+                            c.disconnect()
+                            if (loc.isNullOrBlank()) throw java.io.IOException("重定向缺少 Location")
+                            current = URL(URL(current), loc).toString()
+                            redirects++
+                            continue
+                        }
+                        if (code == 416 && resumeFrom > 0) {
+                            c.disconnect()
+                            tmp.delete()
+                            throw java.io.IOException("续传位置无效，重新下载")
+                        }
+                        if (code !in 200..299) {
+                            c.disconnect()
+                            val retryable = code == 408 || code == 429 || code in 500..599
+                            val err = java.io.IOException("HTTP $code")
+                            if (retryable) throw err
+                            tmp.delete()
+                            return EnvOpResult(false, "下载失败：HTTP $code（$url）")
+                        }
+                        finalConn = c
+                        break
+                    }
+                    val fc = finalConn ?: throw java.io.IOException("下载连接失败")
+                    conn = fc
+                    activeConn = fc
+                    // 206 说明服务端接受 Range 续传；200 则从 0 覆盖重写
+                    val appendMode = resumeFrom > 0 && fc.responseCode == 206
+                    val baseBytes = if (appendMode) resumeFrom else 0L
+                    if (!appendMode && tmp.exists()) tmp.delete()
+                    val contentLen = fc.contentLengthLong
+                    val total = when {
+                        contentLen <= 0L -> -1L
+                        appendMode -> resumeFrom + contentLen
+                        else -> contentLen
+                    }
+                    if (total > MAX_DOWNLOAD_BYTES) {
+                        fc.disconnect()
+                        tmp.delete()
+                        return EnvOpResult(false, "下载中止：文件过大（${DevWorkspace.sizeLabel(total)}，上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}）")
+                    }
+                    publishProgress(
+                        EnvInstallProgress(
+                            active = true, envKey = key, title = cleanName,
+                            stage = if (appendMode) "正在续传 $fileName…" else "正在下载 $fileName…",
+                            progress = if (total > 0) (baseBytes.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                            bytesDone = baseBytes, bytesTotal = total, canCancel = true,
+                        ),
+                    )
+                    var written = baseBytes
+                    var lastEmit = 0L
+                    fc.inputStream.use { input ->
+                        val outStream = if (appendMode) java.io.FileOutputStream(tmp, true).buffered()
+                        else tmp.outputStream().buffered()
+                        outStream.use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                if (token.cancelled) throw java.io.InterruptedIOException("cancelled")
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                written += n
+                                if (written > MAX_DOWNLOAD_BYTES) {
+                                    throw java.io.IOException("超过大小上限 ${DevWorkspace.sizeLabel(MAX_DOWNLOAD_BYTES)}")
+                                }
+                                output.write(buf, 0, n)
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit >= 120L) {
+                                    lastEmit = now
+                                    publishProgress(
+                                        EnvInstallProgress(
+                                            active = true, envKey = key, title = cleanName,
+                                            stage = if (appendMode) "正在续传 $fileName…" else "正在下载 $fileName…",
+                                            progress = if (total > 0) (written.toFloat() / total).coerceIn(0f, 1f) else 0f,
+                                            bytesDone = written, bytesTotal = total, canCancel = true,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (token.cancelled) throw java.io.InterruptedIOException("cancelled")
+                    if (tmp.length() <= 0L) throw java.io.IOException("下载内容为空")
+                    publishProgress(
+                        EnvInstallProgress(
+                            active = true, envKey = key, title = cleanName, stage = "正在校验并写入工具目录…",
+                            progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written, canCancel = false,
+                        ),
+                    )
+                    if (dest.exists()) dest.delete()
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                    runCatching { dest.setExecutable(true, false) }
+                    val digest = sha256(dest)
+                    val id = nextToolId(workspaceRoot, key, cleanName)
+                    val record = EnvRecord(
+                        id = id,
+                        name = cleanName,
+                        envKey = key,
+                        kind = "tool",
+                        entry = "$key/$fileName",
+                        source = "download:$url",
+                        sizeBytes = dest.length(),
+                        note = note.ifBlank { "AI 下载工具，统一存放于 环境/$key/" },
+                        sha256 = digest.take(16),
+                    )
+                    upsert(context, workspaceRoot, record)
+                    publishProgress(
+                        EnvInstallProgress(
+                            active = true, envKey = key, title = cleanName, stage = "下载完成",
+                            progress = 1f, bytesDone = written, bytesTotal = if (total > 0) total else written,
+                        ),
+                    )
+                    return EnvOpResult(
+                        ok = true,
+                        message = "已下载「$cleanName」到 环境/${record.entry}（${DevWorkspace.sizeLabel(record.sizeBytes)}，sha256 ${digest.take(12)}…）并写入清单；后续 env_call name=$cleanName 直接调用，无需重复下载",
+                        record = record,
+                    )
+                } catch (e: java.io.InterruptedIOException) {
+                    if (token.cancelled || e.message == "cancelled") {
+                        tmp.delete()
+                        return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                    }
+                    lastError = e.message ?: "读取中断"
+                } catch (e: java.io.IOException) {
+                    if (token.cancelled) {
+                        tmp.delete()
+                        return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                    }
+                    lastError = e.message ?: "网络错误"
+                } finally {
+                    val old = activeConn
+                    if (old != null && old === conn) activeConn = null
+                    runCatching { conn?.disconnect() }
+                    conn = null
+                }
+                if (attempt < maxAttempts) {
+                    val keep = if (tmp.isFile) tmp.length() else 0L
+                    publishProgress(
+                        EnvInstallProgress(
+                            active = true, envKey = key, title = cleanName,
+                            stage = "下载失败（$lastError），${600 * attempt}ms 后重试（$attempt/$maxAttempts）…已保留断点 ${DevWorkspace.sizeLabel(keep)}",
+                            progress = 0f, bytesDone = keep, bytesTotal = -1L, canCancel = true,
+                        ),
+                    )
+                    runCatching { Thread.sleep(600L * attempt) }
+                }
             }
-            return EnvOpResult(false, "下载失败：${e.message ?: "网络错误"}")
+            return EnvOpResult(
+                false,
+                "下载失败「$cleanName」（已重试 $maxAttempts 次）：$lastError。已保留 .part 断点，可再次执行 env_install name=$cleanName url=$url 续传；或检查网络/换镜像地址后重试。",
+            )
         } finally {
             runCatching { activeConn = null }
             runCatching { conn?.disconnect() }

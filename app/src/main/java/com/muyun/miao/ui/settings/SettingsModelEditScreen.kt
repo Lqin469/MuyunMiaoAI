@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +55,7 @@ import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CloudProvider
 import com.muyun.miao.core.ai.ModelCatalog
+import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
@@ -120,8 +122,9 @@ private fun specSummary(modelId: String, protocol: CloudProvider, base: AiModelC
         add(if (auto.supportsImage || base.supportsImage) "文本 + 图片" else "文本")
         if (auto.supportsThinking || base.thinking) add("支持思考")
     }.joinToString(" · ")
+    val src = auto.source.takeIf { it.isNotBlank() && it != "默认值" }
     return Triple(
-        "已自动识别：上下文最高 ${formatTokensShort(ctxLimit)} · 输出最高 ${formatTokensShort(outLimit)} · $features",
+        "已自动识别${if (src != null) "（$src）" else ""}：上下文最高 ${formatTokensShort(ctxLimit)} · 输出最高 ${formatTokensShort(outLimit)} · $features",
         ctxLimit,
         outLimit,
     )
@@ -139,6 +142,8 @@ internal fun ModelParamsForm(
     showSaveButton: Boolean = true,
 ) {
     val palette = MiaoColors.current
+    val appContext = LocalContext.current
+    remember { runCatching { ModelMetadataCatalog.ensureLoaded(appContext) } }
     val baseConfig = remember(modelId, protocol, initial) { ModelCatalog.mergeConfig(modelId, protocol, initial) }
     val (summary, ctxLimit, outLimit) = remember(modelId, protocol, baseConfig) {
         specSummary(modelId, protocol, baseConfig)

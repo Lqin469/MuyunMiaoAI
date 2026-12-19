@@ -12,6 +12,7 @@ import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.ModelCatalog
+import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
@@ -24,6 +25,7 @@ import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.BuiltinPermissionSnapshot
 import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.dev.LocAmcpCatalog
 import com.muyun.miao.core.dev.LocAmcpServer
@@ -415,6 +417,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
             runCatching { LinuxEnv.ensureInstalled(getApplication()) }
+            // 启动加载模型元数据目录（APK 内置 → 磁盘缓存 → 后台按镜像刷新，带重试/回退）
+            runCatching { ModelMetadataCatalog.ensureLoaded(getApplication()) }
+            runCatching { ModelMetadataCatalog.refreshIfStale(getApplication()) }
         }
     }
 
@@ -2612,34 +2617,105 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 对话发送 ----------------
 
+    /**
+     * 内置系统提示（v0.1.50，输出格式与 dsh-Go / Aiqyll 对齐）：
+     * 采用「身份与输出 → 工具调用协议 → 开发流程 → 环境与数据 → 扩展与上下文」的单一路线，
+     * 只宣传一种工具调用标记格式，避免同时要求多种格式/相互矛盾的强制语句造成「左右脑冲突」。
+     */
     private fun buildSystemPrompt(forcedSkill: String? = null): String {
         val state = _ui.value
         val sb = StringBuilder()
-        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。请使用简体中文回答，表达精简直接：先给结论或结果，不写冗长铺垫、复述与客套总结，除非用户明确要求展开。")
-        // 会话绑定的开发主项目（项目功能）：开发/写入文件时围绕该项目目录
+        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。")
+        // ---------- 会话上下文：绑定项目 / 模式 ----------
         val boundProject = projectOf(state.currentConversation, state.folders)
         if (boundProject.isNotBlank()) {
-            sb.append("\n\n【开发主项目】当前会话已绑定开发主项目「").append(boundProject).append("」（对应 Mychangwu 下各类目中的「").append(boundProject).append("」子目录）。用户要求开发、修改、补充项目内容时，写入文件请把 project 参数设为 \"").append(boundProject).append("\"，优先读取和修改该项目目录里的文件，保持与已有项目文件一致。")
-            sb.append("\n项目路径规则：write_file/read_file/run/preview/delete_file 的 path 只写「相对项目根的路径」（如 settings.gradle、app/build.gradle、app/src/main/AndroidManifest.xml），不要在 path 前加 应用/代码/文档/其他 等分类目录，也不要重复项目名；系统会按扩展名自动归到 <分类>/").append(boundProject).append("/ 下，读取时用同一相对路径即可命中。")
+            sb.append("\n\n## 当前项目上下文")
+            sb.append("\n- 开发主项目：「").append(boundProject).append("」（对应 Mychangwu 各分类下的同名子目录）。")
+            sb.append("\n- 写入/读取/运行/删除该项目文件时，path 只写相对项目根的路径（如 app/build.gradle、index.html），project 填「").append(boundProject).append("」；不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名。系统会按扩展名自动归类。")
         }
         if (state.planMode) {
-            sb.append("\n\n【计划模式】当前处于计划模式：先给出清晰的实现方案/步骤与文件清单，不要调用 write_file / make_dir / delete_file / run 等修改或执行类工具；等用户确认关闭计划模式后再实施。")
+            sb.append("\n\n## 计划模式\n当前处于计划模式：先输出实现方案、步骤与文件清单；不要调用 write_file / append_file / make_dir / delete_file / run 等修改或执行类工具，等用户关闭计划模式后再实施。")
         }
-        // 酒馆模式：当前会话绑定了角色卡时注入角色扮演设定
+        // ---------- 工具调用协议（唯一推荐格式，避免多套写法冲突） ----------
+        sb.append("\n\n## 工具调用协议")
+        sb.append("\n- 需要操作文件、运行命令或调用能力时，直接发起工具调用，不要把调用只写成解释、计划或普通代码块。")
+        sb.append("\n- 沙盒工具调用格式（JSON 必须合法：换行写 \\n、双引号写 \\\"）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
+        sb.append("\n- 内置逆向/系统能力与外部 MCP 工具调用格式：\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
+        sb.append("\n- 只有以上两种标记块会被执行；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。系统虽兼容少量标签拼写差异，但请始终只用上述格式。")
+        sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_install、env_call、env_remove、data_list；禁止编造 dev_call / tool_call 等占位名。")
+        // ---------- 沙盒工具说明 ----------
+        sb.append("\n\n## 工具说明")
+        sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
+        sb.append("\n- append_file：向已有文件追加完整片段（不存在则新建），参数 path、content、project；不要重复已写部分。")
+        sb.append("\n- read_file：读取文件，参数 path，可选 offset（起始行，默认 1）、limit（最多字符数，默认 12000）。被截断时用返回的 offset 继续读取。")
+        sb.append("\n- list_files：列出工作区文件，参数 category（应用/代码/文档/图片/数据/其他）。")
+        sb.append("\n- make_dir：创建目录，参数 path。preview：标记可预览文件，参数 path。delete_file：删除文件，参数 path。")
+        sb.append("\n- run：运行沙盒能力，参数 path（预览 HTML/CSS/JS/Java 界面）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm 等基础命令；不可用于 apk/容器命令）。")
+        sb.append("\n- browse：内置浏览器。action=open + url 打开（url 也可为搜索词）；action=read + url 读取网页正文。")
+        sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
+        sb.append("\n- env_list：查看真实内置 Linux 环境（Alpine PRoot）与已安装环境/工具记录。")
+        sb.append("\n- env_install：在真实 Alpine 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。")
+        sb.append("\n- env_call：在已安装环境中执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）。所有 apk/shell/df 等命令都通过 env_call 在容器内执行，不要调用 shell_exec。")
+        sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
+        // ---------- 工作流程与完成标准 ----------
+        sb.append("\n\n## 工作流程与完成标准")
+        sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
+        sb.append("\n- 开发任务直接落盘完整产物：逐个 write_file 写入/覆盖，较大文件分段写入后 read_file 校验；HTML/Java 等界面可 run preview 预览。不要把整份源码贴在回复正文里。")
+        sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
+        sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
+        sb.append("\n- 环境内执行 Android/Gradle 构建：先 env_install env=android（首次较久；中断后再次 env_install 续装），再 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
+        sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；先按提示检查资源（df -h / free -m），可执行 apk fix && apk update --no-check-certificate && apk add --no-check-certificate <包名> 后重试。")
+        // ---------- 统一数据位置 ----------
+        sb.append("\n\n## 数据位置")
+        sb.append("\n- 开发环境、工具与默认软件数据统一位于 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("（MuyunData：环境/软件/数据/模型/配置，清单见 数据清单.md）。")
+        sb.append("\n- 开发沙盒工作区为 /storage/emulated/0/Mychangwu，产物按类型自动归类；成品可在「开发沙盒」页和对话交付卡片中预览。")
+        // ---------- 内置逆向与系统能力 ----------
+        val mcpServers = state.mcpServers.filter { srv -> srv.enabled && srv.url.isNotBlank() && srv.tools.any { it.enabled } }
+        val builtinServer = mcpServers.firstOrNull { it.builtin == "locamcp" }
+        val externalServers = mcpServers.filter { it.builtin != "locamcp" }
+        if (builtinServer != null) {
+            val enabledTools = builtinServer.tools.filter { it.enabled }.sortedBy { LocAmcpCatalog.priorityIndex(it.name) }
+            sb.append("\n\n## 内置逆向与系统能力（软件自带，使用 <<<MCP_CALL>>>，server 固定为 \"").append(builtinServer.name).append("\"）")
+            sb.append("\n- 适用场景：APK/DEX/ELF/SO 逆向分析、文件处理、系统控制（Shell/应用管理/系统设置）、屏幕自动化、网络请求与站点部署。按需调用，拿到结果后用简洁中文说明结论，不要复述调用标记。")
+            val listed = enabledTools.take(52)
+            listed.forEach { t ->
+                sb.append("\n  · ").append(t.name)
+                if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
+                if (t.inputSchema.isNotBlank()) sb.append("（参数：").append(t.inputSchema.take(240)).append("）")
+            }
+            val rest = enabledTools.drop(listed.size).map { it.name }
+            if (rest.isNotEmpty()) sb.append("\n  · 其余已启用工具：").append(rest.joinToString("、"))
+            sb.append("\n- 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入需无障碍或 Root。工具返回权限不足时如实告知并引导到「设置 → 设备控制与权限」授权，不要重复盲试或伪造结果。")
+        }
+        if (externalServers.isNotEmpty()) {
+            sb.append("\n\n## 外部 MCP 服务（使用 <<<MCP_CALL>>>，server 填服务器名）")
+            sb.append("\n仅在用户问题确实需要外部工具时调用，最多连续调用 2 次。")
+            externalServers.forEach { srv ->
+                sb.append("\n- 服务器「").append(srv.name).append("」")
+                srv.tools.filter { it.enabled }.take(24).forEach { t ->
+                    sb.append("\n  · ").append(t.name)
+                    if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
+                    if (t.inputSchema.isNotBlank()) sb.append("（参数：").append(t.inputSchema.take(240)).append("）")
+                }
+            }
+        }
+        // ---------- 酒馆 / 自定义 / 记忆 / 知识 / 扩展 ----------
         val tavernCard = state.currentConversation?.tavernCardId?.takeIf { it != 0L }
             ?.let { id -> state.tavernCards.firstOrNull { it.id == id } }
         if (tavernCard != null) {
-            sb.append("\n\n【酒馆角色扮演】现在你在酒馆模式中扮演「").append(tavernCard.name).append("」。请始终以该角色的身份、语气与设定回复，不要跳出角色，也不要提及自己是 AI 模型。")
+            sb.append("\n\n## 酒馆角色扮演")
+            sb.append("\n现在以角色「").append(tavernCard.name).append("」的身份、语气与设定回复，不要跳出角色，也不要提及自己是 AI 模型。")
             if (tavernCard.scenario.isNotBlank()) sb.append("\n场景：").append(tavernCard.scenario.trim())
             if (tavernCard.persona.isNotBlank()) sb.append("\n角色设定：").append(tavernCard.persona.trim())
         }
         if (state.config.customPrompt.isNotBlank()) {
-            sb.append("\n\n用户自定义指令：").append(state.config.customPrompt.trim())
+            sb.append("\n\n## 用户自定义指令\n").append(state.config.customPrompt.trim())
         }
         if (state.memoryEnabled) {
             val m = state.userMemory
             if (!m.isBlank) {
-                sb.append("\n\n以下是关于用户的长期记忆（根据使用习惯生成，可在应用内微调）。回答时自然贴合，不要生硬复述：")
+                sb.append("\n\n## 用户记忆（自然参考，不要生硬复述）")
                 if (m.nickname.isNotBlank()) sb.append("\n- 称呼：").append(m.nickname)
                 if (m.identity.isNotBlank()) sb.append("\n- 身份/场景：").append(m.identity)
                 if (m.preferences.isNotBlank()) sb.append("\n- 回答偏好：").append(m.preferences)
@@ -2647,7 +2723,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (m.notes.isNotBlank()) sb.append("\n- 其他备注：").append(m.notes)
             }
             if (state.knowledge.isNotEmpty()) {
-                sb.append("\n\n以下是用户知识库中最近的条目摘要，仅在相关时参考，不要编造不存在的内容：")
+                sb.append("\n\n## 知识库摘要（仅相关时参考，不编造）")
                 state.knowledge.take(5).forEach { n ->
                     val snippet = n.body.replace("\n", " ").take(100)
                     sb.append("\n- ").append(n.title.ifBlank { "无标题" })
@@ -2655,12 +2731,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-        // 插件（plugin）与 Skills（skill）是两类东西：分开注入系统提示（参考 Aiqyll / dsh-Go）
         val enabledSkills = state.skills.filter { it.enabled && it.instructions.isNotBlank() }
         val plugins = enabledSkills.filter { it.kind != "skill" }
         val skillItems = enabledSkills.filter { it.kind == "skill" }
         if (enabledSkills.isNotEmpty()) {
-            sb.append("\n\n以下是已启用的插件（Plugins）与 Skills（技能），二者是不同的扩展类型：插件用于扩展功能，Skills 是面向任务的操作技能。当用户需求匹配时严格按对应指令执行；不匹配时忽略：")
+            sb.append("\n\n## 已启用插件与技能（匹配时按对应指令执行，不匹配时忽略）")
             plugins.forEach { k ->
                 sb.append("\n### 插件：").append(k.name)
                 if (k.description.isNotBlank()) sb.append("（适用：").append(k.description).append("）")
@@ -2672,91 +2747,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 sb.append("\n").append(k.instructions.trim())
             }
         }
-        // 内置能力与外部 MCP：已启用且已加载工具清单时才注入
-        val mcpServers = state.mcpServers.filter { srv ->
-            srv.enabled && srv.url.isNotBlank() && srv.tools.any { it.enabled }
-        }
-        val builtinServer = mcpServers.firstOrNull { it.builtin == "locamcp" }
-        val externalServers = mcpServers.filter { it.builtin != "locamcp" }
-        // 内置逆向与系统能力（软件内置、AI 直接调用，不是外部 MCP 服务）
-        if (builtinServer != null) {
-            val enabledTools = builtinServer.tools.filter { it.enabled }
-            val ordered = enabledTools.sortedBy { LocAmcpCatalog.priorityIndex(it.name) }
-            sb.append("\n\n## 内置逆向与系统能力（软件自带，直接调用，无需启动服务/配置/联网）")
-            sb.append("\n当用户需要 APK/DEX/ELF 逆向分析、文件处理、系统控制（Shell/应用管理/系统设置）、屏幕自动化或网络请求与站点部署时，可直接调用这些内置工具；仅按需调用，单次任务最多连续调用 2 次。")
-            sb.append("\n调用方式：在回复中单独输出以下标记块（JSON：server 固定填 \"").append(builtinServer.name)
-                .append("\"，tool 用工具原名，arguments 为参数对象），系统会直接执行并把结果返回给你：")
-            sb.append("\n<<<MCP_CALL>>>\n{\"server\":\"").append(builtinServer.name).append("\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
-            sb.append("\n不要把这段标记、工具参数或中间过程用自然语言复述给用户；拿到结果后用简洁中文说明结论。")
-            val listed = ordered.take(52)
-            listed.forEach { t ->
-                sb.append("\n  · ").append(t.name)
-                if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
-                if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
-            }
-            val rest = ordered.drop(listed.size).map { it.name }
-            if (rest.isNotEmpty()) {
-                sb.append("\n  · 其余已启用内置工具（同样按上面的标记调用）：").append(rest.joinToString("、"))
-            }
-            sb.append("\n  · 权限要求：逆向分析与文件系统需「所有文件访问权限」；系统控制需 Root 或 Shizuku；屏幕输入需无障碍服务或 Root；网络与部署无需额外权限（远程发布需用户提供凭据）。")
-            sb.append("若工具返回「权限不足」，如实告知用户缺少的权限并提示到「设置 → 设备控制与权限」授权，不要重复盲试；不要伪造执行结果。")
-            sb.append("逆向分析优先用 apk_analyze / apk_info / dex_* / axml_* / arsc_dump / elf_* / file_type 等，结果可按用户要求整理成报告写入项目文件夹。")
-        }
-        // 外部 MCP：仅用户自行添加的远程 MCP 服务
-        if (externalServers.isNotEmpty()) {
-            sb.append("\n\n以下是可调用的 MCP 外部工具。仅当用户问题确实需要外部工具时调用，最多连续调用 2 次。")
-            sb.append("\n调用方式：在回复中单独输出以下标记块（中间是 JSON：server 用服务器名称，tool 用工具原名，arguments 为参数对象），系统会执行并把结果返回给你：")
-            sb.append("\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>")
-            sb.append("\n不需要工具时不要输出该标记块；拿到工具结果后请基于结果用自然语言回答用户。")
-            externalServers.forEach { srv ->
-                sb.append("\n- 服务器「").append(srv.name).append("」")
-                val enabledTools = srv.tools.filter { it.enabled }
-                enabledTools.take(24).forEach { t ->
-                    sb.append("\n  · ").append(t.name)
-                    if (t.description.isNotBlank()) sb.append("：").append(t.description.replace("\n", " ").take(160))
-                    if (t.inputSchema.isNotBlank()) sb.append("（参数 Schema：").append(t.inputSchema.take(260)).append("）")
-                }
-            }
-        }
-        // 内置开发环境（本地沙盒）：AI 可直接调用工具在 Mychangwu 中写文件、建目录、运行 HTML 应用
-        sb.append("\n\n【统一开发数据位置】开发环境/工具与默认软件数据统一放在 ")
-            .append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath)
-            .append("（MuyunData：环境/软件/数据/模型/配置，清单 数据清单.md）；Mychangwu 仅用于存放开发产物。可用 env_list 查环境/工具、data_list 查看统一数据项及路径。")
-        sb.append("\n\n## 内置开发环境（本地沙盒 Mychangwu）")
-        sb.append("\n你内置一套可在手机本地直接运行的开发环境：沙盒工作区位于 /storage/emulated/0/Mychangwu，按类型自动分目录（应用/代码/文档/图片/数据/其他），系统会执行你的工具调用并把结果返回给你。")
-        sb.append("\n当用户要求开发应用、网页、小工具、写文件、生成文档或整理代码时，必须直接调用下面的工具在沙盒中完成，不要说无法创建文件、不要让用户手动复制；成品会自动分类保存到 Mychangwu，并在应用「开发沙盒」页与对话的交付卡片中显示。")
-        sb.append("\n【禁止只说不做 · 必须一次开发完】这是长任务 Agent 模式：禁止只输出「继续补齐…」「接下来我将…」「下一步…」「然后…」「先确认…再写…」等进度汇报/计划文字后就结束回合；禁止分段交付（不要把任务拆成「这批先交付，剩下的下次/等用户说继续」），也不要在只写完一部分文件或只交付 3 个类时停下。只要任务还有任何未完成的文件、类、构建步骤，必须立即继续输出 <<<DEV_CALL>>> 工具调用，直到全部完成。任务完成的唯一标准：所有必要文件/步骤都已通过工具真实执行成功，且任务清单里没有未完成的 [ ] 项；全部完成时请明确写「全部完成」并给出简短交付说明。开始多步骤开发前，先用 Markdown 任务清单列出要写的全部文件/类（每项写成 `- [ ] ...`，完成一项改为 `- [x] ...`），每轮保持清单最新。工具返回错误时（包括未知工具名）必须立即按错误提示改对参数/工具名重试，不得因此只回一段文字就放弃。若用户要求开发 APK / Android 应用：必须把完整项目源码（Gradle 配置、Manifest、全部 Java/Kotlin 类、res 资源）全部写完，再在内置 android 环境执行构建（env_install env=android → env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\"），把生成的 APK 交付给用户并说明位置；构建未完成前不要停下。Java 源码与 Android 界面文件支持在应用内直接实时预览 UI。")
-        sb.append("\n【协议纠偏 · 强制真实工具执行（最高优先级）】")
-        sb.append("\n1) 禁止只输出计划/承诺后停止：任何「先做X、然后做Y」「先重新写…并补齐…」这类计划句后面必须立刻接真实工具调用块；当前任务未完成前，只输出计划文本视为无效回合，程序会持续催促。")
-        sb.append("\n2) 严禁调用 dev_call、dev_call_placeholder、tool_call 等任何占位/虚构工具名；解析器只认白名单真实工具：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_install、env_call、env_remove、data_list。唯一合法调用语法是下面标签块包 JSON，标签外不要写调用解释：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n3) 多步任务连续执行：一次任务内连续完成「读取确认 → 写入/修改 → 校验」全部工具调用；若工具返回「工具名无效/未知沙盒工具」，立即改用白名单真实工具名重新发起同一操作，禁止退回纯文字答复或结束回合。")
-        sb.append("\n4) 防截断写入：大文件不要一次输出超长内容（单次尽量控制在约 8000 字符内）。先 write_file 写开头部分，再用 append_file（或 write_file 带 \"append\":true）分段追加剩余内容——每段都必须是完整合法片段，不允许省略、用注释占位或写「其余略」；写完必须用 read_file（大文件带 offset/limit 分段读）或 run 校验，内容校验提示有未闭合括号/省略标记时必须继续 append_file 补全，未校验通过前不得输出结束语。")
-        sb.append("\n5) 工具报错、格式不完整或正文读到自己被截断时：先 read_file 分段定位截断点，再用 write_file/append_file 重写或续写完整内容，然后 read_file 校验通过，才能输出完成总结。")
-        sb.append("\n可用工具（推荐格式：<<<DEV_CALL>>> 单行 JSON <<<END_DEV_CALL>>>；也兼容模型原生的 DSML invoke/parameter 标签工具调用，系统会同样解析并真实执行，两种格式二选一、勿重复发起同一调用）。系统没有提供原生 function calling 工具清单，不要输出任何占位工具名（例如 dev_call、dev_call_placeholder），只能调用下面列出的真实工具名：")
-        sb.append("\n- write_file：写入/创建文件（同名覆盖），参数 path（相对项目根的路径，或文件名）、content（完整文件内容）、project（项目名，会在各分类目录下建同名项目子目录）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，.kt/.py/.js/.css/.xml/.gradle 等→代码。项目模式下不要自己加「应用/代码/文档」等分类前缀，也不要重复项目名，否则会被当成多余子目录。大文件先写前半，再 append_file 追加。")
-        sb.append("\n- append_file：追加写入已有文件（不存在自动新建），参数 path、content（本次追加的完整片段，不要重复已写部分）、project；也兼容 write_file 带 \"append\":true / \"mode\":\"append\"。用于大文件分片写入或从截断处续写。")
-        sb.append("\n- read_file：读取文件，参数 path，可选 offset（从第几行开始，默认 1）、limit（本次最多读取字符数，默认 12000）。输出被截断时会提示下一段 offset，大文件请分段读取确认。")
-        sb.append("\n- list_files：列出工作区文件，参数 category（可选：应用/代码/文档/图片/数据/其他）。")
-        sb.append("\n- make_dir：创建目录，参数 path。")
-        sb.append("\n- run：运行沙盒能力，参数 path（运行/预览已有文件，HTML/CSS/JS/Java 会在内置预览中运行）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm）。")
-        sb.append("\n- preview：准备预览，参数 path。")
-        sb.append("\n- delete_file：删除文件，参数 path。")
-        sb.append("\n- env_list：查看真实内置 Linux 开发环境（Alpine PRoot）状态与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json 与 工具清单.md 记录，调用前先查避免重复下载/安装）。")
-        sb.append("\n- env_install：在真实 Alpine Linux 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（OpenJDK 17+Kotlin kotlinc 编译）/reverse（apktool/jadx 逆向）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1+build-tools）/all，或下载/登记工具：name + url（下载到统一目录并记录）或 name + path（把工作区已有文件复制登记），可带 env=目标环境、note。已存在会直接复用，不重复下载。")
-        sb.append("\n- env_call：直接在真实 Linux 容器内调用已安装环境/工具，参数 name（环境 key 或工具名）、command（可选：例如 command=\"node -v\" 或 \"javac Hello.java\"，会真实执行），无需重新下载/安装。")
-        sb.append("\n- env_remove：移除已安装环境标记或删除工具文件及记录，参数 name。")
-        sb.append("\n环境内执行注意：不要调用 shell_exec（不是本沙盒工具）；所有 apk/shell/df 等命令都在真实容器内用 env_call name=<环境> command=\"...\" 执行。env_install 失败时会返回退出码、报错摘要与日志尾部，并保留完整报错日志供用户点击复制排查；重试前先用 env_call 在已装环境中执行 df -h 与 free -m 确认磁盘/内存，如需修复依赖可执行 apk fix && apk update --no-check-certificate && apk add --no-check-certificate <包名>。")
-        sb.append("\n需要环境或下载工具时：先 env_list 查看记录，已装直接 env_call；未装再 env_install；内置环境底层是真实 Alpine Linux，所有下载/登记记录写入 MuyunData/环境/。编译 Android/Gradle 项目时：先 env_install env=android（真实安装 OpenJDK 17 JDK + Android SDK 36/35/34 + build-tools 36/35/34 + Gradle 8.11.1，首次下载较久；若中断可再次 env_install 续装），装好后用 env_call name=android command=\"cd /root/workspace/<分类>/<项目名> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"（首次构建需联网拉依赖；成功后可交付 代码/<项目名>/app-debug.apk，失败请读输出尾部报错调整 Gradle 配置重试；不要只说「开始安装/构建」而不调用工具）。")
-        sb.append("\n调用示例：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"待办清单\",\"content\":\"<!DOCTYPE html><html>...</html>\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n开发流程：想清楚要交付哪些文件 → 直接逐个 write_file 生成或覆盖更新完整可用的产物文件（content 必须完整，不要省略或用占位符，content 里的换行写成 \\n、双引号写成 \\\" 以保持 JSON 合法；HTML/CSS/JS/SVG/Java/文档等一律落盘，修改已有文件沿用同一 path 覆盖更新，不要新建重名副本）→ 可 run path 预览 HTML/Java 界面 → 最后用简洁清晰的中文分点说明（类似交付卡片说明）：已交付/更新了哪些文件、文件位置与打开方式、主要功能要点（几行到十来行即可，便于扫读）。严禁在回复正文中粘贴整份 HTML/CSS/JS 代码或输出大段实现过程说明；代码与长文只写入文件；若模型原生就是 DSML invoke/parameter 标签格式，直接按该格式调用即可，系统同样识别执行，不必强行改写。为了能一次把项目开发完：一轮回复可以连续输出多个调用块（小文件可一次批量写多个；大文件一次写一个，系统会按顺序执行并返回结果），拿到结果后继续补齐剩余文件，直到全部文件写完、需要构建的构建完成再结束；单次任务最多可连续调用 ${DEV_MAX_CALLS} 次工具，不要因为文件多而写一半停下或分批交付。每轮结尾都要么带工具调用继续推进，要么在全部完成后写「全部完成」+交付说明；不要在中间只写一句「继续补齐…」「先确认…再写…」就停。")
-        // 内置浏览器 / 子代理
-        sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
-        sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
-        sb.append("\n- subagent：调用子代理独立完成子任务，参数 role（researcher 调研员 / coder 编码员 / reviewer 校对员 / writer 写作员）、task（任务描述）。适合把调研、代码审查、长文写作等子任务交给子代理后再汇总回答。")
-        // 手机文件 / 应用 / Shell / 屏幕输入等已统一到内置逆向与系统能力（见上文内置工具清单），不再提供重复的 phone_* 工具；
-        // 读取手机共享存储或操作应用时使用内置 fs_* / app_* / shell_exec / input_* / screen_* 等工具（MCP_CALL 格式）。
         if (!forcedSkill.isNullOrBlank()) {
-            sb.append("\n\n【用户主动引用的技能：").append(forcedSkill).append("】本次回复必须严格遵循上文该技能的完整指令流程执行；如该技能不在上文已启用列表中，请提示用户到「设置 → 插件/skills」启用。")
+            sb.append("\n\n## 本轮显式引用技能：").append(forcedSkill)
+            sb.append("\n本次回复必须遵循该技能的流程；若其不在已启用列表中，请提示用户到「设置 → 插件/Skills」启用。")
         }
         return sb.toString()
     }
@@ -2896,7 +2889,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         pending = false,
                     )
                 }
-                finishAssistant(aiId)
+                finishAssistant(aiId, outputComplete = false)
                 // v0.1.45：未配置云端 AI 时任务根本没跑起来，不能标成「已完成」
                 runCatching { overlayFeed.onTaskFinished(false) }
             }
@@ -2928,6 +2921,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
+            // 每轮按「工具名+参数」缓存失败结果，防止模型反复触发同一失败调用/重复识别导致工具不可用
+            val failedCallCache = HashMap<String, String>()
+            // 最终输出完整性：未收到正常结束标记或输出被截断时不得判定完成
+            var outputIncomplete = false
+            var lastRoundComplete = true
             // 每轮 token 即时结算状态：取消/插话打断时也能算出本轮已消耗费用，不再显示本轮无消耗
             var roundSettled = true
             var requestAttempted = false
@@ -2963,6 +2961,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val rawResponse = StringBuilder()
                     var lastVisible = ""
                     var roundReasoningChars = 0
+                    var roundDone = false
+                    var roundDoneReason: String? = null
                     roundSettled = false
                     requestAttempted = true
                     inflightInputChars = system.length + turns.sumOf { it.content.length } + 8
@@ -3020,8 +3020,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
                                     outputTok = maxOf(outputTok, chunk.outputTokens)
                                 }
-                                // 结束原因仅用于协议完整性判断，不再触发自动续写/补全
-                                is ChatChunk.Done -> Unit
+                                // 记录结束原因：仅正常结束（stop / end_turn / tool_calls 等）才算本轮输出完整
+                                is ChatChunk.Done -> {
+                                    roundDone = true
+                                    roundDoneReason = chunk.reason
+                                }
                                 is ChatChunk.Failure -> {
                                     turnFailed = true
                                     updateMessage(currentAiId) { msg ->
@@ -3045,6 +3048,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (turnFailed) break
 
+                    // v0.1.50：输出完整性判定——只有收到正常结束标记且未被截断才算完整；未完整时保留内容但不判定完成
+                    lastRoundComplete = roundDone && !isIncompleteDoneReason(roundDoneReason)
+                    outputIncomplete = !lastRoundComplete
+                    if (!lastRoundComplete) {
+                        val why = when {
+                            roundDoneReason.isNullOrBlank() -> "未收到结束标记"
+                            else -> "结束原因 $roundDoneReason"
+                        }
+                        val notice = "（生成未完整结束：$why，已保留已生成内容；本轮不会判定为完成，可发送「继续」或点「重新对话」）"
+                        updateMessage(currentAiId) { msg ->
+                            msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
+                        }
+                        flushOverlay(force = true)
+                    }
+
                     // v0.1.38：每轮结束立即结算 token（usage 缺失时按字符估算），后续取消/插话/重试都不会丢失已消耗费用
                     if (!localMode) {
                         if (inputTok <= 0) inputTok = CostEstimator.estimateTokens(inflightInputChars)
@@ -3058,6 +3076,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     roundSettled = true
+                    if (outputIncomplete) break
 
                     var handled = false
                     val rawFinal = rawResponse.toString()
@@ -3145,7 +3164,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         // 工具执行完成后取消计时协程
                                     }
                                 }
-                                val result: DevToolResult = try {
+                                val callKey = devCall.tool + "|" + devCall.args.toString().take(600)
+                                val cachedFailure = failedCallCache[callKey]
+                                val result: DevToolResult = if (cachedFailure != null) {
+                                    DevToolResult(
+                                        ok = false,
+                                        tool = devCall.tool,
+                                        title = "重复调用已跳过",
+                                        detail = initialDetail,
+                                        output = "该相同调用刚刚已失败，本次未重复执行，避免反复触发工具识别导致不可用。请修改参数或改用其他工具。\n上次错误：$cachedFailure",
+                                    )
+                                } else try {
                                     executeDevCall(cfg, devCall, convId)
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
@@ -3160,6 +3189,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     throw e
                                 } finally {
                                     progressJob.cancel()
+                                }
+                                if (!result.ok) {
+                                    if (result.title != "重复调用已跳过") failedCallCache[callKey] = result.output.take(400)
+                                } else {
+                                    failedCallCache.remove(callKey)
                                 }
                                 turnFiles.addAll(result.files)
                                 // 长输出保留头尾（Gradle / 安装报错通常在尾部，不能只看开头）
@@ -3215,6 +3249,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                             flushOverlay(force = true)
+                            // 达到工具调用上限仍有未执行调用：输出不完整，不判定完成
+                            outputIncomplete = true
+                            lastRoundComplete = false
                             break
                         }
                     }
@@ -3318,6 +3355,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         flushOverlay(force = true)
+                        // 外部 MCP 调用未执行/达到上限：本轮输出不完整，不判定完成
+                        outputIncomplete = true
+                        lastRoundComplete = false
                         break
                     }
 
@@ -3379,20 +3419,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val steerCut = cancelledRun && steerAbortPending
-                    finishAssistant(currentAiId, interrupted = steerCut)
-                    // v0.1.45：任务状态判定——交付了代码文件不等于任务完成。
-                    // 只有模型在正文里明确声明完成才标「已完成」；开发轮次（用过工具/交付了文件）否则用中性终态。
+                    // v0.1.50：完成判定必须以「最终输出已完整生成并持久化/返回」为准：
+                    // 先检查内容非空且本轮正常结束，再持久化成功，之后才允许标记任务完成。
                     val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
                         ?.messages?.firstOrNull { it.id == currentAiId }?.content.orEmpty()
+                    val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
+                    val persisted = finishAssistant(currentAiId, interrupted = steerCut, outputComplete = contentReady)
+                    val completionOk = contentReady && persisted
                     val devTurn = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty()
-                    val explicitlyDone = isExplicitlyDone(finalBody)
+                    val explicitlyDone = completionOk && isExplicitlyDone(finalBody)
                     runCatching {
                         when {
                             steerCut -> Unit
                             cancelledRun -> overlayFeed.onTaskCancelled()
-                            turnFailed -> overlayFeed.onTaskFinished(false)
+                            turnFailed || outputIncomplete -> overlayFeed.onTaskFinished(false)
                             devTurn && !explicitlyDone -> overlayFeed.onTaskDelivered()
-                            else -> overlayFeed.onTaskFinished(true)
+                            completionOk -> overlayFeed.onTaskFinished(true)
+                            else -> overlayFeed.onTaskDelivered()
                         }
                     }
                     runCatching { MiaoLiveActivity.stop(getApplication()) }
@@ -3553,7 +3596,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
-                        DevSandbox.execute(root, DevCall(devCall.tool, callArgs), getApplication())
+                        // 统一工具入口：别名归一 → 环境缺失前置检测 → 执行 → 异常降级
+                        ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication())
                     }
                 }
             }
@@ -3820,7 +3864,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         files
     }
 
-    private suspend fun finishAssistant(aiId: Long, interrupted: Boolean = false) {
+    /**
+     * 收尾并持久化最终回复（v0.1.50）：
+     * - 只有 [outputComplete]=true 且内容非空才可能被上层判定完成；
+     * - 先写入 DataStore 成功后再更新界面状态，返回值表示是否真正持久化成功；
+     * - 未完整生成时保留已生成内容并标记 error/说明，不伪造完成结论。
+     */
+    private suspend fun finishAssistant(aiId: Long, interrupted: Boolean = false, outputComplete: Boolean = true): Boolean {
         val now = System.currentTimeMillis()
         var found = false
         val updated = _ui.value.conversations.map { c ->
@@ -3831,19 +3881,30 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (m.id == aiId && m.pending) {
                             val fallback = when {
                                 interrupted -> ""
-                                // v0.1.45：交付文件不等于任务完成，不再伪造「已完成，共交付 N 个文件」
-                                m.files.isNotEmpty() -> "本轮写入了 ${m.files.size} 个文件（见下方交付文件）。"
-                                // v0.1.39：只有思考没有正文时不再伪造「已思考完成，未返回正文」文案，只展示真实思考行
-                                m.reasoning.isNotBlank() -> ""
-                                else -> "（模型没有返回内容）"
+                                m.content.isNotBlank() -> m.content
+                                outputComplete -> when {
+                                    // v0.1.45：交付文件不等于任务完成，不再伪造「已完成，共交付 N 个文件」
+                                    m.files.isNotEmpty() -> "本轮写入了 ${m.files.size} 个文件（见下方交付文件）。"
+                                    m.reasoning.isNotBlank() -> ""
+                                    else -> "（模型没有返回内容）"
+                                }
+                                else -> "（本轮回复未完整生成，未判定完成；可重新发送或点「重新对话」）"
                             }
-                            m.copy(content = m.content.ifBlank { fallback }, pending = false)
+                            m.copy(
+                                content = fallback,
+                                pending = false,
+                                error = m.error || (!outputComplete && !interrupted && fallback.isBlank()),
+                            )
                         } else m
                     },
                     updatedAt = now,
                 )
             } else c
         }
+        val currentId = _ui.value.currentConversationId
+        val saved = if (found) {
+            runCatching { store.saveConversations(updated, currentId) }.isSuccess
+        } else true
         _ui.update {
             val started = it.taskStartedAt
             it.copy(
@@ -3853,13 +3914,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 taskStartedAt = 0L,
             )
         }
-        if (found) store.saveConversations(updated, _ui.value.currentConversationId)
+        if (!saved) {
+            runCatching { toast("回复已生成但保存失败，本轮不判定完成；请检查存储空间后重试") }
+        }
         runCatching { MiaoLiveActivity.stop(getApplication()) }
-        maybeNotifyTask(aiId)
+        maybeNotifyTask(aiId, completed = outputComplete && saved)
+        return saved
+    }
+
+    /** 结束原因是否表示输出不完整（截断/超限/内容过滤等）。 */
+    private fun isIncompleteDoneReason(reason: String?): Boolean {
+        val r = reason?.trim()?.lowercase().orEmpty()
+        if (r.isEmpty()) return false
+        return r in setOf(
+            "length", "max_tokens", "max_output_tokens", "model_length", "content_filter",
+            "incomplete", "incomplete_details", "error", "cancelled", "canceled",
+        )
     }
 
     /** 后台时按通知开关发送完成 / 出错 / 提问 / 等你确认通知（参考设置「通知」页选项）。 */
-    private fun maybeNotifyTask(aiId: Long, stopped: Boolean = false) {
+    private fun maybeNotifyTask(aiId: Long, stopped: Boolean = false, completed: Boolean = false) {
         val features = _ui.value.features
         if (!features.notifyEnabled || MiaoApp.isForeground) return
         val msg = _ui.value.conversations.asSequence()
@@ -3875,8 +3949,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             features.notifyConfirm && (content.contains("请确认") || content.contains("是否继续") || content.contains("需要批准") || content.contains("是否执行")) ->
                 MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
             features.notifyComplete -> {
-                // v0.1.45：只有模型明确声明完成才发「回复完成」，否则只说「本轮结束」
-                val done = isExplicitlyDone(content)
+                // v0.1.50：必须最终输出完整生成且已持久化，并且正文明确声明完成，才发「回复完成」
+                val done = completed && isExplicitlyDone(content)
                 MiaoNotificationCenter.notifyTask(
                     app,
                     if (done) "回复完成 · 沐云杪AI" else "本轮结束 · 沐云杪AI",

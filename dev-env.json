@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "project": "MuyunMiaoAI",
+  "description": "沐云杪AI Android 开发环境统一配置：AI/开发者拉取仓库后运行 scripts/bootstrap.sh（Windows: scripts/bootstrap.ps1）即可检查/补齐环境并进入可开发状态。",
+  "jdk": {
+    "major": 17,
+    "hints": ["C:/Users/admin/.jdks/jbr-17.0.14", "/usr/lib/jvm/java-17-openjdk-amd64", "$HOME/.jdks"],
+    "downloadUrl": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/windows/OpenJDK17U-jdk_x64_windows_hotspot_17.0.13_11.zip",
+    "mirrors": [
+      "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/17/jdk/x64/windows/OpenJDK17U-jdk_x64_windows_hotspot_17.0.13_11.zip",
+      "https://mirrors.aliyun.com/adoptium/17/jdk/x64/windows/OpenJDK17U-jdk_x64_windows_hotspot_17.0.13_11.zip",
+      "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.13%2B11/OpenJDK17U-jdk_x64_windows_hotspot_17.0.13_11.zip"
+    ]
+  },
+  "gradle": {
+    "version": "8.14",
+    "downloadUrl": "https://mirrors.cloud.tencent.com/gradle/gradle-8.14-all.zip",
+    "mirrors": [
+      "https://mirrors.cloud.tencent.com/gradle/gradle-8.14-all.zip",
+      "https://mirrors.aliyun.com/gradle/gradle-8.14-all.zip",
+      "https://services.gradle.org/distributions/gradle-8.14-all.zip"
+    ],
+    "installDir": ".tools",
+    "offlineTimeoutSec": 600
+  },
+  "androidSdk": {
+    "compileSdk": 36,
+    "minSdk": 26,
+    "targetSdk": 36,
+    "cmdlineToolsZip": "commandlinetools-win-13114758_latest.zip",
+    "downloadUrls": [
+      "https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-win-13114758_latest.zip",
+      "https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip"
+    ],
+    "requiredPackages": ["platform-tools", "platforms;android-36", "build-tools;36.0.0"],
+    "hints": ["C:/Users/admin/AppData/Local/Android/Sdk", "$HOME/Android/Sdk"]
+  },
+  "repositories": {
+    "gradlePluginMirrors": [
+      "https://maven.aliyun.com/repository/gradle-plugin",
+      "https://maven.aliyun.com/repository/google",
+      "https://maven.aliyun.com/repository/public"
+    ],
+    "googleMirrors": ["https://maven.aliyun.com/repository/google"],
+    "mavenCentralMirrors": ["https://maven.aliyun.com/repository/public"],
+    "fallback": ["google()", "mavenCentral()", "gradlePluginPortal()"]
+  },
+  "dependencies": {
+    "agp": "8.9.2",
+    "kotlin": "2.1.20",
+    "composeBom": "2026.05.00",
+    "coreKtx": "1.16.0",
+    "activityCompose": "1.10.1",
+    "lifecycle": "2.9.0",
+    "datastore": "1.1.7",
+    "okhttp": "5.1.0",
+    "coroutines": "1.10.2"
+  },
+  "modelResources": {
+    "catalogAsset": "app/src/main/assets/models.json",
+    "sourcesConfig": "app/src/main/assets/config/model_sources.json",
+    "refreshHours": 12,
+    "retries": 2,
+    "mirrors": [
+      "https://models.dev/api.json",
+      "https://cdn.jsdelivr.net/gh/Lqin469/MuyunMiaoAI@main/app/src/main/assets/models.json",
+      "https://raw.githubusercontent.com/Lqin469/MuyunMiaoAI/main/app/src/main/assets/models.json"
+    ]
+  },
+  "requiredAssets": [
+    "app/src/main/assets/container/alpine-rootfs-arm64.bin",
+    "app/src/main/assets/container/alpine-rootfs-x86_64.bin",
+    "app/src/main/assets/models.json",
+    "app/src/main/assets/config/model_sources.json",
+    "app/src/main/jniLibs/arm64-v8a/libproot.so",
+    "app/src/main/jniLibs/x86_64/libproot.so",
+    "app/src/main/jniLibs/arm64-v8a/liblocamcp.so",
+    "app/src/main/jniLibs/x86_64/liblocamcp.so"
+  ],
+  "verify": {
+    "compile": ":app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true",
+    "assemble": ":app:assembleDebug --offline -Pandroid.overridePathCheck=true"
+  }
+}

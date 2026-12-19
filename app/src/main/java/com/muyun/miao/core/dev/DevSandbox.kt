@@ -512,20 +512,7 @@ object DevSandbox {
             n == "call_tool" || n == "calltool"
     }
 
-    private fun normalizeTool(raw: String): String {
-        val key = raw.trim().lowercase().substringAfterLast('.').substringAfterLast('/')
-        return when (key) {
-            "write", "write_file", "writefile", "create_file", "createfile", "save_file", "savefile", "写入", "写文件" -> "write_file"
-            "append", "append_file", "appendfile", "append_text", "add_file", "追加", "追加写入" -> "append_file"
-            "read", "read_file", "readfile", "读取" -> "read_file"
-            "list", "ls", "list_files", "listfiles", "列出" -> "list_files"
-            "mkdir", "make_dir", "makedir", "mkdir_p" -> "make_dir"
-            "run", "exec", "execute", "shell", "shell_exec", "shell-exec", "shell_execute", "bash", "sh", "运行" -> "run"
-            "preview", "open_preview", "openpreview", "预览" -> "preview"
-            "delete", "delete_file", "deletefile", "rm", "删除" -> "delete_file"
-            else -> key
-        }
-    }
+    private fun normalizeTool(raw: String): String = ToolRegistry.canonical(raw)
 
     private fun firstString(obj: JSONObject, vararg keys: String): String {
         for (k in keys) {
@@ -649,24 +636,7 @@ object DevSandbox {
         return DevCall(normalized, obj)
     }
 
-    private fun titleOf(tool: String): String = when (tool) {
-        "write_file" -> "写入文件"
-        "append_file" -> "追加写入文件"
-        "read_file" -> "读取文件"
-        "list_files" -> "列出文件"
-        "make_dir" -> "创建目录"
-        "run" -> "运行"
-        "preview" -> "预览"
-        "delete_file" -> "删除文件"
-        "browse" -> "内置浏览器"
-        "subagent" -> "子代理"
-        "env_list" -> "环境与工具清单"
-        "env_install" -> "安装环境/工具"
-        "env_call" -> "调用环境工具"
-        "env_remove" -> "移除环境/工具"
-        "data_list" -> "统一数据清单"
-        else -> "工具"
-    }
+    private fun titleOf(tool: String): String = ToolRegistry.titleOf(tool)
 
     /**
      * 解析已有文件（v0.1.40）：优先按与写入一致的规范化路径（分类/项目/相对路径）查找；
@@ -700,7 +670,7 @@ object DevSandbox {
     /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。 */
     fun execute(root: File, call: DevCall, context: Context? = null): DevToolResult {
         val args = call.args
-        val tool = call.tool
+        val tool = normalizeTool(call.tool)
         val title = titleOf(tool)
         val rawPath = firstString(args, "path", "file", "file_path", "filePath", "filename", "file_name", "target")
         val project = args.optString("project").trim()
@@ -984,13 +954,10 @@ object DevSandbox {
                 )
             }
             else -> {
-                val available = tools.joinToString("、") { it.first }
-                val placeholderLike = isPlaceholderTool(call.tool)
-                val example = "正确格式示例（唯一合法调用语法，标签内是 JSON，标签外不要解释）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>"
-                val msg = if (placeholderLike) {
-                    "工具名无效：不存在占位工具「${call.tool}」，本次调用未执行。禁止再用 dev_call/dev_call_placeholder 等占位名，也不得改为纯文字计划或结束回合——请立即用白名单里的真实工具名重新发起同一操作。\n可用工具白名单：$available。\n$example\n大文件请先 write_file 写前半，再用 append_file 追加剩余分段，最后 read_file 校验。"
+                val msg = if (isPlaceholderTool(call.tool)) {
+                    "工具名无效：不存在占位工具「${call.tool}」，本次调用未执行。请直接用规范真实工具名重新调用同一操作（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / env_call 等）。"
                 } else {
-                    "未知沙盒工具「${call.tool}」，本次调用未执行。解析器只接受白名单工具：$available。请立即改用真实工具名重新调用同一操作，不要因此只回一段文字就停止。\n$example"
+                    ToolRegistry.unknownMessage(call.tool)
                 }
                 DevToolResult(false, tool, title, call.tool, msg)
             }

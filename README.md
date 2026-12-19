@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.1.26（测试版，versionCode 27）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.26 （单 APK 资产 `MuyunMiaoAI-v0.1.26-test.apk`）
+> 当前版本：**v0.1.50（测试版，versionCode 51）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.50 （单 APK 资产 `MuyunMiaoAI-v0.1.50-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -32,6 +32,17 @@
 - 动效令牌（`core/ui/Motion.kt`）：90 / 160 / 240 / 280ms 四档，`cubic-bezier(.65,0,.35,1)` 与强调缓动
 - 页面转场：`AnimatedContent` 滑动 + 缩放 + 淡入淡出；底部导航胶囊指示；输入条开合 280ms、36dp 键、四态发送键、上下文环
 - 数值参考 dsh-Go 公开动效常量与 Aiqyll 交互节奏，代码为独立实现（dsh-Go 为 AGPL-3.0，**未复制任何 Dart 代码**）
+
+## AI / 开发者快速初始化（v0.1.50）
+
+拉取仓库后无需手工回忆环境配置，直接运行：
+
+```bash
+bash scripts/bootstrap.sh            # 检查 + 自动编译验证；缺项会给出镜像/修复提示
+bash scripts/bootstrap.sh --download # 缺失时从国内镜像自动下载（带重试/断点续传）
+```
+
+Windows 原生脚本见 `scripts/bootstrap.ps1`。所有环境配置、依赖清单、镜像、模型/资源下载配置已在仓库内统一维护：`dev-env.json`、`scripts/bootstrap.sh`、`scripts/bootstrap.ps1`、`app/src/main/assets/config/model_sources.json`、`app/src/main/assets/models.json`；详细说明见 [`docs/DEV_SETUP.md`](docs/DEV_SETUP.md)。模型元数据支持多源（models.dev → jsDelivr → GitHub Raw）重试刷新，失败自动回退磁盘缓存与 APK 内置目录；Gradle 仓库已配置阿里云镜像优先、官方源兜底。
 
 ## 构建（本机已验证）
 
