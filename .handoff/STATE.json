@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T18:20:00+08:00",
+  "updated_at": "2026-12-19T18:25:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "3cd8d7b",
+    "commit": "408e0cf",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.54：AI 输出代码/工具默认折叠并显示「+N 字 / -N 字」变更量、思考链平滑上移窗口、内置工具去 MCP 改直连 DEV_CALL（删除 LOCAmcp 引擎与二进制、新增 device_shell、MCP_CALL 纠偏、设置页直连分组）、应用自动化修复（QQ 不误开 QQ 邮箱/资料页点发消息/发送按钮与表情面板处理）；compileDebugKotlin/assembleDebug 通过，待推送与 Release",
+  "phase": "v0.1.54：AI 输出代码/工具默认折叠并显示「+N 字 / -N 字」变更量、思考链平滑上移窗口、内置工具去 MCP 改直连 DEV_CALL（删除 LOCAmcp 引擎与二进制、新增 device_shell、MCP_CALL 纠偏、设置页直连分组）、应用自动化修复；构建通过，已推送 GitHub 并发布测试版 Release v0.1.54（单 APK MuyunMiaoAI-v0.1.54-test.apk，25,337,983 字节）",
   "now": {
     "task": "优化 AI 输出折叠与变更字数、思考链上移、内置工具去 MCP 直连与应用自动化执行能力",
     "started_at": "2026-12-19T17:55:00+08:00",
