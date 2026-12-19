@@ -266,7 +266,11 @@
 | 冗余工具清理（删除 parseCall/stripCall 别名、废弃 SettingsLocAmcp 路由、统一 dirSize） | dev, app | done | `DevSandbox.kt`、`Navigation.kt`、`MainActivity.kt`、`DevWorkspace.kt` | v0.1.46（未实机） |
 | 内置环境实时进度条与取消（进度 StateFlow、取消终止/断连、临时文件与半成品清理、状态恢复、后台预释放、lastUsedAt 节流） | dev, ui, vm | done | `DevEnvironment.kt`、`LinuxEnv.kt`、`SettingsEnvScreen.kt`、`MiaoViewModel.kt` | v0.1.46（未实机） |
 
-- 总计 246 项：done 240 / doing 0 / todo 4 / deferred 2 / broken 0
+| 去重手机控制与内置逆向/系统能力（移除 7 个重复 phone_* 工具与独立开关，保留统一分组/权限检测/共用实现） | dev, device, ui, vm | done | `DevSandbox.kt`、`PhoneControl.kt`、`SettingsPhoneControlScreen.kt`、`MiaoViewModel.kt` | v0.1.47（未实机） |
+| 修复 read_file 误截断（小文件完整返回、宽松 JSON 保留 offset/limit、截断提示不再误导 append_file） | dev | done | `DevSandbox.kt` | v0.1.47（未实机） |
+| 修复一段话后长时间卡住（工具行即时占位+实时进度/已用时、停止/插话中断安装、SSE 90 秒空闲超时） | vm, ui, ai, dev | done | `MiaoViewModel.kt`、`CloudChatService.kt`、`DevEnvironment.kt` | v0.1.47（未实机） |
+
+- 总计 249 项：done 243 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
