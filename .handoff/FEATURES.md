@@ -429,3 +429,15 @@
 | env_call 程序名别名映射与缺失环境自动下载后执行 | dev, vm | done | `core/dev/DevEnvironment.kt` `TARGET_ENV_ALIASES`/`aliasEnvKey`/`aliasDefaultCommand`/`call`、`core/dev/ToolRegistry.kt` `preflight` | v0.1.63（未实机）；python/node/git→quick、java/javac/kotlinc→compile、gradle/adb→android、jadx/apktool→reverse |
 | 环境/基础容器不可用时自动创建离线快捷脚本工具兜底 | dev | done | `core/dev/DevEnvironment.kt` `ensureQuickFallbackTool`（`环境/auto/quick-<slug>.sh`，source `quick-generated`） | v0.1.63（未实机）；经 lite sh 转发，提示改用 lite/js_run |
 | 工具/环境失败达阈值（3–6 次取 4）自动补齐缺失环境/创建快捷脚本工具 + 提示词降依赖 | vm, dev | done | `MiaoViewModel.kt` `turnFailureCounts`/`turnFailureTotal`/`turnAutoRepairAttempts`/`maybeAutoRepairToolFailure`/`buildSystemPrompt`、`DevEnvironment.kt` `inferEnvKeys`/`autoRepair` | v0.1.63（未实机）；每轮最多 3 次，拒绝/计划模式不计，新一轮重置 |
+
+## v0.1.64 追加（2026-12-20，versionCode 65）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 询问按钮三色短标签（默认绿 / 询问淡蓝 / 危险红） | chat, ui | done | `core/dev/ToolPolicy.kt` `AskMode`、`ui/ChatScreen.kt` `AskModeChip` | v0.1.64（未实机）；菜单项同步短标签与语义色 |
+| 环境下载提示改为输入框同宽 30dp 横条（仅名称+进度条） | dev, ui | done | `ui/ChatScreen.kt` `EnvAutoInstallBanner` | v0.1.64（未实机）；移除阶段/字节/折叠 |
+| 开发沙盒页精简 | ui | done | `ui/WorkspaceScreen.kt` | v0.1.64（未实机）；紧凑状态条 + 精简文案 |
+| 存储空间展示优化与更细粒度删除 | ui, vm | done | `ui/settings/SettingsDataScreen.kt`、`MiaoViewModel.kt` `clearNotes/clearKnowledge/clearCustomSkills/clearMcpServers/clearTavernCards` | v0.1.64（未实机）；新增清空产物/环境残留等，均二次确认 |
+| 环境与工具使用详情默认折叠、内置环境页精简 | ui | done | `ui/settings/SettingsEnvScreen.kt`、`SettingsDataScreen.kt` | v0.1.64（未实机）；默认仅展示摘要+详情箭头 |
+| 灵动岛/实时活动扩展关键信息 | device, vm | done | `core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt` `publishLive` | v0.1.64（未实机）；阶段/详情/模型/供应商/步数/排队/大文本 |
+| 开发环境（原简易环境）超时修复与统一更名 | dev, ui | done | `core/dev/LinuxEnv.kt`、`DevEnvironment.kt`、`TerminalScreen.kt`、多个页面/手册 | v0.1.64（未实机）；stdin `/dev/null` + lite 300s；用户可见「开发环境」 |

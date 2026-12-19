@@ -1,45 +1,53 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T01:05:00+08:00",
+  "updated_at": "2026-12-20T01:35:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "854f56c",
+    "commit": "8bbbdc9",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.63：询问按钮缩短为「询问」；环境安装进度卡点击折叠为 158dp 胶囊并可再点展开；重新对话按钮缩小；交付文件恢复单击直接预览、长按分享保留；新增 XML/Markdown 实时预览并支持文件变更自动刷新（覆盖 Java/py/C/C++/C#/Kotlin）；AI 环境支持程序名别名自动映射、缺失环境自动下载、失败 4 次自动补齐或创建离线快捷脚本工具 quick-*；离线 compileDebugKotlin/assembleDebug 通过；未实机",
+  "phase": "v0.1.64：询问按钮三色短标签（默认绿/询问淡蓝/危险红）；环境下载提示改为与输入框同宽 30dp 横条仅名称+进度条；开发沙盒页精简；存储空间图例前 6 并拆分 13 类占用+细粒度清理项；内置环境页精简且环境/工具详情默认折叠；灵动岛/实时活动扩展阶段/详情/模型/供应商/步数/排队；PRoot stdin /dev/null + lite 超时 300s 修复超时；用户可见「简易环境」统一更名「开发环境」；离线 compileDebugKotlin/assembleDebug 通过；未实机",
   "now": {
-    "task": "v0.1.63 体验与自愈优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.62",
-    "started_at": "2026-12-20T00:47:00+08:00",
+    "task": "v0.1.64 界面与体验优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.63",
+    "started_at": "2026-12-20T01:20:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/JavaUiPreview.kt",
-      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/JsRuntime.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
+      "app/src/main/assets/docs/guide/dev-sandbox.md",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
+      "FUSION/DECISIONS.md",
       ".handoff/STATE.json",
       ".handoff/STATE.md",
       ".handoff/FEATURES.md",
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.63 / versionCode 64；离线 compileDebugKotlin/assembleDebug 通过；APK 48,636,336 字节 sha256 3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4；归档 e开发产物/测试版/a沐云杪AI-v0.1.63-20261220测试版.apk（旧 v0.1.62 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.64 / versionCode 65；离线 compileDebugKotlin/assembleDebug 通过；APK 48,647,072 字节 sha256 743e262952725ec57f6394e0090f86a7fa40ec8321b808c4f7f31354bc05d94f；归档 e开发产物/测试版/a沐云杪AI-v0.1.64-20261220测试版.apk（旧 v0.1.63 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.63：左下角按钮只显示「询问」；环境安装进度卡点击折叠 158dp/再点展开；重新对话按钮尺寸缩小；交付文件单击直接预览、长按分享菜单；md/xml/java/py/c/c++/cs 预览与文件改动刷新；env_call 程序名自动映射并自动下载环境；连续失败 4 次自动补齐或生成 环境/auto/quick-*.sh 快捷工具",
-    "实机验收 v0.1.62：输入框顶部内联确认卡替代 AlertDialog、拒绝不执行、本轮不再询问勾选、三档询问模式切换即时生效、深色主题、移动数据安装确认卡",
-    "实机验收 v0.1.61/v0.1.60 历史项：工具确认记忆、图片多模态、产物分享、终端通配符、Gradle 镜像加速、高危工具闸门、Key 加密重启可用、协议修复",
+    "实机验收 v0.1.64：询问按钮 默认（绿）/询问（淡蓝）/危险（红）；环境下载 30dp 同宽横条仅名称+进度条；开发沙盒页精简；存储空间新增清理项（笔记/知识库/自定义插件/MCP/酒馆/子代理/开发产物/环境残留）与折叠详情；内置环境/工具详情默认折叠；灵动岛阶段/详情/模型/步数/排队；开发环境（lite）不再超时与「开发环境」文案",
+    "实机验收 v0.1.63：交付文件单击预览/长按分享、md/xml/java/py/c/c++/cs 实时预览刷新、程序名 env_call 自动下载、失败 4 次自动自愈与 quick-* 快捷工具",
+    "实机验收 v0.1.62/v0.1.61/v0.1.60 历史项：内联确认卡、三档询问、图片多模态、产物分享、终端通配符、Gradle 镜像、高危确认闸门、Key 加密、协议修复",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -54,7 +62,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T01:00:00+08:00"
+    "last_checked": "2026-12-20T01:30:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -68,11 +76,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.63",
-    "tag": "v0.1.63",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.63",
-    "asset": "MuyunMiaoAI-v0.1.63-test.apk",
-    "size": 48636336,
-    "sha256": "3bd4c754db5c3b114a1a20c0e8f0b556f43f5aced469de253544e61d99a042c4"
+    "version": "0.1.64",
+    "tag": "v0.1.64",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.64",
+    "asset": "MuyunMiaoAI-v0.1.64-test.apk",
+    "size": 48647072,
+    "sha256": "743e262952725ec57f6394e0090f86a7fa40ec8321b808c4f7f31354bc05d94f"
   }
 }

@@ -209,3 +209,16 @@
   - `DevEnvironment.call` 支持程序名别名并自动安装缺失内置环境，失败创建 `环境/auto/quick-<slug>.sh`；`MiaoViewModel` 在本轮工具/环境失败达 4 次（3–6 区间）时调用 `DevEnvironment.autoRepair` 补齐环境或创建快捷工具（每轮最多 3 次，用户拒绝/计划模式不计），提示词新增低依赖自愈策略。
 - **代价**：环境自动补齐可能触发较大下载并占用当前工具等待时间（有进度卡与停止取消）；快捷脚本工具仅提供 lite 兼容 sh 转发，不替代完整 Python/Node/Java 运行时；XML 普通文件仅结构视图，非 Android 布局不做浏览器渲染；Markdown 预览复用对话排版，不支持 HTML 内嵌。
 - **证据**：`ui/ChatScreen.kt`、`ui/dev/DevPreview.kt`、`core/dev/DevEnvironment.kt`、`core/dev/JavaUiPreview.kt`、`core/dev/ToolRegistry.kt`、`core/dev/DevSandbox.kt`、`MiaoViewModel.kt`、`docs/UI设计规范.md` 第三十二节
+
+## D-019 询问按钮三色短标签 + 环境横条 + 沙盒/存储/环境页精简 + 灵动岛扩展 + 开发环境超时修复与统一更名（v0.1.64）
+
+- **状态**：accepted（用户 2026-12-20 01:20 指令，附 ui-ux-pro-max / karpathy-guidelines）
+- **决定**：
+  - `AskMode` 对外短标签：RISK「默认」绿色实底白字、ALL「询问」淡蓝底主色字、NONE「危险」红色实底白字；说明保留完整含义，内部 key 不变兼容持久化。
+  - `EnvAutoInstallBanner` 改为与输入框同宽（左右 16dp）的 30dp 横条，仅环境名称（42%）+ 进度条（58%），移除折叠与阶段/字节/百分比。
+  - 开发沙盒页顶部大卡改紧凑状态条并移除长说明；存储页图例仅前 6 大占用，拆分 13 类占用并新增笔记/知识库/自定义插件技能/MCP/酒馆/子代理/开发产物/环境残留清理动作（均二次确认），环境工具列表与内置环境页详情默认折叠。
+  - 实时活动 `Content` 增 phase/detail/model/provider/queued，通知正文/副标题/短关键文字与旧版 BigText 展示更多状态；VM `publishLive` 各阶段上报。
+  - 超时修复：所有非交互 `sh`（PRoot 与宿主回退）stdin 指向 `/dev/null`，防止等待输入命令卡到超时；开发环境（lite）超时 300s、校验 180s、终端 180s。
+  - 用户可见「简易环境/简易开发环境」统一更名「开发环境」；内部 key `lite` 与旧别名匹配保留。
+- **代价**：环境下载横条不再显示阶段/字节/百分比或折叠；存储页项目更多需滚动；详情折叠需多点一次展开；关闭 stdin 后交互式命令不再可用（env_call 本就非交互）；旧版通知 BigText 与进度条可能受厂商 ROM 样式影响。
+- **证据**：`ToolPolicy.kt`、`ChatScreen.kt`、`WorkspaceScreen.kt`、`SettingsDataScreen.kt`、`SettingsEnvScreen.kt`、`MiaoLiveActivity.kt`、`MiaoViewModel.kt`、`LinuxEnv.kt`、`DevEnvironment.kt`、`docs/UI设计规范.md` 第三十三节
