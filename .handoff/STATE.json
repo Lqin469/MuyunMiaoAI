@@ -1,52 +1,59 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T16:40:00+08:00",
+  "updated_at": "2026-12-19T17:45:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "2e4f057",
+    "commit": "3cd8d7b",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.52：修复请求 400 模型名（模型 ID 清理 + 可用模型中文提示）、模型上下文 128K/8K（DeepSeek v4/flash 1M/384K 内置识别 + 元数据匹配清理 + 启动加载）、拉取模型 URL 无协议（自动补 https 与剥离端点后缀）、Shizuku 接入 Shizuku-API 13.1.5 应用内弹窗授权（ShizukuProvider + ShizukuSupport）；APK 已归档并推送 GitHub 发布测试版 Release v0.1.52（未实机）",
+  "phase": "v0.1.53：后台「完全允许后台操作」保活模式（3 分钟看门狗/WIFI 高性能锁/开机自恢复）、API 与模型配置防呆（ProviderGuard + 模型 Token 边界）、自定义主题四槽位取色器、主页发送键鲜艳绿、全新原生设备自动化工具（app_send_message / device_ui + 无障碍引擎重写，旧 screen_*/input_*/app_* 原生接管）；已推送 GitHub 并发布测试版 Release v0.1.53（未实机）",
   "now": {
-    "task": "修复聊天 HTTP 400 passed DeepSeek、模型上下文 128K/8K、拉取模型 Expected URL scheme、Shizuku 识别不到且需跳转授权",
-    "started_at": "2026-12-19T16:13:00+08:00",
+    "task": "加强后台保活（完全允许后台操作）、API 与模型防呆、自定义主题配色、发送键鲜艳绿、修复工具失效并全新原生替代设备工具",
+    "started_at": "2026-12-19T16:50:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/ModelFetch.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/device/ShizukuSupport.kt",
-      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
       "app/src/main/AndroidManifest.xml",
+      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ProviderGuard.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayMiaoTheme.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoAccessibilityService.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/res/xml/miao_accessibility_config.xml",
+      "app/src/main/res/values/strings.xml",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/build.gradle.kts",
       "app/src/main/assets/docs/guide/chat.md",
       "app/src/main/assets/docs/guide/reverse-control.md",
-      "gradle/libs.versions.toml",
-      "app/build.gradle.kts",
-      "FUSION/PROVENANCE.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
+      ".handoff/FEATURES.md",
       ".handoff/STATE.json",
-      ".handoff/STATE.md",
-      ".handoff/FEATURES.md"
+      ".handoff/STATE.md"
     ],
-    "note": "0.1.52 / versionCode 53；compileDebugKotlin（43s）、assembleDebug（8s）离线通过；APK 36,319,014 字节 sha256 e76bec758ab547d5fa11c0da8e63d3dd207dcb94ba903bcbfdb19e2e1689c794；归档 e开发产物/测试版/a沐云杪AI-v0.1.52-20261219测试版.apk（旧 v0.1.51 删除）；已推送 origin/main 并发布 Release v0.1.52（单 APK 资产 MuyunMiaoAI-v0.1.52-test.apk，旧 v0.1.51 Release/tag 已清理）；未实机"
+    "note": "0.1.53 / versionCode 54；compileDebugKotlin、assembleDebug 离线通过；APK 35,523,238 字节 sha256 ca9515fd26b32f994d67e6a069693356d75252e23ab076efe93ea7c6f6c51772；归档 e开发产物/测试版/a沐云杪AI-v0.1.53-20261219测试版.apk（旧 v0.1.52 删除）；已推送 origin/main 并发布 Release v0.1.53（单 APK 资产 MuyunMiaoAI-v0.1.53-test.apk，旧 v0.1.52 Release/tag 已清理）；未实机"
   },
   "next": [
+    "实机验收 v0.1.53：后台任务页选「完全允许后台操作」后常驻通知文案变化与开机自恢复；供应商编辑页 Key/URL 防呆提示；模型 Token 越界拦截；外观页四色块点击取色器实时生效；发送键鲜艳绿；开启无障碍后「打开 QQ 给联系人发消息」成功",
     "实机验收 v0.1.52：拉取 DeepSeek 模型成功；选 deepseek-flash/v4-pro 不再 HTTP 400；模型上下文显示 1M/384K；Shizuku 行点「授权」应用内弹窗并授权成功；终端 Shizuku 模式可执行 shell",
     "实机验收 v0.1.51（正文完整显示、compile 环境重装硬链接修复、env_check /sdcard 读写）",
-    "实机验收 v0.1.50（模型拉取调试/元数据、环境下载重试续传、统一工具链路、完成判定）",
-    "后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
+    "后续批次：真实云端 Key 验证 browse/subagent 与设备工具多机型适配；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [
     {
@@ -60,7 +67,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T16:30:00+08:00"
+    "last_checked": "2026-12-19T17:45:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -73,5 +80,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.52"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.53"
 }
