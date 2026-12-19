@@ -298,6 +298,57 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         "未完成", "尚未完成", "还没完成", "待完成", "未全部", "部分完成", "未写完", "剩余", "还差", "稍后", "下次",
     )
 
+    /** 自动续跑最大次数（v0.1.56）。 */
+    private val AUTO_CONTINUE_MAX = 4
+    /** 灵动岛步数进度条基准总步数（按工具调用累计，多调用批次自动扩展）。 */
+    private val LIVE_STEP_BASELINE = 8
+
+    /** 用户消息是否像需要多步操作的任务（用于判断「接下来…」停顿时自动续跑）。 */
+    private fun looksLikeActionRequest(text: String): Boolean {
+        val t = text.trim().lowercase()
+        if (t.isEmpty()) return false
+        val keys = listOf(
+            "打开", "发消息", "发送", "点击", "操作", "逆向", "分析", "安装", "构建", "运行",
+            "修改", "修复", "新建", "创建", "删除", "终端", "命令", "截图", "微信", "qq",
+            "报告", "apk", "项目", "代码", "文件", "读取", "写入", "开发", "部署", "测试",
+            "查一下", "处理", "帮我把", "给我发",
+        )
+        return keys.any { t.contains(it) }
+    }
+
+    /**
+     * 判断模型停在半途是否需要自动续跑（v0.1.56）：
+     * - 明确提问（？）、需要用户确认/提供信息、权限/网络失败 → 不续跑；
+     * - 出现「接下来 / 下一步 / 稍等 / 继续」等未完信号且没有完成声明 → 续跑；
+     * - 已经用过工具但既没有完成声明也没有受阻 → 续跑，避免用户反复发「继续」。
+     */
+    private fun needsAutoContinue(text: String, usedTools: Boolean, taskLike: Boolean): Boolean {
+        val t = text.trim()
+        if (t.isEmpty() || !taskLike) return false
+        if (t.endsWith("?") || t.endsWith("？")) return false
+        val pending = listOf(
+            "接下来", "下一步", "下面我", "然后我", "随后", "稍等", "正在", "我先", "先看", "先确认",
+            "先检查", "先读取", "先分析", "将继续", "我会继续", "即将", "待续", "TODO", "尚未完成",
+            "还没完成", "继续完成", "再继续", "再检查", "马上", "我先看", "先获取", "接下来做", "接下来我",
+        )
+        val blocked = listOf(
+            "请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "无法执行", "无法打开", "无法连接",
+            "请求失败", "缺少参数", "未找到应用", "请您", "需要确认", "回退", "失败：",
+        )
+        val done = listOf(
+            "已完成", "全部完成", "任务完成", "已经完成", "已交付", "已生成", "已发送", "发送成功",
+            "已经发送", "搞定", "结果如下", "总结如下", "处理完毕", "修改完成", "已修复", "已写入",
+            "发送了", "已通过", "已启动", "已完成分析",
+        )
+        val hasPending = pending.any { t.contains(it) }
+        val hasBlocked = blocked.any { t.contains(it) }
+        val hasDone = done.any { t.contains(it) }
+        if (hasBlocked && !hasPending) return false
+        if (hasPending && !hasDone) return true
+        if (usedTools && !hasDone && !hasBlocked) return true
+        return false
+    }
+
     /** 模型正文是否明确声明本轮任务已完成。 */
     private fun isExplicitlyDone(body: String): Boolean {
         val t = body.trim()
@@ -2434,8 +2485,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_install：在真实 Alpine 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。")
         sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）。容器内命令都用 env_call。")
         sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
-        sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给某人发消息 / 微信发消息」时直接调用它；消息内容缺失时不要臆造，先向用户确认要发的内容。")
-        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定。")
+        sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称，或「第一个 / 列表第一个 / 第N个」直接选择会话列表第 N 个会话，也可传 index=N）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给第一个人发消息 / 列表第一个发消息」时直接调用它并让 contact=「第一个」，不要反问收件人是谁；缺少 message 时只问消息内容。用户只补充上一轮所问的信息时，按上一轮问题理解并沿用已确定的另一项参数（例如上一轮问消息内容，用户回复「love」就是 message，不要把「love」当成联系人）。")
+        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定；控件树读不到文字时会自动截图本地 OCR 识别并返回文字与坐标，click 找不到控件也会自动截图识别后点击，也可用 action=ocr 主动识别（识别结果中的中心坐标可直接 tap）。")
         sb.append("\n- device_shell：执行系统 shell 命令，参数 command（如 pm list packages、dumpsys window）、可选 mode（auto/root/shizuku）、timeout_ms。默认 auto：有 Root 先用 Root，没有 Root 用 Shizuku；也遵循设置里的权限模式。未授权时会返回明确提示，请引导用户到「设置 → 设备控制与权限」授权；仅需普通容器命令时用 env_call。")
         sb.append("\n- system_info：读取本机型号/Android/ABI/内存/存储与 Root·Shizuku·无障碍真实状态。")
         sb.append("\n- 逆向分析直连工具（原生解析，无需 MCP/apktool）：apk_info（包名/版本/SDK/权限/组件/签名证书）、apk_analyze（一键深度分析：包信息+ZIP 结构+DEX 统计+签名方案）、apk_verify（v1/v2/v3 签名校验与证书 SHA-256）、axml_dump（二进制 AndroidManifest.xml）、dex_info（类清单）、dex_strings（字符串表，可带 query）、dex_search（搜索类名/字符串）。path 支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；需要反编译 Java/Smali 时先 env_install env=reverse，再 env_call name=reverse command=\"jadx -d /root/workspace/out <apk>\"。")
@@ -2638,7 +2689,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         // 系统实时活动（参考 dsh-Go 灵动岛消息显示，独立实现）：任务运行时在状态栏/锁屏/灵动岛显示进度
         val liveEnabled = _ui.value.features.liveActivity
-        fun publishLive(chip: String, text: String) {
+        // v0.1.56：灵动岛/实时活动显示具体任务进度与操作步数进度条（dsh-Go LiveContent 状态口径 + 步数分段进度）
+        var liveCompleted = 0
+        var liveTotal = LIVE_STEP_BASELINE
+        fun publishLive(chip: String, text: String, step: Int = liveCompleted, total: Int = liveTotal, kind: String = "running") {
             if (!liveEnabled) return
             runCatching {
                 MiaoLiveActivity.update(
@@ -2649,11 +2703,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         chip = chip,
                         sinceMs = now,
                         sessionId = convId.toString(),
+                        step = step,
+                        totalSteps = total,
+                        kind = kind,
                     ),
                 )
             }
         }
-        if (liveEnabled) publishLive("思考中", "正在思考…") else runCatching { MiaoLiveActivity.stop(getApplication()) }
+        if (liveEnabled) publishLive("0/$liveTotal", "第 1 步/$liveTotal · 正在思考…", step = 0, total = liveTotal) else runCatching { MiaoLiveActivity.stop(getApplication()) }
 
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
             chatJob = viewModelScope.launch {
@@ -2706,6 +2763,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var inflightInputChars = 0
             // 本轮交付文件统一汇总，结束时挂到最终 AI 回复消息上（回复下方展示全部产物）
             val turnFiles = LinkedHashSet<String>()
+            // v0.1.56：本轮工具生成的截图，任务结束后自动删除（不上交付列表）
+            val turnScreenshots = LinkedHashSet<String>()
+            // v0.1.56：任务未完成但模型停在说明/计划时自动续跑（用户只需发一遍消息）
+            var autoNudge: String? = null
+            var autoContinues = 0
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
@@ -2729,7 +2791,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 while (true) {
                     val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
-                    val turns = buildTurns(msgs.filter { it.id != currentAiId })
+                    val baseTurns = buildTurns(msgs.filter { it.id != currentAiId })
+                    val pendingNudge = autoNudge
+                    if (pendingNudge != null) autoNudge = null
+                    val turns = if (pendingNudge != null) baseTurns + ChatTurn("user", pendingNudge) else baseTurns
                     var inputTok = 0
                     var outputTok = 0
                     val rawResponse = StringBuilder()
@@ -2777,7 +2842,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                     if (liveStage != "reply") {
                                         liveStage = "reply"
-                                        publishLive("回复中", "正在生成回复…")
+                                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在生成回复…")
                                     }
                                 }
                                 is ChatChunk.Reasoning -> {
@@ -2786,7 +2851,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     flushOverlay()
                                     if (liveStage != "think") {
                                         liveStage = "think"
-                                        publishLive("思考中", "正在思考…")
+                                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考…")
                                     }
                                     updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
                                 }
@@ -2865,7 +2930,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             flushOverlay(force = true)
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
-                            publishLive("执行中", "正在执行工具…")
+                            if (liveTotal < liveCompleted + calls.size) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + calls.size)
                             // 一次回复可能包含多个调用块：先立即插入「执行中」工具行，再顺序执行并实时刷新进度/结果
                             for (devCall in calls) {
                                 if (devRounds >= DEV_MAX_CALLS) break
@@ -2883,6 +2948,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     else -> "内置沙盒 · "
                                 }
                                 val initialDetail = devCallDetailOf(devCall.args)
+                                val stepPrefix = prefix.trimEnd().removeSuffix("·").trim()
+                                publishLive(
+                                    "$liveCompleted/$liveTotal",
+                                    "第 ${liveCompleted + 1} 步/$liveTotal · ${if (stepPrefix.isNotBlank()) "$stepPrefix · " else ""}${initialDetail.ifBlank { "执行中" }} · 执行中",
+                                    step = liveCompleted, total = liveTotal,
+                                )
                                 appendMessage(
                                     convId,
                                     ChatMessage(
@@ -2977,6 +3048,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     failedCallCache.remove(callKey)
                                 }
                                 turnFiles.addAll(result.files)
+                                turnScreenshots.addAll(result.screenshots)
+                                liveCompleted++
+                                if (liveTotal < liveCompleted + 1) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 1)
+                                publishLive(
+                                    "$liveCompleted/$liveTotal",
+                                    "第 $liveCompleted 步/$liveTotal · ${if (stepPrefix.isNotBlank()) "$stepPrefix · " else ""}${result.detail.ifBlank { result.title }} · ${if (result.ok) "完成" else "失败"}",
+                                    step = liveCompleted, total = liveTotal,
+                                )
                                 // 长输出保留头尾（Gradle / 安装报错通常在尾部，不能只看开头）
                                 val clippedOutput = if (result.output.length <= 6000) result.output
                                 else result.output.take(1200) + "\n…（中间省略）…\n" + result.output.takeLast(4800)
@@ -3016,7 +3095,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                             handled = true
                             liveStage = "think"
-                            publishLive("思考中", "正在思考…")
+                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考下一步…")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     } else if (!localMode) {
@@ -3067,7 +3146,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             flushOverlay(force = true)
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
-                            publishLive("执行中", "正在执行外部工具…")
+                            if (liveTotal < liveCompleted + 2) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 2)
+                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 外部 MCP · ${call.tool} · 执行中", step = liveCompleted, total = liveTotal)
                             val outcome = try {
                                 McpService.callTool(server, call.tool, call.arguments).getOrElse { e ->
                                     McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
@@ -3080,6 +3160,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             updateMessage(toolMsgId) {
                                 it.copy(content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
                             }
+                            liveCompleted++
+                            publishLive("$liveCompleted/$liveTotal", "第 $liveCompleted 步/$liveTotal · 外部 MCP · ${call.tool} · ${if (outcome.isError) "失败" else "完成"}", step = liveCompleted, total = liveTotal)
                             currentAiId = nextId()
                             appendMessage(
                                 convId,
@@ -3094,7 +3176,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             rounds++
                             handled = true
                             liveStage = "think"
-                            publishLive("思考中", "正在思考…")
+                            publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 正在思考下一步…")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
@@ -3138,8 +3220,43 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         continue
                     }
 
-                    // 参考 Aiqyll / dsh-Go：模型输出与工具结果原样展示，不做自动续跑/催促式重发
-                    // 普通对话 / 任务已完成：原样输出，不追加任何续写提示
+                    // v0.1.56：模型停在「计划/下一步/说明」而没有继续调用工具时，自动续跑（用户只需发一遍消息）；
+                    // 普通对话、需要用户确认/提供信息、已完成声明不会续跑。
+                    val bodyNow = DevSandbox.stripCalls(rawFinal).trim()
+                    val usedTools = devRounds > 0 || rounds > 0
+                    val taskLike = usedTools || isDevTaskRequest(text) || looksLikeActionRequest(text)
+                    val wantContinue = !localMode && autoContinues < AUTO_CONTINUE_MAX &&
+                        needsAutoContinue(bodyNow, usedTools, taskLike)
+                    if (wantContinue) {
+                        autoContinues++
+                        autoNudge = "（系统自动续跑 $autoContinues/$AUTO_CONTINUE_MAX）上一段回复停在说明/计划阶段但没有调用工具。请立即继续完成用户请求：直接调用下一个所需工具执行，不要重复已完成步骤、不要只复述计划；全部完成后给出最终结果与验证。"
+                        updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
+                        currentAiId = nextId()
+                        appendMessage(
+                            convId,
+                            ChatMessage(
+                                id = currentAiId,
+                                role = "assistant",
+                                content = "",
+                                ts = System.currentTimeMillis() + 1,
+                                pending = true,
+                            ),
+                        )
+                        liveStage = "think"
+                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 系统自动继续未完成步骤（$autoContinues/$AUTO_CONTINUE_MAX）")
+                        continue
+                    }
+                    if (!localMode && autoContinues >= AUTO_CONTINUE_MAX &&
+                        needsAutoContinue(bodyNow, usedTools, taskLike)
+                    ) {
+                        // 续跑次数用尽仍未完成：不判定完成，明确提示
+                        outputIncomplete = true
+                        lastRoundComplete = false
+                        updateMessage(currentAiId) { msg ->
+                            val notice = "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
+                            msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
+                        }
+                    }
                     break
                 }
             } finally {
@@ -3193,6 +3310,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (turnFiles.isNotEmpty()) {
                         updateMessage(currentAiId) { msg ->
                             if (msg.role == "assistant") msg.copy(files = (msg.files + turnFiles).distinct()) else msg
+                        }
+                    }
+                    // v0.1.56：任务结束（非用户停止）自动删除本轮工具生成的截图文件
+                    if (!cancelledRun && turnScreenshots.isNotEmpty()) {
+                        runCatching {
+                            val root = DevWorkspace.resolveRoot(getApplication()).first
+                            turnScreenshots.forEach { rel -> runCatching { File(root, rel).delete() } }
                         }
                     }
                     val steerCut = cancelledRun && steerAbortPending

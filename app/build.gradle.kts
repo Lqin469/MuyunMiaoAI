@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "0.1.55"
+        versionCode = 57
+        versionName = "0.1.56"
     }
 
     buildTypes {
@@ -63,4 +63,5 @@ dependencies {
     implementation(libs.shizuku.provider)
     implementation(libs.shizuku.aidl)
     implementation(libs.shizuku.shared)
+    implementation(libs.mlkit.text.chinese)
 }

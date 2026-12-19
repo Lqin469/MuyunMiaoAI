@@ -35,6 +35,8 @@ data class DevToolResult(
     val addedChars: Int = 0,
     /** v0.1.54：文件写入/删除本次删减的字数。 */
     val removedChars: Int = 0,
+    /** v0.1.56：本轮工具生成的截图（相对 Mychangwu；任务完成后由主流程自动删除，不作为交付文件展示）。 */
+    val screenshots: List<String> = emptyList(),
 )
 
 object DevSandbox {
@@ -65,8 +67,8 @@ object DevSandbox {
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
-        "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送",
-        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/key/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
+        "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称，或「第一个/列表第一个/第N个」选择会话列表第 N 个）、message（消息内容），可选 send=false 仅输入不发送、index=N 按序号选人",
+        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/ocr（截图 OCR 识别文字与坐标）/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/key/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
         "edit_file" to "编辑已有文件：path + old_string（要替换的原文本）+ new_string（新文本），可选 replace_all=true；返回 +N 字/-N 字",
         "search_files" to "在工作区或共享目录搜索文本：query（或 pattern），可选 path、limit",
         "system_info" to "读取本机系统信息（型号/Android 版本/ABI/内存/存储/Root·Shizuku·无障碍真实状态）",
@@ -991,13 +993,14 @@ object DevSandbox {
                     message = args.optString("message").ifBlank { args.optString("content") }
                         .ifBlank { args.optString("text") }.ifBlank { args.optString("msg") },
                     autoSend = args.optBoolean("send", args.optBoolean("autoSend", true)),
+                    ordinal = args.optInt("index", args.optInt("ordinal", 0)),
                 )
                 DevToolResult(res.ok, tool, res.title, res.detail, res.output)
             }
             "device_ui" -> {
                 val ctx = context ?: return DevToolResult(false, tool, title, "", "device_ui 需要 Android Context")
                 val res = PhoneAgent.deviceUi(ctx, args)
-                DevToolResult(res.ok, tool, res.title, res.detail, res.output)
+                DevToolResult(res.ok, tool, res.title, res.detail, res.output, screenshots = res.screenshots)
             }
             // v0.1.55：系统命令直连（自动模式 Root 优先，其次 Shizuku；真实权限校验）
             "device_shell" -> {

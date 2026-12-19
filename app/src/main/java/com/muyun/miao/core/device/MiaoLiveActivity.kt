@@ -58,6 +58,11 @@ object MiaoLiveActivity {
         val chip: String? = null,
         val sinceMs: Long = System.currentTimeMillis(),
         val sessionId: String? = null,
+        /** v0.1.56：已完成操作步数与预计总步数（用于灵动岛/实时活动步数进度条）。 */
+        val step: Int = 0,
+        val totalSteps: Int = 0,
+        /** 任务形态：running / waiting / done / failed（参考 dsh-Go LiveContent.Kind）。 */
+        val kind: String = "running",
     )
 
     /** 实时活动可用性快照（设置页展示与引导用）。 */
@@ -254,8 +259,26 @@ object MiaoLiveActivity {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val total = c.totalSteps.coerceIn(0, 12)
+        val done = c.step.coerceIn(0, if (total > 0) total else 0)
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            val segment = Notification.ProgressStyle.Segment(1).setColor(ACCENT)
+            // 步数进度条：每个操作一步一段；未知总步数时回退不确定进度条
+            val segments = if (total > 0) {
+                List(total) { Notification.ProgressStyle.Segment(1).setColor(ACCENT) }
+            } else {
+                listOf(Notification.ProgressStyle.Segment(1).setColor(ACCENT))
+            }
+            val progressStyle = Notification.ProgressStyle()
+                .setProgressSegments(segments)
+                .apply {
+                    if (total > 0) {
+                        setProgress(done)
+                        setProgressIndeterminate(false)
+                        setStyledByProgress(true)
+                    } else {
+                        setProgressIndeterminate(true)
+                    }
+                }
             val builder = Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_miao)
                 .setColor(ACCENT)
@@ -271,11 +294,8 @@ object MiaoLiveActivity {
                 .setUsesChronometer(true)
                 .setTimeoutAfter(TIMEOUT_MS)
                 .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
-                .setStyle(
-                    Notification.ProgressStyle()
-                        .setProgressSegments(listOf(segment))
-                        .setProgressIndeterminate(true),
-                )
+                .setStyle(progressStyle)
+            if (total > 0) builder.setSubText("第 $done/$total 步")
             c.chip?.takeIf { it.isNotBlank() }?.let { builder.setShortCriticalText(it.take(12)) }
             val built = builder.build()
             // 结构自检：样式 / ongoing / contentTitle / 已请求提升；不满足时系统会静默降级为普通通知
@@ -292,6 +312,7 @@ object MiaoLiveActivity {
                 .setColor(ACCENT)
                 .setContentTitle(c.title)
                 .setContentText(c.text)
+                .setSubText(if (total > 0) "第 $done/$total 步" else null)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
@@ -302,7 +323,7 @@ object MiaoLiveActivity {
                 .setWhen(c.sinceMs)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
-                .setProgress(0, 0, true)
+                .setProgress(if (total > 0) total else 0, done, total <= 0)
                 .build()
         }
         nm.notify(NOTIFICATION_ID, notification)

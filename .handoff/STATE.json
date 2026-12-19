@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T18:52:00+08:00",
+  "updated_at": "2026-12-19T19:06:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
@@ -9,33 +9,22 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.55：旧 MCP_CALL 自动翻译直连+参数归一、微信发消息搜索兜底；直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析原生重开发；真实权限检测 + 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，已推送 GitHub 并发布测试版 Release v0.1.55（单 APK MuyunMiaoAI-v0.1.55-test.apk，25,430,023 字节）",
+  "phase": "v0.1.56：智能序号操作（第一个/第N个会话）、自动续跑（单次消息完成，未完成不判定完成）、微信等控件树不可读时本地 ML Kit OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛/实时活动显示具体任务内容与操作步数分段进度条；构建通过，待推送与 Release",
   "now": {
-    "task": "修复截图问题；重建系统控制/文件写入/逆向分析直连工具；真实权限与首次启动权限页；模型配置拉取前不显示模型",
-    "started_at": "2026-12-19T18:25:00+08:00",
+    "task": "智能操作与自动续跑、OCR 截图识别点击、截图自动清理、灵动岛步数进度条",
+    "started_at": "2026-12-19T18:54:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/LegacyMcpBridge.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ApkInspector.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
-      "app/src/main/java/com/muyun/miao/core/device/PrivilegedShell.kt",
+      "app/src/main/java/com/muyun/miao/core/device/ScreenshotOcr.kt",
       "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoAccessibilityService.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LegacyMcpBridge.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/PermissionOnboardingScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
+      "app/build.gradle.kts",
+      "gradle/libs.versions.toml",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/build.gradle.kts",
       "app/src/main/assets/docs/guide/chat.md",
-      "app/src/main/assets/docs/guide/dev-sandbox.md",
       "app/src/main/assets/docs/guide/reverse-control.md",
       "FUSION/PROVENANCE.md",
       "docs/开发日志.md",
@@ -45,12 +34,11 @@
       ".handoff/STATE.json",
       ".handoff/STATE.md"
     ],
-    "note": "0.1.55 / versionCode 56；compileDebugKotlin、assembleDebug 离线通过；APK 25,430,023 字节 sha256 235748f9fad8fc58330e6d7e7bc89466777ca9d0549073e03491b048f77e8aa2；归档 e开发产物/测试版/a沐云杪AI-v0.1.55-20261219测试版.apk（旧 v0.1.54 删除）；未实机"
+    "note": "0.1.56 / versionCode 57；普通离线 compileDebugKotlin / assembleDebug 通过（ML Kit 依赖已缓存）；APK 47,764,385 字节 sha256 f39c1082979b46f1728df6149d2bb00d3a54cd512c0e9dcdc827c0a864f26bf3；归档 e开发产物/测试版/a沐云杪AI-v0.1.56-20261219测试版.apk（旧 v0.1.55 删除）；未实机"
   },
   "next": [
-    "实机验收 v0.1.55：全新安装首次启动权限页（右上角跳过）与各项真实探测/授权；自动模式有 Root 先用 Root 否则 Shizuku（device_shell/终端）；旧对话/新对话 MCP_CALL 自动转直连且正文无标记泄露；微信/QQ 发消息搜索与资料页进入聊天；apk_analyze/apk_verify/axml_dump/dex_* 分析 4G_5G切换.apk；edit_file/search_files 与共享存储路径；新建供应商拉取前不显示模型",
-    "实机验收 v0.1.54：代码/工具折叠与 +N/-N 字数、思考链平滑上移、设备自动化工具",
-    "实机验收 v0.1.53：后台完全允许模式、API/模型防呆、四色块取色器、发送键鲜艳绿",
+    "实机验收 v0.1.56：「打开QQ给第一个人发消息：你好」一次完成（不反问联系人、点列表第1个）；模型停在「接下来…」自动续跑无需发继续；微信控件树不可读时自动 OCR 截图识别并点击发送成功；截图任务结束后从 Mychangwu/截图自动删除；灵动岛/实时活动显示第 N/M 步与分段进度条",
+    "实机验收 v0.1.55/54：首次启动权限页、旧 MCP 调用兼容、系统控制/文件/逆向直连、模型拉取前隐藏、代码折叠与思考链上滑",
     "后续批次：真实云端 Key 多机型验证；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [

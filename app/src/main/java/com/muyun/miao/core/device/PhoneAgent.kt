@@ -1,6 +1,5 @@
 package com.muyun.miao.core.device
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -14,6 +13,7 @@ import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import com.muyun.miao.core.dev.DevWorkspace
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -29,7 +29,7 @@ import java.util.Locale
  *   发送按钮只在底部对话区匹配并排除表情面板、「发送」失败时退回输入法回车、表情面板自动收起后重试。
  */
 object PhoneAgent {
-    data class AgentResult(val ok: Boolean, val title: String, val detail: String, val output: String)
+    data class AgentResult(val ok: Boolean, val title: String, val detail: String, val output: String, val screenshots: List<String> = emptyList())
 
     private const val ACCESSIBILITY_HINT =
         "无法执行界面自动化：沐云杪AI 的无障碍服务未开启或未连接。请到「设置 → 设备控制与权限 → 查找权限」开启沐云杪AI 的无障碍服务后重试（无需 Root）。"
@@ -281,12 +281,15 @@ object PhoneAgent {
         contact: String,
         message: String,
         autoSend: Boolean = true,
+        ordinal: Int = 0,
     ): AgentResult {
         val title = "应用发消息"
         val who = contact.trim()
         val text = message.trim()
-        val detail = "${appQuery.ifBlank { "应用" }} → $who"
-        if (who.isBlank()) return AgentResult(false, title, detail, "缺少 contact 参数（要发送给谁，例如联系人备注/昵称）")
+        // v0.1.56：支持「第一个/列表第一个/第N个」直接选择会话列表第 N 个联系人，不再要求必须提供联系人名字
+        val ordinalIdx = ordinal.takeIf { it in 1..20 } ?: parseOrdinal(who)
+        val detail = if (ordinalIdx != null) "${appQuery.ifBlank { "应用" }} → 列表第${ordinalIdx}个联系人" else "${appQuery.ifBlank { "应用" }} → $who"
+        if (ordinalIdx == null && who.isBlank()) return AgentResult(false, title, detail, "缺少 contact 参数（要发送给谁，例如联系人备注/昵称，或「第一个/列表第一个」）")
         if (text.isBlank()) return AgentResult(false, title, detail, "缺少 message 参数（要发送的消息内容）")
         val app = resolveApp(context, appQuery.ifBlank { "QQ" })
             ?: return AgentResult(
@@ -303,6 +306,9 @@ object PhoneAgent {
         log.appendLine("1. 已启动应用：${app.second}（${app.first}）")
         waitFind(svc, 5000) { s -> s.collectNodes(140).firstOrNull { s.packageOf(it) == app.first } }
         Thread.sleep(800)
+        if (ordinalIdx != null) {
+            return sendToOrdinal(context, svc, index = ordinalIdx, message = text, autoSend = autoSend, title = title, detail = detail, log = log, app = app)
+        }
 
         // 2. 搜索入口：若当前页顶部已有可编辑搜索框则直接用，否则点击「搜索」入口（排除「搜索表情」等干扰项）
         var searchBox = runCatching {
@@ -361,6 +367,17 @@ object PhoneAgent {
                 }
             }
             if (searchBox == null) searchBox = waitFind(svc, 1200) { s -> findEditable(s) }
+            // v0.1.56：控件树完全读不到时，截图 OCR 定位「搜索」并点击（微信等自绘/无节点页面）
+            if (searchBox == null) {
+                val ocr = runBlocking { ScreenshotOcr.tapText(svc, "搜索", false, context) }
+                if (ocr.tapped) {
+                    log.appendLine("2. 控件树不可用，已通过截图识别点击「${ocr.matched?.text.orEmpty()}」(${ocr.matched?.centerX},${ocr.matched?.centerY})")
+                    Thread.sleep(900)
+                    searchBox = waitFind(svc, 2800) { s -> findEditable(s) }
+                } else {
+                    log.appendLine("2. 截图识别也未找到搜索入口：${ocr.message}")
+                }
+            }
         } else {
             log.appendLine("2. 当前页已有搜索输入框")
         }
@@ -490,21 +507,60 @@ object PhoneAgent {
             "screen", "foreground", "current", "status" -> {
                 val root = svc.rootNode()
                 val pkg = svc.packageOf(root)
-                AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n当前界面节点：\n${svc.dumpNodes(24)}")
+                val dump = svc.dumpNodes(24)
+                if (treeTextCount(svc) == 0) {
+                    val snap = ocrSnap(context, svc)
+                    AgentResult(
+                        snap.ok, "截图识别 · 当前界面", pkg,
+                        "前台应用：$pkg\n控件树读不到任何文字，已自动截图识别（本地 OCR，不上传）：\n${snap.text}\n可直接用 click(text) 自动识别点击，或 tap(x,y)。",
+                    )
+                } else {
+                    AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n当前界面节点：\n$dump")
+                }
             }
             "dump", "tree", "nodes" -> {
                 val limit = args.optInt("limit", args.optInt("max", 60)).coerceIn(5, 200)
                 val dump = svc.dumpNodes(limit)
-                AgentResult(true, "界面结构", "$limit 节点内", dump.ifBlank { "（当前界面无可读节点）" })
+                if (treeTextCount(svc) == 0 || dump.isBlank()) {
+                    val snap = ocrSnap(context, svc)
+                    AgentResult(
+                        snap.ok, "截图识别 · 界面文字", "控件树不可用",
+                        "控件树读不到文字，已自动截图识别（本地 OCR）：\n${snap.text}",
+                    )
+                } else {
+                    AgentResult(true, "界面结构", "$limit 节点内", dump)
+                }
             }
-            "texts", "read" -> AgentResult(true, "界面文本", "可见文本", visibleTexts(svc, 30))
+            "texts", "read" -> {
+                val texts = visibleTexts(svc, 30)
+                if (texts == "（无）" || treeTextCount(svc) == 0) {
+                    val snap = ocrSnap(context, svc)
+                    AgentResult(snap.ok, "截图识别 · 可见文字", "控件树不可用", "控件树读不到文字，已自动截图识别（本地 OCR）：\n${snap.text}")
+                } else {
+                    AgentResult(true, "界面文本", "可见文本", texts)
+                }
+            }
+            "ocr", "screenshot_ocr", "read_screenshot" -> {
+                val snap = ocrSnap(context, svc)
+                AgentResult(
+                    snap.ok, "截图文字识别", "${snap.lines.size} 行",
+                    "本地截图识别结果（不保存截图）：\n${snap.text}\n可用 click(text) 自动识别点击，或 tap(x,y)。",
+                )
+            }
             "click", "tap_text" -> {
                 val target = args.optString("text").ifBlank { args.optString("desc") }.ifBlank { args.optString("id") }.trim()
                 if (target.isBlank()) return AgentResult(false, "点击", "", "click 需要 text / desc / id 参数")
                 val exact = args.optBoolean("exact", false)
                 val node = findClickNode(context, svc, target, exact)
                 if (node == null) {
-                    AgentResult(false, "点击", target, "未找到「$target」。当前界面文本：${visibleTexts(svc)}")
+                    // v0.1.56：控件树找不到目标时自动截图 OCR + 坐标点击
+                    val ocrTap = runBlocking { ScreenshotOcr.tapText(svc, target, exact, context) }
+                    if (ocrTap.ok) {
+                        Thread.sleep(450)
+                        AgentResult(true, "截图识别点击", target, ocrTap.message)
+                    } else {
+                        AgentResult(false, "点击", target, "未找到「$target」（控件树与截图识别均未命中）。当前界面文本：${visibleTexts(svc)}；截图识别：\n${ScreenshotOcr.formatLines(ocrTap.lines, 16)}")
+                    }
                 } else {
                     val ok = clickOrTap(svc, node)
                     Thread.sleep(450)
@@ -753,6 +809,192 @@ object PhoneAgent {
         return AgentResult(started, "系统意图 · $kind", summary, if (started) "已通过系统意图打开：$kind（$summary）" else "无法打开系统意图：$kind（设备可能没有对应处理应用）")
     }
 
+    // ---------------- v0.1.56：列表序号选择 / 截图 OCR 兜底 ----------------
+
+    private val LIST_EXCLUDE = setOf(
+        "微信", "通讯录", "发现", "我", "QQ", "消息", "聊天", "联系人", "搜索", "置顶", "全部消息",
+        "动态", "电话", "文件", "收藏", "设置", "小游戏", "公众号", "订阅号", "服务号", "频道",
+        "朋友圈", "视频号", "扫一扫", "返回", "更多", "完成", "编辑", "取消",
+    )
+
+    private fun looksLikeTimeOrCount(s: String): Boolean {
+        val t = s.trim()
+        if (t.isEmpty()) return true
+        if (Regex("^(\\d{1,2}:\\d{2}|昨天|前天|星期.|周.|\\d{1,2}月\\d{1,2}日|\\d{2}/\\d{2}|刚刚|上午|下午|晚上|\\d+分钟前|\\d+小时前|\\d+\\+?)$").matches(t)) return true
+        return false
+    }
+
+    /** 解析「第一个 / 列表第一个 / 第 2 个 / 第二个联系人 / 第3位」为 1 起始序号；普通联系人名返回 null。 */
+    private fun parseOrdinal(raw: String): Int? {
+        val s = raw.trim().lowercase(Locale.ROOT).replace(" ", "")
+        if (s.isBlank()) return null
+        val cn = mapOf(
+            "一" to 1, "二" to 2, "两" to 2, "三" to 3, "四" to 4, "五" to 5,
+            "六" to 6, "七" to 7, "八" to 8, "九" to 9, "十" to 10,
+        )
+        val m = Regex("第([一二两三四五六七八九十\\d]+)[个位条]").find(s)
+        if (m != null) {
+            val v = m.groupValues[1]
+            val n = v.toIntOrNull() ?: cn[v]
+            if (n != null && n in 1..20) return n
+        }
+        if (s.contains("第一个") || s.contains("首位") || s.contains("最上面") || s.contains("最顶部") ||
+            s.contains("列表第一") || s.contains("第一联系人") || s.contains("第一聊天") || s == "第一"
+        ) return 1
+        return null
+    }
+
+    private fun treeTextCount(svc: MiaoAccessibilityService): Int {
+        var n = 0
+        for (node in svc.collectNodes(260)) {
+            if (!svc.isVisible(node)) continue
+            if (svc.textOf(node).isNotBlank() || svc.descOf(node).isNotBlank()) {
+                n++
+                if (n >= 2) break
+            }
+        }
+        return n
+    }
+
+    private data class OcrSnap(val ok: Boolean, val lines: List<ScreenshotOcr.Line>, val text: String)
+
+    private fun ocrSnap(context: Context, svc: MiaoAccessibilityService): OcrSnap = runBlocking {
+        val (bmp, out) = ScreenshotOcr.capture(svc, context)
+        runCatching { bmp?.recycle() }
+        if (!out.ok) OcrSnap(false, out.lines, out.error) else OcrSnap(true, out.lines, ScreenshotOcr.formatLines(out.lines, 28))
+    }
+
+    /** 从 OCR 行中提取会话列表候选项（按纵向分组成行，过滤标题/时间/底部导航）。 */
+    private fun ocrListRows(lines: List<ScreenshotOcr.Line>, dm: android.util.DisplayMetrics): List<ScreenshotOcr.Line> {
+        val raw = lines.mapNotNull { l ->
+            val t = l.text.trim()
+            if (t.isBlank() || t.length > 80) return@mapNotNull null
+            if (t in LIST_EXCLUDE) return@mapNotNull null
+            if (looksLikeTimeOrCount(t)) return@mapNotNull null
+            if (l.top < dm.heightPixels * 0.10f || l.bottom > dm.heightPixels * 0.88f) return@mapNotNull null
+            if (l.bottom - l.top <= 0) return@mapNotNull null
+            l
+        }.sortedWith(compareBy({ it.top }, { it.left }))
+        val band = (dm.heightPixels * 0.055f).coerceAtLeast(64f)
+        val rows = ArrayList<ScreenshotOcr.Line>()
+        var lastTop = -9999f
+        for (l in raw) {
+            if (rows.size >= 10) break
+            if (rows.isNotEmpty() && l.top - lastTop < band) continue
+            rows += l
+            lastTop = l.top.toFloat()
+        }
+        return rows
+    }
+
+    /** 从控件树提取会话列表行（同一行只保留第一个文本节点）。 */
+    private fun treeListRows(svc: MiaoAccessibilityService, dm: android.util.DisplayMetrics): List<Pair<AccessibilityNodeInfo, String>> {
+        val raw = svc.collectNodes(380).mapNotNull { n ->
+            if (!svc.isVisible(n) || svc.isEditable(n)) return@mapNotNull null
+            val t = svc.textOf(n).replace("\n", " ").trim()
+            val d = svc.descOf(n).replace("\n", " ").trim()
+            val label = t.ifBlank { d }
+            if (label.isBlank() || label.length > 80) return@mapNotNull null
+            if (label in LIST_EXCLUDE || looksLikeTimeOrCount(label)) return@mapNotNull null
+            val b = svc.boundsOf(n)
+            if (b.top < dm.heightPixels * 0.10f || b.bottom > dm.heightPixels * 0.88f || b.height() <= 0) return@mapNotNull null
+            Triple(n, label, b.top)
+        }.sortedBy { it.third }
+        val band = (dm.heightPixels * 0.055f).coerceAtLeast(64f)
+        val rows = ArrayList<Pair<AccessibilityNodeInfo, String>>()
+        var lastTop = -9999f
+        for ((n, label, top) in raw) {
+            if (rows.size >= 10) break
+            if (rows.isNotEmpty() && top - lastTop < band) continue
+            rows += n to label
+            lastTop = top.toFloat()
+        }
+        return rows
+    }
+
+    /**
+     * 按序号选择会话并发送消息（v0.1.56）：
+     * 「打开QQ给第一个/第2个人发消息」不再反问联系人是谁：控件树可用时点会话列表第 N 个；
+     * 控件树不可读（如微信）时自动截图 OCR 定位第 N 行并点击，再进入聊天输入发送。
+     */
+    private fun sendToOrdinal(
+        context: Context,
+        svc: MiaoAccessibilityService,
+        index: Int,
+        message: String,
+        autoSend: Boolean,
+        title: String,
+        detail: String,
+        log: StringBuilder,
+        app: Pair<String, String>,
+    ): AgentResult {
+        val dm = context.resources.displayMetrics
+        var treeRows = emptyList<Pair<AccessibilityNodeInfo, String>>()
+        val deadline = System.currentTimeMillis() + 4800L
+        while (System.currentTimeMillis() < deadline) {
+            if (treeTextCount(svc) > 0) {
+                treeRows = treeListRows(svc, dm)
+                if (treeRows.size >= index) break
+            }
+            Thread.sleep(320)
+        }
+        val picked = treeRows.getOrNull(index - 1)
+        if (picked != null) {
+            log.appendLine("2. 会话列表第 $index 个：${picked.second}")
+            val ok = clickOrTap(svc, picked.first)
+            log.appendLine("   点击结果：${if (ok) "成功" else "未响应"}")
+            if (!ok) return AgentResult(false, title, detail, log.toString() + "2. 无法点击第 $index 个会话。当前界面：\n" + svc.dumpNodes(18))
+        } else {
+            val snap = ocrSnap(context, svc)
+            if (!snap.ok) {
+                return AgentResult(false, title, detail, log.toString() + "2. 控件树读不到会话列表，截图识别也失败：${snap.text}")
+            }
+            val ocrRows = ocrListRows(snap.lines, dm)
+            val hit = ocrRows.getOrNull(index - 1)
+                ?: return AgentResult(
+                    false, title, detail,
+                    log.toString() + "2. 控件树读不到会话列表，截图识别只找到 ${ocrRows.size} 行（需要第 $index 个）。识别结果：\n${snap.text}",
+                )
+            log.appendLine("2. 控件树不可读，截图识别第 $index 个会话「${hit.text}」，点击 (${hit.centerX},${hit.centerY})")
+            val tapped = svc.tap(hit.centerX.toFloat(), hit.centerY.toFloat())
+            if (!tapped) return AgentResult(false, title, detail, log.toString() + "2. 已识别会话但坐标点击失败 (${hit.centerX},${hit.centerY})")
+        }
+        Thread.sleep(1300)
+        var inputBox = findEditable(svc)
+        if (inputBox == null) {
+            val enter = waitFind(svc, 1600) { s -> findEnterChatButton(s) }
+            if (enter != null) {
+                val label = svc.textOf(enter).ifBlank { svc.descOf(enter).ifBlank { "发消息" } }
+                val clicked = clickOrTap(svc, enter)
+                log.appendLine("3. 检测到资料页，点击「$label」进入聊天：${if (clicked) "成功" else "未响应"}")
+                if (clicked) Thread.sleep(1100)
+                inputBox = waitFind(svc, 2600) { s -> findEditable(s) }
+            }
+        }
+        if (inputBox == null) {
+            val ocrTap = runBlocking { ScreenshotOcr.tapText(svc, "发消息", false, context) }
+            if (ocrTap.tapped) {
+                log.appendLine("3. 截图识别点击「发消息」进入聊天 (${ocrTap.matched?.centerX},${ocrTap.matched?.centerY})")
+                Thread.sleep(1200)
+                inputBox = waitFind(svc, 2600) { s -> findEditable(s) }
+            }
+        }
+        if (inputBox == null) {
+            return AgentResult(
+                false, title, detail,
+                log.toString() + "3. 已选择第 $index 个会话但未找到消息输入框。当前界面文本：${visibleTexts(svc, 24)}\n" + svc.dumpNodes(16),
+            )
+        }
+        if (!setTextWithFallback(context, svc, inputBox, message)) {
+            return AgentResult(false, title, detail, log.toString() + "3. 无法向消息输入框输入内容。当前界面：\n" + svc.dumpNodes(18))
+        }
+        log.appendLine("3. 已输入消息：${message.replace("\n", " ").take(40)}${if (message.length > 40) "…" else ""}")
+        Thread.sleep(450)
+        if (!autoSend) return AgentResult(true, title, detail, log.toString() + "已输入消息，按要求未点击发送（send=false）。")
+        val (sent, how) = pressSend(context, svc, findEditable(svc) ?: inputBox)
+        return finishSend(svc, log, sent, how, message, title, detail)
+    }
+
     private fun screenshotToFile(context: Context, svc: MiaoAccessibilityService, rawName: String = ""): AgentResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return AgentResult(false, "截图", "屏幕截图", "系统截图需要 Android 11 及以上版本")
@@ -769,7 +1011,7 @@ object PhoneAgent {
         val ok = runCatching { FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
         runCatching { bmp.recycle() }
         return if (ok) {
-            AgentResult(true, "截图", file.name, "已截图并保存：${file.absolutePath}（${w}×${h}）")
+            AgentResult(true, "截图", file.name, "已截图并保存：${file.absolutePath}（${w}×${h}）；任务完成后自动删除此截图", screenshots = listOf("截图/$base"))
         } else {
             AgentResult(false, "截图", file.name, "截图保存失败：${file.absolutePath}")
         }

@@ -204,6 +204,11 @@ object LegacyMcpBridge {
         alias("new_string", "new", "newText", "new_text", "replace", "replacement")
         alias("content", "text", "code", "body")
         alias("text", "content", "value")
+        // 序号选人：序号键统一为 index（1 起始）
+        if (out.optInt("index", 0) <= 0) {
+            val ord = out.optInt("ordinal", 0).takeIf { it > 0 } ?: out.optInt("number", 0).takeIf { it > 0 && out.has("ordinal") }
+            if (ord != null && ord > 0) out.put("index", ord)
+        }
         // 兼容 action 写成 op/type/operation
         if (out.optString("action").isBlank()) {
             val alt = out.optString("op").ifBlank { out.optString("operation") }.trim()

@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.55 旧 MCP_CALL 自动翻译直连+参数归一、微信发消息搜索兜底；直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析原生重开发（apk_info/analyze/verify/axml_dump/dex_*）；真实权限检测（无障碍需连接/Shizuku 需 binder+授权/Root 需 uid=0）+ 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，待推送 GitHub 与发布测试版 Release
-- **正在做**：待实机验收 v0.1.55（首次启动权限页、旧 MCP 调用兼容、系统控制/文件/逆向直连工具、微信发消息、模型拉取前隐藏）
-- **GitHub**：业务提交 `9ec947d` 已推送 main；已发布 Release v0.1.55（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.55 ，单 APK 资产 `MuyunMiaoAI-v0.1.55-test.apk`，25,430,023 字节，sha256 `235748f9…8aa2`）；旧 v0.1.54 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.56 智能序号选人（第一个/第N个会话）、自动续跑单次完成、微信等控件树不可读时本地 ML Kit 中文 OCR 截图识别+坐标点击、截图任务完成后自动删除、灵动岛/实时活动具体任务内容与操作步数分段进度条；构建通过，待推送 GitHub 与发布测试版 Release
+- **正在做**：待实机验收 v0.1.56（序号发消息一次完成、自动续跑、微信 OCR 截图点击、截图自动清理、灵动岛步数进度条）
+- **GitHub**：v0.1.56 业务提交已推送 main；已发布 Release v0.1.56（单 APK 资产 `MuyunMiaoAI-v0.1.56-test.apk`，47,764,385 字节，sha256 `f39c1082…6bf3`）；旧 v0.1.55 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.55（最新）：新增 `core/dev/LegacyMcpBridge.kt`（全部 MCP_CALL 块→直连 DEV_CALL，覆盖 send_message/ui_dump/screen_*/input_*/app_*/shell_exec/fs_*/apk_*/dex_*；嵌套 arguments 对象或字符串 + recipient/content/package/apk 等字段别名归一；`ToolRegistry` 旧 DIRECT 名兼容）；`PhoneAgent.kt` 搜索多候选+顶部宽栏兜底+`clickOrTap` 坐标手势兜底、device_ui 新增 `intent`/`clipboard_get`/`clipboard_set`（无障碍前执行）；`DevSandbox.kt` 新增 `edit_file`/`search_files`、共享存储绝对路径写入/读取/删除（校验全部文件权限、禁 Android/data|obb）、`device_shell` 走 `PrivilegedShell`、`system_info`、逆向直连工具分支；新增 `core/device/PrivilegedShell.kt`（auto 有 Root 先 Root 否则 Shizuku，真实校验）与 `TerminalScreen` 接入；新增 `core/dev/ApkInspector.kt`（apk_info/apk_analyze/apk_verify v1+v2/v3/axml_dump/dex_info/dex_strings/dex_search）；`BuiltinPermissions` 扩展真实权限（无障碍已启用且已连接、Shizuku binder+授权、Root su uid=0）、`MiaoAccessibilityService.isConnected`；新增 `ui/PermissionOnboardingScreen.kt` + `MiaoStore.onboardingDone` + `MiaoUiState.showPermissionOnboarding` + `MainActivity` 首次安装入口（右上角跳过、页内授权/实时探测）；`SettingsPhoneControlScreen` 真实状态与直连分组；`SettingsProviderEditScreen` 新建供应商拉取前不显示模型、DeepSeek 预设不再预填模型；提示词/工具标签/手册同步；版本 0.1.55 / versionCode 56；APK 25,430,023 字节（sha256 235748f9…8aa2）；未实机
+  - v0.1.56（最新）：新增 `core/device/ScreenshotOcr.kt`（ML Kit 中文离线 OCR 16.0.1 + MlKit.initialize，本地识别不上传）；`PhoneAgent.kt` 新增 `parseOrdinal`/`sendToOrdinal`（contact 支持 第一个/列表第一个/第N个 或 index，控件树分组建行、不可读时 OCR 行分组坐标点击、资料页点发消息）、`device_ui` 新增 `ocr` 且 screen/dump/texts/click 自动 OCR 兜底与坐标点击、`app_send_message` 搜索 OCR 兜底、`AgentResult.screenshots` 追踪截图；`DevSandbox.kt`/`LegacyMcpBridge.kt` 传 index 与 screenshots、工具描述更新；`MiaoViewModel.kt` 新增 `needsAutoContinue`/`looksLikeActionRequest`/`AUTO_CONTINUE_MAX=4` 自动续跑（清理上一段 pending、隐藏续跑提示、耗尽不判定完成）、`turnScreenshots` 任务结束自动删除、`publishLive` 步数/阶段具体内容与 `liveCompleted/liveTotal`（基准 8 步）；`MiaoLiveActivity.kt` Content 增 step/totalSteps/kind，Android 16 ProgressStyle 分段进度条+setProgress+setSubText，低版本同步进度；提示词更新序号选人、上下文补充理解、OCR 兜底；版本 0.1.56 / code 57；APK 47,764,385 字节（含 ML Kit OCR 模型）；未实机
+  - v0.1.55：
   - v0.1.54：
   - v0.1.53：
   - v0.1.52：
@@ -66,6 +67,14 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 19:05 — v0.1.56：智能序号选人 + 自动续跑单次完成 / 微信 OCR 截图识别点击 / 截图自动清理 / 灵动岛步数进度条（versionCode 57）
+- 智能操作：`app_send_message` 支持 contact=「第一个/列表第一个/第N个」或 index；`sendToOrdinal` 控件树按纵向分组取第 N 个会话行点击，不可读时 OCR 行分组坐标点击；资料页自动发消息；提示词明确不反问联系人、补充信息按上一轮问题理解。
+- 自动续跑：`needsAutoContinue` 识别「接下来/下一步/稍等/我先看」等未完信号或已用工具无完成声明且未受阻/提问 → 隐藏续跑提示最多 4 次；耗尽不判定完成并提示；提问/受阻不续跑。
+- OCR：新增 `ScreenshotOcr.kt` + ML Kit 中文 16.0.1（离线模型随包）；device_ui 新增 ocr；screen/dump/texts/click 与 app_send_message 搜索控件树不可读自动截图 OCR + 坐标点击。
+- 截图清理：DevToolResult/AgentResult.screenshots 追踪 `截图/`；任务结束自动删除且不进交付列表；OCR 内存图不落盘。
+- 灵动岛：MiaoLiveActivity.Content step/totalSteps/kind，ProgressStyle 分段进度条+setProgress+第 N/M 步 subText；publishLive 发布具体步骤/工具/详情/状态；基准 8 步、多调用扩展。
+- 构建：离线 compileDebugKotlin / assembleDebug 通过；APK 47,764,385 字节 sha256 `f39c1082979b46f1728df6149d2bb00d3a54cd512c0e9dcdc827c0a864f26bf3`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.56-20261219测试版.apk`（旧 v0.1.55 删除）；已推送 GitHub 并发布 Release v0.1.56（`MuyunMiaoAI-v0.1.56-test.apk`），旧 v0.1.55 Release/tag 清理。**未实机**。
 
 ### 2026-12-19 18:45 — v0.1.55：旧 MCP 自动翻译 / 系统控制·文件·逆向直连重建 / 真实权限与首次启动权限页 / 模型拉取前隐藏（versionCode 56）
 - 旧调用兼容：`LegacyMcpBridge.parseAll/toDirect/normalizeArgs` 把 MCP_CALL 全部翻译为直连 DEV_CALL，参数支持嵌套对象/JSON 字符串与 recipient/content/package/apk 等别名；`DevSandbox.stripCalls` 剥离全部标记；`ToolRegistry.execute` 对旧工具名同样可直连执行。

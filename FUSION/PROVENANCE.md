@@ -169,3 +169,11 @@
 | `core/dev/DevSandbox.kt` `edit_file`/`search_files` | Aiqyll `tool/editor/EditFileTool.kt`、`tool/file/FileTools.kt`、`tool/explorer/SearchCodeTool.kt`（GPL-3.0） | 参考 old/new 精确替换与结果汇报口径，独立实现 |
 | `core/device/PhoneAgent.kt` `intent`/`clipboard_*` | dsh-Go `PhoneToolCatalog.kt` intents/clipboard 设计（AGPL-3.0，仅参考工具枚举与语义） | 自写 Android Intent / ClipboardManager 实现，未复制代码 |
 | `core/dev/ApkInspector.kt` | Aiqyll `assets/skills/reverse-engineering/SKILL.md` 工作流与汇报口径（GPL-3.0） | 参考分析维度（包信息/Manifest/DEX/签名证据），以 PackageManager + Zip + 自写 DEX/AXML 解析原生实现；未复制脚本或源码 |
+
+## v0.1.56 第三方依赖与参考（2026-12-19）
+
+| 项 | 说明 |
+|---|---|
+| `com.google.mlkit:text-recognition-chinese:16.0.1` | Google ML Kit 中文离线文字识别（随 APK 打包模型，本地推理不上传），用于控件树不可读时的截图 OCR 与坐标点击；依赖经 Google Maven 获取并已缓存。 |
+| `core/device/ScreenshotOcr.kt` | 参考 dsh-Go `MlKitLocalOcr.kt` / `MlKitSession.kt`（AGPL-3.0，仅参考「ML Kit 初始化 → 截图 OCR → 坐标点击」策略），独立实现，未复制其代码。 |
+| `core/device/MiaoLiveActivity.kt` 步数进度 | 参考 dsh-Go `notify/LiveContent.kt`（AGPL-3.0）的 kind/title/text/chip 状态设计，独立实现 Android 16 ProgressStyle 分段步数进度条。 |

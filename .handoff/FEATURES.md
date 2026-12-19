@@ -348,3 +348,13 @@
 | 逆向分析原生重开发（APK/DEX/AXML/签名） | dev | done | `core/dev/ApkInspector.kt`、`DevSandbox.kt`、`ToolRegistry.kt` | v0.1.55（未实机） |
 | 真实权限检测 + 首次启动权限申请页（右上角跳过） | device, ui, data, settings | done | `BuiltinPermissions.kt`、`PermissionOnboardingScreen.kt`、`MiaoAccessibilityService.kt`、`MiaoStore.kt`、`MainActivity.kt`、`SettingsPhoneControlScreen.kt` | v0.1.55（未实机） |
 | 模型配置拉取前不显示模型 | ui, settings | done | `SettingsProviderEditScreen.kt` | v0.1.55（未实机） |
+
+## v0.1.56 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 会话列表序号发消息（第一个/第N个/index） | device, dev, vm | done | `PhoneAgent.kt` `sendToOrdinal`/`parseOrdinal`、`DevSandbox.kt`、`LegacyMcpBridge.kt`、`MiaoViewModel.kt` | v0.1.56（未实机） |
+| 任务未完成自动续跑（单次消息完成） | vm | done | `MiaoViewModel.kt` `needsAutoContinue`/`looksLikeActionRequest`/`AUTO_CONTINUE_MAX` | v0.1.56（未实机） |
+| 截图 OCR 识别并点击（本地 ML Kit 中文） | device | done | `core/device/ScreenshotOcr.kt`、`PhoneAgent.kt`、`gradle/libs.versions.toml` | v0.1.56（未实机） |
+| 截图任务完成后自动删除 | device, vm | done | `DevToolResult.screenshots`、`turnScreenshots` 清理 | v0.1.56（未实机） |
+| 灵动岛具体进度+操作步数进度条 | device, vm | done | `MiaoLiveActivity.kt` ProgressStyle 分段/setProgress、`MiaoViewModel.kt` publishLive 步数 | v0.1.56（未实机） |
