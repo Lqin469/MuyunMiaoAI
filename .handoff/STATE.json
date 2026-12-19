@@ -9,7 +9,7 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.49：报错日志详情一键复制、apk 安装加固与 -v 抓详细错误、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；构建通过并归档，待推送 Release v0.1.49（待实机）",
+  "phase": "v0.1.49：报错日志详情一键复制、apk 安装加固与 -v 抓错、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；业务提交 f7e313f 已推送，Release v0.1.49（测试版，单 APK MuyunMiaoAI-v0.1.49-test.apk）已发布，旧 v0.1.48 Release/tag 已清理（待实机）",
   "now": {
     "task": "加入报错日志详情一键复制；修复 env_install 1 error 无细节、shell_exec 未知工具、裸 <DEV_CALL> 泄漏；移除输入框上下文使用量",
     "started_at": "2026-12-19T12:52:00+08:00",

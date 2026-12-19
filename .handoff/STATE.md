@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.49 报错日志详情一键复制、apk 安装加固与 -v 抓错、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；构建通过并归档，待推送 GitHub 与发布 Release v0.1.49
+- **阶段**：v0.1.49 报错日志详情一键复制、apk 安装加固与 -v 抓错、shell_exec/裸 <DEV_CALL> 兼容、移除主页输入框上下文使用量；已推送 GitHub，Release v0.1.49（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.49-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.49（报错日志复制、环境安装、调用兼容、输入区布局）
-- **GitHub**：业务提交 `f7e313f`；发布 Release v0.1.49（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.49-test.apk`）后更新此处；旧 v0.1.48 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `f7e313f` + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.49 （资产 `MuyunMiaoAI-v0.1.49-test.apk`，35,358,588 字节，sha256 `6c658510…78b908`）；旧 v0.1.48 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.49（最新）：`DevEnvironment` 新增 `apkInstallScript`（df -h/free -m 资源检查 → apk fix → apk update --no-check-certificate → apk add --no-check-certificate，失败自动 apk add -v 重试抓详细错误）用于 quick/compile/reverse/android；`extractErrorSummary` 提取 ERROR/No space 等关键行；`EnvOpResult.log` 完整日志；失败消息带摘要 + 日志尾部 4000 字；`LinuxEnv` 输出裁剪 16k→40k；`DevSandbox` `DevToolResult.log` 透传、`shell_exec/shell-exec/shell_execute/bash/sh` 映射 `run`、run 提示改用 `env_call`、`<DEV_CALL>`/`<<DEV_CALL>>`/`<<<DEV_CALL>>>` 正则解析与剥离；`MiaoViewModel` 失败工具保留完整报错日志（30k）供复制、系统提示禁 shell_exec 并指引容器内命令；`ChatScreen` 工具失败默认展开 + `ErrorLogCopyPill`「报错日志详情 · 点击复制」（工具行与 AI 回复错误处）+ 移除输入框 `ContextUsageChip` 上下文使用量；`SettingsEnvScreen` 报错日志详情卡 + 点击复制报错原因；手册与版本 0.1.49 code 50
   - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
