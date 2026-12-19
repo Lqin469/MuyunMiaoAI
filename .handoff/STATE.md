@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.57 交付前成品校验（文件完整性警告/APK 真实构建/HTML 成品；未达标自动续跑补齐≤4次且绝不标完成）、容错 DEV_CALL 标记（<<</DEV_CALL>>> 等）与裸 JSON 兜底、移除失败调用缓存跳过、修复 Android 环境 ash 语法错误 + 离线 lite 简易环境 + 内置 Rhino JS 引擎 js_run、融合 Mika 界面观察/滚动/等待/查找；构建通过，已推送并发布测试版 Release
-- **正在做**：待实机验收 v0.1.57（交付校验不误标完成、写坏标记容错、lite/js_run、Android 环境安装、Mika 设备界面动作）
-- **GitHub**：业务提交 `f73103a` 已推送 main；已发布 Release v0.1.57（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.57 ，单 APK 资产 `MuyunMiaoAI-v0.1.57-test.apk`，48,488,216 字节，sha256 `72e338d4…e725a`）；旧 v0.1.56 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.58 通知权限真实弹窗、默认环境自动加载（lite 离线即时并移出安装列表；reverse/compile/quick/android 后台自动安装）、内置环境检测信息收缩展开、持续工具循环修复（动作预告续跑上限 12/防复读/多格式解析/格式纠正）；构建通过，已推送并发布测试版 Release
+- **正在做**：待实机验收 v0.1.58（通知授权弹窗、默认环境自动加载、检测信息折叠、工具调用持续循环）
+- **GitHub**：业务提交 `83f098d` 已推送 main；已发布 Release v0.1.58（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.58 ，单 APK 资产 `MuyunMiaoAI-v0.1.58-test.apk`，49,394,476 字节，sha256 `e763ec17…28a7`）；旧 v0.1.57 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.57（最新）：`DevSandbox.kt` 调用标记正则容错（`<<</DEV_CALL>>>`/`</DEV_CALL>>>`/空白/大小写/1-4 尖括号）、`stripCalls` 清孤立标记、流式快路径识别变体、`parseBareJsonCalls` 裸 JSON 兜底；`DevToolResult.warnings` + `contentWarningItems`（未闭合/占位/HTML 缺 `<html>…</html>`）；`js_run`/`run_js`/`eval_js` 工具；`MiaoViewModel.kt` 新增 `deliveryProblems`/`requiresProductDelivery`/`requiresApkProduct`/`requiresWebProduct`/`isApkProductOutput`，`turnWarnings`+`turnApkBuilt`，循环末尾交付校验未通过自动续跑（≤4 次）并用尽标记 `outputIncomplete`+错误提示，`finishAssistant(outputComplete=contentReady&&deliveryOk)`、`completionOk` 加 `deliveryOk`，删除 `failedCallCache` 失败跳过；`DevEnvironment.kt` Android 脚本 `JAVA_BIN/JAVA_REAL/JAVA_HOME` 分步修复 ash 语法错误，新增 `lite` 离线零下载内置环境（跳过测速/联网，BusyBox 校验）；新增 `core/dev/JsRuntime.kt`（Rhino 1.7.14，离线 JS、超时中断）；`PhoneAgent.kt` 新增 `observe`、`find`、`wait(text/present/timeout)`，`scroll` 节点优先→手势回退+内容变化检测，screen/dump/texts 树文本<3 自动 OCR 补充且 OCR 失败不误判失败；提示词/设置页/工具标签/手册/`FUSION/PROVENANCE.md`、`DECISIONS.md` 同步；版本 0.1.57 / code 58；APK 48,488,216 字节（sha256 72e338d4…e725a）；未实机
+  - v0.1.58（最新）：`SettingsNotificationsScreen.kt` 开关 `notifyEnabled && systemAllowed`、`requestNotificationPermission`（Android 13+ 真实弹 POST_NOTIFICATIONS、总开关关闭跳系统通知设置）、ON_RESUME 刷新、实时活动同步请求权限；`DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`LITE_KEY`/`ensureLiteInstalled`/`autoInstallDefaults`（后台顺序安装 reverse/compile/quick/android）/`isAutoInstalling`，`builtinEnvs` 仅 4 个可选环境；`MiaoViewModel.kt` 启动调用 autoInstallDefaults，`AUTO_CONTINUE_MAX=12`、`looksLikeToolIntent` 动作预告识别、续跑提示附 DEV_CALL 模板、`skippedTurnIds` 跳过复读文本、`hasUnfinishedCall` 格式纠正分支；`DevSandbox.kt` `<tool_call>`/`<function_call>`/function 对象/裸 JSON 解析与剥离；`ToolRegistry.kt` env_call 自动安装中提示；`SettingsEnvScreen.kt` 检测信息默认收起可展开/收起、过滤 lite 安装与登记条目、默认自动加载说明；`SettingsPhoneControlScreen.kt`/提示词/手册同步；版本 0.1.58 / code 59；APK 49,394,476 字节（sha256 e763ec17…28a7）；未实机
+  - v0.1.57：
   - v0.1.56：
   - v0.1.55：
   - v0.1.54：
@@ -68,6 +69,13 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 21:10 — v0.1.58：通知权限真实弹窗 / 默认环境自动加载（lite 即时+四环境后台安装）/ 检测信息折叠 / 持续工具循环修复（versionCode 59）
+- 通知（`SettingsNotificationsScreen.kt`）：开关=notifyEnabled&&systemAllowed；点击开启按真实权限弹 POST_NOTIFICATIONS 授权框/跳系统通知设置；ON_RESUME 刷新；实时活动同步检查权限。
+- 默认环境自动加载（`DevEnvironment.kt`、`DevSandbox.kt`、`MiaoViewModel.kt`、`ToolRegistry.kt`、`SettingsEnvScreen.kt`）：lite 拆为 liteEnv/defaultEnvs 并从 builtinEnvs 与设置页安装/登记列表移除，启动 `autoInstallDefaults` 离线确保 lite 就绪后后台顺序自动安装 reverse/compile/quick/android（已就绪跳过，进度卡显示）；`isAutoInstalling` 供 env_list/preflight/页面状态；installBuiltin 锁冲突提示自动安装中。
+- 检测信息折叠（`SettingsEnvScreen.kt`）：`outputExpanded` 默认收起显示首行摘要与「展开 ▾」，点击展开/收起完整日志与报错复制。
+- 工具循环（`MiaoViewModel.kt`、`DevSandbox.kt`）：`AUTO_CONTINUE_MAX` 4→12；`looksLikeToolIntent` 识别「我直接调用 dex_search 检索…」式预告并继续驱动；续跑提示附完整 DEV_CALL 模板与工具提示；`skippedTurnIds` 不让只说不做的文本回灌模型；`<tool_call>`/`function` 对象/裸 JSON 解析与剥离；JSON 解析失败给出格式纠正提示（最多 20 轮）。
+- 构建：离线 compileDebugKotlin / assembleDebug 通过；APK 49,394,476 字节 sha256 `e763ec178bee28c5566fa4ad4f6a32ab3b7488c9117bf076619731b072bb28a7`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.58-20261219测试版.apk`（旧 v0.1.57 删除）；已推送 `83f098d` 并发布 Release v0.1.58（`MuyunMiaoAI-v0.1.58-test.apk`），旧 v0.1.57 Release/tag 清理。**未实机**。
 
 ### 2026-12-19 19:50 — v0.1.57：交付前成品校验防半成品完成 / 容错 DEV_CALL 与移除失败跳过 / 环境脚本修复+离线 lite+Rhino JS / 融合 Mika 界面观察与滚动查找（versionCode 58）
 - 交付校验：`DevToolResult.warnings` + `contentWarningItems`；`MiaoViewModel.deliveryProblems` 检查文件完整性警告、APK 真实构建（BUILD SUCCESSFUL / outputs/apk/*.apk）、网页 .html 交付、开发成品文件；未通过自动续跑补齐≤4次，用尽 `outputIncomplete` + 明确「交付校验未通过，本轮任务未完成」；`finishAssistant(outputComplete=contentReady&&deliveryOk)`、`completionOk` 需 `deliveryOk`。
