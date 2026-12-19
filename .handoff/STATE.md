@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.48 环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；构建通过并归档，待推送 GitHub 与发布 Release v0.1.48
+- **阶段**：v0.1.48 环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；已推送 GitHub，Release v0.1.48（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.48-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.48（镜像测速/本地导入/模型上下文/上下文占用/桌宠 30 动作）
-- **GitHub**：业务提交 `784ab25`；发布 Release v0.1.48（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.48-test.apk`）后更新此处；旧 v0.1.47 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `784ab25` + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.48 （资产 `MuyunMiaoAI-v0.1.48-test.apk`，35,352,284 字节，sha256 `1fe690d0…ab9450`）；旧 v0.1.47 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
   - v0.1.47（最新）：移除与内置逆向/系统能力重复的 7 个 `phone_*` 工具与「启用手机控制」独立开关/`phoneControlEnabled` 字段（旧 phone_* 调用返回迁移引导，`app_launch`/终端保留 PhoneControl 共用实现）；`read_file` 小文件 ≤24KB 从 offset 起完整返回、大文件 limit 下限 2000/上限 60000、宽松 JSON 保留 offset/limit 等数值字段、截断提示不再建议对已有文件 append_file；工具调用先插入「执行中」工具行并每 500ms 刷新阶段/百分比/字节/日志尾/已用时，`runDevIoBlocking` 监听取消调用 `DevEnvironment.cancelActiveTask()`；`CloudChatService` 增加 90 秒流式空闲超时；文档/手册/版本 0.1.47 code 48 同步

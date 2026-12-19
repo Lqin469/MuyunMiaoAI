@@ -9,7 +9,7 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.48：环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；构建通过并归档，待推送 Release v0.1.48（待实机）",
+  "phase": "v0.1.48：环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；业务提交 784ab25 已推送，Release v0.1.48（测试版，单 APK MuyunMiaoAI-v0.1.48-test.apk）已发布，旧 v0.1.47 Release/tag 已清理（待实机）",
   "now": {
     "task": "环境下载加速与本地一键安装 + 沙盒提速 + Aiqyll 模型上下文/拉取与对话输入输出优化 + 30 动作桌宠",
     "started_at": "2026-12-19T11:46:00+08:00",
