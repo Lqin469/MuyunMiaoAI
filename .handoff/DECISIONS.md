@@ -186,3 +186,15 @@
   - 输入框收起/展开几何沿用 dsh-Go composer；展开尾行改为 dsh-Go 模型胶囊 + Aiqyll 36dp 圆形图标按钮（记忆/新对话）；＋ 菜单改为 dsh-Go tray 风格玻璃胶囊，无额外覆盖层。
 - **代价**：原图精灵无逐帧动画/眨眼（靠整体弹跳、摇摆、翻转表现）；ZIP 导入会忽略目录内脚本/资源文件；MCP 仍无 OAuth/stdio；输入框按钮较图标化，需靠语义与激活色辨识。
 - **证据**：`WhaleBalance.kt`、`ChatScreen.kt` `Composer`、`core/skill/SkillImport.kt`、`SettingsSkillsScreen.kt`、`SettingsMcpScreen.kt`、`docs/UI设计规范.md` 第十五节
+
+## D-017 工具确认改为输入框顶部内联卡 + 询问模式按钮（v0.1.62）
+
+- **状态**：accepted（用户 2026-12-19 23:56 指令；参考 dsh-Go 审批卡 / Aiqyll ToolPermissionPanel）
+- **背景**：v0.1.60 高危工具确认与 v0.1.59 移动数据安装确认使用 `MainActivity` 的 AlertDialog，打断对话；确认策略固定为「按风险」，用户无法在聊天输入框切换「全部询问 / 全部免询问」。
+- **决定**：
+  - 两处确认改为 `ChatScreen` 在 `Composer` 上方内联展示：`InlineToolApprovalHost`/`InlineApprovalCard` 与 `InlineMeteredEnvPrompt`；无请求时不占高度，不改变输入框平时位置与聊天体验。
+  - `ToolPolicy.AskMode` 三档：`RISK` 按风险询问（默认，保持原行为）、`ALL` 调用和执行都需要询问（每次工具调用/执行确认）、`NONE` 全部无需询问（全部自动放行）；`FeatureSettings.askMode` 持久化，`MiaoViewModel.setAskMode` 清空本轮记忆、切到 NONE 时立即放行挂起的确认，`awaitApproval` 每次实时读取模式。
+  - 输入框底排左下角新增 `AskModeChip`（盾牌+中文当前模式+下拉三档菜单），样式沿用项目胶囊/主题色/按压动效。
+  - 不复制 dsh-Go（AGPL-3.0）Dart 代码，也不复制 Aiqyll（GPL-3.0）Compose 源码；按本工程主题与动效令牌独立实现。
+- **代价**：工具确认卡不再能按系统返回键取消（需明确点拒绝/允许）；移动数据安装确认只在聊天页输入框顶部展示（离开聊天页时保留状态，进入聊天页可见）；`ALL` 模式下每次只读工具也会确认，交互更繁琐但更保守。
+- **证据**：`core/dev/ToolPolicy.kt`、`ui/ChatScreen.kt`、`MiaoViewModel.kt`、`core/model/Models.kt`、`core/data/MiaoStore.kt`、`MainActivity.kt`、`docs/UI设计规范.md` 第三十一节

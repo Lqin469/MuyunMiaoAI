@@ -1,40 +1,44 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T23:40:00+08:00",
+  "updated_at": "2026-12-20T00:15:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "0a15d2e",
+    "commit": "103f46c",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.61：功能优化（工具确认「本轮内不再询问」、图片多模态输入、交付文件分享/用其他应用打开、内置终端路径通配符、Gradle 镜像与守护进程配置）；离线 compileDebugKotlin/assembleDebug 通过；未实机",
+  "phase": "v0.1.62：工具调用/执行确认与移动数据安装确认改为聊天输入框顶部内联卡片；输入框左下角新增中文询问模式按钮（按风险询问 / 调用和执行都需要询问 / 全部无需询问），切换即时影响后续工具调用与执行流程；离线 compileDebugKotlin/assembleDebug 通过；未实机",
   "now": {
-    "task": "v0.1.61 功能优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.60",
-    "started_at": "2026-12-19T23:14:00+08:00",
+    "task": "v0.1.62 交互改造：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.61",
+    "started_at": "2026-12-19T23:56:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/BuiltinShell.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/AndroidManifest.xml",
-      "app/src/main/res/xml/file_paths.xml",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/build.gradle.kts",
+      "README.md",
+      "docs/UI设计规范.md",
+      "docs/开发日志.md",
+      "docs/功能日志.md",
+      "docs/开发过程恢复.md",
       ".handoff/STATE.json",
       ".handoff/STATE.md",
-      ".handoff/FEATURES.md"
+      ".handoff/FEATURES.md",
+      ".handoff/MAP.md",
+      ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.61 / versionCode 62；离线 compileDebugKotlin/assembleDebug 通过；APK 48,588,008 字节 sha256 bf2361cf8de67ce7156d8e33ad00708fc88ac5840aad10c1f78eed5c00525a31；归档 e开发产物/测试版/a沐云杪AI-v0.1.61-20261219测试版.apk（旧 v0.1.60 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.62 / versionCode 63；离线 compileDebugKotlin/assembleDebug 通过；APK 48,617,044 字节 sha256 48e26b435c1e5d60fb295b421b2d77f9d1e2efc646b3826b0ffc66a6b9e35b00；归档 e开发产物/测试版/a沐云杪AI-v0.1.62-20261220测试版.apk（旧 v0.1.61 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "v0.1.61 待用户确认后：assembleDebug 打包、提交、推送 GitHub、发布测试版 Release（本轮改动尚未打包与发布）",
-    "实机验收 v0.1.61：高危工具确认框勾选「本轮内不再询问」后同类工具不再弹窗、发新消息后恢复询问；相册/拍照图片发给开启「文本 + 图片」的模型可被识别（三种协议）；交付文件长按可分享/用其他应用打开；内置终端 rm *.log、ls src/*.kt 生效；android 环境执行 gradle 时依赖走阿里云镜像",
-    "实机验收 v0.1.60：高危工具（device_shell/js_run/delete_file/env_install/env_call/外部MCP等）弹确认框、拒绝不执行；保存供应商后 API Key 加密且重启可用；Responses 官方接口不重复输出；Anthropic 长上下文不 400；env_install 仅 https+sha256；js_run 访问 Java 类被拒；WebView 预览正常",
-    "实机验收 v0.1.59/v0.1.58/其他历史版本项",
-    "Gradle testDebugUnitTest 在中文工程路径下 classpath argfile 编码异常（单测已用 JUnitCore 直接跑 7/7 通过），后续可在 ASCII 路径复测"
+    "实机验收 v0.1.62：工具确认在聊天输入框顶部以卡片展示（非系统弹窗）、拒绝不执行、勾选「本轮内不再询问」后同类工具本轮放行；左下角询问模式切换三档（按风险 / 调用和执行都需要询问 / 全部无需询问）即时影响后续 DEV_CALL 与外部 MCP 调用；切到「全部无需询问」立即放行挂起确认；移动数据安装确认以同样内联卡片展示；深色与自定义主题可读",
+    "实机验收 v0.1.61：工具确认记忆、图片多模态、产物分享/用其他应用打开、终端通配符、Gradle 镜像加速",
+    "实机验收 v0.1.60/v0.1.59：高危工具确认闸门、Key 加密重启可用、Responses/Anthropic 长上下文、env_install HTTPS+SHA-256、WebView 禁文件访问、保活/通知/防烧屏等",
+    "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
     {
@@ -48,7 +52,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-19T23:38:00+08:00"
+    "last_checked": "2026-12-20T00:08:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,11 +66,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.61",
-    "tag": "v0.1.61",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.61",
-    "asset": "MuyunMiaoAI-v0.1.61-test.apk",
-    "size": 48588008,
-    "sha256": "bf2361cf8de67ce7156d8e33ad00708fc88ac5840aad10c1f78eed5c00525a31"
+    "version": "0.1.62",
+    "tag": "v0.1.62",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.62",
+    "asset": "MuyunMiaoAI-v0.1.62-test.apk",
+    "size": 48617044,
+    "sha256": "48e26b435c1e5d60fb295b421b2d77f9d1e2efc646b3826b0ffc66a6b9e35b00"
   }
 }

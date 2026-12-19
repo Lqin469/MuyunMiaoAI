@@ -407,3 +407,12 @@
 | 交付文件长按分享 / 用其他应用打开 | chat | done | `ChatScreen.kt` `DeliveredFilesCard`、`AndroidManifest.xml` FileProvider、`res/xml/file_paths.xml` | v0.1.61（未实机） |
 | 内置终端路径通配符 | dev | done | `BuiltinShell.kt` `State.expandGlob`/`GLOB_COMMANDS` | v0.1.61（未实机）；`*` 与 `?`，无匹配保留原样 |
 | android 环境 Gradle 加速（阿里云镜像优先、关闭守护进程与文件监听） | dev | done | `DevEnvironment.kt` `gradleAccelerateStep()` | v0.1.61（未实机）；删除容器内 `~/.gradle/init.d/muyun-mirrors.gradle` 可恢复 |
+
+## v0.1.62 追加（2026-12-20，versionCode 63）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 工具调用/执行确认改为输入框顶部内联卡片（移除系统 AlertDialog） | chat, ai, ui | done | `ui/ChatScreen.kt` `InlineToolApprovalHost`/`InlineApprovalCard`/`ConfirmActionButton`、`MainActivity.kt` 移除 AlertDialog、`MiaoViewModel.kt` `pendingApproval`/`resolveApproval` | v0.1.62（未实机）；含工具名徽标、可滚动参数区、本轮不再询问复选框、拒绝/允许执行（MCP 为允许调用） |
+| 移动数据安装确认改为输入框顶部内联卡片 | chat, dev, ui | done | `ui/ChatScreen.kt` `InlineMeteredEnvPrompt`、`MiaoUiState.showMeteredEnvPrompt`、`MiaoViewModel.allowMeteredEnvInstall/dismissMeteredEnvInstall` | v0.1.62（未实机）；暂不安装 / 允许安装；进入聊天页时展示 |
+| 输入框左下角中文询问模式按钮（三档确认策略）与持久化 | chat, dev, data, vm | done | `core/dev/ToolPolicy.kt` `AskMode`/`askModeOf`/`needsApproval`、`ui/ChatScreen.kt` `AskModeChip`/`Composer`、`Models.kt` `FeatureSettings.askMode`、`MiaoStore.kt` `saveFeatures`/`decodeFeatures`、`MiaoViewModel.kt` `setAskMode` | v0.1.62（未实机）；按风险询问（默认）/ 调用和执行都需要询问 / 全部无需询问 |
+| 询问模式即时影响后续工具调用与执行流程 | vm, dev | done | `MiaoViewModel.kt` `awaitApproval`（实时读模式）、`setAskMode`（清空本轮记忆、NONE 立即放行挂起请求）、`executeDevCall`/外部 MCP 调用路径复用 | v0.1.62（未实机）；ALL 每次工具都确认，NONE 全部自动放行，RISK 保留高危与外部 MCP 确认 |
