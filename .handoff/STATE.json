@@ -9,7 +9,7 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.47：去重手机控制与内置逆向/系统能力重复工具；修复 read_file 误截断；工具执行前即时插入工具行并实时刷新进度/已用时、停止可中断安装下载；SSE 90 秒空闲超时；构建通过并归档，待推送 Release v0.1.47（待实机）",
+  "phase": "v0.1.47：去重手机控制与内置逆向/系统能力重复工具；修复 read_file 误截断；工具执行实时进度/可中断、SSE 空闲超时；业务提交 bc0bc05 已推送，Release v0.1.47（测试版，单 APK MuyunMiaoAI-v0.1.47-test.apk）已发布，旧 v0.1.46 Release/tag 已清理（待实机）",
   "now": {
     "task": "去重手机控制与内置能力重叠功能 + 修复内容截断 + 解决一段话后长时间卡住不继续输出",
     "started_at": "2026-12-19T11:23:00+08:00",

@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.47 去重手机控制与内置能力、修复 read_file 误截断、工具执行实时进度/可中断、SSE 空闲超时；构建通过并归档，待推送 GitHub 与发布 Release v0.1.47
+- **阶段**：v0.1.47 去重手机控制与内置能力、修复 read_file 误截断、工具执行实时进度/可中断、SSE 空闲超时；已推送 GitHub，Release v0.1.47（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.47-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.47（读取完整返回、工具行进度/停止中断、设置页去重）
-- **GitHub**：业务提交 `bc0bc05`；发布 Release v0.1.47（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.47-test.apk`）后更新此处；旧 v0.1.46 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `bc0bc05` + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.47 （资产 `MuyunMiaoAI-v0.1.47-test.apk`，33,719,154 字节，sha256 `c984bc52…6cbee4`）；旧 v0.1.46 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.47（最新）：移除与内置逆向/系统能力重复的 7 个 `phone_*` 工具与「启用手机控制」独立开关/`phoneControlEnabled` 字段（旧 phone_* 调用返回迁移引导，`app_launch`/终端保留 PhoneControl 共用实现）；`read_file` 小文件 ≤24KB 从 offset 起完整返回、大文件 limit 下限 2000/上限 60000、宽松 JSON 保留 offset/limit 等数值字段、截断提示不再建议对已有文件 append_file；工具调用先插入「执行中」工具行并每 500ms 刷新阶段/百分比/字节/日志尾/已用时，`runDevIoBlocking` 监听取消调用 `DevEnvironment.cancelActiveTask()`；`CloudChatService` 增加 90 秒流式空闲超时；文档/手册/版本 0.1.47 code 48 同步
   - v0.1.46（详见本节下方 2026-12-19 03:45 记录；compileDebugKotlin/assembleDebug 通过，APK 33,727,214 字节 sha256 `9c817a687e31bceb0a7b90155304b26063ebb576f2a85adb54f5ee5b4dd4e6c8`，归档 `a沐云杪AI-v0.1.46-20261219测试版.apk`）：`DevWorkspace` 根探测/目录状态缓存、`inside`/`relPathOf` 快速路径、`writeResolved` 单次解析写入；`DevSandbox` 写文件不回读计行、`read_file` 单遍流式窗口读取、`stripStreamingCalls` 无标记快路径+预编译正则、删除重复别名；`DevEnvironment/LinuxEnv` 进度流 `EnvInstallProgress`+`EnvCancelToken`+`cancelActiveTask`+`ensureLinuxBase`，安装/下载串行锁、流式行进度/真实字节进度、取消终止进程/断开连接、清理 `.part`/半成品目录/标记、`manifest` 缓存、`lastUsedAt` 60s 节流、状态查询短缓存、`cleanupTemp`；`SettingsEnvScreen` 进度卡+取消按钮+finally 状态恢复；`McpService` 会话复用/失效重建/invalidateAll；`LocAmcpCatalog` 缓存；`PhoneControl` Root 缓存；`DataWorkspace` 根缓存+`dirSize` 复用；`MiaoViewModel` 流式增量省复制/跳过未变写入、`updateMessage` 单遍、`mergeLocAmcpTools` 去重、引擎重启清会话、`web_preview` 工作区校验、启动后台预释放 Alpine；`ChatScreen` 输入 `State<String>` 缩小重组范围；移除废弃 `Screen.SettingsLocAmcp` 与重复别名；版本 0.1.46/code47
