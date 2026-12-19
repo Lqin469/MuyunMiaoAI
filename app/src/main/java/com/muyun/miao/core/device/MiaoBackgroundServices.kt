@@ -392,14 +392,17 @@ class MiaoKeepAliveService : Service() {
     }
 
     private fun acquireLocks() {
-        if (wakeLock?.isHeld != true) {
-            runCatching {
-                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@runCatching
-                val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miao:keepalive")
-                lock.setReferenceCounted(false)
-                lock.acquire()
-                wakeLock = lock
-            }
+        // v0.1.60（安全审计问题 18）：唤醒锁设置 10 分钟超时并由 45 秒心跳续期，避免无超时持锁导致异常耗电
+        if (wakeLock?.isHeld == true) {
+            runCatching { wakeLock?.release() }
+            wakeLock = null
+        }
+        runCatching {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@runCatching
+            val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miao:keepalive")
+            lock.setReferenceCounted(false)
+            lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+            wakeLock = lock
         }
         if (wifiLock?.isHeld != true) {
             runCatching {
@@ -429,12 +432,19 @@ class MiaoKeepAliveService : Service() {
         const val ACTION_STOP = "com.muyun.miao.KEEP_ALIVE_STOP"
         const val ACTION_BOOT = "com.muyun.miao.KEEP_ALIVE_BOOT"
         private const val HEARTBEAT_MS = 45_000L
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }
 
 /** 开机 / 应用更新后自动恢复后台保活（仅当用户已开启后台运行时生效）。 */
 class MiaoBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        // v0.1.60（安全审计问题 16）：只响应系统开机/应用更新广播，忽略其他应用显式意图
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED &&
+            action != "android.intent.action.QUICKBOOT_POWERON"
+        ) return
         if (!KeepAliveHelper.isEnabled(context)) return
         runCatching {
             ContextCompat.startForegroundService(

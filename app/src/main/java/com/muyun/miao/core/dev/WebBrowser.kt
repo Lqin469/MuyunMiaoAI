@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -21,6 +22,22 @@ object WebBrowser {
         .build()
 
     private const val UA = "Mozilla/5.0 (Linux; Android 14; MiaoAI) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+    /** 网页读取上限 2 MB，避免超大响应整页读入内存导致 OOM（v0.1.60，安全审计问题 9）。 */
+    private const val MAX_BODY_BYTES = 2L * 1024 * 1024
+
+    private val BLOCKED_HOST_PATTERNS = listOf(
+        Regex("^127\\."), Regex("^10\\."), Regex("^192\\.168\\."), Regex("^169\\.254\\."),
+        Regex("^172\\.(1[6-9]|2\\d|3[01])\\."), Regex("^\\[?::1\\]?$"),
+    )
+
+    /** 拦截本机与私有网段，防止 AI 通过内置浏览器读取内网/本机服务（安全审计问题 9）。 */
+    private fun isBlockedHost(host: String): Boolean {
+        val h = host.trim().lowercase()
+        if (h.isEmpty()) return false
+        return h == "localhost" || h.endsWith(".local") || h == "0.0.0.0" ||
+            BLOCKED_HOST_PATTERNS.any { it.containsMatchIn(h) }
+    }
 
     fun searchUrl(query: String): String =
         "https://www.bing.com/search?q=" + URLEncoder.encode(query.trim(), "UTF-8")
@@ -73,10 +90,21 @@ object WebBrowser {
     suspend fun fetchText(rawUrl: String, maxChars: Int = 6000): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val url = normalizeUrl(rawUrl)
+            val host = runCatching { URL(url).host }.getOrNull().orEmpty()
+            if (isBlockedHost(host)) {
+                throw IllegalStateException("已拦截本机/内网地址：$host（内置浏览器仅用于读取公网网页，不能访问 localhost 或私有网段）")
+            }
             val req = Request.Builder().url(url).header("User-Agent", UA).header("Accept-Language", "zh-CN,zh;q=0.9").build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
-                val body = resp.body?.string().orEmpty()
+                val mime = resp.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase()
+                if (mime.isNotEmpty() && mime != "text/html" && mime != "text/plain" &&
+                    mime != "application/xhtml+xml" && mime != "application/xml" && mime != "text/xml"
+                ) {
+                    return@runCatching "（该地址不是网页内容（$mime），内置浏览器不下载非网页文件）"
+                }
+                // v0.1.60：最多读取 2 MB，防止大文件/超大页面占满内存
+                val body = resp.peekBody(MAX_BODY_BYTES).string()
                 if (isSearchUrl(url)) {
                     val results = extractSearchResults(body, 5)
                     if (results.isEmpty()) {

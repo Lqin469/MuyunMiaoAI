@@ -241,8 +241,9 @@ private fun WebViewPreview(file: File, version: Long = file.lastModified()) {
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.allowFileAccess = true
-                settings.allowContentAccess = true
+                // v0.1.60（安全审计问题 17）：预览页不需要文件访问权限，关闭避免 AI 生成页面读取本地文件
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = true
                 setBackgroundColor(android.graphics.Color.WHITE)

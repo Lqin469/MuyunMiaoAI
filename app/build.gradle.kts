@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 60
-        versionName = "0.1.59"
+        versionCode = 61
+        versionName = "0.1.60"
     }
 
     buildTypes {
@@ -28,6 +28,8 @@ android {
 
     buildFeatures {
         compose = true
+        // v0.1.60：版本号收口到 BuildConfig.VERSION_NAME，避免各协议 UA/版本号散落不一致
+        buildConfig = true
     }
 
     // PRoot 二进制需解压到 nativeLibraryDir 才能被 exec（真实 Linux 环境基础）
@@ -65,4 +67,7 @@ dependencies {
     implementation(libs.shizuku.shared)
     implementation(libs.mlkit.text.chinese)
     implementation(libs.rhino)
+    // v0.1.60：纯逻辑单元测试（工具解析 / 协议解码 / 路径防护）；org.json 随仓库存放 app/testLibs，离线可用
+    testImplementation("junit:junit:4.13.2")
+    testImplementation(files("testLibs/json-20240303.jar"))
 }

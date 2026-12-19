@@ -207,6 +207,8 @@ class MiaoApp : Application() {
         super.onCreate()
         // 手动单例容器（承接 Aiqyll 的 Hilt @Singleton：防烧屏 / 悬浮窗依赖）
         MiaoServices.init(this)
+        // v0.1.62：日志滚动落盘（filesDir/logs/miao.log，便于问题回溯）
+        runCatching { com.muyun.miao.core.util.FileLogger.init(this) }
         // 通知渠道（完成 / 错误 / 后台服务 / 防烧屏 / 悬浮窗）
         runCatching { MiaoNotificationCenter.ensureChannels(this) }
         // 启动即加载 APK 内置模型元数据，避免首屏保存/选择模型时识别不到 1M/384K 而回退 128K/8K
@@ -315,6 +317,7 @@ class MainActivity : ComponentActivity() {
             val vm: MiaoViewModel = viewModel()
             appVm = vm
             val state by vm.ui.collectAsState()
+            val pendingApproval by vm.pendingApproval.collectAsState()
             // 前台每 20 秒落一次使用时长，避免长时间停留或异常退出丢数据
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 while (isActive) {
@@ -365,6 +368,38 @@ class MainActivity : ComponentActivity() {
                                 dismissButton = {
                                     TextButton(onClick = { vm.dismissMeteredEnvInstall() }) {
                                         Text("暂不安装", color = palette.textSub)
+                                    }
+                                },
+                            )
+                        }
+                        // v0.1.60（安全审计问题 1）：高危工具执行前逐次确认，拒绝则本次不执行
+                        pendingApproval?.let { req ->
+                            val palette = MiaoColors.current
+                            AlertDialog(
+                                onDismissRequest = { vm.resolveApproval(req.id, false) },
+                                containerColor = palette.surface,
+                                shape = RoundedCornerShape(24.dp),
+                                title = {
+                                    Text("允许执行「${req.title}」？", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                },
+                                text = {
+                                    Text(
+                                        "AI 请求调用可能修改设备、删除文件、对外发消息或执行脚本的工具。\n\n" +
+                                            (if (req.detail.isNotBlank()) "参数：${req.detail}\n\n" else "") +
+                                            "仅在你确认本次操作符合自己的要求时点击「允许」；拒绝后该工具不会执行。",
+                                        color = palette.textSub,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { vm.resolveApproval(req.id, true) }) {
+                                        Text("允许执行", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { vm.resolveApproval(req.id, false) }) {
+                                        Text("拒绝", color = palette.danger)
                                     }
                                 },
                             )

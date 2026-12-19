@@ -6,10 +6,13 @@
 //   → tools/list / tools/call；不移植 OAuth、stdio 与工具权限引擎。
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.BuildConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -134,7 +137,7 @@ object McpService {
             val params = JSONObject().apply {
                 put("protocolVersion", PROTOCOL_VERSION)
                 put("capabilities", JSONObject())
-                put("clientInfo", JSONObject().put("name", "MuyunMiaoAI").put("version", "0.1.46"))
+                put("clientInfo", JSONObject().put("name", "MuyunMiaoAI").put("version", BuildConfig.VERSION_NAME))
             }
             post("initialize", params)
             // 握手完成通知（无 id，服务端通常返回 202）
@@ -143,21 +146,31 @@ object McpService {
         }
 
         suspend fun fetchTools(): List<McpToolInfo> {
-            val result = post("tools/list", JSONObject()) ?: return emptyList()
-            val arr = result.optJSONArray("tools") ?: return emptyList()
             val out = mutableListOf<McpToolInfo>()
-            for (i in 0 until arr.length()) {
-                val t = arr.optJSONObject(i) ?: continue
-                val name = t.optString("name")
-                if (name.isBlank()) continue
-                out.add(
-                    McpToolInfo(
-                        name = name,
-                        description = t.optString("description"),
-                        inputSchema = t.optJSONObject("inputSchema")?.toString().orEmpty(),
-                    ),
-                )
-            }
+            val seen = HashSet<String>()
+            var cursor: String? = null
+            var pages = 0
+            // v0.1.60（安全审计问题 14）：循环读取 nextCursor 分页，避免工具超过一页时后续工具不可见
+            do {
+                val params = JSONObject()
+                if (!cursor.isNullOrBlank()) params.put("cursor", cursor)
+                val result = post("tools/list", params) ?: break
+                val arr = result.optJSONArray("tools") ?: break
+                for (i in 0 until arr.length()) {
+                    val t = arr.optJSONObject(i) ?: continue
+                    val name = t.optString("name")
+                    if (name.isBlank() || !seen.add(name)) continue
+                    out.add(
+                        McpToolInfo(
+                            name = name,
+                            description = t.optString("description"),
+                            inputSchema = t.optJSONObject("inputSchema")?.toString().orEmpty(),
+                        ),
+                    )
+                }
+                cursor = result.optString("nextCursor").takeIf { it.isNotBlank() }
+                pages++
+            } while (!cursor.isNullOrBlank() && pages < 20)
             return out
         }
 
@@ -198,14 +211,18 @@ object McpService {
             return builder.post(body.toRequestBody(JSON_MEDIA)).build()
         }
 
-        private fun post(method: String, params: JSONObject?, notification: Boolean = false): JSONObject? {
+        private suspend fun post(method: String, params: JSONObject?, notification: Boolean = false): JSONObject? {
             val payload = JSONObject().apply {
                 put("jsonrpc", "2.0")
                 if (!notification) put("id", ids.incrementAndGet())
                 put("method", method)
                 if (params != null) put("params", params)
             }
-            client.newCall(buildRequest(payload.toString())).execute().use { resp ->
+            val reqCall = client.newCall(buildRequest(payload.toString()))
+            // v0.1.60（安全审计问题 14）：协程取消（停止生成）时同步取消底层 HTTP 请求
+            val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { reqCall.cancel() }
+            try {
+                reqCall.execute().use { resp ->
                 resp.header("Mcp-Session-Id")?.takeIf { it.isNotBlank() }?.let { sessionId = it }
                 val rawBody = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
@@ -227,6 +244,9 @@ object McpService {
                     throw IOException("$method 返回错误 [${err.optInt("code")}] ${err.optString("message")}")
                 }
                 return obj.optJSONObject("result") ?: JSONObject()
+                }
+            } finally {
+                handle?.dispose()
             }
         }
 

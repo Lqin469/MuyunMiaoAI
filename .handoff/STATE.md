@@ -4,8 +4,8 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.59 内置浏览器防乱搜省 Token、WiFi/流量检测与 Chat 输入框上方安装进度条、常驻通知标题大字与保活加强、断点续传与清理按钮、内置免加载终端 BuiltinShell、交付文件仅本轮写入产物；构建通过并发布测试版 Release
-- **正在做**：待实机验收 v0.1.59（浏览器防乱搜、WiFi/流量安装询问与进度条、通知标题、断点续传/清理、内置终端、保活）
+- **阶段**：v0.1.60 依据《代码审计与横向对标报告》完成 18 项修复：高危工具逐次确认闸门、工具结果不可信标注、JS 运行时禁 Java 桥、Keystore 加密密钥与禁备份/明文流量、env_install 仅 HTTPS+强制 SHA-256、持久化统一兜底、Responses 去重/Anthropic 首条/90 秒看门狗、网页抓取限制与内网拦截、Shizuku stderr、MCP 分页取消、版本号收口、日志滚动落盘、7 项单元测试通过；构建通过并发布测试版 Release
+- **正在做**：待实机验收 v0.1.60（高危工具确认框、Key 加密后重启仍可用、Responses/Anthropic 长上下文、env_install https+sha256、确认框拒绝不执行）及 v0.1.59 项
 - **GitHub**：业务提交 `16ec763` 已推送 main；已发布 Release v0.1.59（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.59 ，单 APK 资产 `MuyunMiaoAI-v0.1.59-test.apk`，48,547,492 字节，sha256 `4f58d0f1…f641`）；旧 v0.1.58 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.59（最新）：`WebBrowser.kt` 搜索页前 5 条解析/反爬提示/URL 识别；`MiaoViewModel.kt` browse 单轮 3 次上限+长度裁剪+提示词禁本地任务联网；`DevEnvironment.kt` 网络检测（hasActiveNetwork/isOnUnmeteredWifi/isMeteredNetwork/hasPendingBuiltinInstalls）、autoInstallDefaults(allowMetered)、断点保留（取消/失败不清理）、clearIncompleteDownloads/incompleteDownloadsSize、脚本 curl -C - 续传与 apk 缓存；`MainActivity.kt` 流量询问 AlertDialog；`ChatScreen.kt` EnvAutoInstallBanner 输入框上方进度条；`MiaoBackgroundServices.kt` runningNotification 标题大字「沐云杪正在运行中...」、KeepAliveService 45s 心跳续锁、流式唤醒锁 6h + WiFi 锁；`BuiltinShell.kt` 内置即时终端/沙箱 + `TerminalScreen.kt` 重写（默认内置沙箱，可切 Linux 容器/Root）；`SettingsEnvScreen.kt` 清理未完成下载按钮；`turnFiles` 仅 write/append/edit 产物；版本 0.1.59 / code 60；APK 48,547,492 字节（sha256 4f58d0f1…f641）；未实机
@@ -70,6 +70,12 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 23:05 — v0.1.60：按代码审计报告修复安全与稳定性（versionCode 61）
+- 安全闸门：`ToolPolicy.kt` + `MiaoViewModel` `pendingApproval`/`awaitApproval`/`resolveApproval` + `MainActivity` 确认弹窗（高危工具与外部 MCP 逐次确认）；计划模式黑名单补齐；`buildTurns` 工具结果标注不可信；`JsRuntime` 安全标准对象+禁 Java 类；`SecretBox` Keystore 加密 API Key/多 Key/请求头，Manifest 禁备份+网络安全配置仅放行回环；`env_install` 仅 HTTPS+必填 sha256 校验；`WebBrowser` 2MB/类型/内网拦截；WebView 关文件访问；BootReceiver 校验 action；Shizuku 读 stderr；MCP 分页+取消；保活唤醒锁 10 分钟续期。
+- 稳定性：`persist {}` 统一持久化异常兜底（替换全部 store.save*）；Responses `StreamState` 去重；Anthropic 裁剪去首 assistant；90 秒独立看门狗取消连接；`findBalance` 深度上限 6。
+- 工程：`buildConfig=true` + 版本号收口 `BuildConfig.VERSION_NAME`；`FileLogger` 滚动落盘（512KB×2）；新增 `app/src/test` 7 项单测（JUnitCore 直接运行 7/7 通过；Gradle `testDebugUnitTest` 在中文工程路径下 classpath argfile 编码异常，待 ASCII 路径或修复后复测）。
+- 版本 0.1.60 / code 61；离线 compileDebugKotlin/assembleDebug 通过；APK 48,569,080 字节 sha256 `36f8b09ddad1a156d1cb17f2df8950eb2b9ba9f612ef174ae7b7ba0851ae7147`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.60-20261219测试版.apk`（旧 v0.1.59 删除）；未实机。
 
 ### 2026-12-19 21:45 — v0.1.59：浏览器防乱搜 / WiFi-流量环境安装与进度条 / 通知标题与保活 / 断点续传清理 / 内置免加载终端（versionCode 60）
 - 浏览器：`WebBrowser` 搜索页解析前 5 条（标题/链接/摘要），失败明确提示；VM browse 单轮 3 次上限 + 输出 1.8/3.5KB 裁剪 + 提示词禁止本地任务联网。

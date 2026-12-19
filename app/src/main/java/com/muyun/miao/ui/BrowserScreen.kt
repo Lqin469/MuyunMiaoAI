@@ -161,7 +161,9 @@ fun BrowserScreen(
                         settings.setSupportZoom(true)
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
-                        settings.allowFileAccess = true
+                        // v0.1.60（安全审计问题 17）：加载任意网站时关闭文件访问
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

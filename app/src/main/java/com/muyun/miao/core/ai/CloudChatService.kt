@@ -6,11 +6,16 @@ package com.muyun.miao.core.ai
 
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.Balance
+import com.muyun.miao.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -24,6 +29,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 云端对话服务（全新实现，接口契约参考 Aiqyll 的多供应商设计）。
@@ -76,6 +82,7 @@ object CloudChatService {
             }
             val handle = currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
             var retryNext = false
+            var idleTimedOut = false
             try {
                 call.execute().use { resp ->
                     if (!resp.isSuccessful) {
@@ -98,48 +105,71 @@ object CloudChatService {
                     var doneReason: String? = null
                     var sawDone = false
                     var failureMessage: String? = null
-                    var lastActivityAt = System.nanoTime()
-                    while (!source.exhausted()) {
-                        currentCoroutineContext().ensureActive()
-                        val line = source.readUtf8Line() ?: break
-                        // 连接仍有心跳但长时间没有正文/思考增量：主动中断并给出可恢复提示，不让界面无限停在「生成中」
-                        if (System.nanoTime() - lastActivityAt > STREAM_IDLE_TIMEOUT_NANOS) {
-                            failureMessage = "服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"
-                            break
-                        }
-                        if (!line.startsWith("data:")) continue
-                        val payload = line.removePrefix("data:").trim()
-                        if (payload.isEmpty()) continue
-                        if (codec.isEndFrame(payload)) {
-                            sawDone = true
-                            break
-                        }
-                        // 参考 Aiqyll / dsh-Go：单行 SSE 解析异常只跳过该行，不打断整条流
-                        val frames = runCatching { codec.decodeFrame(payload) }.getOrDefault(emptyList())
-                        for (chunk in frames) {
-                            when (chunk) {
-                                is ChatChunk.Delta -> {
-                                    produced = true
-                                    lastActivityAt = System.nanoTime()
-                                    emit(chunk)
-                                }
-                                is ChatChunk.Reasoning -> {
-                                    producedReasoning = true
-                                    lastActivityAt = System.nanoTime()
-                                    emit(chunk)
-                                }
-                                is ChatChunk.Usage -> emit(chunk)
-                                // 保留异常结束原因（如 length），不被随后的 message_stop/stop 覆盖
-                                is ChatChunk.Done -> if (chunk.reason.isNotBlank() &&
-                                    (chunk.reason != "stop" || doneReason == null)
-                                ) doneReason = chunk.reason
-                                is ChatChunk.Failure -> {
-                                    failureMessage = chunk.message
+                    val streamState = StreamState()
+                    val lastActivityAt = AtomicLong(System.nanoTime())
+                    // v0.1.60（安全审计问题 8）：独立看门狗主动定时检查并取消连接；
+                    // 即使服务端只发心跳/注释不阻塞读取，超过 90 秒无正文/思考增量也会准时中断（不再等到 120 秒读超时）
+                    coroutineScope {
+                        val watchdog = launch(Dispatchers.IO) {
+                            while (isActive) {
+                                delay(2_000L)
+                                if (System.nanoTime() - lastActivityAt.get() > STREAM_IDLE_TIMEOUT_NANOS) {
+                                    idleTimedOut = true
+                                    runCatching { call.cancel() }
                                     break
                                 }
                             }
                         }
-                        if (failureMessage != null) break
+                        try {
+                            while (!source.exhausted()) {
+                                currentCoroutineContext().ensureActive()
+                                val line = source.readUtf8Line() ?: break
+                                // 快速路径：有心跳但长时间没有正文/思考增量时直接中断
+                                if (System.nanoTime() - lastActivityAt.get() > STREAM_IDLE_TIMEOUT_NANOS) {
+                                    idleTimedOut = true
+                                    break
+                                }
+                                if (!line.startsWith("data:")) continue
+                                val payload = line.removePrefix("data:").trim()
+                                if (payload.isEmpty()) continue
+                                if (codec.isEndFrame(payload)) {
+                                    sawDone = true
+                                    break
+                                }
+                                // 参考 Aiqyll / dsh-Go：单行 SSE 解析异常只跳过该行，不打断整条流
+                                val frames = runCatching { codec.decodeFrame(payload, streamState) }.getOrDefault(emptyList())
+                                for (chunk in frames) {
+                                    when (chunk) {
+                                        is ChatChunk.Delta -> {
+                                            produced = true
+                                            lastActivityAt.set(System.nanoTime())
+                                            emit(chunk)
+                                        }
+                                        is ChatChunk.Reasoning -> {
+                                            producedReasoning = true
+                                            lastActivityAt.set(System.nanoTime())
+                                            emit(chunk)
+                                        }
+                                        is ChatChunk.Usage -> emit(chunk)
+                                        // 保留异常结束原因（如 length），不被随后的 message_stop/stop 覆盖
+                                        is ChatChunk.Done -> if (chunk.reason.isNotBlank() &&
+                                            (chunk.reason != "stop" || doneReason == null)
+                                        ) doneReason = chunk.reason
+                                        is ChatChunk.Failure -> {
+                                            failureMessage = chunk.message
+                                            break
+                                        }
+                                    }
+                                }
+                                if (failureMessage != null) break
+                            }
+                        } finally {
+                            watchdog.cancel()
+                        }
+                    }
+                    if (idleTimedOut) {
+                        emit(ChatChunk.Failure("服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"))
+                        return@use
                     }
                     // 参考 Aiqyll / dsh-Go：流结束必须收到 [DONE] 或 finish_reason 才算完整；否则提示中断而非静默伪装完成
                     val fail = failureMessage
@@ -158,7 +188,11 @@ object CloudChatService {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                emit(ChatChunk.Failure(describeIoError(e)))
+                if (idleTimedOut) {
+                    emit(ChatChunk.Failure("服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"))
+                } else {
+                    emit(ChatChunk.Failure(describeIoError(e)))
+                }
                 return@flow
             } finally {
                 handle?.dispose()
@@ -242,7 +276,7 @@ object CloudChatService {
                     Codecs.forProvider(config.provider).modelsRequest(url, config.apiKey)
                         .newBuilder()
                         .header("Accept", "application/json")
-                        .header("User-Agent", "MuyunMiaoAI/0.1.52")
+                        .header("User-Agent", "MuyunMiaoAI/${BuildConfig.VERSION_NAME}")
                         .withCustomHeaders(config)
                         .build()
                 } catch (e: IllegalArgumentException) {
@@ -418,9 +452,9 @@ object CloudChatService {
         }
     }
 
-    /** 在任意响应结构里按常见字段名递归找余额。 */
-    private fun findBalance(node: JSONObject?): Double? {
-        if (node == null) return null
+    /** 在任意响应结构里按常见字段名递归找余额（v0.1.60：限制递归深度，防止异常响应导致栈溢出）。 */
+    private fun findBalance(node: JSONObject?, depth: Int = 0): Double? {
+        if (node == null || depth > 6) return null
         val keys = listOf("total_balance", "available_balance", "balance", "remaining", "totalBalance", "availableBalance")
         keys.forEach { k ->
             val v = node.optString(k)
@@ -431,10 +465,10 @@ object CloudChatService {
             val k = it.next()
             val v = node.opt(k)
             when (v) {
-                is JSONObject -> findBalance(v)?.let { return it }
+                is JSONObject -> findBalance(v, depth + 1)?.let { return it }
                 is JSONArray -> {
                     for (i in 0 until v.length()) {
-                        findBalance(v.optJSONObject(i))?.let { return it }
+                        findBalance(v.optJSONObject(i), depth + 1)?.let { return it }
                     }
                 }
             }

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T21:48:00+08:00",
+  "updated_at": "2026-12-19T23:06:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
@@ -9,26 +9,39 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.59：内置浏览器防乱搜省 Token；WiFi/流量检测（WiFi 自动装、流量询问）与聊天输入框上方安装进度条；常驻通知标题大字「沐云杪正在运行中...」+保活加强（心跳续锁/流式6h+WiFi锁）；下载中断保留断点续传、清理按钮才清理；内置免下载免加载终端 BuiltinShell；交付文件仅本轮写入产物；构建通过并发布测试版 Release",
+  "phase": "v0.1.60：依据代码审计报告修复安全与稳定性（高危工具确认闸门、JS 禁 Java 桥、Keystore 密钥加密、禁备份/明文流量、env_install https+sha256、持久化兜底、协议与并发修复、日志落盘、单元测试 7 项通过）；构建通过并发布测试版 Release",
   "now": {
-    "task": "修复浏览器乱搜、WiFi/流量安装询问与输入框进度条、常驻通知标题与保活、断点续传与清理、内置终端、交付文件过滤",
-    "started_at": "2026-12-19T21:34:00+08:00",
+    "task": "按《沐云杪AI代码审计与横向对标-2026-12-19》修复 18 项问题并补充单测/日志",
+    "started_at": "2026-12-19T22:46:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/data/SecretBox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/JsRuntime.kt",
       "app/src/main/java/com/muyun/miao/core/dev/WebBrowser.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/BuiltinShell.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/McpService.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/device/ShizukuSupport.kt",
       "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
+      "app/src/main/java/com/muyun/miao/core/util/FileLogger.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/dev/DevPreview.kt",
+      "app/src/main/java/com/muyun/miao/ui/BrowserScreen.kt",
       "app/src/main/AndroidManifest.xml",
+      "app/src/main/res/xml/network_security_config.xml",
+      "app/src/main/res/xml/data_extraction_rules.xml",
       "app/build.gradle.kts",
-      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
+      "app/testLibs/json-20240303.jar",
+      "README.md",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
+      "app/src/main/assets/docs/guide/builtin-env.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
@@ -36,13 +49,12 @@
       ".handoff/STATE.json",
       ".handoff/STATE.md"
     ],
-    "note": "0.1.59 / versionCode 60；离线 compileDebugKotlin 与 assembleDebug 通过；APK 48,547,492 字节 sha256 4f58d0f1a82b917579788d6e467fb495e9f2dd84d7bff81f94efe7f68addf641；归档 e开发产物/测试版/a沐云杪AI-v0.1.59-20261219测试版.apk（旧 v0.1.58 删除）；已推送 16ec763 并发布 Release v0.1.59；未实机"
+    "note": "0.1.60 / versionCode 61；离线 compileDebugKotlin/assembleDebug 通过；APK 48,569,080 字节 sha256 36f8b09ddad1a156d1cb17f2df8950eb2b9ba9f612ef174ae7b7ba0851ae7147；归档 e开发产物/测试版/a沐云杪AI-v0.1.60-20261219测试版.apk（旧 v0.1.59 删除）；未实机"
   },
   "next": [
-    "实机验收 v0.1.59：本地 APK 分析不再调用内置浏览器乱搜；WiFi 下后台安装 reverse/compile/quick/android 且输入框上方显示环境名+进度条；移动数据启动弹询问框（允许/暂不）；常驻通知仅「沐云杪正在运行中...」标题；下载中断后保留断点并续传、清理按钮可清除；终端默认内置沙箱立即可用（ls/cd/cat/echo>/管道/js）；后台长时任务保活与网络稳定",
-    "实机验收 v0.1.58：通知开关真实弹授权框、lite 默认就绪并移出安装列表、检测信息折叠、动作预告续跑与多格式调用解析",
-    "实机验收 v0.1.57/56：交付前成品校验、设备界面 observe/find/wait/scroll、截图 OCR 与序号发消息、灵动岛步数进度条",
-    "后续批次：真实云端 Key 多机型验证长时间后台任务；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
+    "实机验收 v0.1.60：高危工具（device_shell/js_run/delete_file/env_install/env_call/外部MCP等）弹确认框、拒绝不执行；保存供应商后 API Key 加密且重启可用；Responses 官方接口不重复输出；Anthropic 长上下文不 400；env_install 仅 https+sha256；js_run 访问 Java 类被拒；WebView 预览正常",
+    "实机验收 v0.1.59/v0.1.58/其他历史版本项",
+    "Gradle testDebugUnitTest 在中文工程路径下 classpath argfile 编码异常（单测已用 JUnitCore 直接跑 7/7 通过），后续可在 ASCII 路径复测"
   ],
   "blockers": [
     {
@@ -54,15 +66,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "unknown",
+    "test": "ok-junitcore-7/7",
     "run": "unknown",
-    "last_checked": "2026-12-19T17:45:00+08:00"
+    "last_checked": "2026-12-19T23:05:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "无测试源文件（未授权功能测试）"
+    "test": "Gradle :app:testDebugUnitTest（中文路径下 worker classpath 编码异常）；已用 JUnitCore 直接运行 7/7 通过"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -70,11 +82,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.59",
-    "tag": "v0.1.59",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.59",
-    "asset": "MuyunMiaoAI-v0.1.59-test.apk",
-    "size": 48547492,
-    "sha256": "4f58d0f1a82b917579788d6e467fb495e9f2dd84d7bff81f94efe7f68addf641"
+    "version": "0.1.60",
+    "tag": "v0.1.60",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.60",
+    "asset": "MuyunMiaoAI-v0.1.60-test.apk",
+    "size": 48569080,
+    "sha256": "36f8b09ddad1a156d1cb17f2df8950eb2b9ba9f612ef174ae7b7ba0851ae7147"
   }
 }

@@ -45,6 +45,8 @@
 - `env_list`：查看真实 Linux 基础环境状态、沙箱挂载映射（`/root/workspace`、`/root/env`、`/sdcard`）、内置环境是否已安装、已登记工具记录。
 - `env_check`：检测沙箱环境——容器信息、安卓目录挂载与各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。
 - `env_install`：安装内置环境 `env=quick/compile/reverse/android/all`；或下载工具 `name + url`；或登记工作区已有文件 `name + path`。已存在/已安装会直接复用，不重复下载。
+- **下载安全（v0.1.60）**：`env_install` 下载工具只接受 `https://` 地址，且必须同时提供 `sha256`（工具发布页给出的 SHA-256）；下载后校验不一致会删除文件并报错，未提供校验则不会保留/设为可执行。
+- **说明**：内置 Alpine/PRoot 环境是「真实 Linux 开发环境」而非安全沙箱，容器内可读写已授权的共享存储目录；不要用它运行来源不明的命令。
 - `env_call`：在真实 Linux 容器内直接执行已安装环境或工具：`name` 传环境 key 或工具名，`command` 可选（例如 `node -v`、`javac Hello.java`、`apktool d /root/workspace/应用/xxx.apk`）。
 - `env_remove`：移除环境安装标记或删除工具文件及记录。
 - 环境/工具调用最近时间 60 秒内重复触发不会反复重写 `manifest.json`，避免连续工具调用时频繁写盘。

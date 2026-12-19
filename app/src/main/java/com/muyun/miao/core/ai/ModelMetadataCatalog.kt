@@ -109,7 +109,7 @@ object ModelMetadataCatalog {
                 val result = runCatching {
                     val req = Request.Builder()
                         .url(src)
-                        .header("User-Agent", "MuyunMiaoAI/0.1.50")
+                        .header("User-Agent", "MuyunMiaoAI/${com.muyun.miao.BuildConfig.VERSION_NAME}")
                         .header("Accept", "application/json")
                         .get()
                         .build()

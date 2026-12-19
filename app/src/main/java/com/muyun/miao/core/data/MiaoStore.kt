@@ -358,7 +358,7 @@ class MiaoStore(private val context: Context) {
         val obj = JSONObject()
             .put("provider", config.provider.id)
             .put("baseUrl", config.baseUrl)
-            .put("apiKey", config.apiKey)
+            .put("apiKey", SecretBox.encrypt(config.apiKey))
             .put("model", config.model)
             .put("temperature", config.temperature.toDouble())
             .put("maxTokens", config.maxTokens)
@@ -395,7 +395,7 @@ class MiaoStore(private val context: Context) {
                     .put("name", p.name)
                     .put("protocol", p.protocol.id)
                     .put("baseUrl", p.baseUrl)
-                    .put("apiKey", p.apiKey)
+                    .put("apiKey", SecretBox.encrypt(p.apiKey))
                     .put("model", p.model)
                     .put("models", models)
                     .put("modelConfigs", configs)
@@ -404,8 +404,8 @@ class MiaoStore(private val context: Context) {
                     .put("responseApi", p.responseApi)
                     .put("cacheKey", p.cacheKey)
                     .put("multiKey", p.multiKey)
-                    .put("multiKeys", p.multiKeys)
-                    .put("customHeaders", p.customHeaders)
+                    .put("multiKeys", SecretBox.encrypt(p.multiKeys))
+                    .put("customHeaders", SecretBox.encrypt(p.customHeaders))
                     .put("proxy", p.proxy)
                     .put("panelScript", p.panelScript)
                     .put("scriptParams", p.scriptParams)
@@ -813,7 +813,7 @@ class MiaoStore(private val context: Context) {
                 name = o.optString("name"),
                 protocol = CloudProvider.fromId(o.optString("protocol")),
                 baseUrl = o.optString("baseUrl"),
-                apiKey = o.optString("apiKey"),
+                apiKey = SecretBox.decrypt(o.optString("apiKey")),
                 model = o.optString("model"),
                 models = models.distinct(),
                 modelConfigs = configs,
@@ -822,8 +822,8 @@ class MiaoStore(private val context: Context) {
                 responseApi = o.optBoolean("responseApi", false),
                 cacheKey = o.optBoolean("cacheKey", false),
                 multiKey = o.optBoolean("multiKey", false),
-                multiKeys = o.optString("multiKeys"),
-                customHeaders = o.optString("customHeaders"),
+                multiKeys = SecretBox.decrypt(o.optString("multiKeys")),
+                customHeaders = SecretBox.decrypt(o.optString("customHeaders")),
                 proxy = o.optString("proxy"),
                 panelScript = o.optString("panelScript"),
                 scriptParams = o.optString("scriptParams"),
@@ -838,7 +838,7 @@ class MiaoStore(private val context: Context) {
         return AiConfig(
             provider = CloudProvider.fromId(o.optString("provider")),
             baseUrl = o.optString("baseUrl", CloudProvider.OPENAI.defaultBaseUrl),
-            apiKey = o.optString("apiKey"),
+            apiKey = SecretBox.decrypt(o.optString("apiKey")),
             model = o.optString("model", CloudProvider.OPENAI.defaultModel),
             temperature = o.optDouble("temperature", 0.7).toFloat().coerceIn(0f, 2f),
             maxTokens = o.optInt("maxTokens", 8192).coerceIn(1, 200_000),

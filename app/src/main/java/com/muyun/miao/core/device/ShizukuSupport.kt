@@ -59,11 +59,22 @@ object ShizukuSupport {
             val service = IShizukuService.Stub.asInterface(binder)
             val proc = service.newProcess(arrayOf("sh", "-c", command), null, null)
             val out = StringBuilder()
+            val err = StringBuilder()
             val reader = Thread {
                 runCatching {
                     ParcelFileDescriptor.AutoCloseInputStream(proc.inputStream).use { stream ->
                         stream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
                             synchronized(out) { out.appendLine(line) }
+                        }
+                    }
+                }
+            }.apply { isDaemon = true; start() }
+            // v0.1.60（安全审计问题 10）：同时读取 stderr，避免命令失败时只看到退出码看不到错误原因
+            val errReader = Thread {
+                runCatching {
+                    ParcelFileDescriptor.AutoCloseInputStream(proc.errorStream).use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
+                            synchronized(err) { err.appendLine(line) }
                         }
                     }
                 }
@@ -74,8 +85,15 @@ object ShizukuSupport {
             }
             val timedOut = runCatching { proc.alive() }.getOrDefault(false)
             if (timedOut) runCatching { proc.destroy() }
-            reader.join(400)
-            val text = synchronized(out) { out.toString().trim() }
+            reader.join(1000)
+            errReader.join(1000)
+            val stdoutText = synchronized(out) { out.toString().trim() }
+            val stderrText = synchronized(err) { err.toString().trim() }
+            val text = when {
+                stdoutText.isBlank() -> stderrText
+                stderrText.isBlank() -> stdoutText
+                else -> "$stdoutText\n$stderrText"
+            }
             val exit = runCatching { proc.exitValue() }.getOrDefault(if (timedOut) -1 else 0)
             val finalText = when {
                 timedOut -> (if (text.isEmpty()) "" else "$text\n") + "（命令执行超时）"

@@ -17,6 +17,9 @@ import java.util.Locale
 /** 对话上下文里的一轮消息（role：user / assistant）。 */
 data class ChatTurn(val role: String, val content: String)
 
+/** 单次流式请求的解码状态（v0.1.60，安全审计问题 5）：记录是否已收到过增量正文，避免结束事件重复整段输出。 */
+class StreamState(var sawTextDelta: Boolean = false)
+
 /** 流式对话回调分片。 */
 sealed interface ChatChunk {
     data class Delta(val text: String) : ChatChunk
@@ -32,7 +35,7 @@ internal interface ProtocolCodec {
     fun chatRequest(config: AiConfig, system: String, turns: List<ChatTurn>): Request
     fun modelsRequest(url: String, apiKey: String): Request
     fun isEndFrame(payload: String): Boolean = payload == "[DONE]"
-    fun decodeFrame(payload: String): List<ChatChunk>
+    fun decodeFrame(payload: String, state: StreamState): List<ChatChunk>
     fun parseModelIds(body: String): List<String>
 }
 
@@ -224,15 +227,18 @@ private object OpenAiCodec : ProtocolCodec {
             .get()
             .build()
 
-    override fun decodeFrame(payload: String): List<ChatChunk> {
+    override fun decodeFrame(payload: String, state: StreamState): List<ChatChunk> {
         val root = Codecs.parseObject(payload) ?: return emptyList()
         val eventType = root.optString("type")
         if (eventType.startsWith("response.")) {
             val out = mutableListOf<ChatChunk>()
             when (eventType) {
                 "response.output_text.delta" -> {
-                    (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }
-                        ?.let { out.add(ChatChunk.Delta(it)) }
+                    // 改动点：记录已收到增量正文（v0.1.60）
+                    (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }?.let {
+                        state.sawTextDelta = true
+                        out.add(ChatChunk.Delta(it))
+                    }
                 }
                 "response.reasoning_summary_text.delta",
                 "response.reasoning_text.delta",
@@ -264,7 +270,8 @@ private object OpenAiCodec : ProtocolCodec {
                         }
                         sb.toString()
                     }.getOrDefault("")
-                    if (fullText.isNotEmpty()) out.add(ChatChunk.Delta(fullText))
+                    // v0.1.60（安全审计问题 5）：只有从未收到增量时才用整包兜底，避免官方 Responses API 正文重复一遍
+                    if (fullText.isNotEmpty() && !state.sawTextDelta) out.add(ChatChunk.Delta(fullText))
                     out.add(ChatChunk.Done("stop"))
                 }
                 "response.failed" -> {
@@ -379,7 +386,8 @@ private object AnthropicCodec : ProtocolCodec {
         // Anthropic 要求 user/assistant 交替出现：把相邻同角色合并
         data class Merged(val role: String, val text: StringBuilder)
         val merged = mutableListOf<Merged>()
-        trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->
+        // v0.1.60（安全审计问题 7）：裁剪后若首条为 assistant 需去掉，Anthropic 要求首条消息必须是 user
+        trimTurns(turns, contextBudgetChars(config, system)).dropWhile { it.role == "assistant" }.forEach { turn ->
             val role = if (turn.role == "assistant") "assistant" else "user"
             val last = merged.lastOrNull()
             if (last != null && last.role == role) {
@@ -434,7 +442,7 @@ private object AnthropicCodec : ProtocolCodec {
             .get()
             .build()
 
-    override fun decodeFrame(payload: String): List<ChatChunk> {
+    override fun decodeFrame(payload: String, state: StreamState): List<ChatChunk> {
         val root = Codecs.parseObject(payload) ?: return emptyList()
         return when (root.optString("type")) {
             "message_start" -> {
@@ -563,7 +571,7 @@ private object GeminiCodec : ProtocolCodec {
             .get()
             .build()
 
-    override fun decodeFrame(payload: String): List<ChatChunk> {
+    override fun decodeFrame(payload: String, state: StreamState): List<ChatChunk> {
         val root = Codecs.parseObject(payload) ?: return emptyList()
         root.optJSONObject("error")?.let { err ->
             val msg = err.opt("message") as? String ?: "Gemini 返回错误"

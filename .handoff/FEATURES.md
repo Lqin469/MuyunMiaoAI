@@ -387,3 +387,13 @@
 | 断点续传与清理未完成下载按钮 | dev, ui | done | `DevEnvironment.kt` 取消/失败保留 + `clearIncompleteDownloads`；`SettingsEnvScreen.kt` 按钮 | v0.1.59（未实机） |
 | 内置免下载免加载终端/沙箱 | dev, ui | done | `BuiltinShell.kt`、`TerminalScreen.kt` | v0.1.59（未实机） |
 | 交付文件仅限本轮写入产物 | vm | done | `MiaoViewModel.kt` turnFiles 过滤 | v0.1.59（未实机） |
+| 高危工具逐次确认闸门 + 工具结果不可信标注 | dev, vm, app | done | `ToolPolicy.kt`、`MiaoViewModel.kt` `pendingApproval`/`awaitApproval`/`buildTurns`、`MainActivity.kt` AlertDialog | v0.1.60（未实机；审计问题 1） |
+| JS 运行时关闭 Java 桥 | dev | done | `JsRuntime.kt` `initSafeStandardObjects` + `setClassShutter` | v0.1.60（未实机；审计问题 3） |
+| 密钥 Keystore 加密 + 备份/明文流量收紧 | data, app | done | `SecretBox.kt`、`MiaoStore.kt`、`AndroidManifest.xml`、`res/xml/network_security_config.xml`、`data_extraction_rules.xml` | v0.1.60（未实机；审计问题 4） |
+| env_install 仅 HTTPS + 强制 SHA-256 | dev | done | `DevEnvironment.kt` `installFromUrl`、`DevSandbox.kt` | v0.1.60（未实机；审计问题 6） |
+| 统一持久化异常兜底 | vm | done | `MiaoViewModel.kt` `persist {}`（替换全部 store.save*） | v0.1.60（未实机；审计问题 2） |
+| 协议修复（Responses 去重/Anthropic 首条/90s 看门狗） | ai | done | `CloudProtocols.kt` `StreamState`、`CloudChatService.kt` | v0.1.60（未实机；审计问题 5/7/8/15） |
+| 网页抓取限制与内网拦截 / Shizuku stderr / MCP 分页取消 | dev, ai, device | done | `WebBrowser.kt`、`ShizukuSupport.kt`、`McpService.kt` | v0.1.60（未实机；审计问题 9/10/14） |
+| 版本号收口 BuildConfig + 日志滚动落盘 + 单元测试 7 项 | build, util, test | done | `app/build.gradle.kts`、`FileLogger.kt`、`app/src/test/**`、`app/testLibs/json-20240303.jar` | v0.1.60（单测 7/7 通过；审计问题 12/13） |
+| BootReceiver action 校验 / WebView 禁文件访问 / 保活唤醒锁 10 分钟续期 | device, ui | done | `MiaoBackgroundServices.kt`、`DevPreview.kt`、`BrowserScreen.kt` | v0.1.60（未实机；审计问题 16/17/18） |
+

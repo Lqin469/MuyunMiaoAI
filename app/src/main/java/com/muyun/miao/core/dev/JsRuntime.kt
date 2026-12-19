@@ -1,5 +1,6 @@
 package com.muyun.miao.core.dev
 
+import org.mozilla.javascript.ClassShutter
 import org.mozilla.javascript.Context
 import org.mozilla.javascript.ContextFactory
 import org.mozilla.javascript.ScriptableObject
@@ -53,7 +54,10 @@ var console = { log: print, info: print, warn: print, error: print, debug: print
                 cx.optimizationLevel = -1
                 cx.languageVersion = Context.VERSION_ES6
                 cx.wrapFactory.isJavaPrimitiveWrap = false
-                val scope = cx.initStandardObjects()
+                // v0.1.60（安全审计问题 3）：禁止脚本访问任何 Java 类（Packages / java / org 等），并只暴露安全标准对象，
+                // 防止 AI 生成脚本读取应用私有目录（含 DataStore）或调用 Runtime/网络类。
+                cx.setClassShutter(ClassShutter { false })
+                val scope = cx.initSafeStandardObjects()
                 cx.evaluateString(scope, PRELUDE, "muyun-prelude.js", 1, null)
                 val result = cx.evaluateString(scope, code, "muyun-script.js", 1, null)
                 val printed = cx.evaluateString(scope, "__muyun_out.join('\\n')", "muyun-out.js", 1, null)

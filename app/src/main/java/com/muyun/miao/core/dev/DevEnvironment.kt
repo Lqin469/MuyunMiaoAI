@@ -189,7 +189,7 @@ object DevEnvironment {
             connectTimeout = 1800
             readTimeout = 2600
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.48")
+            setRequestProperty("User-Agent", "MuyunMiaoAI/${com.muyun.miao.BuildConfig.VERSION_NAME}")
             setRequestProperty("Range", "bytes=0-32767")
         }
         try {
@@ -1088,12 +1088,14 @@ java -version 2>&1 | head -n 1
         url: String,
         envKey: String = "custom",
         note: String = "",
+        expectedSha256: String = "",
     ): EnvOpResult {
         val cleanName = name.trim().ifBlank { url.substringAfterLast('/').substringBefore('?') }
         if (cleanName.isBlank()) return EnvOpResult(false, "env_install 需要 name（工具名）")
         if (url.isBlank()) return EnvOpResult(false, "env_install 需要 url（下载地址）或 path（已有文件）")
-        if (!url.startsWith("http://") && !url.startsWith("https://")) {
-            return EnvOpResult(false, "仅支持 http/https 下载地址：$url")
+        // v0.1.60（安全审计问题 6）：只允许 HTTPS，防止明文链路被篡改后下载执行任意程序
+        if (!url.startsWith("https://")) {
+            return EnvOpResult(false, "仅支持 https 下载地址（不支持明文 http）：$url")
         }
         val key = sanitize(envKey.ifBlank { "custom" })
         val root = envRoot(workspaceRoot)
@@ -1144,7 +1146,7 @@ java -version 2>&1 | head -n 1
                             connectTimeout = 15_000
                             readTimeout = 30_000
                             instanceFollowRedirects = false
-                            setRequestProperty("User-Agent", "MuyunMiaoAI/0.1.50")
+                            setRequestProperty("User-Agent", "MuyunMiaoAI/${com.muyun.miao.BuildConfig.VERSION_NAME}")
                             if (resumeFrom > 0) setRequestProperty("Range", "bytes=$resumeFrom-")
                         }
                         activeConn = c
@@ -1243,8 +1245,24 @@ java -version 2>&1 | head -n 1
                         tmp.copyTo(dest, overwrite = true)
                         tmp.delete()
                     }
-                    runCatching { dest.setExecutable(true, false) }
+                    // v0.1.60（安全审计问题 6）：必须提供并校验期望 SHA-256，校验通过才赋予可执行权限
                     val digest = sha256(dest)
+                    val want = expectedSha256.trim().lowercase().removePrefix("sha256:").removePrefix("sha256=")
+                    if (want.isBlank()) {
+                        runCatching { dest.delete() }
+                        return EnvOpResult(
+                            false,
+                            "下载完成但缺少校验：请提供 sha256 参数（工具发布页给出的 SHA-256）后重新 env_install，未校验的文件已删除且不会被执行。",
+                        )
+                    }
+                    if (!digest.equals(want, ignoreCase = true)) {
+                        runCatching { dest.delete() }
+                        return EnvOpResult(
+                            false,
+                            "校验失败：文件 SHA-256 为 ${digest.take(16)}…，与提供的 sha256 不符，已删除下载文件，未执行。",
+                        )
+                    }
+                    runCatching { dest.setExecutable(true, false) }
                     val id = nextToolId(workspaceRoot, key, cleanName)
                     val record = EnvRecord(
                         id = id,
