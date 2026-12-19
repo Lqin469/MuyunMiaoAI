@@ -22,7 +22,7 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - `run`：预览运行 HTML/图片/Java（实时 UI 预览），或执行基础命令（mkdir / ls / cat / echo > / pwd / rm）
 - `preview`：准备预览
 - `browse` / `subagent`：浏览器、子代理
-- `env_*`：内置环境与统一工具目录（见下一节）
+- `env_*`：内置环境与统一工具目录（见下一节）；`env_check` 检测沙箱挂载（`/root/workspace` 工作区、`/root/env` 工具目录、`/sdcard` 安卓共享存储）与真实文件读写
 
 ## 协议纠偏与防截断（v0.1.43）
 

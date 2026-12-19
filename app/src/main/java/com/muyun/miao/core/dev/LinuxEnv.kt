@@ -2,6 +2,7 @@ package com.muyun.miao.core.dev
 
 import android.content.Context
 import android.os.Build
+import android.os.Environment
 import android.os.SystemClock
 import java.io.File
 import java.io.InputStream
@@ -316,9 +317,21 @@ object LinuxEnv {
             "-b", "/sys",
             "-b", "/system",
             "-0",
+            // v0.1.51：targetSdk 29+ 下 Android SELinux 拒绝应用创建硬链接（link/linkat 返回 EACCES），
+            // apk 安装含硬链接条目的包（如 unzip 的 usr/bin/zipinfo）会报 Permission denied / failed to rename；
+            // PRoot 的 link2symlink 扩展把容器内硬链接自动替换为等价的符号链接，解决环境安装失败。
+            "--link2symlink",
             "--kill-on-exit",
         )
+        // 安卓共享存储挂载到容器 /sdcard（读写能力由宿主权限决定，env_check 会实测并报告）
+        val sharedStorage = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        if (sharedStorage != null && sharedStorage.isDirectory) {
+            File(rootfs, "sdcard").mkdirs()
+            argv.add("-b")
+            argv.add("${sharedStorage.absolutePath}:/sdcard")
+        }
         File(rootfs, "root/workspace").mkdirs()
+        File(rootfs, "root/env").mkdirs()
         if (workspaceRoot != null && workspaceRoot.exists()) {
             argv.add("-b")
             argv.add("${workspaceRoot.absolutePath}:/root/workspace")
@@ -435,6 +448,79 @@ object LinuxEnv {
             code == 0 -> Result(true, clipOutputTail(text, 40_000).ifBlank { "（无输出）" }, code)
             else -> Result(false, clipOutputTail(text, 40_000), code)
         }
+    }
+
+    /** 当前沙箱挂载映射摘要（供 env_list / 诊断快速展示，不启动进程）。 */
+    fun mountSummary(workspaceRoot: File): String {
+        val shared = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        val envDir = runCatching { DataWorkspace.envRootFor(workspaceRoot) }.getOrNull()
+        return "/root/workspace ← ${workspaceRoot.absolutePath}；" +
+            "/root/env ← ${envDir?.absolutePath ?: "未设置"}；" +
+            "/sdcard ← ${shared?.absolutePath ?: "未检测到"}（安卓共享存储）"
+    }
+
+    /**
+     * 沙箱自检（v0.1.51）：容器内实测目录挂载与文件读写，确认 /root/workspace、/root/env、/sdcard 是否可读写。
+     * 宿主侧先检查真实目录与权限；容器侧创建/读回/清理测试文件；必需目录失败返回 ok=false，/sdcard 不可用仅提示。
+     */
+    fun checkSandbox(context: Context, workspaceRoot: File): Result {
+        if (!isInstalled(context)) {
+            return Result(false, "内置 Alpine Linux 基础环境尚未初始化：请先初始化（设置 → 内置环境）或调用 env_install env=quick")
+        }
+        val shared = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+        val envDir = runCatching { DataWorkspace.envRootFor(workspaceRoot) }.getOrNull()
+        val host = buildString {
+            appendLine("== 宿主侧（Android） ==")
+            appendLine("- 工作区：${workspaceRoot.absolutePath}（存在=${workspaceRoot.isDirectory} 可读=${workspaceRoot.canRead()} 可写=${workspaceRoot.canWrite()}）")
+            if (envDir != null) appendLine("- 工具环境目录：${envDir.absolutePath}（存在=${envDir.isDirectory} 可读=${envDir.canRead()} 可写=${envDir.canWrite()}）")
+            if (shared != null) appendLine("- 安卓共享存储：${shared.absolutePath}（存在=${shared.isDirectory} 可读=${shared.canRead()} 可写=${shared.canWrite()}）")
+        }
+        val script = """
+echo "== 容器侧（Alpine PRoot） =="
+uname -a 2>&1
+cat /etc/alpine-release 2>/dev/null || echo "（未找到 /etc/alpine-release）"
+echo "== 挂载映射（宿主 → 容器） =="
+echo "/root/workspace ← ${workspaceRoot.absolutePath}"
+echo "/root/env ← ${envDir?.absolutePath ?: "未设置"}"
+echo "/sdcard ← ${shared?.absolutePath ?: "未检测到共享存储"}"
+echo "== 目录可见性 =="
+for d in /root/workspace /root/env /sdcard /tmp; do
+  if [ -d "${'$'}d" ]; then echo "存在: ${'$'}d"; else echo "缺失: ${'$'}d"; fi
+done
+echo "== 文件读写测试（写入→读回→删除） =="
+fail=0
+for d in /root/workspace /root/env /tmp /sdcard; do
+  f="${'$'}d/.muyun_rw_test_${'$'}${'$'}"
+  if [ ! -d "${'$'}d" ]; then
+    echo "跳过（未挂载）: ${'$'}d"
+    [ "${'$'}d" = "/sdcard" ] || fail=1
+    continue
+  fi
+  if echo "muyun-ok" > "${'$'}f" 2>/dev/null && [ "${'$'}(cat "${'$'}f" 2>/dev/null)" = "muyun-ok" ]; then
+    echo "可读写: ${'$'}d"
+  else
+    echo "不可写（只读或无权限）: ${'$'}d"
+    [ "${'$'}d" = "/sdcard" ] || fail=1
+  fi
+  rm -f "${'$'}f" 2>/dev/null || true
+done
+echo "== 安卓目录读取示例 =="
+if [ -d /sdcard ]; then
+  ls /sdcard 2>&1 | head -n 8
+  if [ -d /sdcard/Mychangwu ]; then
+    echo "ls /sdcard/Mychangwu:"
+    ls /sdcard/Mychangwu 2>&1 | head -n 8
+  fi
+else
+  echo "/sdcard 未挂载（无共享存储或未授权）"
+fi
+echo "== 工作区读取示例 =="
+ls /root/workspace 2>&1 | head -n 8
+exit ${'$'}fail
+""".trimIndent()
+        val r = run(context, workspaceRoot, script, timeoutSec = 45L)
+        val verdict = if (r.ok) "沙箱必需目录（/root/workspace、/root/env、/tmp）读写正常" else "沙箱检测失败：必需目录不可读/写，详见日志"
+        return Result(r.ok, host + verdict + "\n" + r.output, r.exitCode, r.cancelled)
     }
 
     private fun clipOutputTail(raw: String, max: Int): String {

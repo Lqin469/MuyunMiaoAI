@@ -6,8 +6,8 @@
 
 - 首次使用时离线释放到应用私有目录 `filesDir/linux/rootfs`，不需要联网下载；应用启动后会在后台自动预释放，减少手动初始化步骤；
 - 通过 PRoot 运行真实 Linux 用户态，可以执行 `apk add`、`sh`、`java`、`node`、`python3` 等真实命令；
-- Mychangwu 工作区自动挂载到容器内 `/root/workspace`，AI、终端和工具操作同一批文件；
-- 在「更多功能 → 内置环境」中可初始化 Linux 环境并「测试运行 uname -a」，在终端页会自动优先使用真实 Linux 环境（可输入「模式」切回沙盒命令）。
+- Mychangwu 工作区自动挂载到容器内 `/root/workspace`，统一环境/工具目录挂载到 `/root/env`，安卓共享存储挂载到 `/sdcard`（`/sdcard/Mychangwu` 即工作区），AI、终端和工具操作同一批文件；共享存储的读写范围取决于系统授予的「所有文件访问权限」；
+- 在「更多功能 → 内置环境」中可初始化 Linux 环境并「检测沙箱挂载与读写」（实际写入/读回/删除测试文件并列出安卓目录），在终端页会自动优先使用真实 Linux 环境（可输入「模式」切回沙盒命令）。
 
 ## 四套内置环境
 
@@ -22,7 +22,9 @@
 
 ## 下载加速与本地一键添加（v0.1.48）
 
-- **软件源自动测速**：每次安装内置环境前并行探测阿里云 / 清华 / 中科大 / Alpine 官方四个镜像（3 秒窗口），自动把最快的源写入容器 `/etc/apk/repositories`，进度卡实时显示当前软件源；15 分钟内复用测速结果。Linux 容器统一环境目录同时挂载到 `/root/env`，本地导入的脚本/工具可直接在容器内执行。
+- **软件源自动测速**：每次安装内置环境前并行探测华为云 / 清华 / 中科大 / 腾讯云 / 阿里云 / Alpine 官方六个镜像（3 秒窗口），自动把最快的源写入容器 `/etc/apk/repositories`，进度卡实时显示当前软件源；15 分钟内复用测速结果。Linux 容器统一环境目录同时挂载到 `/root/env`，本地导入的脚本/工具可直接在容器内执行。
+- **apk 安装修复（v0.1.51，参考 Aiqyll 快速配置）**：Android targetSdk 29+ 下 SELinux 禁止应用创建硬链接，`apk` 安装含硬链接条目的包（如 unzip 的 `usr/bin/zipinfo`）会报 `Permission denied` / `failed to rename usr/bin/.apk.*`。现在 PRoot 统一启用 `--link2symlink` 扩展，把容器内硬链接自动替换为等价符号链接；安装脚本改为「清理残留 → `apk update` → `apk fix`（修复上次中断的半安装包）→ `apk add --no-cache`」，首次失败时输出 `df -h` / `free -m` 资源信息并再次 `apk fix` 后用 `-v` 重试；失败回退只匹配真正的网络/镜像错误，避免权限类失败误触发整轮重装。
+- **沙箱自检（v0.1.51）**：`env_check` 工具与「内置环境 → 检测沙箱挂载与读写」会在容器内检查 `/root/workspace`、`/root/env`、`/tmp`、`/sdcard` 是否存在并执行「写入 → 读回 → 删除」实测，同时输出宿主侧目录权限、`uname -a`、`ls /sdcard` 与工作区列表；必需目录读写失败时返回失败与详细日志，`/sdcard` 不可写仅提示（通常是未授予所有文件访问权限）。
 - **环境缺失检测与下载恢复（v0.1.50）**：调用 `env_install`/`env_call` 前会先检测设备架构、rootfs 资产、PRoot 运行库与目标环境是否已安装，缺失时直接返回清晰原因与修复步骤；内置环境安装失败且疑似网络/镜像问题时自动切换备用 Alpine 镜像重试；`env_install name=... url=...` 下载对网络异常/429/5xx 自动重试 3 次，保留 `.part` 断点并用 Range 续传，取消时仍会清理临时文件。
 - **apk 安装加固与报错详情**：容器内先执行 `df -h / /tmp` 与 `free -m` 确认磁盘/内存，再 `apk fix`、`apk update --no-check-certificate`，并以 `apk add --no-cache --no-check-certificate` 安装；若仍失败，自动用 `apk add -v` 重试抓取详细错误输出。失败信息会包含从日志提取的报错摘要与日志尾部，「内置环境」页和 AI 对话的工具行都提供「报错日志详情 · 点击复制」，一键复制完整日志排查。不要在对话中调用 `shell_exec`，容器内命令统一用 `env_call name=<环境> command="..."` 执行。
 - **本地一键添加安装**：「更多功能 → 内置环境」新增「本地一键添加环境 / 工具」卡片：
@@ -40,7 +42,8 @@
 
 ## AI 如何直接调用（不重复下载 / 安装）
 
-- `env_list`：查看真实 Linux 基础环境状态、内置环境是否已安装、已登记工具记录。
+- `env_list`：查看真实 Linux 基础环境状态、沙箱挂载映射（`/root/workspace`、`/root/env`、`/sdcard`）、内置环境是否已安装、已登记工具记录。
+- `env_check`：检测沙箱环境——容器信息、安卓目录挂载与各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。
 - `env_install`：安装内置环境 `env=quick/compile/reverse/android/all`；或下载工具 `name + url`；或登记工作区已有文件 `name + path`。已存在/已安装会直接复用，不重复下载。
 - `env_call`：在真实 Linux 容器内直接执行已安装环境或工具：`name` 传环境 key 或工具名，`command` 可选（例如 `node -v`、`javac Hello.java`、`apktool d /root/workspace/应用/xxx.apk`）。
 - `env_remove`：移除环境安装标记或删除工具文件及记录。

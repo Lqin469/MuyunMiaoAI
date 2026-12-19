@@ -216,11 +216,11 @@ fun SettingsEnvScreen(
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val ws = DevWorkspace.resolveRoot(context).first
-                    LinuxEnv.run(context, ws, "uname -a; echo ---; cat /etc/alpine-release", timeoutSec = 30L)
+                    LinuxEnv.checkSandbox(context, ws)
                 }.getOrNull()
             }
             busyKey = null
-            lastOutput = result?.output ?: "运行失败"
+            lastOutput = result?.output ?: "沙箱检测运行失败"
         }
     }
 
@@ -305,7 +305,7 @@ fun SettingsEnvScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("真实 Linux 基础环境 · Alpine 3.21（PRoot）", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "APK 内置 rootfs 离线释放，可真实运行 apk / sh / java / node / python 命令，Mychangwu 挂载到 /root/workspace",
+                        "APK 内置 rootfs 离线释放，可真实运行 apk / sh / java / node / python 命令，Mychangwu 挂载 /root/workspace、安卓共享存储挂载 /sdcard",
                         color = palette.textFaint,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
@@ -337,7 +337,7 @@ fun SettingsEnvScreen(
                 )
                 if (linuxReady) {
                     PillChip(
-                        text = if (busyKey == "__linux__") "运行中…" else "测试运行 uname -a",
+                        text = if (busyKey == "__linux__") "检测中…" else "检测沙箱挂载与读写",
                         selected = false,
                         onClick = { testLinux() },
                     )

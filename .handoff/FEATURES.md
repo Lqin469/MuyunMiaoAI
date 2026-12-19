@@ -287,6 +287,9 @@
 | 下载重试/断点续传/镜像回退（installFromUrl 3 次重试+Range 续传；内置环境备用镜像重试） | dev | done | `DevEnvironment.kt` | v0.1.50（未实机） |
 | 任务完成判定（完整生成+非截断+持久化成功；截断/中断/空正文不完成；finishAssistant 返回持久化结果） | vm, data | done | `MiaoViewModel.kt` | v0.1.50（未实机） |
 | 系统提示词格式统一（dsh-Go/Aiqyll 风格单一路线，仅推荐 DEV_CALL/MCP_CALL） | vm | done | `MiaoViewModel.kt` | v0.1.50（未实机） |
+| 仅思考链折叠、正文完整展示（移除「展开全文」长文折叠预览，仅长代码块可展开） | ui | done | `ChatScreen.kt`（`AssistantCard`/`ReasoningStrip`） | v0.1.51（未实机） |
+| apk 硬链接安装修复（PRoot `--link2symlink` + 清理残留/apk fix/apk add 流程 + 6 镜像 + 精确网络失败判定） | dev | done | `LinuxEnv.kt`、`DevEnvironment.kt` | v0.1.51（未实机） |
+| 沙箱安卓目录挂载（`/sdcard`←共享存储）与读写自检（`env_check` + 内置环境页检测按钮 + env_list 挂载摘要） | dev, ui, vm | done | `LinuxEnv.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`MiaoViewModel.kt`、`SettingsEnvScreen.kt` | v0.1.51（未实机） |
 
 - 总计 264 项：done 258 / doing 0 / todo 4 / deferred 2 / broken 0
 

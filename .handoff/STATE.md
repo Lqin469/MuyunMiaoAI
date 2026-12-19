@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.50 仓库初始化配置/脚本入库与镜像回退、Aiqyll 拉取模型调试与模型元数据上下文迁移、ToolRegistry 统一工具链路、下载重试续传、完整输出+持久化完成判定、提示词格式统一；已推送 GitHub，Release v0.1.50（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.50-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.50（模型拉取调试/元数据填充、环境缺失提示/下载恢复、完成判定、提示词工具调用稳定性）
-- **GitHub**：业务提交 `3fa75f4` + 文档提交 `7df3fd4` 已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.50 （资产 `MuyunMiaoAI-v0.1.50-test.apk`，36,014,478 字节，sha256 `a29fd77d…3c6e0f`）；旧 v0.1.49 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.51 仅思考链折叠（正文完整展示）、apk 硬链接安装修复（PRoot `--link2symlink` + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 `/sdcard` 与 `env_check` 读写自检；已推送 GitHub，Release v0.1.51（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.51-test.apk`）已发布
+- **正在做**：待实机验收 v0.1.51（正文完整显示/仅思考链收起、compile 环境重装成功、`env_check` 的 `/sdcard` 挂载与读写报告）
+- **GitHub**：Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.51 （资产 `MuyunMiaoAI-v0.1.51-test.apk`，35,412,750 字节，sha256 `ce9a7ad9…2d5a`）；旧 v0.1.50 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.50（最新）：`dev-env.json` + `scripts/bootstrap.sh/.ps1` + `docs/DEV_SETUP.md` + settings.gradle 镜像优先/官方兜底；`ModelMetadataCatalog`（assets/models.json 46 模型 + model_sources.json 多源重试/TTL/磁盘缓存 + Aiqyll 匹配规则）；`ModelCatalog` 接入元数据优先级；`CloudChatService.fetchModelInfosWithDebug` + 调试弹窗/重试/复制；`ToolRegistry` 统一别名/环境检测/降级/建议 + 同轮失败调用缓存跳过；`LinuxEnv.diagnose*`；`installFromUrl` 3 次重试 + Range 续传 + 取消清理；`installBuiltin` 失败备用镜像重试；`finishAssistant` 持久化成功才允许完成 + Done 结束原因截断检测 + 未完整提示；`buildSystemPrompt` 重写为 dsh-Go/Aiqyll 单一路线；版本 0.1.50 code 51
+  - v0.1.51（最新）：`ChatScreen` `AssistantCard` 移除长正文折叠（只保留思考链 `ReasoningStrip` 可收起，正文始终完整展示）；`LinuxEnv.run` PRoot 参数加 `--link2symlink` 并挂载 `/sdcard`←`/storage/emulated/0`，新增 `mountSummary()`/`checkSandbox()`；`DevEnvironment.apkInstallScript` 改为清残留→apk update→apk fix→apk add --no-cache（失败才 df/free + apk fix + -v）、6 镜像候选、`netFail` 精确匹配；`DevSandbox` 新增 `env_check`（env_list 带挂载摘要）+ `ToolRegistry` 别名 + `MiaoViewModel` 提示词 + `SettingsEnvScreen`「检测沙箱挂载与读写」；版本 0.1.51 code 52；未实机
+  - v0.1.50：`dev-env.json` + `scripts/bootstrap.sh/.ps1` + `docs/DEV_SETUP.md` + settings.gradle 镜像优先/官方兜底；`ModelMetadataCatalog`（assets/models.json 46 模型 + model_sources.json 多源重试/TTL/磁盘缓存 + Aiqyll 匹配规则）；`ModelCatalog` 接入元数据优先级；`CloudChatService.fetchModelInfosWithDebug` + 调试弹窗/重试/复制；`ToolRegistry` 统一别名/环境检测/降级/建议 + 同轮失败调用缓存跳过；`LinuxEnv.diagnose*`；`installFromUrl` 3 次重试 + Range 续传 + 取消清理；`installBuiltin` 失败备用镜像重试；`finishAssistant` 持久化成功才允许完成 + Done 结束原因截断检测 + 未完整提示；`buildSystemPrompt` 重写为 dsh-Go/Aiqyll 单一路线；版本 0.1.50 code 51
   - v0.1.49（最新）：`DevEnvironment` 新增 `apkInstallScript`（df -h/free -m 资源检查 → apk fix → apk update --no-check-certificate → apk add --no-check-certificate，失败自动 apk add -v 重试抓详细错误）用于 quick/compile/reverse/android；`extractErrorSummary` 提取 ERROR/No space 等关键行；`EnvOpResult.log` 完整日志；失败消息带摘要 + 日志尾部 4000 字；`LinuxEnv` 输出裁剪 16k→40k；`DevSandbox` `DevToolResult.log` 透传、`shell_exec/shell-exec/shell_execute/bash/sh` 映射 `run`、run 提示改用 `env_call`、`<DEV_CALL>`/`<<DEV_CALL>>`/`<<<DEV_CALL>>>` 正则解析与剥离；`MiaoViewModel` 失败工具保留完整报错日志（30k）供复制、系统提示禁 shell_exec 并指引容器内命令；`ChatScreen` 工具失败默认展开 + `ErrorLogCopyPill`「报错日志详情 · 点击复制」（工具行与 AI 回复错误处）+ 移除输入框 `ContextUsageChip` 上下文使用量；`SettingsEnvScreen` 报错日志详情卡 + 点击复制报错原因；手册与版本 0.1.49 code 50
   - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
   - v0.1.47（最新）：移除与内置逆向/系统能力重复的 7 个 `phone_*` 工具与「启用手机控制」独立开关/`phoneControlEnabled` 字段（旧 phone_* 调用返回迁移引导，`app_launch`/终端保留 PhoneControl 共用实现）；`read_file` 小文件 ≤24KB 从 offset 起完整返回、大文件 limit 下限 2000/上限 60000、宽松 JSON 保留 offset/limit 等数值字段、截断提示不再建议对已有文件 append_file；工具调用先插入「执行中」工具行并每 500ms 刷新阶段/百分比/字节/日志尾/已用时，`runDevIoBlocking` 监听取消调用 `DevEnvironment.cancelActiveTask()`；`CloudChatService` 增加 90 秒流式空闲超时；文档/手册/版本 0.1.47 code 48 同步
@@ -55,11 +56,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.50（模型拉取调试/元数据上下文填充、环境缺失提示/下载重试续传/镜像回退、统一工具链路与失败跳过、截断不判定完成、统一提示词）
-2. 实机复核 v0.1.49 报错日志复制/apk 加固安装、v0.1.48 镜像测速/本地一键导入/30 动作桌宠
-3. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；Shizuku binder、MCP OAuth/stdio
+1. 实机验收 v0.1.51（正文完整显示且仅思考链可收起、compile 环境重装是否通过硬链接修复、`env_check`/内置环境页检测 `/sdcard` 挂载与读写）
+2. 实机验收 v0.1.50（模型拉取调试/元数据上下文填充、环境缺失提示/下载重试续传/镜像回退、统一工具链路与失败跳过、截断不判定完成、统一提示词）
+3. 实机复核 v0.1.49 报错日志复制/apk 加固安装、v0.1.48 镜像测速/本地一键导入/30 动作桌宠
+4. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；Shizuku binder、MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 14:20 — v0.1.51：仅思考链折叠/正文完整展示 + apk 硬链接安装修复（link2symlink）+ 沙箱安卓目录挂载与读写自检（versionCode 52）
+- 聊天：`AssistantCard` 删除 `isLongContent/bodyExpanded/collapsedMarkdownPreview` 与「展开全文/点击内容可收起」，正文始终完整渲染；仅 `ReasoningStrip` 保留默认收起/展开/点击内容收回与翻译；长按菜单仍由外层处理。
+- 环境安装：根因 Android targetSdk 36 SELinux 禁止硬链接（Aiqyll 为 targetSdk 28），`unzip` 的 `usr/bin/zipinfo` 硬链接条目在 apk 解包时报 `Failed to create usr/bin/zipinfo: Permission denied` / `failed to rename usr/bin/.apk.*`；`LinuxEnv.run` 启用 PRoot `--link2symlink`；`apkInstallScript` 清理 `/usr/bin/.apk.*` → `apk update --no-check-certificate` → `apk fix` → `apk add --no-cache --no-check-certificate`，失败才 `df -h/free -m` + `apk fix` + `apk add -v` 重试；镜像扩为华为云/清华/中科大/腾讯云/阿里云/官方；`netFail` 不再匹配 `fetch` 误触发整轮重装。
+- 沙箱：`LinuxEnv.run` 将 `/storage/emulated/0` 绑定 `/sdcard`，确保 `/sdcard`、`/root/env`、`/root/workspace` 挂载点存在；新增 `mountSummary()` 与 `checkSandbox()`（宿主+容器、目录可见性、4 目录写入→读回→删除实测、`ls /sdcard` 与工作区）；`DevSandbox` 新增 `env_check`、`env_list` 显示挂载映射；`ToolRegistry` 别名；`MiaoViewModel` 提示词；`SettingsEnvScreen` 按钮改为「检测沙箱挂载与读写」；guides `chat.md`/`builtin-env.md`/`dev-sandbox.md` 同步。
+- 版本 0.1.51 / code 52；compileDebugKotlin（13s）、assembleDebug（6s）离线通过；APK 35,412,750 字节 sha256 `ce9a7ad97b4f185e947db8ff020d01233fb2b4be514de7ce9a0f622c2acd2d5a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.51-20261219测试版.apk`（旧 v0.1.50 删除）。**未实机**。
+
 
 ### 2026-12-19 13:40 — v0.1.50：AI 快速初始化与资源/镜像入库 / Aiqyll 模型拉取与上下文迁移 / 工具链重构与下载恢复 / 完整输出完成判定 / 提示词统一（versionCode 51）
 - 初始化：dev-env.json（JDK/Gradle/SDK 镜像与依赖/资源/模型源配置）、bootstrap.sh/.ps1（校验→探测→镜像重试续传下载→local.properties→离线编译）、settings.gradle 阿里云镜像回退、DEV_SETUP.md、README/.gitignore。

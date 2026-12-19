@@ -1,39 +1,26 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T13:40:00+08:00",
+  "updated_at": "2026-12-19T14:20:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
-    "commit": "3fa75f4",
+    "commit": "pending",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.50：AI 快速初始化与资源/镜像入库、Aiqyll 模型拉取调试与元数据上下文迁移、ToolRegistry 统一工具链路与环境检测、下载重试续传、完整输出+持久化完成判定、提示词格式统一；业务提交 3fa75f4 + 文档提交 7df3fd4 已推送，Release v0.1.50（测试版，单 APK MuyunMiaoAI-v0.1.50-test.apk）已发布，旧 v0.1.49 Release/tag 已清理（待实机）",
+  "phase": "v0.1.51：仅思考链折叠/正文完整展示、apk 硬链接安装修复（PRoot --link2symlink + 参考 Aiqyll 的 apk update/apk add 流程）、沙箱安卓目录挂载 /sdcard 与 env_check 读写自检；待推送与发布 Release v0.1.51（测试版，未实机）",
   "now": {
-    "task": "项目 AI 快速拉取/初始化与环境配置入库；迁移 Aiqyll 拉取模型与获取上下文；修复环境缺失/下载重试/中断恢复/工具降级/重复识别；重构工具调用链路；完整输出+持久化完成判定；提示词格式与 dsh-Go/Aiqyll 一致",
-    "started_at": "2026-12-19T13:19:00+08:00",
+    "task": "只有思考链收缩、正常回复正文完整展示；检测沙箱安卓目录挂载与文件读写；修复安装「编译 APK 与其他内容环境」失败（Failed to create usr/bin/zipinfo: Permission denied / failed to rename usr/bin/.apk.*），参考 Aiqyll 快速配置",
+    "started_at": "2026-12-19T14:02:00+08:00",
     "files_touched": [
-      "dev-env.json",
-      "scripts/bootstrap.sh",
-      "scripts/bootstrap.ps1",
-      "settings.gradle.kts",
-      "docs/DEV_SETUP.md",
-      "README.md",
-      ".gitignore",
-      "app/src/main/assets/models.json",
-      "app/src/main/assets/config/model_sources.json",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelMetadataCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelFetch.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelCatalog.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModelEditScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/assets/docs/guide/chat.md",
@@ -42,17 +29,18 @@
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
-      ".handoff/AGENT.md",
+      ".handoff/STATE.json",
+      ".handoff/STATE.md",
+      ".handoff/FEATURES.md",
+      "README.md",
       "app/build.gradle.kts"
     ],
-    "note": "0.1.50 / versionCode 51；bootstrap 检查+compileDebugKotlin、assembleDebug 离线通过（6s）；APK 36,014,478 字节 sha256 a29fd77dc6f4efa4915622b7f5d644e06f570513cca18a7da05907e27d3c6e0f；归档 e开发产物/测试版/a沐云杪AI-v0.1.50-20261219测试版.apk（旧 v0.1.49 删除）；未实机"
+    "note": "0.1.51 / versionCode 52；compileDebugKotlin（13s）、assembleDebug（6s）离线通过；APK 35,412,750 字节 sha256 ce9a7ad97b4f185e947db8ff020d01233fb2b4be514de7ce9a0f622c2acd2d5a；归档 e开发产物/测试版/a沐云杪AI-v0.1.51-20261219测试版.apk（旧 v0.1.50 删除）；bootstrap --verify-assets 通过；未实机"
   },
   "next": [
-    "实机验证模型拉取：失败时点错误信息打开调试弹窗（地址/状态码/耗时/请求头/响应），复制详情与重试；成功拉取后模型自动补全上下文/输入/输出/识图/思考",
-    "实机验证模型上下文：模型参数表单「跟随自动/用推荐」读取元数据目录数值；models.dev/jsDelivr 刷新失败回退内置 models.json",
-    "实机验证环境缺失提示与下载：env_call 未安装环境前置提示；installFromUrl 断网重试/续传；安装失败自动切备用镜像",
-    "实机验证工具与完成判定：shell_exec/重复失败调用跳过；截断(length)不判定完成；正常完整输出持久化后才显示完成/回复完成通知",
-    "实机验证统一提示词后工具调用格式稳定、不再左右脑冲突",
+    "实机验证 v0.1.51：AI 回复只折叠思考链、正文完整显示（无「展开全文」）；重装 compile 环境不再报 zipinfo Permission denied / failed to rename（验证 PRoot --link2symlink 生效）；env_check 与「内置环境 → 检测沙箱挂载与读写」输出 /sdcard、/root/workspace、/root/env 的读写结果",
+    "实机验证 v0.1.50：模型拉取调试/元数据上下文、环境缺失提示与下载重试续传、统一工具链路、截断不判定完成、统一提示词",
+    "实机复核 v0.1.49 报错日志复制/apk 加固、v0.1.48 镜像测速/本地一键导入/30 动作桌宠",
     "每次开发完成必须上传 GitHub：push origin main + 发布测试版 Release（单 APK 资产 MuyunMiaoAI-v<版本>-test.apk），清理上一测试版 Release/tag"
   ],
   "blockers": [
@@ -67,7 +55,7 @@
     "build": "ok",
     "test": "unknown",
     "run": "unknown",
-    "last_checked": "2026-12-19T13:40:00+08:00"
+    "last_checked": "2026-12-19T14:20:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -80,5 +68,5 @@
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
-  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.50"
+  "release": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.51"
 }

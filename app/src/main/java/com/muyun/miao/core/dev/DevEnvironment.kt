@@ -168,10 +168,13 @@ object DevEnvironment {
     }
 
     // ---------------- 软件源测速（修复 Alpine 镜像下载慢） ----------------
+    // 参考 Aiqyll：多候选镜像先测速再写入 /etc/apk/repositories；容器内使用 --no-check-certificate 走 HTTPS。
     private val ALPINE_MIRRORS = listOf(
-        "https://mirrors.aliyun.com",
+        "https://mirrors.huaweicloud.com",
         "https://mirrors.tuna.tsinghua.edu.cn",
         "https://mirrors.ustc.edu.cn",
+        "https://mirrors.cloud.tencent.com",
+        "https://mirrors.aliyun.com",
         "https://dl-cdn.alpinelinux.org",
     )
     @Volatile private var mirrorCacheAt = 0L
@@ -239,21 +242,23 @@ object DevEnvironment {
     private var manifestCache: ManifestSnapshot? = null
 
     /**
-     * 容器内 apk 安装加固（v0.1.49）：
-     * 先输出 df -h / free -m 确认资源，再 apk fix + apk update --no-check-certificate + apk add --no-check-certificate；
-     * 首次失败时自动用 apk add -v 重试，把真正的 ERROR 行与详情输出到日志，便于「报错日志详情」复制排查。
+     * 容器内 apk 安装（v0.1.51，参考 Aiqyll 的快速配置方式）：
+     * 清理残留 → apk update → apk fix（仅修复上次中断的半安装包）→ apk add --no-cache；
+     * 首次失败时输出 df -h / free -m 资源信息并 apk fix 后用 -v 重试，抓取真正的 ERROR 行便于一键复制排查。
+     * 容器执行时已启用 PRoot --link2symlink（Android targetSdk 29+ 禁止硬链接，unzip 的 zipinfo 硬链接改用符号链接）。
      */
     private fun apkInstallScript(packages: String): String = """
-echo "== 资源检查（df -h / free -m） =="
-df -h / /tmp 2>&1 || true
-free -m 2>&1 || true
-echo "== apk fix =="
-apk fix 2>&1 || true
+rm -f /usr/bin/.apk.* /usr/lib/.apk.* /etc/.apk.* 2>/dev/null || true
 echo "== apk update =="
 apk update --no-check-certificate 2>&1 || (sleep 2; apk update --no-check-certificate 2>&1)
+echo "== apk fix =="
+apk fix 2>&1 || true
 echo "== apk add $packages =="
-if ! apk add --no-cache --no-check-certificate $packages; then
-  echo "== apk add 失败：使用 -v 重试以抓取详细错误输出 =="
+if ! apk add --no-cache --no-check-certificate $packages 2>&1; then
+  echo "== apk add 失败：资源检查（df -h / free -m）+ apk fix 后使用 -v 重试 =="
+  df -h / /tmp 2>&1 || true
+  free -m 2>&1 || true
+  apk fix 2>&1 || true
   apk add --no-cache --no-check-certificate -v $packages 2>&1
 fi
 """.trimIndent()
@@ -789,7 +794,13 @@ java -version 2>&1 | head -n 1
             // 失败回退：疑似镜像/网络导致失败时，自动切换备用 Alpine 软件源重试一次（已下载的包缓存/SDK 复用到新容器状态）
             val netFail = !result.ok && !result.cancelled && !cancelledNow() && runCatching {
                 val low = result.output.lowercase()
-                listOf("fetch", "network", "temporary failure", "timed out", "timeout", "tls", "ssl", "connection", "resolve", "http 5").any { low.contains(it) }
+                // 仅匹配真实网络/镜像故障，避免硬链接/权限类失败误触发整轮重装（原 "fetch" 会命中正常的 apk 输出）
+                listOf(
+                    "unable to select packages", "network unreachable", "temporary failure", "timed out",
+                    "timeout", "tls", "ssl", "connection refused", "connection reset", "no such host",
+                    "http 5", "http 429", "too many requests", "bad gateway", "service unavailable",
+                    "could not connect", "failed to download", "download failed", "fetch failed",
+                ).any { low.contains(it) }
             }.getOrDefault(false)
             if (netFail) {
                 val fallback = fastestAlpineMirror(exclude = mirror)

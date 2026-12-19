@@ -23,6 +23,7 @@ object ToolRegistry {
         "browse" to "内置浏览器",
         "subagent" to "子代理",
         "env_list" to "环境与工具清单",
+        "env_check" to "沙箱挂载与读写检测",
         "env_install" to "安装环境/工具",
         "env_call" to "调用环境工具",
         "env_remove" to "移除环境/工具",
@@ -47,6 +48,8 @@ object ToolRegistry {
         "browser" to "browse", "web_browse" to "browse", "open_url" to "browse",
         "agent" to "subagent", "task" to "subagent",
         "environment_list" to "env_list", "envlist" to "env_list",
+        "environment_check" to "env_check", "check_env" to "env_check", "sandbox_check" to "env_check",
+        "env_status" to "env_check", "env_diagnose" to "env_check", "sandbox" to "env_check",
         "environment_install" to "env_install", "install_env" to "env_install",
         "environment_call" to "env_call", "call_env" to "env_call",
         "environment_remove" to "env_remove", "uninstall_env" to "env_remove",
@@ -94,7 +97,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("请直接使用规范工具名（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_install / env_call / env_remove / data_list）；")
+            append("请直接使用规范工具名（write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list）；")
             append("容器内 apk/shell 命令请统一用 env_call name=<环境> command=\"...\"，不要用 shell_exec。")
         }
     }

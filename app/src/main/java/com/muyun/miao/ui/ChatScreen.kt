@@ -2047,7 +2047,6 @@ private fun MessageBubble(
                         translateThinking = translateThinking,
                         onTranslate = onTranslate,
                         onOpenFile = onOpenFile,
-                        onLongPress = { onLongPress(message) },
                         onRetry = { onRetry(message) },
                         modifier = Modifier.combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -2487,31 +2486,15 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
     }
 }
 
-/** 长 AI 输出折叠预览：按行/字数截断，并补齐未闭合的代码围栏，避免预览破坏 Markdown。 */
-private fun collapsedMarkdownPreview(raw: String): String {
-    val lines = raw.lines()
-    val sb = StringBuilder()
-    for (line in lines.take(12)) {
-        if (sb.isNotEmpty() && sb.length + line.length > 560) break
-        sb.appendLine(line)
-    }
-    var out = sb.toString().trimEnd()
-    if (out.length >= raw.trimEnd().length) return raw
-    val fences = Regex("^```", RegexOption.MULTILINE).findAll(out).count()
-    if (fences % 2 == 1) out += "\n```"
-    return out.trimEnd() + "\n\n…"
-}
-
 /**
- * 助手消息一体化卡片（v0.1.29 紧凑字号）：
+ * 助手消息一体化卡片（v0.1.51）：
  * - 正文 Markdown 14sp / 行高 21sp，标题 17/15.5/14.5sp，代码 12.25sp，块间距 4dp；
  * - 长代码块默认折叠 8 行，点击展开全部（不把大段源码糊在聊天里）；
  * - 纯思考/工具步骤的中间消息只显示一行紧凑「思考 · 摘要」条，不再出现空卡片或「（空响应）」；
- * - 思考区默认收起仅一行，点击展开完整思考链与翻译，展开后点击内容即可收回；
- * - 超长回复默认折叠预览，可点「展开全文」，展开后点击内容即可收回；
+ * - 只有思考链可折叠：默认收起仅一行，点击展开完整思考链与翻译，展开后点击内容即可收回；
+ * - 正常回复正文始终完整展示，不再折叠成「展开全文」预览（正文中的长代码块仍可单独展开）；
  * - 交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssistantCard(
     message: ChatMessage,
@@ -2520,7 +2503,6 @@ private fun AssistantCard(
     onTranslate: (String, (String) -> Unit) -> Unit,
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onLongPress: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
@@ -2553,9 +2535,6 @@ private fun AssistantCard(
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
     val showTyping = message.pending && message.content.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
-    // 长回复折叠：超过 14 行或 520 字默认收起预览；展开后点击内容可再次收回
-    val isLongContent = message.content.length > 520 || message.content.lines().size > 14
-    var bodyExpanded by remember(message.id, message.content) { mutableStateOf(false) }
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (hasSkill) {
@@ -2588,56 +2567,14 @@ private fun AssistantCard(
                     )
                 }
                 message.content.isNotBlank() -> {
-                    val collapsed = isLongContent && !bodyExpanded
-                    val shownText = if (collapsed) collapsedMarkdownPreview(message.content) else message.content
-                    Box(
-                        modifier = if (!collapsed && isLongContent) {
-                            Modifier
-                                .fillMaxWidth()
-                                .combinedClickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { bodyExpanded = false },
-                                    onLongClick = { onLongPress?.invoke() },
-                                )
-                        } else Modifier.fillMaxWidth(),
-                    ) {
+                    // 正常输出结果始终完整展示（只有上方思考链可收缩），不再截断为「展开全文」预览
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         AssistantMarkdownText(
-                            text = shownText,
+                            text = message.content,
                             error = message.error,
                             fontSize = 14.sp,
                             lineHeight = 21.sp,
                             modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    if (isLongContent && !bodyExpanded) {
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .pressable(
-                                    onClick = { bodyExpanded = true },
-                                    shape = RoundedCornerShape(999.dp),
-                                    scaleDown = 0.96f,
-                                )
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = "展开全文（共 ${message.content.length} 字）⌄",
-                                color = palette.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    } else if (isLongContent && bodyExpanded) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "点击内容可收起 ︿",
-                            color = palette.textFaint,
-                            fontSize = 10.sp,
-                            modifier = Modifier.padding(start = 2.dp),
                         )
                     }
                 }

@@ -51,6 +51,7 @@ object DevSandbox {
         "browse" to "内置浏览器：action=open 在应用内浏览器打开网址/搜索；action=read 读取网页正文",
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
+        "env_check" to "检测真实 Linux 沙箱环境：容器系统信息、是否挂载安卓目录（/sdcard 共享存储、/root/workspace 工作区、/root/env 工具目录）以及各目录文件读写测试结果；排查环境/权限/挂载问题时使用",
         "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
@@ -858,6 +859,7 @@ object DevSandbox {
                 val sb = StringBuilder()
                 if (context != null) {
                     sb.appendLine("真实 Linux 基础环境：${if (LinuxEnv.isInstalled(context)) "已就绪（Alpine Linux 3.21 / PRoot，rootfs=${LinuxEnv.rootfsDir(context).absolutePath}）" else "未初始化（首次 env_install 会自动从 APK 内置资产释放，无需联网）"}")
+                    sb.appendLine("沙箱挂载：${LinuxEnv.mountSummary(root)}（读写自检请调用 env_check）")
                 }
                 sb.appendLine("统一目录：${DevEnvironment.envRoot(root).absolutePath}（记录：${DevEnvironment.MANIFEST_NAME} / ${DevEnvironment.INDEX_NAME}）")
                 sb.appendLine("内置环境（在真实 Alpine Linux 容器内安装；未安装可直接 env_install env=<key>）：")
@@ -878,6 +880,19 @@ object DevSandbox {
                     detail = "已记录 ${installed.size} 项 · Linux ${if (context != null && LinuxEnv.isInstalled(context)) "就绪" else "未初始化"}",
                     output = sb.toString().trimEnd(),
                 )
+            }
+            "env_check" -> {
+                if (context == null) {
+                    DevToolResult(false, tool, title, "沙箱环境检测", "当前环境无法检测 Linux 沙箱（缺少 context）")
+                } else {
+                    val r = LinuxEnv.checkSandbox(context, root)
+                    DevToolResult(
+                        ok = r.ok, tool = tool, title = title,
+                        detail = "安卓目录挂载与文件读写检测",
+                        output = r.output,
+                        log = r.output,
+                    )
+                }
             }
             "env_install" -> {
                 val rawEnv = args.optString("env").ifBlank { args.optString("environment") }
