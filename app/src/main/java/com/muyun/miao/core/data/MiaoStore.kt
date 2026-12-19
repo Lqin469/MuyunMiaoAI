@@ -76,6 +76,8 @@ data class StoredState(
     val subAgentRuns: List<SubAgentRun> = emptyList(),
     /** 引用技能弹层里置顶的技能名称（置顶排前，持久化）。 */
     val pinnedSkills: Set<String> = emptySet(),
+    /** 首次启动权限申请页是否已跳过/完成（v0.1.55）。 */
+    val onboardingDone: Boolean = false,
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -130,6 +132,7 @@ class MiaoStore(private val context: Context) {
         val IMAGE_THEME_BG_TOP = longPreferencesKey("image_theme_bg_top")
         val IMAGE_THEME_BG_BOTTOM = longPreferencesKey("image_theme_bg_bottom")
         val IMAGE_THEME_ACTIVE = stringPreferencesKey("image_theme_active")
+        val ONBOARDING_DONE = stringPreferencesKey("onboarding_done")
     }
 
     suspend fun load(): StoredState {
@@ -258,7 +261,13 @@ class MiaoStore(private val context: Context) {
                     active = prefs[Keys.IMAGE_THEME_ACTIVE] != "0",
                 )
             } ?: ImageThemeColors(),
+            onboardingDone = prefs[Keys.ONBOARDING_DONE] == "1",
         )
+    }
+
+    /** 记录首次启动权限申请页已处理（跳过或完成）。 */
+    suspend fun saveOnboardingDone(done: Boolean) {
+        context.miaoDataStore.edit { it[Keys.ONBOARDING_DONE] = if (done) "1" else "0" }
     }
 
     suspend fun saveNotes(notes: List<Note>) {

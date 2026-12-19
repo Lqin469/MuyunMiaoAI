@@ -27,6 +27,7 @@ import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.LegacyMcpBridge
 import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.dev.ReplyArtifacts
@@ -174,6 +175,8 @@ data class MiaoUiState(
     val pendingBrowserUrl: String? = null,
     /** 任务进行中「排队完成后发送」的消息数量（v0.1.33）。 */
     val pendingQueueCount: Int = 0,
+    /** 新用户首次启动权限申请页（v0.1.55）。 */
+    val showPermissionOnboarding: Boolean = false,
     val toast: ToastMsg? = null,
 ) {
     /** 当前会话（未创建时返回 null）。 */
@@ -278,7 +281,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 会落盘/修改项目的工具：无项目时首次调用自动创建项目文件夹。 */
     private val DEV_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
-    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
+    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "edit_file", "search_files", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
     /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
     private val DEV_MAX_CALLS = 120
 
@@ -365,6 +368,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 features = stored.features,
                 subAgentRuns = stored.subAgentRuns,
                 tavernCards = stored.tavernCards.ifEmpty { defaultTavernCards() },
+                // v0.1.55：全新安装首次启动显示权限申请页；跳过/完成后写入 onboarding_done
+                showPermissionOnboarding = !stored.onboardingDone && stored.firstUseAt <= 0L,
             )
             // 首次使用或旧数据无记忆：按使用习惯自动生成一套用户记忆
             val memory = if (stored.userMemory.isBlank) {
@@ -437,6 +442,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             MiaoThemeState.imageTheme.value = st.imageTheme
             MiaoThemeState.customColors.value = st.customThemeColors
         }
+    }
+
+    /** 首次启动权限申请页：跳过或完成（v0.1.55）。 */
+    fun completePermissionOnboarding() {
+        if (!_ui.value.showPermissionOnboarding) return
+        _ui.update { it.copy(showPermissionOnboarding = false) }
+        viewModelScope.launch { runCatching { store.saveOnboardingDone(true) } }
     }
 
     // ---------------- 主题 / 偏好 / 上次页面 ----------------
@@ -2404,7 +2416,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 唯一调用格式（JSON 必须合法：换行写 \\n、双引号写 \\\"）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n- 只有 <<<DEV_CALL>>> 标记块会被执行；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。")
         sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
-        sb.append("\n- 可用工具名固定为：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、app_send_message、device_ui、device_shell。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、system_info、app_send_message、device_ui、device_shell、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
         // ---------- 工具说明 ----------
         sb.append("\n\n## 工具说明")
         sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
@@ -2412,6 +2424,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- read_file：读取文件，参数 path，可选 offset（起始行，默认 1）、limit（最多字符数，默认 12000）。被截断时用返回的 offset 继续读取。")
         sb.append("\n- list_files：列出工作区文件，参数 category（应用/代码/文档/图片/数据/其他）。")
         sb.append("\n- make_dir：创建目录，参数 path。preview：标记可预览文件，参数 path。delete_file：删除文件，参数 path。")
+        sb.append("\n- edit_file：编辑已有文件，参数 path、old_string（要替换的原文本，先 read_file 确认原文与缩进）、new_string（新文本，可为空表示删除）、可选 replace_all=true；返回 +N 字 / -N 字。")
+        sb.append("\n- search_files：搜索文本，参数 query、可选 path（目录/文件）、limit；返回 路径:行号: 内容。")
         sb.append("\n- run：运行沙盒能力，参数 path（预览 HTML/CSS/JS/Java 界面）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm 等基础命令）。")
         sb.append("\n- browse：内置浏览器。action=open + url 打开（url 也可为搜索词）；action=read + url 读取网页正文。")
         sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
@@ -2421,8 +2435,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）。容器内命令都用 env_call。")
         sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
         sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给某人发消息 / 微信发消息」时直接调用它；消息内容缺失时不要臆造，先向用户确认要发的内容。")
-        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定。")
-        sb.append("\n- device_shell：以 Root 或 Shizuku 授权执行系统 shell 命令，参数 command（单条命令，如 pm list packages、dumpsys window）。未授权时会返回明确提示，请引导用户到「设置 → 设备控制与权限」授权；仅需普通容器命令时用 env_call。")
+        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定。")
+        sb.append("\n- device_shell：执行系统 shell 命令，参数 command（如 pm list packages、dumpsys window）、可选 mode（auto/root/shizuku）、timeout_ms。默认 auto：有 Root 先用 Root，没有 Root 用 Shizuku；也遵循设置里的权限模式。未授权时会返回明确提示，请引导用户到「设置 → 设备控制与权限」授权；仅需普通容器命令时用 env_call。")
+        sb.append("\n- system_info：读取本机型号/Android/ABI/内存/存储与 Root·Shizuku·无障碍真实状态。")
+        sb.append("\n- 逆向分析直连工具（原生解析，无需 MCP/apktool）：apk_info（包名/版本/SDK/权限/组件/签名证书）、apk_analyze（一键深度分析：包信息+ZIP 结构+DEX 统计+签名方案）、apk_verify（v1/v2/v3 签名校验与证书 SHA-256）、axml_dump（二进制 AndroidManifest.xml）、dex_info（类清单）、dex_strings（字符串表，可带 query）、dex_search（搜索类名/字符串）。path 支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；需要反编译 Java/Smali 时先 env_install env=reverse，再 env_call name=reverse command=\"jadx -d /root/workspace/out <apk>\"。")
+        sb.append("\n- 文件工具（write_file/append_file/edit_file/read_file/search_files/delete_file 等）默认在 Mychangwu 工作区；也可传 /storage/emulated/0/... 绝对路径操作共享存储（写/改/删需所有文件访问权限；禁止 Android/data 与 Android/obb）。")
         // ---------- 工作流程与完成标准 ----------
         sb.append("\n\n## 工作流程与完成标准")
         sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
@@ -2439,7 +2456,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // ---------- 权限要求 ----------
         sb.append("\n\n## 设备能力与权限")
         sb.append("\n- app_send_message / device_ui 的界面操作需要开启「沐云杪AI 无障碍服务」（设置 → 设备控制与权限），无需 Root；device_ui 的 open/apps/app_info 不需要无障碍。")
-        sb.append("\n- device_shell 需要 Root 或 Shizuku 授权。工具返回权限不足时如实告知并引导用户到「设置 → 设备控制与权限」授权，不要重复盲试或伪造结果。")
+        sb.append("\n- device_shell / 系统命令：自动模式有 Root 先用 Root，否则用 Shizuku；两者都没有时如实说明并引导授权。共享存储文件写入/逆向读取需「所有文件访问权限」。工具返回权限不足时如实告知并引导用户到「设置 → 设备控制与权限」授权，不要重复盲试或伪造结果。")
         // ---------- 外部 MCP（仅在用户配置了外部服务器时补充，内置能力不使用 MCP） ----------
         val externalServers = state.mcpServers.filter { srv ->
             srv.builtin != "locamcp" && srv.enabled && srv.url.isNotBlank() && srv.tools.any { it.enabled }
@@ -2839,7 +2856,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val rawFinal = rawResponse.toString()
                     // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 12 次）
                     if (devRounds < DEV_MAX_CALLS && !localMode) {
-                        val calls = DevSandbox.parseCalls(rawFinal)
+                        // v0.1.55：兼容旧 MCP_CALL（内置工具/逆向/设备界面）→ 自动翻译为直连 DEV_CALL 执行
+                        val legacyCalls = LegacyMcpBridge.parseAll(rawFinal).mapNotNull { LegacyMcpBridge.toDirect(it) }
+                        val calls = DevSandbox.parseCalls(rawFinal) + legacyCalls
                         if (calls.isNotEmpty()) {
                             val stripped = DevSandbox.stripCalls(rawFinal)
                             updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
@@ -2858,6 +2877,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     canonTool == "app_send_message" -> "应用发消息 · "
                                     canonTool == "device_ui" -> "设备界面 · "
                                     canonTool == "device_shell" -> "系统命令 · "
+                                    canonTool == "system_info" -> "系统信息 · "
+                                    canonTool.startsWith("apk_") || canonTool == "axml_dump" || canonTool.startsWith("dex_") -> "逆向分析 · "
                                     canonTool.startsWith("env_") -> "内置环境 · "
                                     else -> "内置沙盒 · "
                                 }
@@ -3079,12 +3100,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (handled) continue
 
-                    // v0.1.54：模型误用 MCP_CALL 调内置能力（或外部服务未配置）→ 不直接失败，给出明确纠正并让它改用 DEV_CALL 重试
-                    if (!localMode && rawFinal.contains("<<<MCP_CALL>>>") && rounds < 8) {
+                    // v0.1.55：模型误用 MCP_CALL 调内置能力但无法映射（或外部服务未配置）→ 明确纠正并让它改用 DEV_CALL 重试
+                    if (!localMode && LegacyMcpBridge.containsMarker(rawFinal) && rounds < 8) {
                         val pendingMcp = parseMcpCall(rawFinal)
-                        val stripped = stripMcpCall(rawFinal).trim()
+                        val stripped = DevSandbox.stripCalls(rawFinal).trim()
                         val notice = when {
-                            pendingMcp != null -> "内置工具不需要 MCP：请改用 <<<DEV_CALL>>> 直接调用。发消息用 {\"tool\":\"app_send_message\",\"app\":\"QQ\",\"contact\":\"...\",\"message\":\"...\"}；界面操作用 {\"tool\":\"device_ui\",\"action\":\"...\"}；系统命令用 {\"tool\":\"device_shell\",\"command\":\"...\"}；容器命令用 {\"tool\":\"env_call\",\"name\":\"...\",\"command\":\"...\"}。外部 MCP「${pendingMcp.server}/${pendingMcp.tool}」未配置或已停用。"
+                            pendingMcp != null -> "内置工具不需要 MCP：请改用 <<<DEV_CALL>>> 直接调用。发消息用 {\"tool\":\"app_send_message\",\"app\":\"QQ\",\"contact\":\"...\",\"message\":\"...\"}；界面操作用 {\"tool\":\"device_ui\",\"action\":\"...\"}；系统命令用 {\"tool\":\"device_shell\",\"command\":\"...\"}；逆向分析用 {\"tool\":\"apk_analyze\",\"path\":\"...\"}；容器命令用 {\"tool\":\"env_call\",\"name\":\"...\",\"command\":\"...\"}。外部 MCP「${pendingMcp.server}/${pendingMcp.tool}」未配置或已停用。"
                             else -> "工具调用标记格式不完整（MCP_CALL 仅用于外部服务，内置能力请用 DEV_CALL 直接调用），请重新发起工具调用。"
                         }
                         updateMessage(currentAiId) { it.copy(content = stripped, pending = false) }
@@ -3252,10 +3273,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun devCallDetailOf(args: JSONObject): String =
         args.optString("path")
             .ifBlank { args.optString("command") }
+            .ifBlank { args.optString("contact") }
+            .ifBlank { args.optString("app") }
             .ifBlank { args.optString("env") }
             .ifBlank { args.optString("name") }
             .ifBlank { args.optString("url") }
             .ifBlank { args.optString("action") }
+            .ifBlank { args.optString("kind") }
             .ifBlank { args.optString("query") }
             .ifBlank { args.optString("task") }
             .trim()
@@ -3337,10 +3361,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         else -> ""
                     }
                     // v0.1.40：项目名始终以会话/文件夹绑定的项目为准，避免模型自带错误项目名导致同一项目文件被分散
-                    val callArgs = if (projectName.isNotBlank()) {
-                        JSONObject(args.toString()).put("project", projectName)
-                    } else {
-                        args
+                    val callArgs = JSONObject(args.toString()).let { obj ->
+                        if (projectName.isNotBlank()) obj.put("project", projectName)
+                        // v0.1.55：device_shell 默认按设置里的权限模式执行（auto：有 Root 先 Root，否则 Shizuku）
+                        if (toolName == "device_shell" && obj.optString("mode").isBlank()) {
+                            obj.put("mode", _ui.value.features.phoneMode.ifBlank { "auto" })
+                        }
+                        obj
                     }
                     runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first

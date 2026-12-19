@@ -28,6 +28,16 @@ object ToolRegistry {
         "env_call" to "调用环境工具",
         "env_remove" to "移除环境/工具",
         "data_list" to "统一数据清单",
+        "edit_file" to "编辑文件",
+        "search_files" to "搜索文件",
+        "system_info" to "系统信息",
+        "apk_info" to "APK 信息",
+        "apk_analyze" to "APK 深度分析",
+        "apk_verify" to "APK 签名校验",
+        "axml_dump" to "Manifest 解析",
+        "dex_info" to "DEX 信息",
+        "dex_strings" to "DEX 字符串",
+        "dex_search" to "DEX 搜索",
         "app_send_message" to "应用发消息",
         "device_ui" to "设备界面操作",
         "device_shell" to "系统命令",
@@ -65,6 +75,18 @@ object ToolRegistry {
         "发送消息" to "app_send_message", "发消息" to "app_send_message",
         "device_action" to "device_ui", "ui_action" to "device_ui", "ui_click" to "device_ui",
         "click_text" to "device_ui", "屏幕操作" to "device_ui", "界面操作" to "device_ui",
+        // v0.1.55：新增文件编辑/搜索、系统信息与逆向分析直连工具别名
+        "edit" to "edit_file", "file_edit" to "edit_file", "replace" to "edit_file", "修改文件" to "edit_file",
+        "grep" to "search_files", "search_code" to "search_files", "find_in_files" to "search_files",
+        "搜索文件" to "search_files", "搜索" to "search_files",
+        "sys_info" to "system_info", "device_info" to "system_info", "系统信息" to "system_info",
+        "apk_analysis" to "apk_analyze", "analyze_apk" to "apk_analyze", "一键分析" to "apk_analyze",
+        "apk_verify_v2" to "apk_verify", "apk_verify_v1" to "apk_verify", "apk_sign_verify" to "apk_verify",
+        "verify_apk" to "apk_verify", "apk_sign" to "apk_verify",
+        "manifest_dump" to "axml_dump", "dump_manifest" to "axml_dump", "manifest" to "axml_dump",
+        "dex_analysis" to "dex_info", "dex_classes" to "dex_info",
+        "dex_string" to "dex_strings", "dex_str" to "dex_strings",
+        "dex_find" to "dex_search", "search_dex" to "dex_search",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -109,7 +131,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / read_file / list_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / app_send_message / device_ui / device_shell。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
         }
     }
 
@@ -167,11 +189,18 @@ object ToolRegistry {
         }
     }
 
-    /** 统一执行入口：别名归一 → 环境/可用性前置检查 → 沙盒执行 → 异常降级为可读错误。 */
+    /** 统一执行入口：别名归一 → 旧工具名兼容直连翻译 → 环境/可用性前置检查 → 沙盒执行 → 异常降级为可读错误。 */
     fun execute(root: File, call: DevCall, context: Context? = null): DevToolResult {
         val canonical = canonical(call.tool)
-        val normalized = if (canonical.isBlank() || canonical == call.tool) call else DevCall(canonical, call.args)
-        val tool = canonical.ifBlank { call.tool }
+        var normalized = if (canonical.isBlank() || canonical == call.tool) call else DevCall(canonical, call.args)
+        var tool = canonical.ifBlank { call.tool }
+        // v0.1.55：模型直接写旧工具名（ui_dump / screen_foreground / app_launch / send_message / apk_verify_v2 等）也能直连执行
+        if (tool !in knownTools) {
+            LegacyMcpBridge.toDirect(LegacyMcpBridge.Block("", call.tool, call.args))?.let { mapped ->
+                normalized = mapped
+                tool = ToolRegistry.canonical(mapped.tool).ifBlank { mapped.tool }
+            }
+        }
         preflight(root, normalized, context)?.let { return it }
         return try {
             DevSandbox.execute(root, normalized, context)

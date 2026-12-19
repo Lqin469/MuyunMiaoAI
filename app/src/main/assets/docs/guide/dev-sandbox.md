@@ -21,9 +21,11 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - `read_file`：读取文件（可选 `offset` 起始行、`limit` 字符数）；小文件（≤24KB）会从 `offset` 起一次返回完整剩余内容，不会误截断；大文件按 `limit` 分段并提示下一段 `offset`；`list_files` / `make_dir` / `delete_file`
 - `run`：预览运行 HTML/图片/Java（实时 UI 预览），或执行基础命令（mkdir / ls / cat / echo > / pwd / rm）
 - `preview`：准备预览
+- `edit_file`：精确替换编辑（old_string → new_string，可 replace_all），写/追加/编辑/删除均显示「+N 字 / -N 字」；`search_files`：文本搜索（路径:行号: 内容）；文件工具支持 Mychangwu 相对路径与 `/storage/emulated/0/...` 共享存储绝对路径（写/改/删需所有文件访问权限）
 - `browse` / `subagent`：浏览器、子代理
-- `app_send_message` / `device_ui`：原生无障碍设备自动化（按联系人发消息 / 通用界面操作、应用列表与应用信息）
-- `device_shell`：以 Root 或 Shizuku 授权执行系统 shell 命令（未授权时返回明确授权引导）
+- `app_send_message` / `device_ui`：原生无障碍设备自动化（按联系人发消息 / 通用界面操作、应用列表与应用信息、长按/滚动/清空/发送、系统意图 intent、剪贴板）
+- `device_shell`：系统 shell 命令，自动模式有 Root 先用 Root，否则 Shizuku（真实权限校验，未授权返回明确引导）；`system_info`：本机与权限真实状态
+- `apk_info` / `apk_analyze` / `apk_verify` / `axml_dump` / `dex_info` / `dex_strings` / `dex_search`：原生逆向分析直连工具（支持 v0.1.55 前旧 MCP_CALL 写法自动翻译）
 - `env_*`：内置环境与统一工具目录（见下一节）；`env_check` 检测沙箱挂载（`/root/workspace` 工作区、`/root/env` 工具目录、`/sdcard` 安卓共享存储）与真实文件读写
 
 ## 协议纠偏与防截断（v0.1.43）
@@ -45,3 +47,8 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 ## 权限
 
 把产物保存到公共 `Mychangwu` 需要「所有文件访问权限」。在开发沙盒页的提示卡中点击授权，或到系统设置中开启后返回应用即可自动检测。
+
+## v0.1.55 权限与模型配置
+
+- 全新安装首次启动显示权限申请页（右上角可跳过）；权限均为真实探测，之后可在「设置 → 设备控制与权限」管理；无障碍需系统开启且服务已连接。
+- 模型配置：新建供应商在点击「拉取模型」之前不显示模型列表，DeepSeek 预设不再预填默认模型。

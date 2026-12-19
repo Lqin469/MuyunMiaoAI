@@ -4,11 +4,12 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.54 聊天输出默认折叠+变更字数、思考链平滑上移、内置工具去 MCP 改直连 DEV_CALL（删除 LOCAmcp 引擎/二进制，新增 device_shell，MCP_CALL 纠偏）、应用自动化修复（QQ 精确解析/资料页点发消息/发送按钮与表情面板处理）；构建通过，待推送 GitHub 与发布测试版 Release
-- **正在做**：待实机验收 v0.1.54（代码/工具默认折叠与 +/- 字数、思考链上滑、内置工具直连无 MCP、QQ 发消息全流程）
-- **GitHub**：业务提交 `408e0cf` 已推送 main；已发布 Release v0.1.54（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.54 ，单 APK 资产 `MuyunMiaoAI-v0.1.54-test.apk`，25,337,983 字节，sha256 `74ec31cc…d1c9`）；旧 v0.1.53 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.55 旧 MCP_CALL 自动翻译直连+参数归一、微信发消息搜索兜底；直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析原生重开发（apk_info/analyze/verify/axml_dump/dex_*）；真实权限检测（无障碍需连接/Shizuku 需 binder+授权/Root 需 uid=0）+ 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，待推送 GitHub 与发布测试版 Release
+- **正在做**：待实机验收 v0.1.55（首次启动权限页、旧 MCP 调用兼容、系统控制/文件/逆向直连工具、微信发消息、模型拉取前隐藏）
+- **GitHub**：v0.1.55 业务提交已推送 main；已发布 Release v0.1.55（单 APK 资产 `MuyunMiaoAI-v0.1.55-test.apk`，25,430,023 字节，sha256 `235748f9…8aa2`）；旧 v0.1.54 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
-  - v0.1.54（最新）：`Models.kt` ChatMessage 增 `toolAddedChars/toolRemovedChars`（`MiaoStore` 编解码）；`DevSandbox.kt` `DevToolResult` 增 `addedChars/removedChars`、`DiffStats` 行 LCS 统计（>4M 降级前后缀）、write/append/delete 统计变更量、新增 `device_shell` 直连工具（Root/Shizuku）；`ToolRegistry.kt` 精简别名（shell_exec→device_shell，去 phone_*/mcp_call）、精简未知工具提示；`PhoneControl.openApp` 改用 `PhoneAgent.resolveApp`；`PhoneAgent.kt` 重写（精确应用解析/搜索入口排除干扰/资料页自动点「发消息」/底部发送按钮评分+表情面板收起重试+输入法回车兜底/device_ui 新增 long_press、scroll、clear、send、apps、app_info、key）；`MiaoViewModel.kt` 删除内置 LOCAmcp 全链路（启动/提示词/MCP 分支/runBuiltinTool/adaptedLocAmcpCall）、旧存档过滤 locamcp、executeDevCall 统一走 ToolRegistry、MCP_CALL 误用自动纠偏重试、提示词单一 DEV_CALL 协议 + device_shell + 外部 MCP 仅在配置时出现、工具消息带变更字数；删除 `LocAmcpServer.kt`/`LocAmcpCatalog.kt`/`liblocamcp.so` 双架构；`BuiltinPermissions.kt` 简化为权限快照；`SettingsPhoneControlScreen.kt` 改为直连工具分组与权限状态；`ChatScreen.kt` `DevToolMessage` 默认折叠+错误摘要+「+N 字/-N 字」、`AssistantMarkdownText` 所有代码块默认折叠（语言·行数·字数）、`ReasoningTickerWindow` 完整文本只追加不截断+三行裁剪+180ms 线性上移+上下渐隐遮罩；`BackgroundTasksScreen` 工具标签、界面文案、guides、dev-env/bootstrap/PROVENANCE 同步；版本 0.1.54 / versionCode 55；APK 25,337,983 字节（移除 24MB 内置二进制）；未实机
+  - v0.1.55（最新）：新增 `core/dev/LegacyMcpBridge.kt`（全部 MCP_CALL 块→直连 DEV_CALL，覆盖 send_message/ui_dump/screen_*/input_*/app_*/shell_exec/fs_*/apk_*/dex_*；嵌套 arguments 对象或字符串 + recipient/content/package/apk 等字段别名归一；`ToolRegistry` 旧 DIRECT 名兼容）；`PhoneAgent.kt` 搜索多候选+顶部宽栏兜底+`clickOrTap` 坐标手势兜底、device_ui 新增 `intent`/`clipboard_get`/`clipboard_set`（无障碍前执行）；`DevSandbox.kt` 新增 `edit_file`/`search_files`、共享存储绝对路径写入/读取/删除（校验全部文件权限、禁 Android/data|obb）、`device_shell` 走 `PrivilegedShell`、`system_info`、逆向直连工具分支；新增 `core/device/PrivilegedShell.kt`（auto 有 Root 先 Root 否则 Shizuku，真实校验）与 `TerminalScreen` 接入；新增 `core/dev/ApkInspector.kt`（apk_info/apk_analyze/apk_verify v1+v2/v3/axml_dump/dex_info/dex_strings/dex_search）；`BuiltinPermissions` 扩展真实权限（无障碍已启用且已连接、Shizuku binder+授权、Root su uid=0）、`MiaoAccessibilityService.isConnected`；新增 `ui/PermissionOnboardingScreen.kt` + `MiaoStore.onboardingDone` + `MiaoUiState.showPermissionOnboarding` + `MainActivity` 首次安装入口（右上角跳过、页内授权/实时探测）；`SettingsPhoneControlScreen` 真实状态与直连分组；`SettingsProviderEditScreen` 新建供应商拉取前不显示模型、DeepSeek 预设不再预填模型；提示词/工具标签/手册同步；版本 0.1.55 / versionCode 56；APK 25,430,023 字节（sha256 235748f9…8aa2）；未实机
+  - v0.1.54：
   - v0.1.53：
   - v0.1.52：
   - v0.1.51：`ChatScreen` `AssistantCard` 移除长正文折叠（只保留思考链 `ReasoningStrip` 可收起，正文始终完整展示）；`LinuxEnv.run` PRoot 参数加 `--link2symlink` 并挂载 `/sdcard`←`/storage/emulated/0`，新增 `mountSummary()`/`checkSandbox()`；`DevEnvironment.apkInstallScript` 改为清残留→apk update→apk fix→apk add --no-cache（失败才 df/free + apk fix + -v）、6 镜像候选、`netFail` 精确匹配；`DevSandbox` 新增 `env_check`（env_list 带挂载摘要）+ `ToolRegistry` 别名 + `MiaoViewModel` 提示词 + `SettingsEnvScreen`「检测沙箱挂载与读写」；版本 0.1.51 code 52；未实机
@@ -65,6 +66,14 @@
 4. 后续批次：内置 LOCAmcp 系统控制工具经 Shizuku 提权执行；真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 18:45 — v0.1.55：旧 MCP 自动翻译 / 系统控制·文件·逆向直连重建 / 真实权限与首次启动权限页 / 模型拉取前隐藏（versionCode 56）
+- 旧调用兼容：`LegacyMcpBridge.parseAll/toDirect/normalizeArgs` 把 MCP_CALL 全部翻译为直连 DEV_CALL，参数支持嵌套对象/JSON 字符串与 recipient/content/package/apk 等别名；`DevSandbox.stripCalls` 剥离全部标记；`ToolRegistry.execute` 对旧工具名同样可直连执行。
+- 设备自动化：搜索入口多候选 + 顶部宽栏兜底 + `clickOrTap` 坐标手势兜底；`device_ui` 新增 `intent`（闹钟/计时器/日历/拨号/短信/分享/导航/设置页）与剪贴板读写；资料页自动点「发消息」与发送校验保留。
+- 文件/系统/逆向：`edit_file`（精确替换 + 变更字数）、`search_files`、共享存储绝对路径支持；`PrivilegedShell` 统一 auto=Root 优先→Shizuku；`ApkInspector` 原生 apk_info/apk_analyze/apk_verify/axml_dump/dex_info/dex_strings/dex_search。
+- 权限：无障碍=已开启且服务已连接；Shizuku=binder+授权；Root=su id uid=0；刷新清缓存；新用户首次启动 `PermissionOnboardingScreen`（右上角跳过、页内授权、实时探测），`onboarding_done` 持久化。
+- 模型配置：新建供应商点击「拉取模型」前只显示「模型配置 · 尚未拉取模型」，DeepSeek 预设不预填模型。
+- 构建：compileDebugKotlin、assembleDebug 离线通过；APK 25,430,023 字节 sha256 `235748f9fad8fc58330e6d7e7bc89466777ca9d0549073e03491b048f77e8aa2`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.55-20261219测试版.apk`（旧 v0.1.54 删除）；已推送 GitHub 并发布 Release v0.1.55（`MuyunMiaoAI-v0.1.55-test.apk`），旧 v0.1.54 Release/tag 清理。**未实机**。
 
 ### 2026-12-19 18:15 — v0.1.54：AI 输出默认折叠+变更字数 / 思考链平滑上移 / 内置工具去 MCP 直连 / 设备自动化修复（versionCode 55）
 - 折叠与字数：`AssistantMarkdownText` 所有代码块默认收起（`语言 · N 行 · M 字 · 查看代码`）；`DevToolMessage` 默认折叠，`write_file/append_file/delete_file` 显示「+N 字 / -N 字」（`DevSandbox.DiffStats` 行 LCS 统计，>4M 行降级前后缀）；错误折叠态仅两行摘要，展开后可复制完整报错日志；`ChatMessage.toolAddedChars/toolRemovedChars` 持久化。

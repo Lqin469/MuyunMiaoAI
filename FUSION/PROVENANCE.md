@@ -160,3 +160,12 @@
 | Shizuku 接入（应用内直接授权、ShizukuProvider、shell 执行） | `RikkaApps/Shizuku-API`（MIT，13.1.5 版本：`dev.rikka.shizuku:api/provider/aidl/shared`） | 按官方开发指南接入：Manifest 声明 `rikka.shizuku.ShizukuProvider`（authorities `${applicationId}.shizuku`、exported、`INTERACT_ACROSS_USERS_FULL`）与 `<queries>`；`core/device/ShizukuSupport.kt` 为自有 Kotlin 桥接（`Shizuku.requestPermission` 应用内弹窗、`IShizukuService.newProcess` 执行 shell）；依赖均来自本机离线 Gradle 缓存 |
 
 > **v0.1.54 移除说明**：内置 LOCAmcp 引擎（`core/dev/LocAmcpServer.kt`、`LocAmcpCatalog.kt`、`jniLibs/{arm64-v8a,x86_64}/liblocamcp.so`）已于 v0.1.54 移除，内置能力改为 AI 直接通过 `<<<DEV_CALL>>>` 调用的工具，不再使用 MCP。许可文件 `assets/licenses/LOCAmcp-LICENSE.txt` 保留以供查阅。
+
+## v0.1.55 参考登记（2026-12-19）
+
+| 本工程文件 | 参考来源（GPL-3.0 / AGPL-3.0） | 使用方式 |
+|---|---|---|
+| `core/device/PrivilegedShell.kt` | Aiqyll `tool/root/RootTool.kt`、`tool/shizuku/ShizukuTool.kt`、`domain/root/RootManager.kt`（GPL-3.0）；dsh-Go `PhoneToolCatalog` AndroidShell 设计（AGPL-3.0，仅参考） | 参考「按身份分派命令 + 真实状态校验 + 错误可操作」思路，独立实现统一执行器 |
+| `core/dev/DevSandbox.kt` `edit_file`/`search_files` | Aiqyll `tool/editor/EditFileTool.kt`、`tool/file/FileTools.kt`、`tool/explorer/SearchCodeTool.kt`（GPL-3.0） | 参考 old/new 精确替换与结果汇报口径，独立实现 |
+| `core/device/PhoneAgent.kt` `intent`/`clipboard_*` | dsh-Go `PhoneToolCatalog.kt` intents/clipboard 设计（AGPL-3.0，仅参考工具枚举与语义） | 自写 Android Intent / ClipboardManager 实现，未复制代码 |
+| `core/dev/ApkInspector.kt` | Aiqyll `assets/skills/reverse-engineering/SKILL.md` 工作流与汇报口径（GPL-3.0） | 参考分析维度（包信息/Manifest/DEX/签名证据），以 PackageManager + Zip + 自写 DEX/AXML 解析原生实现；未复制脚本或源码 |

@@ -1,37 +1,38 @@
-# 设备控制与权限（直连工具 · 无需 MCP）
+# 设备控制与权限（直连工具 · 真实权限 · 无需 MCP）
 
 入口：**设置 → 设备控制与权限**，或 **更多功能 → 设备控制与权限**。
 
-## v0.1.54 工具架构
+## v0.1.55 工具架构
 
-- 所有内置能力都是 **AI 直接通过 `<<<DEV_CALL>>>` 调用的工具**，不再注册为 MCP 服务，也不使用 `<<<MCP_CALL>>>` 标记；外部 MCP 仅在用户自行添加外部服务器时可用。
-- 已移除旧的 phone_*、screen_*、input_* 重复工具与内置 MCP 引擎条目，只保留以下直连工具：
-  - `app_send_message`：打开应用并按联系人发送消息（`app` / `contact` / `message`，可选 `send=false` 仅输入）。
-  - `device_ui`：通用界面自动化——`screen` / `dump` / `texts` / `click` / `long_press` / `type` / `clear` / `send` / `tap` / `swipe` / `scroll` / `back` / `home` / `recents` / `notifications` / `key` / `open` / `apps` / `app_info` / `wait` / `screenshot` / `send_message`。
-  - `device_shell`：以 Root 或 Shizuku 授权执行系统 shell 命令。
-  - 开发沙盒与内置环境：`write_file` / `append_file` / `read_file` / `list_files` / `make_dir` / `run` / `preview` / `delete_file` / `browse` / `subagent` / `env_*` / `data_list`。
+- 所有内置能力都是 **AI 直接通过 `<<<DEV_CALL>>>` 调用的工具**，不注册 MCP 服务，也不需要 `<<<MCP_CALL>>>`。
+- 旧对话或模型习惯输出的 `<<<MCP_CALL>>>`（server=内置工具/内置逆向与系统能力/设备界面，tool=ui_dump / screen_foreground / app_launch / send_message / apk_verify_v2 / axml_dump / dex_* 等）会自动翻译成直连 DEV_CALL 执行并把标记从正文剥离；无法识别的才会给出纠正提示并让模型重试。
 
-## 所需权限
+### 系统控制与设备自动化（参考 Aiqyll RootTool/ShizukuTool 与 dsh-Go AndroidShell / tool catalog 设计）
 
-| 能力 | 所需权限 |
-|---|---|
-| 开发沙盒与内置环境（含 Alpine 容器） | 无需额外权限（写入 Mychangwu 需要所有文件访问权限以保存到公共目录） |
-| 应用发消息 / 界面自动化 | 无障碍服务（或 Root） |
-| 系统命令 `device_shell` | Root 权限或 Shizuku 已授权 |
+- `device_shell`：真实系统命令执行。权限模式 `auto`（默认）严格按「有 Root 先用 Root，没有 Root 用 Shizuku」；也可在设置页选 `root`/`shizuku`/`accessibility`。每次执行都真实校验 `su id` 返回 uid=0（Root）或 Shizuku binder 存活 + 已授权；未授权返回可操作提示。
+- `device_ui`：原生无障碍界面自动化——`screen` / `dump` / `texts` / `click` / `long_press` / `type` / `clear` / `send` / `tap` / `swipe` / `scroll` / `back` / `home` / `recents` / `notifications` / `key` / `open` / `apps` / `app_info` / `wait` / `screenshot` / `send_message` / `intent`（闹钟/计时器/日历/拨号/短信草稿/分享/导航/系统设置页）/ `clipboard_get` / `clipboard_set`。
+- `app_send_message`：打开应用并按联系人发送消息。精确解析应用（QQ→com.tencent.mobileqq、微信→com.tencent.mm，不会再误开「QQ邮箱」）；搜索入口多点候选 + 无文字搜索栏点击顶部栏兜底 + 手势坐标点击兜底（修复微信首页搜索栏不响应 ACTION_CLICK）；联系人资料页自动点「发消息」进入聊天；底部发送按钮专用匹配、表情面板自动收起、输入法回车兜底。
+- 参数兼容：嵌套 `arguments/args`（对象或 JSON 字符串）与 `recipient/contact_name/to`、`content/msg` 等别名统一归一。
 
-权限授权位置：
-- **所有文件访问权限**：本页「去授权」按钮，或系统「所有文件访问 → 沐云杪AI」；
-- **无障碍服务**：本页「去开启」，或系统「无障碍 → 沐云杪AI」；
-- **Shizuku**：本页点「授权」直接在当前页面弹出 Shizuku 授权框（已接入 Shizuku-API 13.1.5 与 ShizukuProvider，无需跳转 Shizuku 应用）；Root 可直接检测 su 可用性。
+### 文件写入与编辑（参考 Aiqyll FileTools / EditFileTool）
 
-## 应用自动化能力（v0.1.54 增强）
+- `write_file` / `append_file` / `edit_file`（old_string→new_string 精确替换，可选 replace_all）/ `read_file` / `list_files` / `search_files`（文本搜索返回 路径:行号: 内容）/ `delete_file` / `make_dir` / `preview`。
+- 默认操作 Mychangwu 工作区；也可传 `/storage/emulated/0/...`（或 `/sdcard/...`）绝对路径操作共享存储。写入/编辑/删除共享存储需要「所有文件访问权限」，禁止 Android/data 与 Android/obb；写入/编辑/删除工具行显示「+N 字 / -N 字」变更量。
 
-- 应用名精确解析：内置别名（QQ → com.tencent.mobileqq、微信 → com.tencent.mm、QQ邮箱 → com.tencent.androidqqmail 等）优先，避免「QQ」被模糊匹配成「QQ邮箱」。
-- `app_send_message` 流程：启动应用 → 点击搜索入口（排除「搜索表情」等干扰）→ 输入联系人 → 精确匹配联系人条目 → 若进入资料页自动点击「发消息」进入聊天 → 输入消息 → 点击底部发送按钮并校验输入框已清空；发送按钮只在屏幕底部对话区匹配，表情面板打开时会先收起再重试，仍找不到则改用输入法回车提交。
-- `device_ui` 的 `open` 同样复用精确应用解析；`click` 优先精确文本与可点击节点；`type` 支持 `submit=true` 直接提交；新增 `long_press` / `scroll` / `clear` / `send` / `apps` / `app_info` / `key` 等动作。
+### 逆向分析（原生重写，参考 Aiqyll reverse-engineering 技能流程）
 
-## 使用建议
+- `apk_info`：PackageManager 解析包名/版本/SDK/权限/组件/启动入口/文件 SHA-256/签名证书 SHA-256。
+- `apk_analyze`：一键深度分析 = 包信息 + ZIP 结构 + DEX 类/方法/字段统计 + v1/v2/v3 签名方案。
+- `apk_verify`（兼容旧名 `apk_verify_v2`）：检测 META-INF v1 与 APK Signing Block 的 v2(0x7109871a)/v3(0xf05368c0) 并输出证书 SHA-256。
+- `axml_dump`：原生解析二进制 AndroidManifest.xml（字符串池/资源映射/元素/属性/值类型），无需 apktool/aapt2。
+- `dex_info` / `dex_strings` / `dex_search`：原生解析 classes*.dex 的类描述符、字符串表与关键字搜索。
+- 需要反编译 Java/Smali / 重打包签名时：先 `env_install env=reverse`（内置 Alpine 环境安装 apktool/jadx），再 `env_call name=reverse command="jadx -d /root/workspace/out <apk>"`。
 
-- 发消息可直接说「打开 QQ 给张三发消息：明天上午十点开会」，AI 会调用 `app_send_message`；消息内容缺失时 AI 会先向你确认，不会臆造。
-- 需要系统命令时 AI 调用 `device_shell`；普通容器内命令仍用 `env_call`；未授权时工具会返回明确授权引导，不会伪造结果。
-- 全部能力运行在应用权限与 Android 系统限制之内。
+## 权限真实获取
+
+- 所有文件访问：读取 `Environment.isExternalStorageManager()`（Android 11+）。
+- 无障碍：系统设置已启用 **且** `MiaoAccessibilityService` 实例已连接（onServiceConnected）才算真实可用；设置页/引导页会区分「未开启」「系统已开启但服务未连接」。
+- Shizuku：要求 binder 存活 + `Shizuku.checkSelfPermission()` 已授权；页内点「授权」直接发起应用内授权弹窗。
+- Root：每次检测/刷新先清缓存执行 `su -c id`，输出含 `uid=0` 才算已授权。
+- 新用户首次启动会进入「开启所需权限」页（右上角「跳过」），所有状态实时探测并可直接在当前页发起授权。
+- 全部能力运行在应用权限与 Android 系统限制之内；权限不足时工具返回明确授权引导，不会伪造结果。

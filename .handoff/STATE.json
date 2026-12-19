@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-19T18:25:00+08:00",
+  "updated_at": "2026-12-19T18:48:00+08:00",
   "updated_by": "WorkBuddy/DeepSeek-V4.1-Flash（栈师）",
   "git": {
     "branch": "main",
@@ -9,35 +9,33 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.54：AI 输出代码/工具默认折叠并显示「+N 字 / -N 字」变更量、思考链平滑上移窗口、内置工具去 MCP 改直连 DEV_CALL（删除 LOCAmcp 引擎与二进制、新增 device_shell、MCP_CALL 纠偏、设置页直连分组）、应用自动化修复；构建通过，已推送 GitHub 并发布测试版 Release v0.1.54（单 APK MuyunMiaoAI-v0.1.54-test.apk，25,337,983 字节）",
+  "phase": "v0.1.55：修复旧 MCP_CALL（自动翻译直连+剥离标记）与微信发消息；恢复直连系统控制（auto Root→Shizuku）/文件写入编辑搜索（共享存储）/逆向分析（原生 APK/DEX/AXML + env reverse）；真实权限检测 + 新用户首次启动权限申请页（右上角跳过）；模型拉取前不显示模型；构建通过，待推送与 Release",
   "now": {
-    "task": "优化 AI 输出折叠与变更字数、思考链上移、内置工具去 MCP 直连与应用自动化执行能力",
-    "started_at": "2026-12-19T17:55:00+08:00",
+    "task": "修复截图问题；重建系统控制/文件写入/逆向分析直连工具；真实权限与首次启动权限页；模型配置拉取前不显示模型",
+    "started_at": "2026-12-19T18:25:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/LegacyMcpBridge.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ApkInspector.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
       "app/src/main/java/com/muyun/miao/core/dev/BuiltinPermissions.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PrivilegedShell.kt",
       "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
-      "app/src/main/java/com/muyun/miao/core/device/PhoneControl.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoAccessibilityService.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/PermissionOnboardingScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
       "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsProviderEditScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BrowserScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/ui/TavernScreen.kt",
       "app/build.gradle.kts",
-      "dev-env.json",
-      "scripts/bootstrap.sh",
       "app/src/main/assets/docs/guide/chat.md",
       "app/src/main/assets/docs/guide/dev-sandbox.md",
-      "app/src/main/assets/docs/guide/extension.md",
       "app/src/main/assets/docs/guide/reverse-control.md",
       "FUSION/PROVENANCE.md",
       "docs/开发日志.md",
@@ -47,13 +45,13 @@
       ".handoff/STATE.json",
       ".handoff/STATE.md"
     ],
-    "note": "0.1.54 / versionCode 55；compileDebugKotlin、assembleDebug 离线通过；APK 25,337,983 字节 sha256 74ec31cc5328f19df28fd756fa1342de93b468d28cf0063fb30861af3204d1c9；归档 e开发产物/测试版/a沐云杪AI-v0.1.54-20261219测试版.apk（旧 v0.1.53 删除）；未实机"
+    "note": "0.1.55 / versionCode 56；compileDebugKotlin、assembleDebug 离线通过；APK 25,430,023 字节 sha256 235748f9fad8fc58330e6d7e7bc89466777ca9d0549073e03491b048f77e8aa2；归档 e开发产物/测试版/a沐云杪AI-v0.1.55-20261219测试版.apk（旧 v0.1.54 删除）；未实机"
   },
   "next": [
-    "实机验收 v0.1.54：聊天中代码块默认折叠且显示行数/字数；写文件工具行显示 +N 字/-N 字；错误折叠仅两行摘要；思考链三行窗口平滑上滑带渐隐；内置工具无 MCP 提示、误用 MCP_CALL 自动纠偏；「打开 QQ 给联系人发消息」成功（不再打开 QQ 邮箱、资料页自动点发消息、发送后输入框清空）",
-    "实机验收 v0.1.53：后台完全允许模式与开机恢复、API/模型防呆、四色块取色器、发送键鲜艳绿",
-    "实机验收 v0.1.52/v0.1.51：模型拉取与上下文识别、Shizuku 应用内授权、正文完整展示与沙箱挂载自检",
-    "后续批次：真实云端 Key 验证 browse/subagent 与多机型设备自动化；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
+    "实机验收 v0.1.55：全新安装首次启动权限页（右上角跳过）与各项真实探测/授权；自动模式有 Root 先用 Root 否则 Shizuku（device_shell/终端）；旧对话/新对话 MCP_CALL 自动转直连且正文无标记泄露；微信/QQ 发消息搜索与资料页进入聊天；apk_analyze/apk_verify/axml_dump/dex_* 分析 4G_5G切换.apk；edit_file/search_files 与共享存储路径；新建供应商拉取前不显示模型",
+    "实机验收 v0.1.54：代码/工具折叠与 +N/-N 字数、思考链平滑上移、设备自动化工具",
+    "实机验收 v0.1.53：后台完全允许模式、API/模型防呆、四色块取色器、发送键鲜艳绿",
+    "后续批次：真实云端 Key 多机型验证；附件多模态、本地 MNN、语音、RAG；每次开发完成上传 GitHub 并发布单 APK 测试版 Release"
   ],
   "blockers": [
     {

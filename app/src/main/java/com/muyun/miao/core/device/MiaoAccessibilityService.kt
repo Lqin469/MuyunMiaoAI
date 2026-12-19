@@ -32,6 +32,9 @@ class MiaoAccessibilityService : AccessibilityService() {
         /** 正在运行的服务实例（未开启或未连接时为 null）。 */
         fun instance(): MiaoAccessibilityService? = instance
 
+        /** 无障碍服务是否已真实连接（系统已开启且服务 onServiceConnected 已回调）。 */
+        fun isConnected(): Boolean = instance != null
+
         /** 当前无障碍服务是否已在系统设置中启用。 */
         fun isEnabled(context: Context): Boolean = runCatching {
             val expected = ComponentName(context, MiaoAccessibilityService::class.java)

@@ -1,12 +1,17 @@
 package com.muyun.miao.core.device
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import com.muyun.miao.core.dev.DevWorkspace
 import org.json.JSONObject
@@ -182,6 +187,20 @@ object PhoneAgent {
 
     private fun clickableNode(svc: MiaoAccessibilityService, node: AccessibilityNodeInfo?): Boolean = svc.clickNode(node)
 
+    /**
+     * 点击节点：先 ACTION_CLICK；若节点不可点击或动作未生效，退回按节点中心坐标派发无障碍手势点击。
+     * （部分应用自定义搜索栏/按钮不响应 ACTION_CLICK，只认触摸事件，如微信首页搜索栏。）
+     */
+    private fun clickOrTap(svc: MiaoAccessibilityService, node: AccessibilityNodeInfo?): Boolean {
+        if (node == null) return false
+        if (svc.clickNode(node)) return true
+        val b = svc.boundsOf(node)
+        if (b.width() > 0 && b.height() > 0) {
+            return svc.tap(b.exactCenterX(), b.exactCenterY())
+        }
+        return false
+    }
+
     /** 点击发送按钮；按钮找不到时先收起表情面板再找，仍找不到则用输入框的输入法回车提交。 */
     private fun pressSend(
         context: Context,
@@ -195,7 +214,7 @@ object PhoneAgent {
             btn = findSendButton(context, svc)
         }
         if (btn != null) {
-            val ok = clickableNode(svc, btn)
+            val ok = clickOrTap(svc, btn)
             if (ok) return true to "点击发送按钮"
         }
         // 退回输入法回车 / 无障碍 ACTION_IME_ENTER（API 30+）
@@ -292,8 +311,8 @@ object PhoneAgent {
             }
         }.getOrNull()
         if (searchBox == null) {
-            val entry = waitFind(svc, 2400) { s ->
-                s.collectNodes(320).filter { n ->
+            fun searchCandidates(s: MiaoAccessibilityService): List<AccessibilityNodeInfo> =
+                s.collectNodes(340).filter { n ->
                     if (!s.isVisible(n) || s.isEditable(n)) return@filter false
                     val t = s.textOf(n)
                     val d = s.descOf(n)
@@ -301,18 +320,47 @@ object PhoneAgent {
                     val label = t.ifBlank { d }
                     (label == "搜索" || label.startsWith("搜索") || d.contains("搜索") || id.contains("search")) &&
                         !t.contains("表情") && !d.contains("表情") && !t.contains("聊天记录") && !d.contains("聊天记录")
-                }.sortedWith(compareBy<AccessibilityNodeInfo> { s.boundsOf(it).top }
-                    .thenByDescending { runCatching { it.isClickable }.getOrDefault(false) }).firstOrNull()
-            }
-            if (entry != null) {
-                val clicked = svc.clickNode(entry)
-                val label = svc.textOf(entry).ifBlank { svc.descOf(entry).ifBlank { "搜索" } }
-                log.appendLine("2. 点击搜索入口：$label → ${if (clicked) "成功" else "未响应"}")
-                if (clicked) Thread.sleep(650)
+                }.sortedWith(
+                    compareBy<AccessibilityNodeInfo> { s.boundsOf(it).top }
+                        .thenByDescending { runCatching { it.isClickable }.getOrDefault(false) },
+                )
+            val entries = waitFind(svc, 2200) { s -> searchCandidates(s).firstOrNull() }?.let { first ->
+                val all = searchCandidates(svc)
+                if (all.isEmpty()) listOf(first) else all.take(3)
+            }.orEmpty()
+            if (entries.isNotEmpty()) {
+                for (entry in entries) {
+                    val label = svc.textOf(entry).ifBlank { svc.descOf(entry).ifBlank { "搜索" } }
+                    val clicked = clickOrTap(svc, entry)
+                    log.appendLine("2. 点击搜索入口：$label → ${if (clicked) "成功" else "未响应"}")
+                    if (!clicked) continue
+                    Thread.sleep(700)
+                    searchBox = waitFind(svc, 2200) { s -> findEditable(s) }
+                    if (searchBox != null) break
+                }
             } else {
-                log.appendLine("2. 未发现独立搜索入口，尝试直接定位输入框")
+                // 兜底：没有可读文本的搜索栏——点击屏幕顶部宽度最大的可点击控件（微信等首页搜索栏常见）
+                val topBar = runCatching {
+                    svc.collectNodes(320).filter { n ->
+                        if (!svc.isVisible(n) || svc.isEditable(n)) return@filter false
+                        val b = svc.boundsOf(n)
+                        b.top < dm.heightPixels * 0.16f && b.width() > dm.widthPixels * 0.45f && b.height() in (dm.widthPixels / 20)..(dm.heightPixels / 5)
+                    }.sortedWith(compareByDescending<AccessibilityNodeInfo> { svc.boundsOf(it).width() * svc.boundsOf(it).height() })
+                        .firstOrNull()
+                }.getOrNull()
+                if (topBar != null) {
+                    val label = svc.textOf(topBar).ifBlank { svc.descOf(topBar).ifBlank { "顶部搜索栏" } }
+                    val clicked = clickOrTap(svc, topBar)
+                    log.appendLine("2. 未发现文字搜索入口，点击顶部搜索栏：$label → ${if (clicked) "成功" else "未响应"}")
+                    if (clicked) {
+                        Thread.sleep(800)
+                        searchBox = waitFind(svc, 2800) { s -> findEditable(s) }
+                    }
+                } else {
+                    log.appendLine("2. 未发现独立搜索入口，尝试直接定位输入框")
+                }
             }
-            searchBox = waitFind(svc, 2800) { s -> findEditable(s) }
+            if (searchBox == null) searchBox = waitFind(svc, 1200) { s -> findEditable(s) }
         } else {
             log.appendLine("2. 当前页已有搜索输入框")
         }
@@ -354,7 +402,7 @@ object PhoneAgent {
                 log.toString() + "4. 未找到联系人「$who」的搜索结果。当前界面文本：\n" + visibleTexts(svc),
             )
         }
-        val clickedContact = svc.clickNode(target)
+        val clickedContact = clickOrTap(svc, target)
         log.appendLine("4. 点击联系人「$who」：${if (clickedContact) "成功" else "未响应"}")
         if (!clickedContact) {
             return AgentResult(false, title, detail, log.toString() + "4. 联系人条目无法点击。当前界面：\n" + svc.dumpNodes(20))
@@ -367,7 +415,7 @@ object PhoneAgent {
             val enterBtn = waitFind(svc, 1600) { s -> findEnterChatButton(s) }
             if (enterBtn != null) {
                 val label = svc.textOf(enterBtn).ifBlank { svc.descOf(enterBtn).ifBlank { "发消息" } }
-                val clicked = svc.clickNode(enterBtn)
+                val clicked = clickOrTap(svc, enterBtn)
                 log.appendLine("5. 检测到资料页，点击「$label」进入聊天：${if (clicked) "成功" else "未响应"}")
                 if (clicked) Thread.sleep(1200)
                 inputBox = waitFind(svc, 2600) { s -> findEditable(s) }
@@ -423,6 +471,20 @@ object PhoneAgent {
                 )
             }
         }
+        // v0.1.55：系统意图 / 剪贴板不需要无障碍服务，先于无障碍检测执行
+        if (action == "intent") return performIntent(context, args)
+        if (action == "clipboard_get" || action == "get_clipboard" || action == "paste") {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val text = runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull().orEmpty()
+            return AgentResult(true, "读取剪贴板", "${text.length} 字", text.ifBlank { "（剪贴板为空或不可读）" })
+        }
+        if (action == "clipboard_set" || action == "set_clipboard" || action == "copy") {
+            val text = args.optString("text").ifBlank { args.optString("content") }
+            if (text.isBlank()) return AgentResult(false, "写入剪贴板", "", "clipboard_set 需要 text 参数")
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val ok = runCatching { cm?.setPrimaryClip(ClipData.newPlainText("miao", text)); true }.getOrDefault(false)
+            return AgentResult(ok, "写入剪贴板", text.replace("\n", " ").take(30), if (ok) "已复制到剪贴板（${text.length} 字）" else "写入剪贴板失败")
+        }
         val svc = MiaoAccessibilityService.instance() ?: return AgentResult(false, "设备界面", action, ACCESSIBILITY_HINT)
         return when (action) {
             "screen", "foreground", "current", "status" -> {
@@ -444,7 +506,7 @@ object PhoneAgent {
                 if (node == null) {
                     AgentResult(false, "点击", target, "未找到「$target」。当前界面文本：${visibleTexts(svc)}")
                 } else {
-                    val ok = svc.clickNode(node)
+                    val ok = clickOrTap(svc, node)
                     Thread.sleep(450)
                     AgentResult(ok, "点击", target, if (ok) "已点击「$target」" else "已找到「$target」但无法点击（不可点击）")
                 }
@@ -540,10 +602,23 @@ object PhoneAgent {
                     else -> AgentResult(false, "按键", key, "不支持的按键「$key」；可用：back / home / recents / notifications / enter")
                 }
             }
+            "intent" -> performIntent(context, args)
+            "clipboard_get", "get_clipboard", "paste" -> {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val text = runCatching { cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull().orEmpty()
+                AgentResult(true, "读取剪贴板", "${text.length} 字", text.ifBlank { "（剪贴板为空或不可读）" })
+            }
+            "clipboard_set", "set_clipboard", "copy" -> {
+                val text = args.optString("text").ifBlank { args.optString("content") }
+                if (text.isBlank()) return AgentResult(false, "写入剪贴板", "", "clipboard_set 需要 text 参数")
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                val ok = runCatching { cm?.setPrimaryClip(ClipData.newPlainText("miao", text)); true }.getOrDefault(false)
+                AgentResult(ok, "写入剪贴板", text.replace("\n", " ").take(30), if (ok) "已复制到剪贴板（${text.length} 字）" else "写入剪贴板失败")
+            }
             "screenshot", "screen_shot", "capture" -> screenshotToFile(context, svc, args.optString("name"))
             else -> AgentResult(
                 false, "设备界面", action,
-                "不支持的 action「$action」。可用：screen / dump / texts / click / long_press / type / clear / send / tap / swipe / scroll / back / home / recents / notifications / key / open / apps / app_info / wait / screenshot / send_message。",
+                "不支持的 action「$action」。可用：screen / dump / texts / click / long_press / type / clear / send / tap / swipe / scroll / back / home / recents / notifications / key / open / apps / app_info / wait / screenshot / send_message / intent / clipboard_get / clipboard_set。",
             )
         }
     }
@@ -593,6 +668,89 @@ object PhoneAgent {
             cur = runCatching { cur.parent }.getOrNull() ?: return false
         }
         return false
+    }
+
+    /** 系统意图（参考 dsh-Go intent 工具）：闹钟/计时器/日历/拨号/短信草稿/分享/导航/系统设置页。 */
+    private fun performIntent(context: Context, args: JSONObject): AgentResult {
+        val kind = args.optString("kind").ifBlank { args.optString("type") }.trim().lowercase(Locale.ROOT)
+        val message = args.optString("message").trim()
+        val text = args.optString("text").trim()
+        val intent: Intent? = when (kind) {
+            "alarm" -> Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, args.optInt("hour", 7).coerceIn(0, 23))
+                putExtra(AlarmClock.EXTRA_MINUTES, args.optInt("minute", 0).coerceIn(0, 59))
+                if (message.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, message)
+                if (args.optBoolean("skip_ui", false)) putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            }
+            "timer" -> Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, args.optInt("seconds", 60).coerceIn(1, 86400))
+                if (message.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, message)
+                if (args.optBoolean("skip_ui", false)) putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            }
+            "calendar" -> Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI).apply {
+                putExtra(CalendarContract.Events.TITLE, args.optString("title").ifBlank { "日程" })
+                if (args.optString("location").isNotBlank()) putExtra(CalendarContract.Events.EVENT_LOCATION, args.optString("location"))
+                if (args.optString("description").isNotBlank()) putExtra(CalendarContract.Events.DESCRIPTION, args.optString("description"))
+            }
+            "dial" -> {
+                val num = args.optString("number").ifBlank { args.optString("phone") }.trim()
+                if (num.isBlank()) return AgentResult(false, "拨号", kind, "dial 需要 number 参数")
+                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$num"))
+            }
+            "sms_draft", "sms" -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${args.optString("number").trim()}")).apply {
+                putExtra("sms_body", text.ifBlank { message })
+            }
+            "share" -> Intent(Intent.ACTION_SEND).setType("text/plain").apply { putExtra(Intent.EXTRA_TEXT, text.ifBlank { message }) }
+            "navigate" -> {
+                val dest = args.optString("destination").trim()
+                if (dest.isBlank()) return AgentResult(false, "导航", kind, "navigate 需要 destination 参数")
+                Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=${Uri.encode(dest)}"))
+            }
+            "settings" -> {
+                val page = args.optString("page").ifBlank { args.optString("target") }.trim().lowercase(Locale.ROOT)
+                val settingsAction = when (page) {
+                    "home", "" -> Settings.ACTION_SETTINGS
+                    "wifi" -> Settings.ACTION_WIFI_SETTINGS
+                    "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+                    "mobile_network", "mobile", "network", "data" -> Settings.ACTION_WIRELESS_SETTINGS
+                    "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+                    "display" -> Settings.ACTION_DISPLAY_SETTINGS
+                    "sound" -> Settings.ACTION_SOUND_SETTINGS
+                    "battery" -> Settings.ACTION_BATTERY_SAVER_SETTINGS
+                    "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+                    "date" -> Settings.ACTION_DATE_SETTINGS
+                    "language" -> Settings.ACTION_LOCALE_SETTINGS
+                    "storage" -> Settings.ACTION_INTERNAL_STORAGE_SETTINGS
+                    "nfc" -> Settings.ACTION_NFC_SETTINGS
+                    "accessibility" -> Settings.ACTION_ACCESSIBILITY_SETTINGS
+                    "app_notifications", "app_info" -> Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                    else -> Settings.ACTION_SETTINGS
+                }
+                if (page == "app_info" || page == "app_notifications") {
+                    val pkg = args.optString("app").ifBlank { args.optString("package") }.trim()
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
+                } else {
+                    Intent(settingsAction)
+                }
+            }
+            else -> return AgentResult(false, "系统意图", kind, "不支持的 intent kind「$kind」。可用：alarm / timer / calendar / dial / sms_draft / share / navigate / settings")
+        }
+        val started = runCatching {
+            intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent!!)
+            true
+        }.getOrDefault(false)
+        val summary = when (kind) {
+            "alarm" -> "${args.optInt("hour", 7)}:${"%02d".format(args.optInt("minute", 0))} $message".trim()
+            "timer" -> "${args.optInt("seconds", 60)}秒 $message".trim()
+            "calendar" -> args.optString("title")
+            "dial" -> args.optString("number")
+            "sms_draft", "sms" -> args.optString("number")
+            "navigate" -> args.optString("destination")
+            "settings" -> args.optString("page").ifBlank { "home" }
+            else -> text.take(24)
+        }
+        return AgentResult(started, "系统意图 · $kind", summary, if (started) "已通过系统意图打开：$kind（$summary）" else "无法打开系统意图：$kind（设备可能没有对应处理应用）")
     }
 
     private fun screenshotToFile(context: Context, svc: MiaoAccessibilityService, rawName: String = ""): AgentResult {

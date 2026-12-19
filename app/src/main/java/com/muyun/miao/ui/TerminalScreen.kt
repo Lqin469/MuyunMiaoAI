@@ -40,6 +40,7 @@ import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LinuxEnv
 import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.PrivilegedShell
 import com.muyun.miao.core.device.ShizukuSupport
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
@@ -133,17 +134,16 @@ fun TerminalScreen(
         scope.launch {
             val output = withContext(Dispatchers.IO) {
                 runCatching {
-                    val useRoot = (features.phoneMode == "root" || (features.phoneMode == "auto" && PhoneControl.hasRoot())) &&
-                        PhoneControl.hasRoot()
-                    val useShizuku = !useRoot && features.phoneMode != "accessibility" &&
-                        ShizukuSupport.hasPermission()
-                    if (useRoot) {
-                        val r = PhoneControl.runRootShell(cmd, 20_000L)
-                        if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
-                    } else if (useShizuku) {
-                        val r = ShizukuSupport.runShell(cmd, 20_000L)
-                        if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
+                    // v0.1.55：统一走 PrivilegedShell（自动：有 Root 先用 Root，否则 Shizuku）
+                    val mode = features.phoneMode.ifBlank { "auto" }
+                    val shell = PrivilegedShell.run(context, cmd, mode, 20_000L)
+                    if (shell.backend == "root" || shell.backend == "shizuku") {
+                        if (shell.ok) shell.output.ifBlank { "（无输出）" }
+                        else "${PrivilegedShell.backendLabel(shell.backend)} 执行错误：${shell.output}"
+                    } else if (mode == "root" || mode == "shizuku") {
+                        "错误：${shell.output}"
                     } else {
+                        // 自动模式且无 Root/Shizuku，或无障碍模式：回退 Alpine 容器 / 沙盒基础命令
                         val (root, _) = DevWorkspace.resolveRoot(context)
                         if (linuxReady && linuxMode && LinuxEnv.isInstalled(context)) {
                             val r = LinuxEnv.run(context, root, cmd, timeoutSec = 60L)
@@ -270,9 +270,9 @@ fun TerminalScreen(
             text = when {
                 rootMode -> "Root 已授权：命令以 su 执行，请谨慎操作系统文件。"
                 linuxReady && linuxMode -> "当前终端在真实 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；输入「模式」可切回沙盒命令。"
-                features.phoneMode == "shizuku" && ShizukuSupport.hasPermission() -> "Shizuku 已授权：命令以 Shizuku 身份（ADB shell / Root）执行。"
-                features.phoneMode == "accessibility" -> "当前为无障碍模式：终端执行 Mychangwu 沙盒基础命令。"
-                else -> "未获取 Root：终端执行 Mychangwu 沙盒基础命令；可在「设备控制与权限」切换 Root/Shizuku 模式。"
+                features.phoneMode == "shizuku" && ShizukuSupport.hasPermission() -> "Shizuku 已授权：命令以 Shizuku 身份执行（自动模式无 Root 时优先使用 Shizuku）。"
+                features.phoneMode == "accessibility" -> "当前为无障碍模式：终端执行 Mychangwu 沙盒 / Alpine 环境命令，不执行系统 Shell。"
+                else -> "未检测到已授权的 Root / Shizuku：终端回退到 Mychangwu 沙盒 / Alpine 环境；可在「设备控制与权限」授权（自动模式有 Root 先用 Root，否则 Shizuku）。"
             },
             color = palette.textFaint,
             fontSize = 11.sp,

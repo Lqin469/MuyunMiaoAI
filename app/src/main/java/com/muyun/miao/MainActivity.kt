@@ -153,6 +153,7 @@ import com.muyun.miao.ui.AllFeaturesScreen
 import com.muyun.miao.ui.BackgroundTasksScreen
 import com.muyun.miao.ui.BrowserScreen
 import com.muyun.miao.ui.ChatScreen
+import com.muyun.miao.ui.PermissionOnboardingScreen
 import com.muyun.miao.ui.SheetDimState
 import com.muyun.miao.ui.ConversationModelSheet
 import com.muyun.miao.ui.EditorScreen
@@ -331,7 +332,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 ApplySystemBars()
                 if (state.loaded) {
-                    MiaoRoot(vm, state)
+                    // v0.1.55：全新安装首次启动显示权限申请页（右上角可跳过）
+                    if (state.showPermissionOnboarding) {
+                        PermissionOnboardingScreen(vm = vm)
+                    } else {
+                        MiaoRoot(vm, state)
+                    }
                 } else {
                     MiaoBackground {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

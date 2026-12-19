@@ -169,6 +169,8 @@ fun SettingsProviderEditScreen(
     var showFetchDebug by remember { mutableStateOf(false) }
     var fetchAttempt by remember { mutableStateOf(0) }
     var sheetQuery by remember { mutableStateOf("") }
+    // v0.1.55：新建供应商在点击「拉取模型」前不展示任何模型（不再用预设/默认模型占位）
+    var fetchClicked by remember(providerId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     /** 添加模型并自动预填参数配置（接口元数据 > 内置识别），已配置过的模型参数保持不变。 */
@@ -194,6 +196,7 @@ fun SettingsProviderEditScreen(
     }
 
     fun openFetch() {
+        fetchClicked = true
         sheetQuery = ""
         fetchError = ""
         fetched = emptyList()
@@ -362,11 +365,9 @@ fun SettingsProviderEditScreen(
                                         name = "DeepSeek",
                                         protocol = CloudProvider.OPENAI,
                                         baseUrl = defaultBase,
-                                        models = (form.models + "deepseek-chat").distinct(),
-                                        model = form.model.ifBlank { "deepseek-chat" },
                                     )
                                     presetApplied = true
-                                    vm.notify("已填入 DeepSeek 官方地址与默认模型，填 API Key 后点「拉取模型」更新可用型号")
+                                    vm.notify("已填入 DeepSeek 官方地址，填 API Key 后点「拉取模型」获取可用模型")
                                 },
                                 shape = RoundedCornerShape(22.dp),
                                 scaleDown = 0.98f,
@@ -400,7 +401,7 @@ fun SettingsProviderEditScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "一键填入官方配置，填 API Key 后拉取模型即可用",
+                                    text = "一键填入官方地址，填 API Key 后点「拉取模型」获取可用模型",
                                     color = palette.textSub,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
@@ -636,6 +637,7 @@ fun SettingsProviderEditScreen(
                 Spacer(Modifier.height(16.dp))
 
                 // ---------------- 模型（N） + 拉取模型 ----------------
+                val showModelList = providerId != null || fetchClicked || form.models.isNotEmpty()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -643,7 +645,7 @@ fun SettingsProviderEditScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "模型（${form.models.size}）",
+                        text = if (showModelList) "模型（${form.models.size}）" else "模型配置",
                         color = palette.textSub,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -670,7 +672,7 @@ fun SettingsProviderEditScreen(
                         )
                     }
                 }
-                if (form.models.isNotEmpty()) {
+                if (showModelList && form.models.isNotEmpty()) {
                     Text(
                         text = "点模型行配置名称、上下文/输出上限与思考强度；右侧「使用」切换当前模型",
                         color = palette.textFaint,
@@ -680,7 +682,8 @@ fun SettingsProviderEditScreen(
                 }
                 Spacer(Modifier.height(6.dp))
 
-                if (form.models.isEmpty()) {
+                if (!showModelList) {
+                    // 点击「拉取模型」之前不显示任何模型（连模型数量与列表都不展示）
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(22.dp),
@@ -692,14 +695,39 @@ fun SettingsProviderEditScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "还没有模型",
+                                text = "尚未拉取模型",
                                 color = palette.textSub,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "点右上角「拉取模型」自动获取，或手动添加模型名",
+                                text = "填写 API Key 后点右上角「拉取模型」获取可用模型",
+                                color = palette.textFaint,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                } else if (form.models.isEmpty()) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        elevation = 3.dp,
+                        contentPadding = PaddingValues(20.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = "没有可用模型",
+                                color = palette.textSub,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "服务商返回列表为空或均未添加，可重新拉取或手动添加模型名",
                                 color = palette.textFaint,
                                 fontSize = 12.sp,
                             )

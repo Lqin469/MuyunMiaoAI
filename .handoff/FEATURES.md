@@ -336,3 +336,15 @@
 | 思考链平滑上移窗口（只追加不截断 + 渐隐遮罩） | ui | done | `ui/ChatScreen.kt` `ReasoningTickerWindow` | v0.1.54（未实机） |
 | 内置工具去 MCP 直连（移除 LOCAmcp 引擎/二进制、device_shell、MCP_CALL 纠偏、设置页直连分组） | dev, vm, ui, settings | done | `MiaoViewModel.kt`、`core/dev/ToolRegistry.kt`、`core/dev/DevSandbox.kt`、`ui/settings/SettingsPhoneControlScreen.kt`、`core/dev/BuiltinPermissions.kt` | v0.1.54（未实机） |
 | 应用自动化修复（精确应用解析、资料页点发消息、发送按钮/表情面板/回车兜底、device_ui 新动作） | device | done | `core/device/PhoneAgent.kt`、`core/device/PhoneControl.kt` | v0.1.54（未实机） |
+
+## v0.1.55 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 旧 MCP_CALL → 直连 DEV_CALL 自动翻译 + 参数归一（嵌套 arguments/别名字段） | dev, vm | done | `core/dev/LegacyMcpBridge.kt`、`MiaoViewModel.kt`、`ToolRegistry.kt`、`DevSandbox.kt` | v0.1.55（未实机） |
+| 应用自动化修复（微信搜索兜底/坐标点击/资料页发消息/意图与剪贴板） | device | done | `core/device/PhoneAgent.kt` | v0.1.55（未实机） |
+| 文件编辑/搜索共享存储（Aiqyll 思路） | dev | done | `core/dev/DevSandbox.kt` `editFileImpl`/`searchFilesImpl`/`writeFileImpl` | v0.1.55（未实机） |
+| 系统控制统一执行（auto Root→Shizuku） | device, ui, vm | done | `core/device/PrivilegedShell.kt`、`TerminalScreen.kt`、`DevSandbox.kt` | v0.1.55（未实机） |
+| 逆向分析原生重开发（APK/DEX/AXML/签名） | dev | done | `core/dev/ApkInspector.kt`、`DevSandbox.kt`、`ToolRegistry.kt` | v0.1.55（未实机） |
+| 真实权限检测 + 首次启动权限申请页（右上角跳过） | device, ui, data, settings | done | `BuiltinPermissions.kt`、`PermissionOnboardingScreen.kt`、`MiaoAccessibilityService.kt`、`MiaoStore.kt`、`MainActivity.kt`、`SettingsPhoneControlScreen.kt` | v0.1.55（未实机） |
+| 模型配置拉取前不显示模型 | ui, settings | done | `SettingsProviderEditScreen.kt` | v0.1.55（未实机） |

@@ -1,9 +1,11 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import android.os.Build
+import android.os.Environment
 import com.muyun.miao.core.device.PhoneAgent
 import com.muyun.miao.core.device.PhoneControl
-import com.muyun.miao.core.device.ShizukuSupport
+import com.muyun.miao.core.device.PrivilegedShell
 import org.json.JSONObject
 import java.io.File
 
@@ -64,8 +66,18 @@ object DevSandbox {
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
         "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称）、message（消息内容），可选 send=false 仅输入不发送",
-        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message",
-        "device_shell" to "以 Root 或 Shizuku 授权执行系统 shell 命令（command 参数）；未授权时返回明确授权引导",
+        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/key/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
+        "edit_file" to "编辑已有文件：path + old_string（要替换的原文本）+ new_string（新文本），可选 replace_all=true；返回 +N 字/-N 字",
+        "search_files" to "在工作区或共享目录搜索文本：query（或 pattern），可选 path、limit",
+        "system_info" to "读取本机系统信息（型号/Android 版本/ABI/内存/存储/Root·Shizuku·无障碍真实状态）",
+        "apk_info" to "解析 APK 基本信息（包名/版本/SDK/权限/组件/启动入口/签名证书 SHA-256）",
+        "apk_analyze" to "一键深度分析 APK（包信息 + ZIP 结构 + DEX 类/方法统计 + v1/v2/v3 签名）",
+        "apk_verify" to "校验 APK 签名（v1/v2/v3）与证书 SHA-256",
+        "axml_dump" to "原生解析 APK 的二进制 AndroidManifest.xml",
+        "dex_info" to "解析 APK 内 classes*.dex 的统计信息与类清单",
+        "dex_strings" to "列出 APK DEX 字符串表（可带 query 筛选）",
+        "dex_search" to "在 DEX 类名与字符串中搜索关键字",
+        "device_shell" to "执行系统 shell 命令（command 参数）：自动模式有 Root 先用 Root，否则用 Shizuku；未授权时返回明确授权引导",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
@@ -680,7 +692,8 @@ object DevSandbox {
 
     /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。 */
     fun execute(root: File, call: DevCall, context: Context? = null): DevToolResult {
-        val args = call.args
+        // v0.1.55：统一展开嵌套 arguments 并归一字段别名（recipient→contact、content→message 等）
+        val args = LegacyMcpBridge.normalizeArgs(call.args)
         val tool = normalizeTool(call.tool)
         val title = titleOf(tool)
         val rawPath = firstString(args, "path", "file", "file_path", "filePath", "filename", "file_name", "target")
@@ -699,49 +712,12 @@ object DevSandbox {
                     args.optString("mode").equals("append", true) ||
                     args.optString("action").equals("append", true) ||
                     args.optString("append").equals("true", true)
-                // 只解析一次安全目标路径；行数由本次写入内容直接统计，不再回读整份文件
-                val target = DevWorkspace.resolveTarget(root, rawPath, project)
-                    ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
-                val existedBefore = target.exists()
-                // v0.1.54：写入前读取原内容（≤2MB）用于统计本次新增/删减字数，折叠工具行也能看到变更量
-                val oldText = if (existedBefore) runCatching {
-                    if (target.length() <= 2_000_000L) target.readText() else null
-                }.getOrNull() else null
-                if (!DevWorkspace.writeResolved(target, content, append)) {
-                    return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
-                }
-                val rel = DevWorkspace.relPathOf(root, target)
-                val cat = DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
-                val action = if (append) {
-                    if (existedBefore) "已追加 $rel" else "已新建并写入 $rel"
-                } else {
-                    "已写入 $rel"
-                }
-                val warn = contentWarnings(target.name, content)
-                val lineCount = if (content.isEmpty()) 0 else content.count { it == '\n' } + if (content.endsWith('\n')) 0 else 1
-                val (addedChars, removedChars) = when {
-                    append -> content.length to 0
-                    oldText != null -> DiffStats.between(oldText, content)
-                    else -> content.length to 0
-                }
-                DevToolResult(
-                    ok = true,
-                    tool = tool,
-                    title = title,
-                    detail = rel,
-                    output = "$action\n变更：新增 $addedChars 字 · 删减 $removedChars 字\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
-                    files = listOf(rel),
-                    previewFile = rel.takeIf {
-                        DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
-                    }.orEmpty(),
-                    addedChars = addedChars,
-                    removedChars = removedChars,
-                )
+                writeFileImpl(root, tool, title, rawPath, project, context, content, append)
             }
             "read_file" -> {
-                val file = resolveExisting(root, rawPath, project)
-                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
-                val rel = DevWorkspace.relPathOf(root, file)
+                val file = resolveAnyFile(root, rawPath, project)
+                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在或不可读：$rawPath")
+                val rel = displayPath(root, file)
                 val startLine = args.optInt("offset", args.optInt("start_line", args.optInt("start", 1))).let { if (it <= 0) 1 else it }
                 // 小文件（≤ 24KB）直接从 offset 返回剩余全文，不受模型误传的小 limit 影响，避免无故「内容已截断」；
                 // 大文件按 limit 分段（下限 2000 / 上限 60000，缺省 12000 字符），并提示下一段 offset。
@@ -809,6 +785,18 @@ object DevSandbox {
                 )
             }
             "list_files" -> {
+                val sharedDir = args.optString("path").trim()
+                if (sharedDir.isNotBlank() && isAbsoluteLike(sharedDir)) {
+                    val dir = resolveSharedFile(root, sharedDir)
+                        ?: return DevToolResult(false, tool, title, sharedDir, "路径不合法或超出可访问范围：$sharedDir")
+                    if (!dir.exists()) return DevToolResult(false, tool, title, sharedDir, "目录不存在：$sharedDir")
+                    val children = runCatching { dir.listFiles()?.sortedBy { it.name } }.getOrNull().orEmpty()
+                    val out = if (children.isEmpty()) "（空目录）" else children.take(120).joinToString("\n") { c ->
+                        val kind = if (c.isDirectory) "目录" else DevWorkspace.sizeLabel(c.length())
+                        "${c.name} · $kind"
+                    }
+                    return DevToolResult(true, tool, title, dir.absolutePath, "目录 ${dir.absolutePath}（${children.size} 项）：\n$out")
+                }
                 val filterLabel = args.optString("category").trim()
                 val catKey = when {
                     filterLabel.isBlank() -> null
@@ -846,8 +834,11 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
             }
             "preview" -> {
-                val file = resolveExisting(root, rawPath, project)
+                val file = resolveAnyFile(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                if (!isUnderRoot(root, file)) {
+                    return DevToolResult(false, tool, title, rawPath, "共享存储文件不能直接预览；请复制到 Mychangwu 工作区后再 preview：$rawPath")
+                }
                 val rel = DevWorkspace.relPathOf(root, file)
                 val kind = DevWorkspace.previewKind(file.name)
                 if (kind == "binary") {
@@ -856,9 +847,12 @@ object DevSandbox {
                 DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(rel), previewFile = rel)
             }
             "delete_file" -> {
-                val file = resolveExisting(root, rawPath, project)
+                val file = resolveAnyFile(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
-                val rel = DevWorkspace.relPathOf(root, file)
+                if (isAbsoluteLike(rawPath)) {
+                    sharedWriteDenied(context)?.let { return DevToolResult(false, tool, title, rawPath, it) }
+                }
+                val rel = displayPath(root, file)
                 val removedChars = runCatching { file.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }.getOrDefault(0)
                 val ok = DevWorkspace.delete(root, file)
                 DevToolResult(
@@ -1005,39 +999,52 @@ object DevSandbox {
                 val res = PhoneAgent.deviceUi(ctx, args)
                 DevToolResult(res.ok, tool, res.title, res.detail, res.output)
             }
-            // v0.1.54：系统命令直连工具（替代旧内置 MCP 的 shell_exec；需 Root 或 Shizuku 授权）
+            // v0.1.55：系统命令直连（自动模式 Root 优先，其次 Shizuku；真实权限校验）
             "device_shell" -> {
                 val command = args.optString("command").ifBlank { args.optString("cmd") }
                     .ifBlank { args.optString("script") }.trim()
                 if (command.isBlank()) {
                     return DevToolResult(false, tool, title, "", "device_shell 需要 command 参数（要执行的 shell 命令）")
                 }
-                val preferRoot = !args.optString("mode").equals("shizuku", true) && PhoneControl.hasRoot()
-                val result = when {
-                    preferRoot -> PhoneControl.runRootShell(command, 25_000L)
-                    ShizukuSupport.hasPermission() -> ShizukuSupport.runShell(command, 25_000L)
-                    else -> null
-                }
-                if (result == null) {
-                    val reason = if (PhoneControl.hasRoot()) {
-                        "Shizuku 未授权（Root 可用但执行失败）"
-                    } else {
-                        "未获得 Root 或 Shizuku 授权"
-                    }
-                    DevToolResult(
-                        false, tool, title, command.replace("\n", " ").take(60),
-                        "$reason：device_shell 需要 Root（su 已授权）或 Shizuku 授权。请到「设置 → 设备控制与权限」完成授权后重试；容器内命令请改用 env_call。",
+                val ctx = context ?: return DevToolResult(false, tool, title, command.take(60), "device_shell 需要 Android Context")
+                val mode = args.optString("mode").trim().ifBlank { "auto" }
+                val timeout = args.optLong("timeout_ms", 25_000L).coerceIn(1_000L, 120_000L)
+                val r = PrivilegedShell.run(ctx, command, mode, timeout)
+                val out = r.output.ifBlank { if (r.ok) "（无输出）" else "命令执行失败（无输出）" }
+                val outClipped = if (out.length <= 8_000) out else out.take(2_000) + "\n…（中间省略）…\n" + out.takeLast(5_000)
+                DevToolResult(
+                    ok = r.ok, tool = tool, title = title,
+                    detail = "${PrivilegedShell.backendLabel(r.backend)} · ${command.replace("\n", " ").take(60)}",
+                    output = "$outClipped\n执行身份：${PrivilegedShell.backendLabel(r.backend)}（模式 $mode）",
+                    log = out,
+                )
+            }
+            // v0.1.55：编辑文件（Aiqyll EditFileTool 思路：old_string → new_string 精确替换 + 变更字数）
+            "edit_file" -> editFileImpl(root, tool, title, rawPath, project, context, args)
+            "search_files" -> searchFilesImpl(root, tool, title, args)
+            "system_info" -> {
+                val ctx = context ?: return DevToolResult(false, tool, title, "", "system_info 需要 Android Context")
+                DevToolResult(true, tool, title, "本机系统与权限", systemInfoImpl(ctx, root))
+            }
+            // v0.1.55：逆向分析直连工具（原生解析 APK / DEX / AXML，无需 MCP）
+            "apk_info", "apk_analyze", "apk_verify", "apk_verify_v2", "axml_dump", "dex_info", "dex_strings", "dex_search" -> {
+                val file = resolveAnyFile(root, rawPath, project)
+                    ?: return DevToolResult(
+                        false, tool, title, rawPath.ifBlank { "（缺少 path）" },
+                        "APK 文件不存在或不可读：${rawPath.ifBlank { "path 参数为空" }}（支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；共享目录需已授权所有文件访问权限）",
                     )
-                } else {
-                    val clipped = if (result.output.length <= 6000) result.output else
-                        result.output.take(1500) + "\n…（中间省略）…\n" + result.output.takeLast(4000)
-                    DevToolResult(
-                        ok = result.ok, tool = tool, title = title,
-                        detail = command.replace("\n", " ").take(80),
-                        output = if (clipped.isBlank()) "（无输出）" else clipped,
-                        log = result.output,
-                    )
+                val ctx = context
+                val out = when (tool) {
+                    "apk_info" -> if (ctx == null) "apk_info 需要 Android Context" else ApkInspector.apkInfo(ctx, file)
+                    "apk_analyze" -> if (ctx == null) "apk_analyze 需要 Android Context" else ApkInspector.apkAnalyze(ctx, file)
+                    "apk_verify", "apk_verify_v2" -> if (ctx == null) "apk_verify 需要 Android Context" else ApkInspector.apkVerify(ctx, file)
+                    "axml_dump" -> ApkInspector.axmlDump(file)
+                    "dex_info" -> ApkInspector.dexInfo(file)
+                    "dex_strings" -> ApkInspector.dexStrings(file, args.optString("query").ifBlank { args.optString("filter") }, args.optInt("limit", 80))
+                    "dex_search" -> ApkInspector.dexSearch(file, args.optString("query"), args.optInt("limit", 60))
+                    else -> ""
                 }
+                DevToolResult(true, tool, title, displayPath(root, file), out)
             }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
@@ -1108,6 +1115,248 @@ object DevSandbox {
             return (newText.length - prefix - suffix).coerceAtLeast(0) to
                 (oldText.length - prefix - suffix).coerceAtLeast(0)
         }
+    }
+
+    // ---------------- v0.1.55 共享存储 / 编辑 / 搜索 / 系统信息辅助 ----------------
+
+    private fun isAbsoluteLike(raw: String): Boolean {
+        val p = raw.trim()
+        return p.startsWith("/") || p.startsWith("sdcard/", true) || p.startsWith("storage/", true) || p.startsWith("mnt/sdcard", true)
+    }
+
+    private fun canonicalSharedPath(raw: String): String {
+        val p = raw.trim().replace('\\', '/')
+        return when {
+            p == "/sdcard" || p.startsWith("/sdcard/") -> "/storage/emulated/0" + p.removePrefix("/sdcard")
+            p.startsWith("sdcard/", true) -> "/storage/emulated/0/" + p.substringAfter('/')
+            p.startsWith("mnt/sdcard", true) -> "/storage/emulated/0" + p.removePrefix("mnt/sdcard").removePrefix("/sdcard")
+            p.startsWith("storage/", true) -> "/$p"
+            else -> p
+        }
+    }
+
+    private fun resolveSharedFile(root: File, raw: String): File? {
+        val f = runCatching { File(canonicalSharedPath(raw)).canonicalFile }.getOrNull() ?: return null
+        val publicRoot = runCatching { Environment.getExternalStorageDirectory().canonicalPath }.getOrDefault("/storage/emulated/0")
+        val rootPath = runCatching { root.canonicalPath }.getOrNull().orEmpty()
+        val path = f.path
+        val allowed = path == publicRoot || path.startsWith("$publicRoot/") ||
+            (rootPath.isNotBlank() && (path == rootPath || path.startsWith("$rootPath/")))
+        if (!allowed) return null
+        if (path.contains("/Android/data") || path.contains("/Android/obb")) return null
+        return f
+    }
+
+    private fun isUnderRoot(root: File, file: File): Boolean = runCatching {
+        val r = root.canonicalPath.trimEnd(File.separatorChar) + File.separator
+        file.canonicalPath.startsWith(r)
+    }.getOrDefault(false)
+
+    private fun displayPath(root: File, file: File): String = runCatching {
+        val r = root.canonicalPath.trimEnd(File.separatorChar) + File.separator
+        val c = file.canonicalPath
+        if (c.startsWith(r)) c.removePrefix(r) else c
+    }.getOrDefault(file.absolutePath)
+
+    private fun resolveAnyFile(root: File, raw: String, project: String): File? {
+        val p = raw.trim()
+        if (p.isBlank()) return null
+        if (isAbsoluteLike(p)) return resolveSharedFile(root, p)?.takeIf { it.exists() }
+        return resolveExisting(root, p, project)
+    }
+
+    private fun sharedWriteDenied(context: Context?): String? =
+        if (context != null && runCatching { PhoneControl.hasAllFilesAccess(context) }.getOrDefault(false)) null
+        else "写入共享存储需要「所有文件访问权限」：请到 设置 → 设备控制与权限 授权后重试（或写入 Mychangwu 相对路径）"
+
+    private fun writeFileImpl(
+        root: File,
+        tool: String,
+        title: String,
+        rawPath: String,
+        project: String,
+        context: Context?,
+        content: String,
+        append: Boolean,
+    ): DevToolResult {
+        val abs = isAbsoluteLike(rawPath)
+        val target: File
+        val rel: String
+        if (abs) {
+            sharedWriteDenied(context)?.let { return DevToolResult(false, tool, title, rawPath, it) }
+            target = resolveSharedFile(root, rawPath)
+                ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出可访问范围（禁止 Android/data、Android/obb）：$rawPath")
+            rel = target.absolutePath
+        } else {
+            target = DevWorkspace.resolveTarget(root, rawPath, project)
+                ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
+            rel = DevWorkspace.relPathOf(root, target)
+        }
+        val existedBefore = target.exists()
+        val oldText = if (existedBefore) runCatching {
+            if (target.length() <= 2_000_000L) target.readText() else null
+        }.getOrNull() else null
+        val writeOk = if (abs) runCatching {
+            target.parentFile?.mkdirs()
+            if (append) target.appendText(content, Charsets.UTF_8) else target.writeText(content, Charsets.UTF_8)
+            true
+        }.getOrDefault(false) else DevWorkspace.writeResolved(target, content, append)
+        if (!writeOk) {
+            return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
+        }
+        val cat = if (abs) "共享存储" else DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
+        val action = if (append) {
+            if (existedBefore) "已追加 $rel" else "已新建并写入 $rel"
+        } else {
+            "已写入 $rel"
+        }
+        val warn = contentWarnings(target.name, content)
+        val lineCount = if (content.isEmpty()) 0 else content.count { it == '\n' } + if (content.endsWith('\n')) 0 else 1
+        val (addedChars, removedChars) = when {
+            append -> content.length to 0
+            oldText != null -> DiffStats.between(oldText, content)
+            else -> content.length to 0
+        }
+        return DevToolResult(
+            ok = true, tool = tool, title = title, detail = rel,
+            output = "$action\n变更：新增 $addedChars 字 · 删减 $removedChars 字\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
+            files = listOf(rel),
+            previewFile = if (abs) "" else rel.takeIf {
+                DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui")
+            }.orEmpty(),
+            addedChars = addedChars,
+            removedChars = removedChars,
+        )
+    }
+
+    private fun editFileImpl(
+        root: File,
+        tool: String,
+        title: String,
+        rawPath: String,
+        project: String,
+        context: Context?,
+        args: JSONObject,
+    ): DevToolResult {
+        if (rawPath.isBlank()) return DevToolResult(false, tool, title, "", "edit_file 需要 path 参数")
+        val oldS = args.optString("old_string").ifBlank { args.optString("old") }.ifBlank { args.optString("find") }
+        val newS = args.optString("new_string").ifBlank { args.optString("new") }.ifBlank { args.optString("replace") }
+        if (oldS.isEmpty()) {
+            return DevToolResult(false, tool, title, rawPath, "edit_file 需要 old_string（要替换的原文本）与 new_string（新文本；可为空表示删除）")
+        }
+        val abs = isAbsoluteLike(rawPath)
+        val file = resolveAnyFile(root, rawPath, project)
+            ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+        if (abs) sharedWriteDenied(context)?.let { return DevToolResult(false, tool, title, rawPath, it) }
+        val oldText = runCatching { file.readText() }.getOrNull()
+            ?: return DevToolResult(false, tool, title, rawPath, "读取失败（文件过大或无权限）：$rawPath")
+        val occurrences = Regex(Regex.escape(oldS)).findAll(oldText).count()
+        if (occurrences == 0) {
+            return DevToolResult(false, tool, title, displayPath(root, file), "未找到要替换的 old_string（请先 read_file 确认原文、缩进与换行完全一致）")
+        }
+        val replaceAll = args.optBoolean("replace_all", false) || args.optBoolean("replaceAll", false)
+        if (occurrences > 1 && !replaceAll) {
+            return DevToolResult(false, tool, title, displayPath(root, file), "old_string 匹配到 $occurrences 处，请提供更长的唯一片段或传 replace_all=true")
+        }
+        val newText = if (replaceAll) oldText.replace(oldS, newS) else oldText.replaceFirst(oldS, newS)
+        val ok = runCatching {
+            if (abs) { file.writeText(newText); true } else DevWorkspace.writeResolved(file, newText, false)
+        }.getOrDefault(false)
+        if (!ok) return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
+        val (added, removed) = DiffStats.between(oldText, newText)
+        val rel = displayPath(root, file)
+        return DevToolResult(
+            true, tool, title, rel,
+            "已编辑 $rel（替换 $occurrences 处）\n变更：新增 $added 字 · 删减 $removed 字",
+            files = listOf(rel), addedChars = added, removedChars = removed,
+        )
+    }
+
+    private fun isTextFile(f: File): Boolean {
+        val ext = f.name.substringAfterLast('.', "").lowercase()
+        if (ext in setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "mp3", "mp4", "apk", "so", "dex", "zip", "jar", "7z", "rar", "ttf", "woff", "bin", "class", "o", "a", "pdf")) return false
+        return f.length() <= 800_000L
+    }
+
+    private fun searchFilesImpl(root: File, tool: String, title: String, args: JSONObject): DevToolResult {
+        val query = args.optString("query").ifBlank { args.optString("pattern") }.trim()
+        if (query.isBlank()) return DevToolResult(false, tool, title, "", "search_files 需要 query 参数")
+        val rawPath = args.optString("path").trim()
+        val max = args.optInt("limit", args.optInt("max_results", 40)).coerceIn(1, 120)
+        val baseDir: File = when {
+            rawPath.isNotBlank() && isAbsoluteLike(rawPath) ->
+                resolveSharedFile(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出可访问范围：$rawPath")
+            rawPath.isNotBlank() -> {
+                val project = args.optString("project").trim()
+                DevWorkspace.resolveTarget(root, rawPath, project)?.takeIf { it.exists() }
+                    ?: File(root, rawPath).takeIf { it.exists() }
+                    ?: return DevToolResult(false, tool, title, rawPath, "路径不存在：$rawPath")
+            }
+            else -> root
+        }
+        if (!baseDir.exists()) return DevToolResult(false, tool, title, rawPath, "路径不存在：$rawPath")
+        val files = ArrayList<File>()
+        fun walk(f: File, depth: Int) {
+            if (files.size > 1200 || depth > 8) return
+            if (f.isFile) { if (isTextFile(f)) files += f; return }
+            val children = runCatching { f.listFiles() }.getOrNull() ?: return
+            for (c in children) {
+                val n = c.name
+                if (c.isDirectory && (n == ".git" || n == "build" || n == "node_modules" || n == "环境" || n == "导出" || n.startsWith("."))) continue
+                walk(c, depth + 1)
+            }
+        }
+        if (baseDir.isFile) { if (isTextFile(baseDir)) files += baseDir } else walk(baseDir, 0)
+        val hits = ArrayList<String>()
+        var scanned = 0
+        for (f in files) {
+            if (hits.size >= max) break
+            scanned++
+            val lines = runCatching { f.readLines() }.getOrNull() ?: continue
+            lines.forEachIndexed { idx, line ->
+                if (hits.size < max && line.contains(query, ignoreCase = true)) {
+                    hits += "${displayPath(root, f)}:${idx + 1}: ${line.trim().take(180)}"
+                }
+            }
+        }
+        return if (hits.isEmpty()) {
+            DevToolResult(true, tool, title, query, "未找到包含「$query」的文本（已扫描 $scanned 个文件）")
+        } else {
+            DevToolResult(true, tool, title, query, "搜索「$query」命中 ${hits.size} 处（扫描 $scanned 个文件）：\n" + hits.joinToString("\n"))
+        }
+    }
+
+    private fun systemInfoImpl(context: Context, root: File): String {
+        val dm = context.resources.displayMetrics
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val mem = am?.let { mi ->
+            val info = android.app.ActivityManager.MemoryInfo()
+            mi.getMemoryInfo(info)
+            val totalMb = info.totalMem / 1024 / 1024
+            val availMb = info.availMem / 1024 / 1024
+            "总计 ${totalMb}MB · 可用 ${availMb}MB · 低内存=${info.lowMemory}"
+        } ?: "（不可用）"
+        val stat = runCatching { android.os.StatFs(root.absolutePath) }.getOrNull()
+        val storage = if (stat != null) {
+            val total = stat.blockCountLong * stat.blockSizeLong / 1024 / 1024
+            val avail = stat.availableBlocksLong * stat.blockSizeLong / 1024 / 1024
+            "工作区所在存储 总计 ${total}MB · 可用 ${avail}MB"
+        } else "（不可用）"
+        val rootReady = runCatching { PhoneControl.hasRoot() }.getOrDefault(false) ||
+            runCatching { com.muyun.miao.core.device.ShizukuSupport.hasPermission() }.getOrDefault(false)
+        val pkg = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        return buildString {
+            appendLine("机型：${Build.MANUFACTURER} ${Build.MODEL}（${Build.DEVICE}）")
+            appendLine("Android：${Build.VERSION.RELEASE}（API ${Build.VERSION.SDK_INT}）")
+            appendLine("ABI：${Build.SUPPORTED_ABIS.joinToString(", ")}")
+            appendLine("屏幕：${dm.widthPixels}×${dm.heightPixels} @ ${dm.densityDpi}dpi")
+            appendLine("内存：$mem")
+            appendLine("存储：$storage")
+            appendLine("应用：${context.packageName} · ${pkg?.versionName ?: "?"}（${if (Build.VERSION.SDK_INT >= 28) pkg?.longVersionCode else @Suppress("DEPRECATION") pkg?.versionCode?.toLong()}）")
+            appendLine("权限：所有文件访问=${runCatching { PhoneControl.hasAllFilesAccess(context) }.getOrDefault(false)} · 无障碍已授权并连接=${runCatching { PhoneControl.accessibilityEnabled(context) }.getOrDefault(false) && com.muyun.miao.core.device.MiaoAccessibilityService.instance() != null}")
+            appendLine("Root=${runCatching { PhoneControl.hasRoot() }.getOrDefault(false)} · Shizuku 已授权=${runCatching { com.muyun.miao.core.device.ShizukuSupport.hasPermission() }.getOrDefault(false)}")
+            appendLine("默认 Shell 可用=${rootReady}（自动模式：有 Root 先用 Root，否则 Shizuku）")
+        }.trim()
     }
 
     /** 写入内容完整性校验（v0.1.43）：识别未闭合括号/省略占位/截断尾巴，返回校验警告。 */

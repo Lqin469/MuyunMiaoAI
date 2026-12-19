@@ -2136,6 +2136,16 @@ private fun DevToolMessage(
         "run" -> "运行"
         "preview" -> "预览"
         "delete_file" -> "删除文件"
+        "edit_file" -> "编辑文件"
+        "search_files" -> "搜索文件"
+        "system_info" -> "系统信息"
+        "apk_info" -> "APK 信息"
+        "apk_analyze" -> "APK 深度分析"
+        "apk_verify" -> "APK 签名校验"
+        "axml_dump" -> "Manifest 解析"
+        "dex_info" -> "DEX 信息"
+        "dex_strings" -> "DEX 字符串"
+        "dex_search" -> "DEX 搜索"
         "browse" -> "内置浏览器"
         "subagent" -> "子代理"
         "env_list" -> "环境与工具清单"
@@ -2150,8 +2160,10 @@ private fun DevToolMessage(
         else -> "工具"
     }
     val icon = when (tool) {
-        "write_file", "append_file" -> Icons.Rounded.Edit
-        "read_file", "list_files" -> Icons.Rounded.List
+        "write_file", "append_file", "edit_file" -> Icons.Rounded.Edit
+        "read_file", "list_files", "search_files" -> Icons.Rounded.List
+        "system_info" -> MiaoIcons.Shield
+        "apk_info", "apk_analyze", "apk_verify", "axml_dump", "dex_info", "dex_strings", "dex_search" -> MiaoIcons.FileDoc
         "make_dir" -> MiaoIcons.Folder
         "run", "device_shell" -> Icons.Rounded.PlayArrow
         "preview" -> MiaoIcons.Image
@@ -2173,7 +2185,7 @@ private fun DevToolMessage(
         output.take(3_000) + "\n…（中间省略，完整日志请点击下方「报错日志详情」复制）…\n" + output.takeLast(8_500)
     val added = message.toolAddedChars
     val removed = message.toolRemovedChars
-    val isFileTool = tool in setOf("write_file", "append_file", "delete_file")
+    val isFileTool = tool in setOf("write_file", "append_file", "edit_file", "delete_file")
     val errorPreview = if (message.error) {
         output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" ").take(160)
     } else ""
