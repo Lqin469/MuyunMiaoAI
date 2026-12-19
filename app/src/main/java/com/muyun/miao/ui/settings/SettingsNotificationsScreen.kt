@@ -1,7 +1,11 @@
 package com.muyun.miao.ui.settings
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +41,9 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 
 /**
  * 通知设置（参考 dsh-Go 通知设置页）：
@@ -56,11 +64,57 @@ fun SettingsNotificationsScreen(
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+    ) { _ ->
+        val allowedNow = MiaoNotificationCenter.canPostNotifications(context)
+        systemAllowed = allowedNow
+        liveStatus = MiaoLiveActivity.status(context)
+        if (allowedNow) {
+            vm.updateFeatures { it.copy(notifyEnabled = true) }
+            vm.notify("已允许通知")
+        } else {
+            vm.updateFeatures { it.copy(notifyEnabled = false) }
+            vm.notify("未获得通知权限，可再次打开开关或到系统设置中允许通知")
+        }
+    }
+
+    fun refreshNotifyStatus() {
         systemAllowed = MiaoNotificationCenter.canPostNotifications(context)
         liveStatus = MiaoLiveActivity.status(context)
-        vm.updateFeatures { it.copy(notifyEnabled = granted) }
-        if (!granted) vm.notify("未获得通知权限，可到系统设置中开启")
+    }
+
+    fun requestNotificationPermission() {
+        val runtimeNeeded = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (runtimeNeeded) {
+            // v0.1.58：开启通知必须真实弹出系统「允许通知」授权框
+            vm.updateFeatures { it.copy(notifyEnabled = true) }
+            runCatching { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                .onFailure {
+                    openSystemNotificationSettings(context)
+                    vm.notify("无法弹出授权框，请在系统通知设置中允许通知")
+                }
+        } else if (!MiaoNotificationCenter.canPostNotifications(context)) {
+            vm.updateFeatures { it.copy(notifyEnabled = true) }
+            openSystemNotificationSettings(context)
+            vm.notify("系统通知总开关未开启，请在系统设置中允许通知")
+        } else {
+            vm.updateFeatures { it.copy(notifyEnabled = true) }
+            refreshNotifyStatus()
+            vm.notify("已开启通知")
+        }
+    }
+
+    // 从系统设置页返回时刷新真实权限状态（避免仍显示旧状态）
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                systemAllowed = MiaoNotificationCenter.canPostNotifications(context)
+                liveStatus = MiaoLiveActivity.status(context)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
 
     SettingsPage(
@@ -79,21 +133,17 @@ fun SettingsNotificationsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("允许通知", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
-                    Text("系统通知与顶部横幅", color = palette.textFaint, fontSize = 12.sp)
+                    Text(if (systemAllowed) "系统通知与顶部横幅" else "未获得系统通知权限：开启开关会弹出系统「允许通知」授权框", color = if (systemAllowed) palette.textFaint else palette.warning, fontSize = 12.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 MiaoSwitch(
-                    checked = features.notifyEnabled,
+                    checked = features.notifyEnabled && systemAllowed,
                     onCheckedChange = { on ->
                         if (on) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !systemAllowed) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                vm.updateFeatures { it.copy(notifyEnabled = true) }
-                                vm.notify("已开启通知")
-                            }
+                            requestNotificationPermission()
                         } else {
                             vm.updateFeatures { it.copy(notifyEnabled = false) }
+                            vm.notify("已关闭通知")
                         }
                     },
                 )
@@ -169,8 +219,22 @@ fun SettingsNotificationsScreen(
                     checked = features.liveActivity,
                     onCheckedChange = { on ->
                         vm.updateFeatures { it.copy(liveActivity = on) }
-                        liveStatus = MiaoLiveActivity.status(context)
-                        vm.notify(if (on) "已开启实时活动（执行时在系统灵动岛 / 状态栏显示进度）" else "已关闭实时活动进度显示")
+                        if (on) {
+                            val needRuntime = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                            if (needRuntime) {
+                                requestNotificationPermission()
+                            } else if (!MiaoNotificationCenter.canPostNotifications(context)) {
+                                openSystemNotificationSettings(context)
+                                vm.notify("实时活动需要通知权限：请在系统设置中允许通知")
+                            } else {
+                                refreshNotifyStatus()
+                                vm.notify("已开启实时活动（执行时在系统灵动岛 / 状态栏显示进度）")
+                            }
+                        } else {
+                            refreshNotifyStatus()
+                            vm.notify("已关闭实时活动进度显示")
+                        }
                     },
                 )
             }
@@ -259,4 +323,12 @@ private fun NotifyDivider() {
             .height(1.dp)
             .background(palette.hairline),
     )
+}
+
+/** 打开本应用系统通知设置页（通知总开关被系统关闭或权限被永久拒绝时引导）。 */
+private fun openSystemNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }

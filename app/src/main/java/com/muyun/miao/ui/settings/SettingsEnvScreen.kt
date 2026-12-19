@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoViewModel
@@ -85,6 +87,9 @@ fun SettingsEnvScreen(
     var busyKey by remember { mutableStateOf<String?>(null) }
     var busyLabel by remember { mutableStateOf("") }
     var lastOutput by remember { mutableStateOf("") }
+    // v0.1.58：环境检测信息默认收缩，点击标题栏展开/收起
+    var outputExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(lastOutput) { if (lastOutput.isNotBlank()) outputExpanded = false }
     var deleteTarget by remember { mutableStateOf<EnvRecord?>(null) }
     var detailEnv by remember { mutableStateOf<BuiltinEnv?>(null) }
     val envProgress by DevEnvironment.progress.collectAsState()
@@ -276,7 +281,7 @@ fun SettingsEnvScreen(
 
     SettingsPage(
         title = "内置环境",
-        subtitle = "真实 Alpine Linux · Android 开发 · 快速开发 · 逆向 · 编译 APK",
+        subtitle = "真实 Alpine Linux · 默认内置简易环境 · Android/快速/逆向/编译按需安装",
         onBack = onBack,
     ) {
         // 真实 Linux 基础环境卡
@@ -322,7 +327,7 @@ fun SettingsEnvScreen(
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PillChip(text = if (linuxReady) "Linux 已就绪" else "Linux 未初始化", selected = linuxReady, onClick = { refresh++ })
-                PillChip(text = if (loading) "占用 …" else "记录 ${items.size} 项 · ${DevWorkspace.sizeLabel(totalBytes)}", selected = false, onClick = { refresh++ })
+                PillChip(text = if (loading) "占用 …" else "记录 ${items.count { !(it.kind == "environment" && DevEnvironment.isLiteKey(it.envKey)) }} 项 · ${DevWorkspace.sizeLabel(totalBytes)}", selected = false, onClick = { refresh++ })
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -343,6 +348,13 @@ fun SettingsEnvScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "默认内置：简易开发环境（BusyBox Shell + 内置 JS 引擎 js_run + 文件/逆向工具）随应用自动就绪，无需手动安装，可直接让 AI 用 env_call name=lite 或 js_run。",
+                color = palette.textSub,
+                fontSize = 11.sp,
+                lineHeight = 15.5.sp,
+            )
             if (busyKey != null && busyKey != "__linux__" && busyLabel.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(busyLabel, color = palette.primary, fontSize = 11.5.sp, lineHeight = 16.sp)
@@ -350,45 +362,83 @@ fun SettingsEnvScreen(
             if (lastOutput.isNotBlank()) {
                 val clipboard = LocalClipboardManager.current
                 val isError = lastOutput.contains("失败") || lastOutput.contains("错误") || lastOutput.contains("error", ignoreCase = true)
+                val firstLine = lastOutput.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
                 Spacer(Modifier.height(10.dp))
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.text.copy(alpha = 0.05f))
-                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .border(1.dp, palette.hairline, RoundedCornerShape(12.dp)),
                 ) {
-                    if (isError) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    // 收缩标题栏：默认只显示摘要行，点击展开/收起完整检测信息
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { outputExpanded = !outputExpanded }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "报错日志详情",
-                                color = palette.danger,
-                                fontSize = 11.5.sp,
+                                text = if (isError) "检测信息 · 报错日志" else "检测信息",
+                                color = if (isError) palette.danger else palette.textSub,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
                             )
-                            PillChip(
-                                text = "点击复制报错原因",
-                                selected = false,
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(lastOutput))
-                                    vm.notify("已复制报错日志，可直接粘贴排查")
-                                },
+                            if (!outputExpanded && firstLine.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = firstLine.take(60) + if (firstLine.length > 60 || lastOutput.contains('\n')) "…" else "",
+                                    color = palette.textFaint,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (outputExpanded) "收起 ▴" else "展开 ▾",
+                            color = palette.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    if (outputExpanded) {
+                        Column(modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
+                            if (isError) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "报错日志详情",
+                                        color = palette.danger,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    PillChip(
+                                        text = "点击复制报错原因",
+                                        selected = false,
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(lastOutput))
+                                            vm.notify("已复制报错日志，可直接粘贴排查")
+                                        },
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            Text(
+                                text = if (lastOutput.length <= 6000) lastOutput else "…（前部省略，完整日志点击复制）…\n" + lastOutput.takeLast(5800),
+                                color = if (isError) palette.danger else palette.textSub,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
                     }
-                    Text(
-                        text = if (lastOutput.length <= 4000) lastOutput else "…（前部省略，完整日志点击复制）…\n" + lastOutput.takeLast(3800),
-                        color = if (isError) palette.danger else palette.textSub,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
                 }
             }
         }
@@ -456,7 +506,7 @@ fun SettingsEnvScreen(
         }
         Spacer(Modifier.height(18.dp))
 
-        SettingsGroupLabel("内置环境（真实 Alpine Linux 内安装）")
+        SettingsGroupLabel("可选内置环境（真实 Alpine Linux 内按需安装）")
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DevEnvironment.builtinEnvs.forEach { env ->
                 val ready = LinuxEnv.isEnvInstalled(context, env.key)
@@ -474,7 +524,9 @@ fun SettingsEnvScreen(
         Spacer(Modifier.height(18.dp))
 
         SettingsGroupLabel("已安装与已登记（可自定义删除）")
-        if (items.isEmpty()) {
+        // v0.1.58：简易开发环境 lite 默认就绪，不作为可删除的安装条目展示（记录仍保留在清单中）
+        val visibleItems = items.filterNot { it.kind == "environment" && DevEnvironment.isLiteKey(it.envKey) }
+        if (visibleItems.isEmpty()) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -495,7 +547,7 @@ fun SettingsEnvScreen(
                 elevation = 5.dp,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
             ) {
-                items.forEachIndexed { index, record ->
+                visibleItems.forEachIndexed { index, record ->
                     if (index > 0) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
                     }

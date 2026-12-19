@@ -275,9 +275,11 @@ fi
         return (key ?: lines.lastOrNull { !it.startsWith("(") } ?: lines.lastOrNull() ?: "未知错误").take(300)
     }
 
-    /** 五套内置环境：lite 零下载离线可用；quick / compile / reverse / android 在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
-    val builtinEnvs: List<BuiltinEnv> = listOf(
-        BuiltinEnv(
+    /**
+     * v0.1.58：简易开发环境（lite）默认随应用自动就绪，不在「内置环境」页面作为可安装条目展示（无需手动安装）。
+     * 其余四套（quick / compile / reverse / android）仍在真实 Alpine Linux 容器中通过 apk / 官方源安装。
+     */
+    private val liteEnv: BuiltinEnv = BuiltinEnv(
             key = "lite",
             name = "简易开发环境（离线内置）",
             subtitle = "BusyBox Shell · awk/sed/grep · tar/gzip · 内置 JS 引擎 · 文件工具 · 原生 APK 分析",
@@ -304,7 +306,16 @@ uname -a 2>/dev/null || true
             defaultCommand = "uname -a; for c in sh awk sed grep find tar gzip; do command -v §c; done",
             verifyCommand = "command -v sh >/dev/null 2>&1 && command -v awk >/dev/null 2>&1 && command -v sed >/dev/null 2>&1 && command -v grep >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1",
             approxSize = "约 8 MB（随包内置，零下载）",
-        ),
+        )
+
+    /** 默认自动就绪、无需安装的内置环境（仅简易开发环境 lite）。 */
+    val defaultEnvs: List<BuiltinEnv> get() = listOf(liteEnv)
+
+    const val LITE_KEY = "lite"
+
+    fun isLiteKey(raw: String): Boolean = raw.trim().equals(LITE_KEY, true)
+
+    val builtinEnvs: List<BuiltinEnv> = listOf(
         BuiltinEnv(
             key = "quick",
             name = "快速开发工具环境",
@@ -490,7 +501,8 @@ java -version 2>&1 | head -n 1
         ),
     )
 
-    fun builtin(key: String): BuiltinEnv? = builtinEnvs.firstOrNull { it.key == key }
+    fun builtin(key: String): BuiltinEnv? =
+        builtinEnvs.firstOrNull { it.key.equals(key, true) } ?: liteEnv.takeIf { it.key.equals(key, true) }
 
     /** v0.1.32：环境统一目录迁出 Mychangwu，改为 MuyunData/环境（Mychangwu 仅存开发产物）。 */
     fun envRoot(workspaceRoot: File): File = DataWorkspace.envRootFor(workspaceRoot)
@@ -654,7 +666,7 @@ java -version 2>&1 | head -n 1
         }
         appendLine()
         appendLine("## 内置环境（真实 Alpine Linux 内安装）")
-        builtinEnvs.forEach { e ->
+        (defaultEnvs + builtinEnvs).forEach { e ->
             val rec = items.firstOrNull { it.kind == "environment" && it.envKey == e.key }
             appendLine("- **${e.name}**（`${e.key}`）· ${e.subtitle} · ${if (rec != null) "已安装" else "未安装"}：${e.desc}")
         }
@@ -711,6 +723,21 @@ java -version 2>&1 | head -n 1
             publishProgress(EnvInstallProgress(active = false))
             installLock.unlock()
         }
+    }
+
+    /**
+     * v0.1.58：简易开发环境（lite）默认自动安装并保持就绪（离线、零下载，不需要用户手动安装）。
+     * 仅在 rootfs 可用时执行轻量校验脚本并写入标记与清单；已就绪直接返回。
+     */
+    fun ensureLiteInstalled(context: Context, workspaceRoot: File): EnvOpResult {
+        if (!LinuxEnv.isInstalled(context)) {
+            val base = LinuxEnv.ensureInstalled(context)
+            if (!base.ok) return EnvOpResult(false, "简易开发环境默认初始化失败：${base.output}")
+        }
+        if (isBuiltinReady(context, LITE_KEY)) {
+            return EnvOpResult(true, "简易开发环境（离线内置）已就绪，无需安装", list(workspaceRoot).firstOrNull { it.kind == "environment" && it.envKey == LITE_KEY })
+        }
+        return installBuiltin(context, workspaceRoot, LITE_KEY)
     }
 
     /**
@@ -1224,18 +1251,23 @@ java -version 2>&1 | head -n 1
     fun call(context: Context, workspaceRoot: File, nameOrId: String, command: String = ""): CallResult {
         val q = nameOrId.trim().lowercase()
         if (q.isBlank()) {
-            val avail = builtinEnvs.filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name } +
+            val avail = (defaultEnvs + builtinEnvs).filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name } +
                 list(workspaceRoot).let { items ->
                     val tools = items.filter { it.kind == "tool" }.map { it.name }
                     if (tools.isEmpty()) "" else "、${tools.joinToString("、")}"
                 }
             return CallResult(false, "env_call 需要 name（环境 key 或工具名）。可用：${avail.ifBlank { "无，请先 env_install 安装/登记" }}")
         }
-        // 1) 内置环境
+        // 1) 内置环境（lite 默认自动就绪，无需手动安装）
         val builtin = builtinEnvs.firstOrNull { it.key.equals(q, true) || it.name.lowercase() == q || it.key.contains(q) || it.name.lowercase().contains(q) }
+            ?: liteEnv.takeIf { isLiteKey(q) || q.contains("简易") || q.contains("离线") }
         if (builtin != null) {
             val base = LinuxEnv.ensureInstalled(context)
             if (!base.ok) return CallResult(false, base.output)
+            if (builtin.key == LITE_KEY && !LinuxEnv.isEnvInstalled(context, builtin.key)) {
+                val auto = ensureLiteInstalled(context, workspaceRoot)
+                if (!auto.ok) return CallResult(false, auto.message)
+            }
             if (!LinuxEnv.isEnvInstalled(context, builtin.key)) {
                 return CallResult(false, "内置环境「${builtin.name}」尚未安装：请先调用 env_install env=${builtin.key}（会在真实 Alpine Linux 容器中安装）")
             }
@@ -1256,7 +1288,7 @@ java -version 2>&1 | head -n 1
             ?: items.firstOrNull { it.kind == "tool" && (it.name.lowercase().contains(q) || it.id.lowercase().contains(q)) }
             ?: return CallResult(
                 false,
-                "未找到「$nameOrId」的记录。已安装内置环境：${builtinEnvs.filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name }.ifBlank { "无" }}；请先 env_install 安装/登记。",
+                "未找到「$nameOrId」的记录。已安装内置环境：${(defaultEnvs + builtinEnvs).filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name }.ifBlank { "无" }}；请先 env_install 安装/登记。",
             )
         val root = envRoot(workspaceRoot)
         val entryFile = File(root, record.entry)

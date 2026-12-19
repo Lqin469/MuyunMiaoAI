@@ -59,3 +59,8 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - **内置 JavaScript 引擎 `js_run`**：集成 Mozilla Rhino（离线），参数 `code` 或 `path`（工作区 .js 文件）+ 可选 `timeout_ms`，支持 `print/console.log` 与表达式返回值；可离线计算、验证算法与脚本，无需安装 Node。
 - **修复 Android 环境安装失败**：安装脚本中 `JAVA_HOME` 改为分步变量赋值，避免 BusyBox ash 对多层嵌套引号命令替换报 `syntax error: unexpected end of file (expecting ")")`；安装成功后会继续下载 SDK/Gradle 并做二次校验。
 - **文件完整性警告**：write/append/edit 的结果返回 `warnings`（未闭合括号、省略占位、HTML 结构不完整）；后续成功写入会清除旧警告；交付校验会读取这些警告并在结束前拦截半成品。
+
+## v0.1.58 简易环境默认就绪与检测信息折叠
+
+- **简易开发环境默认自动安装**：`lite`（BusyBox Shell + 内置 JS 引擎 js_run + 文件/逆向工具）在应用启动时自动确保就绪，无需手动安装；已从「内置环境」可安装列表与「已安装与已登记」列表中移除（不再显示安装/删除条目）。AI 可直接 `env_call name=lite command="..."` 或 `js_run`；只有 quick / compile / reverse / android 需要按需安装。
+- **内置环境检测信息收缩展开**：内置环境页的检测信息默认收起为一行摘要（「检测信息 · 展开 ▾」），点击标题栏展开/收起完整日志；报错时标题变红并保留「点击复制报错原因」。

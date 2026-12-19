@@ -367,3 +367,12 @@
 | 容错 DEV_CALL 标记（`<<</DEV_CALL>>>`/`</DEV_CALL>>>`/裸 JSON）与移除失败跳过 | dev, vm | done | `DevSandbox.kt` 正则/`parseBareJsonCalls`/`stripCalls`；`MiaoViewModel.kt` 删除 `failedCallCache` | v0.1.57（未实机） |
 | 修复 Android 环境 ash 语法错误 + lite 离线简易环境 + js_run（Rhino） | dev, vm, ui | done | `DevEnvironment.kt` `JAVA_BIN/JAVA_REAL/JAVA_HOME`、lite BuiltinEnv；`JsRuntime.kt`、`DevSandbox.kt` `js_run`、`ToolRegistry.kt` | v0.1.57（未实机） |
 | 融合 Mika：observe/find/wait 文字/节点优先滚动/自动 OCR 补充 | device | done | `PhoneAgent.kt` `deviceUi`；`FUSION/PROVENANCE.md` | v0.1.57（未实机） |
+
+## v0.1.58 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 开启通知真实弹出系统授权框 | ui/settings | done | `SettingsNotificationsScreen.kt` requestNotificationPermission/ON_RESUME 刷新 | v0.1.58（未实机） |
+| 简易开发环境默认自动安装并移出安装列表 | dev, vm, ui | done | `DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`ensureLiteInstalled`、`MiaoViewModel.kt` init、`SettingsEnvScreen.kt` | v0.1.58（未实机） |
+| 内置环境检测信息收缩展开 | ui/settings | done | `SettingsEnvScreen.kt` `outputExpanded` | v0.1.58（未实机） |
+| 持续工具循环修复（动作预告续跑/防复读/多格式解析/格式纠正） | vm, dev | done | `MiaoViewModel.kt` `looksLikeToolIntent`/`AUTO_CONTINUE_MAX`/`skippedTurnIds`；`DevSandbox.kt` `<tool_call>`/裸 JSON 解析 | v0.1.58（未实机） |

@@ -51,6 +51,9 @@ object DevSandbox {
     private val DEV_CLOSE_REGEX = Regex("<{1,4}\\s*/?\\s*END_DEV_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
     private val MCP_OPEN_REGEX = Regex("<{1,4}\\s*/?\\s*MCP_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
     private val MCP_CLOSE_REGEX = Regex("<{1,4}\\s*/?\\s*END_MCP_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
+    // v0.1.58：兼容部分模型的原生风格工具标签 <tool_call>{json}</tool_call> / <function_call>…</function_call>
+    private val TC_OPEN_REGEX = Regex("<\\s*(?:tool_call|function_call)\\s*>", RegexOption.IGNORE_CASE)
+    private val TC_CLOSE_REGEX = Regex("<\\s*/\\s*(?:tool_call|function_call)\\s*>", RegexOption.IGNORE_CASE)
 
     /** 内置沙盒工具白名单（同时写入系统提示；解析器/执行器只认这里的真实工具名）。 */
     val tools: List<Pair<String, String>> = listOf(
@@ -66,8 +69,8 @@ object DevSandbox {
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_check" to "检测真实 Linux 沙箱环境：容器系统信息、是否挂载安卓目录（/sdcard 共享存储、/root/workspace 工作区、/root/env 工具目录）以及各目录文件读写测试结果；排查环境/权限/挂载问题时使用",
-        "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=lite 简易离线开发环境/quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载；离线/网络不稳时可用 lite（随包零下载）",
-        "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
+        "env_install" to "在真实 Alpine Linux 容器内安装可选内置环境（env=quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载。简易开发环境 lite（BusyBox + js_run）默认已自动就绪，无需安装，直接 env_call name=lite 使用",
+        "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具：name（环境 key / 工具名/ID；默认就绪的 lite 可直接用）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
         "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称，或「第一个/列表第一个/第N个」选择会话列表第 N 个）、message（消息内容），可选 send=false 仅输入不发送、index=N 按序号选人",
@@ -99,6 +102,16 @@ object DevSandbox {
             if (end == null) break
             from = end.range.last + 1
         }
+        // 原生风格 <tool_call>{json}</tool_call>
+        var f = 0
+        while (true) {
+            val start = TC_OPEN_REGEX.find(content, f) ?: break
+            val end = TC_CLOSE_REGEX.find(content, start.range.last + 1)
+            val raw = (if (end != null) content.substring(start.range.last + 1, end.range.first) else content.substring(start.range.last + 1)).trim()
+            parseCallJson(raw)?.let { out += it }
+            if (end == null) break
+            f = end.range.last + 1
+        }
         out += parseDsmlCalls(content)
         if (out.isEmpty()) out += parseBareJsonCalls(content)
         return out
@@ -111,12 +124,15 @@ object DevSandbox {
     private fun parseBareJsonCalls(content: String): List<DevCall> {
         val trimmed = content.trim()
         val leak = Regex("(?i)(END_)?DEV_CALL|<{1,4}\\s*/?\\s*DEV_CALL").containsMatchIn(trimmed)
-        if (!leak && !trimmed.startsWith("{\"tool\"") && !trimmed.startsWith("{ \"tool\"")) return emptyList()
+        val looksJson = trimmed.startsWith("{")
+        if (!leak && !looksJson) return emptyList()
         val out = mutableListOf<DevCall>()
         var i = 0
         while (i < content.length) {
-            val start = content.indexOf("{\"tool\"", i).let { if (it >= 0) it else content.indexOf("{ \"tool\"", i) }
-            if (start < 0) break
+            val start = listOf("{\"tool\"", "{ \"tool\"", "{\"name\"", "{ \"name\"")
+                .map { content.indexOf(it, i) }
+                .filter { it >= 0 }
+                .minOrNull() ?: break
             var depth = 0
             var inStr = false
             var esc = false
@@ -140,7 +156,8 @@ object DevSandbox {
                 k++
             }
             if (end < 0) break
-            parseCallJson(content.substring(start, end + 1))?.let { out += it }
+            // 裸 JSON 只有在能解析成已知真实工具时才执行，避免把普通 JSON 示例误当工具调用
+            parseCallJson(content.substring(start, end + 1))?.takeIf { it.tool in KNOWN_TOOL_NAMES }?.let { out += it }
             i = end + 1
         }
         return out
@@ -161,6 +178,13 @@ object DevSandbox {
             val end = MCP_CLOSE_REGEX.find(s, after)
             s = if (end != null) s.removeRange(start.range.first, end.range.last + 1) else s.substring(0, start.range.first)
         }
+        while (true) {
+            val start = TC_OPEN_REGEX.find(s) ?: break
+            val end = TC_CLOSE_REGEX.find(s, start.range.last + 1)
+            s = if (end != null) s.removeRange(start.range.first, end.range.last + 1) else s.substring(0, start.range.first)
+        }
+        s = TC_OPEN_REGEX.replace(s, "")
+        s = TC_CLOSE_REGEX.replace(s, "")
         // 清理孤立/写坏的标记（如单独出现的 <<<END_DEV_CALL>>> 或 </DEV_CALL>>>）
         s = DEV_OPEN_REGEX.replace(s, "")
         s = DEV_CLOSE_REGEX.replace(s, "")
@@ -172,7 +196,58 @@ object DevSandbox {
             s = removeClosedDsmlInvokes(s)
             s = DSML_TAG.replace(s, "")
         }
+        s = stripBareToolJsonBlocks(s)
         return s.trim()
+    }
+
+    /** 移除没有标记包裹、但确实是已知工具调用的裸 JSON 块（与 parseBareJsonCalls 判定一致）。 */
+    private fun stripBareToolJsonBlocks(input: String): String {
+        val trimmed = input.trim()
+        val leak = Regex("(?i)(END_)?DEV_CALL").containsMatchIn(input)
+        if (!leak && !trimmed.startsWith("{")) return input
+        val cut = ArrayList<IntRange>()
+        var i = 0
+        while (i < input.length) {
+            val start = listOf("{\"tool\"", "{ \"tool\"", "{\"name\"", "{ \"name\"")
+                .map { input.indexOf(it, i) }
+                .filter { it >= 0 }
+                .minOrNull() ?: break
+            var depth = 0
+            var inStr = false
+            var esc = false
+            var end = -1
+            var k = start
+            while (k < input.length) {
+                val c = input[k]
+                if (inStr) {
+                    when {
+                        esc -> esc = false
+                        c == '\\' -> esc = true
+                        c == '"' -> inStr = false
+                    }
+                } else {
+                    when (c) {
+                        '"' -> inStr = true
+                        '{' -> depth++
+                        '}' -> { depth--; if (depth == 0) { end = k; break } }
+                    }
+                }
+                k++
+            }
+            if (end < 0) break
+            val call = parseCallJson(input.substring(start, end + 1))
+            if (call != null && call.tool in KNOWN_TOOL_NAMES) cut += start..end
+            i = end + 1
+        }
+        if (cut.isEmpty()) return input
+        val sb = StringBuilder()
+        var cursor = 0
+        for (r in cut) {
+            if (r.first > cursor) sb.append(input, cursor, r.first)
+            cursor = r.last + 1
+        }
+        sb.append(input, cursor, input.length)
+        return sb.toString()
     }
 
     /**
@@ -203,7 +278,7 @@ object DevSandbox {
         var hasMarker = false
         for (m in CALL_MARKERS) if (content.contains(m)) { hasMarker = true; break }
         // v0.1.57：模型可能写出 <<</DEV_CALL>>> 等容错变体，含关键字一律走完整剥离路径
-        if (!hasMarker && (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true))) hasMarker = true
+        if (!hasMarker && (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true) || content.contains("tool_call", ignoreCase = true) || content.contains("function_call", ignoreCase = true))) hasMarker = true
         val hasDsml = !hasMarker && content.contains("DSML", ignoreCase = true)
         var tailRisk = false
         if (!hasMarker && !hasDsml) {
@@ -245,6 +320,13 @@ object DevSandbox {
             return parseCalls(content.substring(open.range.first, end.range.last + 1)).isEmpty()
         }
         if (content.contains("DSML", ignoreCase = true) && findUnclosedDsml(content) >= 0) return true
+        val tcOpen = TC_OPEN_REGEX.find(content)
+        if (tcOpen != null) {
+            val tcClose = TC_CLOSE_REGEX.find(content, tcOpen.range.last + 1)
+            if (tcClose == null) return true
+            val raw = content.substring(tcOpen.range.last + 1, tcClose.range.first).trim()
+            if (parseCallJson(raw) == null) return true
+        }
         return trimPartialDsmlTail(content).length < content.trimEnd().length
     }
 
@@ -694,6 +776,12 @@ object DevSandbox {
             ?: runCatching { JSONObject(repairJson(candidate)) }.getOrNull()
             ?: parseFieldsLoose(candidate)
             ?: return null
+        // OpenAI 风格 {"function":{"name":"...","arguments":{...}}} → 归一成 tool + arguments
+        obj.optJSONObject("function")?.let { fn ->
+            val fnName = fn.optString("name").trim()
+            if (fnName.isNotBlank() && obj.optString("tool").isBlank() && obj.optString("name").isBlank()) obj.put("tool", fnName)
+            if (!obj.has("arguments") && fn.has("arguments")) obj.put("arguments", fn.opt("arguments"))
+        }
         val rawTool = obj.optString("tool").ifBlank { obj.optString("name") }.trim()
         val normalized = if (rawTool.isBlank()) "" else normalizeTool(rawTool)
         if (rawTool.isBlank() || isPlaceholderTool(normalized)) {
@@ -938,7 +1026,10 @@ object DevSandbox {
                     sb.appendLine("沙箱挂载：${LinuxEnv.mountSummary(root)}（读写自检请调用 env_check）")
                 }
                 sb.appendLine("统一目录：${DevEnvironment.envRoot(root).absolutePath}（记录：${DevEnvironment.MANIFEST_NAME} / ${DevEnvironment.INDEX_NAME}）")
-                sb.appendLine("内置环境（在真实 Alpine Linux 容器内安装；未安装可直接 env_install env=<key>）：")
+                DevEnvironment.defaultEnvs.forEach { env ->
+                    sb.appendLine("- ${env.key}｜${env.name}｜默认随应用自动就绪（无需安装），可直接 env_call name=${env.key}｜${env.subtitle}")
+                }
+                sb.appendLine("可选内置环境（在真实 Alpine Linux 容器内按需安装；未安装可直接 env_install env=<key>）：")
                 DevEnvironment.builtinEnvs.forEach { env ->
                     val ready = context != null && DevEnvironment.isBuiltinReady(context, env.key)
                     sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (ready) "已安装（可直接 env_call name=${env.key}）" else "未安装"}｜${env.approxSize}")
@@ -1010,7 +1101,7 @@ object DevSandbox {
                     }
                     else -> EnvOpResult(
                         false,
-                        "env_install 参数不足：安装内置环境用 env=lite（离线简易，零下载）/android/quick/reverse/compile/all；下载工具用 name + url；登记已有文件用 name + path。",
+                        "env_install 参数不足：安装可选内置环境用 env=android/quick/reverse/compile/all（简易环境 lite 默认已就绪，无需安装）；下载工具用 name + url；登记已有文件用 name + path。",
                     )
                 }
                 DevToolResult(
