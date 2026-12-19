@@ -9,7 +9,7 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.50：AI 快速初始化配置/脚本入库与镜像回退；Aiqyll 模型拉取调试+元数据上下文目录完整迁移；ToolRegistry 统一工具链路与环境缺失检测；下载重试/续传/镜像回退；完整生成+持久化完成判定；提示词格式统一；构建通过并归档，待提交推送 Release v0.1.50（待实机）",
+  "phase": "v0.1.50：AI 快速初始化与资源/镜像入库、Aiqyll 模型拉取调试与元数据上下文迁移、ToolRegistry 统一工具链路与环境检测、下载重试续传、完整输出+持久化完成判定、提示词格式统一；业务提交 3fa75f4 + 文档提交 7df3fd4 已推送，Release v0.1.50（测试版，单 APK MuyunMiaoAI-v0.1.50-test.apk）已发布，旧 v0.1.49 Release/tag 已清理（待实机）",
   "now": {
     "task": "项目 AI 快速拉取/初始化与环境配置入库；迁移 Aiqyll 拉取模型与获取上下文；修复环境缺失/下载重试/中断恢复/工具降级/重复识别；重构工具调用链路；完整输出+持久化完成判定；提示词格式与 dsh-Go/Aiqyll 一致",
     "started_at": "2026-12-19T13:19:00+08:00",

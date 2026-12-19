@@ -4,9 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.50 仓库初始化配置/脚本入库与镜像回退、Aiqyll 拉取模型调试与模型元数据上下文迁移、ToolRegistry 统一工具链路、下载重试续传、完整输出+持久化完成判定、提示词格式统一；构建通过并归档，待推送 GitHub 与发布 Release v0.1.50
+- **阶段**：v0.1.50 仓库初始化配置/脚本入库与镜像回退、Aiqyll 拉取模型调试与模型元数据上下文迁移、ToolRegistry 统一工具链路、下载重试续传、完整输出+持久化完成判定、提示词格式统一；已推送 GitHub，Release v0.1.50（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.50-test.apk`）已发布
 - **正在做**：待实机验收 v0.1.50（模型拉取调试/元数据填充、环境缺失提示/下载恢复、完成判定、提示词工具调用稳定性）
-- **GitHub**：业务提交 `3fa75f4`；推送后发布 Release v0.1.50（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.50-test.apk`）后更新此处；旧 v0.1.49 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `3fa75f4` + 文档提交 `7df3fd4` 已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.50 （资产 `MuyunMiaoAI-v0.1.50-test.apk`，36,014,478 字节，sha256 `a29fd77d…3c6e0f`）；旧 v0.1.49 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
   - v0.1.50（最新）：`dev-env.json` + `scripts/bootstrap.sh/.ps1` + `docs/DEV_SETUP.md` + settings.gradle 镜像优先/官方兜底；`ModelMetadataCatalog`（assets/models.json 46 模型 + model_sources.json 多源重试/TTL/磁盘缓存 + Aiqyll 匹配规则）；`ModelCatalog` 接入元数据优先级；`CloudChatService.fetchModelInfosWithDebug` + 调试弹窗/重试/复制；`ToolRegistry` 统一别名/环境检测/降级/建议 + 同轮失败调用缓存跳过；`LinuxEnv.diagnose*`；`installFromUrl` 3 次重试 + Range 续传 + 取消清理；`installBuiltin` 失败备用镜像重试；`finishAssistant` 持久化成功才允许完成 + Done 结束原因截断检测 + 未完整提示；`buildSystemPrompt` 重写为 dsh-Go/Aiqyll 单一路线；版本 0.1.50 code 51
   - v0.1.49（最新）：`DevEnvironment` 新增 `apkInstallScript`（df -h/free -m 资源检查 → apk fix → apk update --no-check-certificate → apk add --no-check-certificate，失败自动 apk add -v 重试抓详细错误）用于 quick/compile/reverse/android；`extractErrorSummary` 提取 ERROR/No space 等关键行；`EnvOpResult.log` 完整日志；失败消息带摘要 + 日志尾部 4000 字；`LinuxEnv` 输出裁剪 16k→40k；`DevSandbox` `DevToolResult.log` 透传、`shell_exec/shell-exec/shell_execute/bash/sh` 映射 `run`、run 提示改用 `env_call`、`<DEV_CALL>`/`<<DEV_CALL>>`/`<<<DEV_CALL>>>` 正则解析与剥离；`MiaoViewModel` 失败工具保留完整报错日志（30k）供复制、系统提示禁 shell_exec 并指引容器内命令；`ChatScreen` 工具失败默认展开 + `ErrorLogCopyPill`「报错日志详情 · 点击复制」（工具行与 AI 回复错误处）+ 移除输入框 `ContextUsageChip` 上下文使用量；`SettingsEnvScreen` 报错日志详情卡 + 点击复制报错原因；手册与版本 0.1.49 code 50
