@@ -79,7 +79,7 @@ fun TavernScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "进入角色对话后，AI 会按角色的设定、场景与口吻回复；对话中仍可使用开发沙盒、浏览器与手机控制等全部能力。",
+            text = "进入角色对话后，AI 会按角色的设定、场景与口吻回复；对话中仍可使用开发沙盒、浏览器与内置逆向/系统能力。",
             color = palette.textSub,
             fontSize = 12.sp,
             lineHeight = 18.sp,

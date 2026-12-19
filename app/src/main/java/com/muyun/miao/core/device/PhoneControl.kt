@@ -1,31 +1,18 @@
 package com.muyun.miao.core.device
 
-import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
-import com.muyun.miao.core.dev.DevToolResult
-import com.muyun.miao.core.model.FeatureSettings
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/** 手机文件条目（手机控制 · 列目录用）。 */
-data class PhoneFileEntry(
-    val name: String,
-    val path: String,
-    val isDir: Boolean,
-    val size: Long,
-    val modified: Long,
-)
-
 /**
- * 手机控制（参考 Aiqyll RootManager / ShizukuManager / DeviceAccess 与 dsh-Go 手机控制面板）：
- * - 权限来源：无障碍 / Shizuku / Root / 应用自身文件权限（所有文件访问）；
- * - 能力：列目录、读文件、打开应用、打开浏览器、全局动作（返回/主页/最近任务/通知栏）、Shell；
- * - AI 工具名：phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status。
+ * 设备权限与系统能力辅助（原「手机控制」的独立工具集已合并进内置逆向与系统能力）：
+ * - 保留权限检测（所有文件访问 / 无障碍 / Shizuku / Root，带短缓存）；
+ * - 保留公用执行实现：Root / 应用 Shell、按名称或包名启动应用（内置 app_launch 适配使用）。
  */
 object PhoneControl {
     const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
@@ -83,21 +70,6 @@ object PhoneControl {
 
     fun accessibilityEnabled(context: Context): Boolean = MiaoAccessibilityService.isEnabled(context)
 
-    /** 当前实际可用的最高权限能力（用于状态展示与工具判定）。 */
-    fun effectiveCapability(context: Context, features: FeatureSettings): String = when {
-        (features.phoneMode == "root" || features.phoneMode == "auto") && hasRoot() -> "root"
-        features.phoneMode == "shizuku" && isShizukuInstalled(context) -> "shizuku"
-        accessibilityEnabled(context) -> "accessibility"
-        else -> "app"
-    }
-
-    fun capabilityLabel(cap: String): String = when (cap) {
-        "root" -> "Root"
-        "shizuku" -> "Shizuku"
-        "accessibility" -> "无障碍"
-        else -> "应用权限"
-    }
-
     private fun runProcess(cmd: List<String>, timeoutMs: Long): ShellResult {
         return runCatching {
             val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
@@ -139,47 +111,7 @@ object PhoneControl {
     fun runAppShell(command: String, timeoutMs: Long = 20_000L): ShellResult =
         runProcess(listOf("sh", "-c", command), timeoutMs)
 
-    private fun allowedRoots(context: Context): List<String> = buildList {
-        add("/storage/emulated/0")
-        add("/sdcard")
-        runCatching { context.getExternalFilesDir(null)?.absolutePath?.let { add(it) } }
-    }
-
-    /** 解析并限制可访问路径（仅共享存储 /storage/emulated/0 及应用外部目录）。 */
-    fun resolveSharedFile(context: Context, rawPath: String): File? = runCatching {
-        val raw = rawPath.trim().ifBlank { "/storage/emulated/0" }.replace('\\', '/')
-        if (raw.split('/').any { it == ".." }) return@runCatching null
-        val file = File(raw).canonicalFile
-        val path = file.path
-        val ok = allowedRoots(context).any { root ->
-            val r = runCatching { File(root).canonicalPath }.getOrDefault(root)
-            path == r || path.startsWith(r.trimEnd(File.separatorChar) + File.separator)
-        }
-        if (ok) file else null
-    }.getOrNull()
-
-    fun listDir(context: Context, dir: File): List<PhoneFileEntry> = runCatching {
-        dir.listFiles()?.map { f ->
-            PhoneFileEntry(
-                name = f.name,
-                path = f.absolutePath,
-                isDir = f.isDirectory,
-                size = if (f.isFile) f.length() else 0L,
-                modified = f.lastModified(),
-            )
-        }?.sortedWith(compareByDescending<PhoneFileEntry> { it.isDir }.thenBy { it.name.lowercase() })
-            ?: emptyList()
-    }.getOrDefault(emptyList())
-
-    /** 读取共享存储文本文件（二进制返回 null）。 */
-    fun readSharedText(file: File, maxChars: Int = 6000): String? = runCatching {
-        if (!file.isFile || file.length() > 4L * 1024 * 1024) return@runCatching null
-        val bytes = file.readBytes()
-        if (bytes.take(1024).any { it == 0.toByte() }) return@runCatching null
-        val text = String(bytes, Charsets.UTF_8)
-        if (text.length > maxChars) text.take(maxChars) + "\n…（已截断，共 ${text.length} 字符）" else text
-    }.getOrNull()
-
+    /** 按应用名称或包名打开应用（返回中文结果或失败原因）。 */
     fun openApp(context: Context, query: String): Result<String> = runCatching {
         val q = query.trim()
         if (q.isBlank()) throw IllegalArgumentException("请提供应用名称或包名")
@@ -207,139 +139,5 @@ object PhoneControl {
         }
         context.startActivity(launch)
         "已打开应用：$label（${hit.activityInfo.packageName}）"
-    }
-
-    /** 执行全局动作：back / home / recents / notifications。优先无障碍，其次 Root input keyevent。 */
-    fun globalAction(context: Context, action: String, features: FeatureSettings): Result<String> = runCatching {
-        val key = action.trim().lowercase()
-        val (global, keyCode, label) = when (key) {
-            "back", "返回" -> Triple(AccessibilityService.GLOBAL_ACTION_BACK, "KEYCODE_BACK", "返回")
-            "home", "主页", "桌面" -> Triple(AccessibilityService.GLOBAL_ACTION_HOME, "KEYCODE_HOME", "主页")
-            "recents", "最近任务", "多任务" -> Triple(AccessibilityService.GLOBAL_ACTION_RECENTS, "KEYCODE_APP_SWITCH", "最近任务")
-            "notifications", "通知栏" -> Triple(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "KEYCODE_NOTIFICATION", "通知栏")
-            else -> throw IllegalArgumentException("不支持的动作：$action（可用 back/home/recents/notifications）")
-        }
-        if (accessibilityEnabled(context) && MiaoAccessibilityService.perform(global)) {
-            return@runCatching "已执行$label（无障碍）"
-        }
-        val rootOk = (features.phoneMode == "root" || features.phoneMode == "auto") && hasRoot()
-        if (rootOk) {
-            val r = runRootShell("input keyevent $keyCode")
-            if (r.ok) return@runCatching "已执行$label（Root）"
-            throw IllegalStateException("Root 执行失败：${r.output.ifBlank { "未知错误" }}")
-        }
-        throw IllegalStateException("执行「$label」需要开启无障碍服务或 Root 权限（设置 → 设备控制与权限）")
-    }
-
-    fun statusSummary(context: Context, features: FeatureSettings): String = buildString {
-        appendLine("手机控制：${if (features.phoneControlEnabled) "已启用" else "已关闭"}")
-        appendLine("权限模式：${features.phoneMode}")
-        appendLine("当前能力：${capabilityLabel(effectiveCapability(context, features))}")
-        appendLine("所有文件访问：${if (hasAllFilesAccess(context)) "已授权" else "未授权"}")
-        appendLine("无障碍服务：${if (accessibilityEnabled(context)) "已开启" else "未开启"}")
-        appendLine("Shizuku：${if (isShizukuInstalled(context)) "已安装（需在 Shizuku 内启动服务并授权）" else "未安装"}")
-        append("Root：${if (hasRoot()) "已授权" else "未检测到可用 su"}")
-    }
-
-    /** AI 工具执行入口（由 MiaoViewModel 在解析 <<<DEV_CALL>>> 后调用）。 */
-    fun execute(context: Context, features: FeatureSettings, tool: String, args: org.json.JSONObject): DevToolResult {
-        val fallbackTitle = when (tool) {
-            "phone_list_files" -> "手机文件列表"
-            "phone_read_file" -> "读取手机文件"
-            "phone_open_app" -> "打开应用"
-            "phone_action" -> "手机操作"
-            "phone_shell" -> "Shell 命令"
-            "phone_status" -> "手机控制状态"
-            else -> "手机控制"
-        }
-        if (!features.phoneControlEnabled) {
-            return DevToolResult(false, tool, fallbackTitle, tool, "手机控制未启用：请到「设置 → 设备控制与权限」开启")
-        }
-        return when (tool) {
-            "phone_status" -> DevToolResult(true, tool, fallbackTitle, "权限状态", statusSummary(context, features))
-            "phone_list_files" -> {
-                val raw = args.optString("path").ifBlank { "/storage/emulated/0" }
-                if (!hasAllFilesAccess(context)) {
-                    return DevToolResult(
-                        false, tool, fallbackTitle, raw,
-                        "没有「所有文件访问权限」，无法列出手机共享存储。请到「设置 → 设备控制与权限」或「开发沙盒」页授权后再试。",
-                    )
-                }
-                val dir = resolveSharedFile(context, raw)
-                    ?: return DevToolResult(false, tool, fallbackTitle, raw, "路径不合法或超出可访问范围（仅支持 /storage/emulated/0 内路径）：$raw")
-                if (!dir.exists()) return DevToolResult(false, tool, fallbackTitle, raw, "目录不存在：$raw")
-                if (!dir.isDirectory) return DevToolResult(false, tool, fallbackTitle, raw, "不是目录：$raw")
-                val entries = listDir(context, dir)
-                val text = if (entries.isEmpty()) "（空目录）" else entries.take(100).joinToString("\n") { e ->
-                    if (e.isDir) "📁 ${e.name}/" else "📄 ${e.name} · ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(e.size)}"
-                }
-                DevToolResult(true, tool, fallbackTitle, dir.absolutePath, text)
-            }
-            "phone_read_file" -> {
-                val raw = args.optString("path").ifBlank { args.optString("file") }
-                if (raw.isBlank()) return DevToolResult(false, tool, fallbackTitle, "（缺少 path）", "phone_read_file 需要 path 参数")
-                if (!hasAllFilesAccess(context)) {
-                    return DevToolResult(
-                        false, tool, fallbackTitle, raw,
-                        "没有「所有文件访问权限」，无法读取手机共享存储。请到「设置 → 设备控制与权限」或「开发沙盒」页授权后再试。",
-                    )
-                }
-                val file = resolveSharedFile(context, raw)
-                    ?: return DevToolResult(false, tool, fallbackTitle, raw, "路径不合法或超出可访问范围：$raw")
-                if (!file.exists()) return DevToolResult(false, tool, fallbackTitle, raw, "文件不存在：$raw")
-                if (file.isDirectory) {
-                    return DevToolResult(false, tool, fallbackTitle, raw, "这是目录，请用 phone_list_files 列出内容")
-                }
-                val text = readSharedText(file, 6000)
-                    ?: return DevToolResult(false, tool, fallbackTitle, raw, "文件为二进制或超过 4MB，无法按文本读取：$raw（大小 ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(file.length())}）")
-                DevToolResult(
-                    true, tool, fallbackTitle, file.absolutePath,
-                    text.ifBlank { "（空文件）" },
-                )
-            }
-            "phone_open_app" -> {
-                val q = args.optString("query").ifBlank { args.optString("name") }.ifBlank { args.optString("package") }
-                val res = openApp(context, q)
-                if (res.isSuccess) DevToolResult(true, tool, fallbackTitle, q, res.getOrDefault("已打开应用"))
-                else DevToolResult(false, tool, fallbackTitle, q, res.exceptionOrNull()?.message ?: "打开应用失败")
-            }
-            "phone_action" -> {
-                val act = args.optString("action").ifBlank { args.optString("name") }
-                val res = globalAction(context, act, features)
-                if (res.isSuccess) DevToolResult(true, tool, fallbackTitle, act, res.getOrDefault("已执行"))
-                else DevToolResult(false, tool, fallbackTitle, act, res.exceptionOrNull()?.message ?: "执行失败")
-            }
-            "phone_shell" -> {
-                val cmd = args.optString("command").ifBlank { args.optString("cmd") }.trim()
-                if (cmd.isBlank()) return DevToolResult(false, tool, fallbackTitle, "（缺少 command）", "phone_shell 需要 command 参数")
-                val mode = features.phoneMode
-                val rootOk = (mode == "root" || mode == "auto") && hasRoot()
-                when {
-                    rootOk -> {
-                        val r = runRootShell(cmd)
-                        DevToolResult(r.ok, tool, fallbackTitle, cmd, r.output.ifBlank { if (r.ok) "（无输出）" else "执行失败" })
-                    }
-                    mode == "shizuku" && isShizukuInstalled(context) -> {
-                        val r = runAppShell(cmd)
-                        DevToolResult(
-                            r.ok, tool, fallbackTitle, cmd,
-                            "（Shizuku 模式：当前直接以应用 shell 降级执行；如需提权请在 Shizuku 中授权本应用）\n" + r.output.ifBlank { "（无输出）" },
-                        )
-                    }
-                    mode == "accessibility" -> DevToolResult(
-                        false, tool, fallbackTitle, cmd,
-                        "当前权限模式为无障碍，不支持执行 Shell 命令；请切换到 Root 或 Shizuku 模式。",
-                    )
-                    else -> DevToolResult(
-                        false, tool, fallbackTitle, cmd,
-                        "未检测到可用的 Root 权限（su 未授权）。请在「设置 → 设备控制与权限」中检测 Root、安装并授权 Shizuku，或改用无障碍模式执行基础操作。",
-                    )
-                }
-            }
-            else -> DevToolResult(
-                false, tool, fallbackTitle, tool,
-                "未知手机控制工具「$tool」。可用：phone_list_files / phone_read_file / phone_open_app / phone_open_url / phone_action / phone_shell / phone_status",
-            )
-        }
     }
 }

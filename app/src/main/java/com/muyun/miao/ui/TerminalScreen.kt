@@ -52,7 +52,7 @@ import kotlinx.coroutines.withContext
 /**
  * 内置终端（参考 dsh-Go 工作区终端 / Aiqyll 容器命令执行）：
  * 默认执行内置沙盒基础命令（mkdir/ls/cat/echo/pwd/rm，Mychangwu 工作区）；
- * 在「手机控制」中启用 Root 时自动切换为 su 执行完整 shell。
+ * 在「设备控制与权限」选择 Root/自动模式并授权后自动切换为 su 执行完整 shell。
  */
 @Composable
 fun TerminalScreen(
@@ -265,7 +265,7 @@ fun TerminalScreen(
                 rootMode -> "Root 已授权：命令以 su 执行，请谨慎操作系统文件。"
                 linuxReady && linuxMode -> "当前终端在真实 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；输入「模式」可切回沙盒命令。"
                 features.phoneMode == "accessibility" -> "当前为无障碍模式：终端执行 Mychangwu 沙盒基础命令。"
-                else -> "未获取 Root：终端执行 Mychangwu 沙盒基础命令；可在「手机控制」切换 Root/Shizuku 模式。"
+                else -> "未获取 Root：终端执行 Mychangwu 沙盒基础命令；可在「设备控制与权限」切换 Root/Shizuku 模式。"
             },
             color = palette.textFaint,
             fontSize = 11.sp,

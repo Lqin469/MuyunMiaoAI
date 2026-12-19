@@ -66,11 +66,11 @@ private data class MissingPermissionItem(
 )
 
 /**
- * 设备控制与权限（v0.1.36 布局重构）：
- * 1. 最上层：启用手机控制 + 启用内置逆向与系统能力 两个总开关；
+ * 设备控制与权限（v0.1.47 去重重构）：
+ * 1. 最上层：仅保留「启用内置逆向与系统能力」总开关（原「手机控制」工具与内置能力重复，已合并移除）；
  * 2. 权限与授权状态（融合权限模式）：权限模式按钮在最上面，下面紧接四项权限真实状态；
  * 3. 缺少权限检测：列出缺少权限与因此不能调用的功能；
- * 4. 能力分组与工具（合并原手机控制工具与内置分组，不重复造轮子）：权限符合时自动开启默认分组。
+ * 4. 能力分组与工具：统一由内置分组提供，权限符合时自动开启默认分组。
  */
 @Composable
 fun SettingsPhoneControlScreen(
@@ -183,16 +183,16 @@ fun SettingsPhoneControlScreen(
         if (!snapshot.allFiles) add(
             MissingPermissionItem(
                 permission = "所有文件访问权限",
-                blocked = "逆向分析、文件系统 / 手机文件读取",
-                detail = "APK/DEX/ELF/SO 解析、反编译、签名校验；文件读写、复制、移动、删除、搜索、哈希与手机文件读取",
+                blocked = "逆向分析、文件系统",
+                detail = "APK/DEX/ELF/SO 解析、反编译、签名校验；文件读写、复制、移动、删除、搜索与哈希",
                 target = "files",
             ),
         )
         if (!snapshot.accessibility && !snapshot.root) add(
             MissingPermissionItem(
                 permission = "无障碍服务（或 Root 权限）",
-                blocked = "屏幕输入、手机全局动作",
-                detail = "截图录屏、UI 树读取、坐标点击 / 滑动、文本输入与返回/主页/最近任务/通知栏",
+                blocked = "屏幕输入",
+                detail = "截图录屏、UI 树读取、坐标点击 / 滑动与文本输入",
                 target = "accessibility",
             ),
         )
@@ -200,7 +200,7 @@ fun SettingsPhoneControlScreen(
             MissingPermissionItem(
                 permission = "Root 权限或 Shizuku",
                 blocked = "系统控制 / Shell",
-                detail = "Shell 脚本、进程与系统设置、系统属性、应用启停管理与手机 Shell 命令",
+                detail = "Shell 脚本、进程与系统设置、系统属性、应用启停管理",
                 target = "system",
             ),
         )
@@ -215,7 +215,7 @@ fun SettingsPhoneControlScreen(
 
     SettingsPage(
         title = "设备控制与权限",
-        subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 能力分组（权限满足自动开启）",
+        subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 内置能力分组（权限满足自动开启）",
         onBack = onBack,
     ) {
         // —— 1. 最上层：两个总开关 ——
@@ -226,25 +226,6 @@ fun SettingsPhoneControlScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("启用手机控制", color = palette.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = "AI 可读取手机文件、打开应用、执行全局动作与 Shell",
-                            color = palette.textFaint,
-                            fontSize = 11.sp,
-                            lineHeight = 15.sp,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    MiaoSwitch(checked = features.phoneControlEnabled, onCheckedChange = { on ->
-                        vm.updateFeatures { it.copy(phoneControlEnabled = on) }
-                    })
-                }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -346,7 +327,7 @@ fun SettingsPhoneControlScreen(
                 PermissionRow(
                     title = "所有文件访问权限",
                     desc = if (snapshot.allFiles) "已授权：可读取 /storage/emulated/0 与逆向分析公共目录文件"
-                    else "未授权：无法列出/读取共享存储文件，逆向分析、文件系统与手机文件读取不可用",
+                    else "未授权：无法列出/读取共享存储文件，逆向分析与文件系统不可用",
                     ok = snapshot.allFiles,
                     actionText = if (snapshot.allFiles) "已授权" else "去授权",
                     enabled = !snapshot.allFiles,
@@ -356,7 +337,7 @@ fun SettingsPhoneControlScreen(
                 PermissionRow(
                     title = "无障碍服务",
                     desc = if (snapshot.accessibility) "已开启：可执行返回 / 主页 / 最近任务 / 通知栏与屏幕输入"
-                    else "未开启：基础手机操作与屏幕输入不可用（可用 Root 替代）",
+                    else "未开启：屏幕输入能力不可用（可用 Root 替代）",
                     ok = snapshot.accessibility,
                     actionText = if (snapshot.accessibility) "已开启" else "去开启",
                     enabled = !snapshot.accessibility,
@@ -477,7 +458,7 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(14.dp))
 
-        // —— 4. 能力分组与工具（合并手机控制 + 系统控制 + 文件系统等能力，不重复展示） ——
+        // —— 4. 能力分组与工具（统一内置分组，不再展示重复的手机控制工具） ——
         SettingsGroupLabel("能力分组与工具（权限满足自动开启）")
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -516,10 +497,10 @@ fun SettingsPhoneControlScreen(
                                 Text(
                                     text = when (cat) {
                                         LocAmcpCatalog.REVERSE -> "APK/DEX/Smali/ARSC/AXML/ELF/SO 解析、反编译、签名与校验"
-                                        LocAmcpCatalog.FILES -> "文件读写、复制、移动、删除、搜索与哈希；手机文件：phone_list_files / phone_read_file"
-                                        LocAmcpCatalog.SYSTEM -> "Shell 脚本、进程、应用管理、系统属性与设置；手机控制：phone_shell / phone_action / phone_open_app / phone_status"
-                                        LocAmcpCatalog.INPUT -> "截图录屏、UI 树、坐标点击、滑动与文本输入（手机全局动作 phone_action）"
-                                        LocAmcpCatalog.NETDEPLOY -> "HTTP 请求、Ping、本地静态服务与远程站点发布部署；浏览：browse / phone_open_url"
+                                        LocAmcpCatalog.FILES -> "文件读写、复制、移动、删除、搜索与哈希（统一提供共享存储文件能力）"
+                                        LocAmcpCatalog.SYSTEM -> "Shell 脚本、进程、应用管理、系统属性与设置（统一提供应用与系统能力）"
+                                        LocAmcpCatalog.INPUT -> "截图录屏、UI 树、坐标点击、滑动与文本输入"
+                                        LocAmcpCatalog.NETDEPLOY -> "HTTP 请求、Ping、本地静态服务与远程站点发布部署"
                                         else -> "其他扩展能力"
                                     },
                                     color = palette.textFaint,
@@ -575,7 +556,7 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "说明：手机控制与内置逆向/系统能力共用同一套权限检测与分组开关（权限满足时自动开启逆向分析、文件系统、系统控制、网络与部署）；无权限不可开启，AI 调用时还会再次校验。所有手机路径限制在 /storage/emulated/0 内，无权限时工具会返回明确的授权提示，不会伪造操作结果。",
+            text = "说明：原「手机控制」中与内置能力重复的工具（手机文件列表/读取、打开应用、打开网页、全局动作、Shell、状态）已移除，统一由内置逆向与系统能力提供；权限满足时自动开启逆向分析、文件系统、系统控制、网络与部署分组，无权限不可开启，AI 调用时还会再次校验。无权限时工具会返回明确的授权提示，不会伪造操作结果。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

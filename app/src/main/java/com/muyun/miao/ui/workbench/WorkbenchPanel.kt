@@ -467,7 +467,6 @@ private fun WorkbenchInfoTab(
     val permissionSummary by produceState(
         initialValue = "检测权限…",
         state.features.phoneMode,
-        state.features.phoneControlEnabled,
     ) {
         value = withContext(Dispatchers.IO) {
             val snap = BuiltinPermissions.snapshot(appContext, detectRoot = true)

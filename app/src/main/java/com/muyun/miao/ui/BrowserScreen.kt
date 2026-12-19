@@ -47,7 +47,7 @@ import com.muyun.miao.core.ui.ScreenTitle
 /**
  * 内置浏览器（参考 Aiqyll BrowserManager / dsh-Go 内置浏览器）：
  * - WebView 渲染网页，支持地址栏、搜索、后退/前进/刷新/首页；
- * - AI 通过 browse / phone_open_url 工具直接打开网页或读取正文，打开请求由 MiaoRoot 消费 pendingBrowserUrl 并跳转到本页。
+ * - AI 通过 browse 工具直接打开网页或读取正文，打开请求由 MiaoRoot 消费 pendingBrowserUrl 并跳转到本页。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -185,7 +185,7 @@ fun BrowserScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "提示：在 AI 对话中可让 AI 调用内置浏览器（browse open/read）打开网页或读取正文；也可以让 AI 通过「手机控制 → 打开应用」跳转到其他应用。",
+            text = "提示：在 AI 对话中可让 AI 调用内置浏览器（browse open/read）打开网页或读取正文；也可以让 AI 通过内置能力（app_launch）跳转到其他应用。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

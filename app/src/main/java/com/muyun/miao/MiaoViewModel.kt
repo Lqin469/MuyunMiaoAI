@@ -17,6 +17,7 @@ import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.dev.DevCall
+import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
@@ -68,6 +69,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,7 +152,7 @@ data class MiaoUiState(
     val promptOptimizing: Boolean = false,
     /** 最近一次优化结果（ChatScreen 消费后写回输入框并清空）。 */
     val optimizedPrompt: String? = null,
-    /** 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行等）。 */
+    /** 扩展功能开关（通知 / 权限模式 / 悬浮球 / 防烧屏 / 后台运行等）。 */
     val features: FeatureSettings = FeatureSettings(),
     /** 开发工作台：计划模式（只给方案不改文件）。 */
     val planMode: Boolean = false,
@@ -1195,7 +1199,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 本地模型参数（原「生成参数」入口） ----------------
 
-    // ---------------- 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行等） ----------------
+    // ---------------- 扩展功能开关（通知 / 权限模式 / 悬浮球 / 防烧屏 / 后台运行等） ----------------
 
     /** 更新扩展功能开关并持久化；后台运行/悬浮球会同步启动或停止对应服务。 */
     fun updateFeatures(transform: (FeatureSettings) -> FeatureSettings) {
@@ -2718,7 +2722,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n【禁止只说不做 · 必须一次开发完】这是长任务 Agent 模式：禁止只输出「继续补齐…」「接下来我将…」「下一步…」「然后…」「先确认…再写…」等进度汇报/计划文字后就结束回合；禁止分段交付（不要把任务拆成「这批先交付，剩下的下次/等用户说继续」），也不要在只写完一部分文件或只交付 3 个类时停下。只要任务还有任何未完成的文件、类、构建步骤，必须立即继续输出 <<<DEV_CALL>>> 工具调用，直到全部完成。任务完成的唯一标准：所有必要文件/步骤都已通过工具真实执行成功，且任务清单里没有未完成的 [ ] 项；全部完成时请明确写「全部完成」并给出简短交付说明。开始多步骤开发前，先用 Markdown 任务清单列出要写的全部文件/类（每项写成 `- [ ] ...`，完成一项改为 `- [x] ...`），每轮保持清单最新。工具返回错误时（包括未知工具名）必须立即按错误提示改对参数/工具名重试，不得因此只回一段文字就放弃。若用户要求开发 APK / Android 应用：必须把完整项目源码（Gradle 配置、Manifest、全部 Java/Kotlin 类、res 资源）全部写完，再在内置 android 环境执行构建（env_install env=android → env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug\"），把生成的 APK 交付给用户并说明位置；构建未完成前不要停下。Java 源码与 Android 界面文件支持在应用内直接实时预览 UI。")
         sb.append("\n【协议纠偏 · 强制真实工具执行（最高优先级）】")
         sb.append("\n1) 禁止只输出计划/承诺后停止：任何「先做X、然后做Y」「先重新写…并补齐…」这类计划句后面必须立刻接真实工具调用块；当前任务未完成前，只输出计划文本视为无效回合，程序会持续催促。")
-        sb.append("\n2) 严禁调用 dev_call、dev_call_placeholder、tool_call 等任何占位/虚构工具名；解析器只认白名单真实工具：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、phone_*、env_list、env_install、env_call、env_remove、data_list。唯一合法调用语法是下面标签块包 JSON，标签外不要写调用解释：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
+        sb.append("\n2) 严禁调用 dev_call、dev_call_placeholder、tool_call 等任何占位/虚构工具名；解析器只认白名单真实工具：write_file、append_file、read_file、list_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_install、env_call、env_remove、data_list。唯一合法调用语法是下面标签块包 JSON，标签外不要写调用解释：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
         sb.append("\n3) 多步任务连续执行：一次任务内连续完成「读取确认 → 写入/修改 → 校验」全部工具调用；若工具返回「工具名无效/未知沙盒工具」，立即改用白名单真实工具名重新发起同一操作，禁止退回纯文字答复或结束回合。")
         sb.append("\n4) 防截断写入：大文件不要一次输出超长内容（单次尽量控制在约 8000 字符内）。先 write_file 写开头部分，再用 append_file（或 write_file 带 \"append\":true）分段追加剩余内容——每段都必须是完整合法片段，不允许省略、用注释占位或写「其余略」；写完必须用 read_file（大文件带 offset/limit 分段读）或 run 校验，内容校验提示有未闭合括号/省略标记时必须继续 append_file 补全，未校验通过前不得输出结束语。")
         sb.append("\n5) 工具报错、格式不完整或正文读到自己被截断时：先 read_file 分段定位截断点，再用 write_file/append_file 重写或续写完整内容，然后 read_file 校验通过，才能输出完成总结。")
@@ -2741,20 +2745,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // 内置浏览器 / 子代理
         sb.append("\n\n## 内置浏览器与子代理（同样用 <<<DEV_CALL>>> 调用）")
         sb.append("\n- browse：应用内浏览器。{\"tool\":\"browse\",\"action\":\"open\",\"url\":\"https://example.com\"} 在应用内浏览器打开网页（url 也可填搜索词）；{\"tool\":\"browse\",\"action\":\"read\",\"url\":\"https://example.com\"} 读取网页正文文本；支持 query 字段搜索。")
-        sb.append("\n- phone_open_url：在内置浏览器打开网址或搜索词，参数 url 或 query。")
         sb.append("\n- subagent：调用子代理独立完成子任务，参数 role（researcher 调研员 / coder 编码员 / reviewer 校对员 / writer 写作员）、task（任务描述）。适合把调研、代码审查、长文写作等子任务交给子代理后再汇总回答。")
-        // 手机控制（AI 直接读取手机文件与操作手机）
-        if (state.features.phoneControlEnabled) {
-            sb.append("\n\n## 手机控制（直接读取手机文件与操作手机）")
-            sb.append("\n用户已允许你使用手机控制工具；所有路径限制在 /storage/emulated/0 内，实际可用性取决于用户已授予的权限（工具会返回明确的授权提示）：")
-            sb.append("\n- phone_list_files：列出手机目录，参数 path（默认 /storage/emulated/0）。")
-            sb.append("\n- phone_read_file：读取手机文本文件，参数 path。")
-            sb.append("\n- phone_open_app：按应用名称或包名打开手机上的应用，参数 query。")
-            sb.append("\n- phone_action：执行手机全局动作，参数 action（back / home / recents / notifications），需无障碍或 Root。")
-            sb.append("\n- phone_shell：以 Root 或 Shizuku 降级 shell 执行命令，参数 command（仅系统级操作用）。")
-            sb.append("\n- phone_status：查看手机控制权限与当前可用能力。")
-            sb.append("\n当用户说「打开手机里的某文件/某个应用」或要求读取共享存储资料时，直接调用上述工具，不要声称无法访问手机；无权限时如实转告工具返回的授权引导。")
-        }
+        // 手机文件 / 应用 / Shell / 屏幕输入等已统一到内置逆向与系统能力（见上文内置工具清单），不再提供重复的 phone_* 工具；
+        // 读取手机共享存储或操作应用时使用内置 fs_* / app_* / shell_exec / input_* / screen_* 等工具（MCP_CALL 格式）。
         if (!forcedSkill.isNullOrBlank()) {
             sb.append("\n\n【用户主动引用的技能：").append(forcedSkill).append("】本次回复必须严格遵循上文该技能的完整指令流程执行；如该技能不在上文已启用列表中，请提示用户到「设置 → 插件/skills」启用。")
         }
@@ -3071,11 +3064,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
                             publishLive("执行中", "正在执行工具…")
-                            // 一次回复可能包含多个调用块：顺序执行并分别写入工具行
+                            // 一次回复可能包含多个调用块：先立即插入「执行中」工具行，再顺序执行并实时刷新进度/结果
                             for (devCall in calls) {
                                 if (devRounds >= DEV_MAX_CALLS) break
-                                val result: DevToolResult = executeDevCall(cfg, devCall, convId)
-                                turnFiles.addAll(result.files)
                                 val toolMsgId = nextId()
                                 val prefix = when {
                                     devCall.tool.startsWith("phone_") -> "手机控制 · "
@@ -3084,6 +3075,86 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     devCall.tool.startsWith("env_") -> "内置环境 · "
                                     else -> "内置沙盒 · "
                                 }
+                                val initialDetail = devCallDetailOf(devCall.args)
+                                appendMessage(
+                                    convId,
+                                    ChatMessage(
+                                        id = toolMsgId,
+                                        role = "tool",
+                                        content = buildString {
+                                            append(prefix).append("执行中")
+                                            if (initialDetail.isNotBlank()) append("：").append(initialDetail)
+                                            append("\n正在执行…")
+                                        },
+                                        ts = System.currentTimeMillis(),
+                                        toolName = devCall.tool,
+                                        toolDetail = initialDetail,
+                                        toolOutput = "正在执行…",
+                                        pending = true,
+                                    ),
+                                )
+                                // 计时/进度协程：长时间环境安装或命令执行时持续刷新工具行（进度条/字节/阶段/已用时），不再让界面看似卡死
+                                val progressJob = launch {
+                                    var ticks = 0
+                                    try {
+                                        while (true) {
+                                            delay(500L)
+                                            ticks++
+                                            val envP = if (devCall.tool.startsWith("env_")) DevEnvironment.progress.value else null
+                                            if (envP != null && envP.active) {
+                                                val pct = (envP.progress * 100f).toInt().coerceIn(0, 100)
+                                                val bytes = if (envP.bytesTotal > 0) {
+                                                    "${DevWorkspace.sizeLabel(envP.bytesDone)} / ${DevWorkspace.sizeLabel(envP.bytesTotal)}"
+                                                } else ""
+                                                val head = buildString {
+                                                    append(envP.stage.ifBlank { "正在执行…" }).append(" · ").append(pct).append('%')
+                                                    if (bytes.isNotBlank()) append(" · ").append(bytes)
+                                                }
+                                                val tail = if (envP.logTail.isNotBlank()) {
+                                                    "\n" + envP.logTail.lines().takeLast(4).joinToString("\n").take(600)
+                                                } else ""
+                                                val out = (head + tail).take(3000)
+                                                val stageNow = envP.stage.ifBlank { envP.title.ifBlank { initialDetail } }
+                                                val detailNow = "${stageNow.ifBlank { "执行中" }} · $pct%"
+                                                updateMessage(toolMsgId) {
+                                                    it.copy(
+                                                        content = "$prefix$detailNow\n$out",
+                                                        toolDetail = detailNow,
+                                                        toolOutput = out,
+                                                    )
+                                                }
+                                            } else if (ticks % 4 == 0) {
+                                                val secs = ticks / 2
+                                                val out = "正在执行…（已用时 ${secs}s）"
+                                                updateMessage(toolMsgId) {
+                                                    it.copy(
+                                                        content = "$prefix${initialDetail.ifBlank { "执行中" }}\n$out",
+                                                        toolOutput = out,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    } catch (_: CancellationException) {
+                                        // 工具执行完成后取消计时协程
+                                    }
+                                }
+                                val result: DevToolResult = try {
+                                    executeDevCall(cfg, devCall, convId)
+                                } catch (e: CancellationException) {
+                                    progressJob.cancel()
+                                    updateMessage(toolMsgId) {
+                                        it.copy(
+                                            content = "${prefix}已停止执行" + if (initialDetail.isNotBlank()) "：$initialDetail" else "",
+                                            toolOutput = "已停止执行",
+                                            error = true,
+                                            pending = false,
+                                        )
+                                    }
+                                    throw e
+                                } finally {
+                                    progressJob.cancel()
+                                }
+                                turnFiles.addAll(result.files)
                                 // 长输出保留头尾（Gradle / 安装报错通常在尾部，不能只看开头）
                                 val clippedOutput = if (result.output.length <= 6000) result.output
                                 else result.output.take(1200) + "\n…（中间省略）…\n" + result.output.takeLast(4800)
@@ -3092,19 +3163,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     if (result.detail.isNotBlank()) append("：").append(result.detail)
                                     append("\n").append(clippedOutput)
                                 }
-                                appendMessage(
-                                    convId,
-                                    ChatMessage(
-                                        id = toolMsgId,
-                                        role = "tool",
+                                updateMessage(toolMsgId) {
+                                    it.copy(
                                         content = content,
-                                        ts = System.currentTimeMillis(),
                                         toolName = devCall.tool,
                                         toolDetail = result.detail,
                                         toolOutput = clippedOutput,
                                         error = !result.ok,
-                                    ),
-                                )
+                                        pending = false,
+                                    )
+                                }
                                 devRounds++
                             }
                             currentAiId = nextId()
@@ -3370,11 +3438,45 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { store.saveUsageRecords(list) }
     }
 
+    /** 工具行初始摘要：路径 / 命令 / 环境 / 名称 / URL 等。 */
+    private fun devCallDetailOf(args: JSONObject): String =
+        args.optString("path")
+            .ifBlank { args.optString("command") }
+            .ifBlank { args.optString("env") }
+            .ifBlank { args.optString("name") }
+            .ifBlank { args.optString("url") }
+            .ifBlank { args.optString("action") }
+            .ifBlank { args.optString("query") }
+            .ifBlank { args.optString("task") }
+            .trim()
+
+    /**
+     * 在 IO 线程执行阻塞工具，同时监听协程取消：
+     * 用户点「停止」或插话打断时立即取消正在进行的 env_install/env_installFromUrl 任务，避免进程/下载继续占用。
+     */
+    private suspend fun <T> runDevIoBlocking(block: () -> T): T = coroutineScope {
+        var finished = false
+        val watcher = launch {
+            try {
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                if (!finished) runCatching { DevEnvironment.cancelActiveTask() }
+                throw e
+            }
+        }
+        try {
+            withContext(Dispatchers.IO) { block() }
+        } finally {
+            finished = true
+            watcher.cancel()
+        }
+    }
+
     /**
      * 执行一次 <<<DEV_CALL>>> 工具调用：
-     * - browse / phone_open_url：内置浏览器打开或读取网页正文；
+     * - browse：内置浏览器打开或读取网页正文；
      * - subagent：子代理独立调用云端模型完成任务并记录；
-     * - phone_*：手机控制（文件、应用、全局动作、Shell 等）；
+     * - phone_*：已合并到内置逆向与系统能力，仅返回兼容引导；
      * - 其余：内置开发沙盒 Mychangwu。
      */
     private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
@@ -3414,20 +3516,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                devCall.tool == "phone_open_url" -> {
-                    val target = args.optString("url").ifBlank { args.optString("query") }.ifBlank { args.optString("text") }.trim()
-                    if (target.isBlank()) {
-                        DevToolResult(false, "phone_open_url", "打开网页", "（缺少 url）", "phone_open_url 需要 url 或 query 参数")
-                    } else {
-                        val url = WebBrowser.normalizeUrl(target)
-                        _ui.update { it.copy(pendingBrowserUrl = url) }
-                        DevToolResult(true, "phone_open_url", "打开网页", url, "已在内置浏览器打开：$url")
-                    }
-                }
                 devCall.tool == "subagent" -> runSubAgentTask(cfg, args, convId)
-                devCall.tool.startsWith("phone_") -> withContext(Dispatchers.IO) {
-                    PhoneControl.execute(getApplication(), _ui.value.features, devCall.tool, args)
-                }
+                // 旧版重复的手机控制工具已合并到内置逆向与系统能力：保留兼容提示，引导模型改用内置工具
+                devCall.tool.startsWith("phone_") -> DevToolResult(
+                    ok = false,
+                    tool = devCall.tool,
+                    title = "已合并到内置能力",
+                    detail = devCallDetailOf(args),
+                    output = "手机控制中与内置逆向/系统能力重复的工具（phone_* 文件/应用/网页/动作/Shell/状态）已移除。请改用内置逆向与系统能力工具（fs_list/fs_read/app_list/app_launch/shell_exec/input_*/screen_*/system_info 等，通过 <<<MCP_CALL>>> 调用）；分组未启用请到「设置 → 设备控制与权限」开启并授权。",
+                )
                 else -> {
                     // v0.1.32：每次开发内容都归入对应项目文件夹（无项目时首次写入自动建项目+会话文件夹）
                     val projectName = when {
@@ -3443,7 +3540,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         args
                     }
-                    withContext(Dispatchers.IO) {
+                    runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
                         DevSandbox.execute(root, DevCall(devCall.tool, callArgs), getApplication())
                     }

@@ -42,13 +42,6 @@ object DevSandbox {
         "delete_file" to "删除沙盒中的文件",
         "browse" to "内置浏览器：action=open 在应用内浏览器打开网址/搜索；action=read 读取网页正文",
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
-        "phone_list_files" to "列出手机共享存储目录（需所有文件访问权限）",
-        "phone_read_file" to "读取手机共享存储文本文件（需所有文件访问权限）",
-        "phone_open_app" to "按应用名或包名打开手机上的应用",
-        "phone_open_url" to "在内置浏览器中打开网址/搜索",
-        "phone_action" to "手机全局动作：back/home/recents/notifications（需无障碍或 Root）",
-        "phone_shell" to "以 Root/Shizuku（降级 shell）执行手机 Shell 命令",
-        "phone_status" to "查看手机控制权限与能力状态",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
@@ -461,6 +454,24 @@ object DevSandbox {
                 if (!obj.has(key) || key == "path") obj.put(key, v)
             }
         }
+        // 分页/读取参数（模型常写成未加引号的数字，宽松解析时也必须保留，避免 offset/limit 丢失导致重复从第 1 行读）
+        fun readScalarField(key: String): String? {
+            if (obj.has(key)) return null
+            val idx = raw.indexOf("\"$key\"")
+            if (idx < 0) return null
+            val colon = raw.indexOf(':', idx + key.length + 2)
+            if (colon < 0) return null
+            var i = colon + 1
+            while (i < raw.length && raw[i].isWhitespace()) i++
+            if (i >= raw.length) return null
+            if (raw[i] == '"') return readStringField(key)
+            var j = i
+            while (j < raw.length && raw[j] != ',' && raw[j] != '}' && raw[j] != ']' && !raw[j].isWhitespace()) j++
+            return raw.substring(i, j).trim().takeIf { it.isNotEmpty() }
+        }
+        listOf("offset", "start_line", "start", "limit", "max_chars", "maxChars", "max_lines", "end_line").forEach { key ->
+            readScalarField(key)?.let { obj.put(key, it) }
+        }
         // 若通过 name 识别为工具，name 字段可能是工具名本身；保留 path/file 等即可
         return obj
     }
@@ -470,6 +481,9 @@ object DevSandbox {
     private val PARTIAL_DSML_2 = Regex("^<[｜|\\s]*d[｜|\\s]*s?")
     private val PARTIAL_DSML_3 = Regex("^<[｜|\\s]*(dsml)?[｜|\\s]*inv")
     private val CONTENT_OMIT_MARKER = Regex("(?m)(//|#|<!--|/\\*)\\s*(?:\\.\\.\\.|…|省略|其余|略|TODO[:：]?\\s*补全|此处省略)")
+
+    /** ≤ 此字节数的文件 read_file 一次返回从 offset 起的完整剩余内容，避免小文件被误截断。 */
+    private const val SMALL_FILE_FULL_READ_BYTES = 24 * 1024L
 
     private const val MCP_START_MARKER = "<<<MCP_CALL>>>"
     private const val MCP_END_MARKER = "<<<END_MCP_CALL>>>"
@@ -638,13 +652,6 @@ object DevSandbox {
         "delete_file" -> "删除文件"
         "browse" -> "内置浏览器"
         "subagent" -> "子代理"
-        "phone_list_files" -> "手机文件列表"
-        "phone_read_file" -> "读取手机文件"
-        "phone_open_app" -> "打开应用"
-        "phone_open_url" -> "打开网页"
-        "phone_action" -> "手机操作"
-        "phone_shell" -> "Shell"
-        "phone_status" -> "手机控制状态"
         "env_list" -> "环境与工具清单"
         "env_install" -> "安装环境/工具"
         "env_call" -> "调用环境工具"
@@ -735,10 +742,16 @@ object DevSandbox {
                 val file = resolveExisting(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, file)
-                val startLine = (args.optInt("offset", args.optInt("start_line", 1))).coerceAtLeast(1)
-                val limit = args.optInt("limit", args.optInt("max_chars", 12_000)).coerceIn(300, 30_000)
-                // 单遍流式读取：不再把整份文件读入内存再 split/drop/join，只收集窗口行并同时统计总行数/总字符数
-                val sb = StringBuilder(minOf(limit + 128, 4096))
+                val startLine = args.optInt("offset", args.optInt("start_line", args.optInt("start", 1))).let { if (it <= 0) 1 else it }
+                // 小文件（≤ 24KB）直接从 offset 返回剩余全文，不受模型误传的小 limit 影响，避免无故「内容已截断」；
+                // 大文件按 limit 分段（下限 2000 / 上限 60000，缺省 12000 字符），并提示下一段 offset。
+                val smallFile = runCatching { file.length() <= SMALL_FILE_FULL_READ_BYTES }.getOrDefault(false)
+                val requestedLimit = args.optInt("limit", args.optInt("max_chars", args.optInt("maxChars", 12_000))).let {
+                    if (it <= 0) 12_000 else it
+                }
+                val limit: Long = if (smallFile) Long.MAX_VALUE else requestedLimit.coerceIn(2_000, 60_000).toLong()
+                // 单遍流式读取：只收集窗口行并同时统计总行数/总字符数
+                val sb = StringBuilder(if (smallFile) 4096 else minOf(limit + 128L, 8192L).toInt())
                 var totalLines = 0
                 var totalChars = 0L
                 var endLine = 0
@@ -754,12 +767,12 @@ object DevSandbox {
                             totalChars += lineLen
                             if (!exceeded && totalLines >= startLine) {
                                 val lineText = if (next != null) "$cur\n" else cur
-                                if (sb.isNotEmpty() && sb.length + lineText.length > limit) {
+                                if (sb.isNotEmpty() && sb.length.toLong() + lineText.length > limit) {
                                     exceeded = true
-                                } else if (sb.isEmpty() && lineText.length > limit) {
-                                    sb.append(lineText, 0, limit)
+                                } else if (sb.isEmpty() && lineText.length.toLong() > limit) {
+                                    sb.append(lineText, 0, minOf(limit, lineText.length.toLong()).toInt())
                                     endLine = totalLines
-                                    cutMidLine = lineText.length > limit
+                                    cutMidLine = lineText.length.toLong() > limit
                                     exceeded = true
                                 } else {
                                     sb.append(lineText)
@@ -771,12 +784,21 @@ object DevSandbox {
                     }
                 }
                 val text = sb.toString()
-                val truncated = endLine > 0 && (cutMidLine || endLine < totalLines || exceeded)
+                val remainingLines = (totalLines - endLine).coerceAtLeast(0)
+                val truncated = endLine > 0 && !smallFile && (cutMidLine || endLine < totalLines || exceeded)
                 val shownStart = if (totalLines == 0) 0 else startLine.coerceAtMost(totalLines)
                 val shownEnd = if (endLine > 0) endLine else shownStart
                 val header = "文件 $rel · 共 $totalLines 行 / $totalChars 字符 · 显示第 $shownStart-$shownEnd 行\n"
-                val bodyText = text.ifBlank { "（空文件）" }
-                val footer = if (truncated) "\n…（内容已截断：第 $shownEnd 行之后还有内容；请用 read_file offset=${shownEnd + 1} 继续读取，或用 append_file 从截断处续写剩余内容后再 read_file 校验）" else ""
+                val bodyText = when {
+                    totalLines == 0 -> "（空文件）"
+                    endLine == 0 -> "（offset=$startLine 超出文件总行数 $totalLines，未读取到内容）"
+                    else -> text.ifBlank { "（空文件）" }
+                }
+                val footer = if (truncated) {
+                    "\n…（内容已截断：第 $shownEnd 行之后还有 $remainingLines 行；请继续调用 read_file 并传 offset=${shownEnd + 1} 读取剩余内容，不要用 append_file 改写已有文件）"
+                } else if (!smallFile && cutMidLine) {
+                    "\n…（本行过长已按 $limit 字符截断；可用 read_file 传 offset=${shownEnd + 1} 继续读取）"
+                } else ""
                 DevToolResult(
                     ok = true,
                     tool = tool,

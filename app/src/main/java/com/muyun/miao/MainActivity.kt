@@ -535,7 +535,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         }
     }
 
-    // AI 通过 browse / phone_open_url 请求打开网页：消费 pendingBrowserUrl 并跳转内置浏览器
+    // AI 通过 browse 请求打开网页（兼容旧版 phone_open_url 已移除）：消费 pendingBrowserUrl 并跳转内置浏览器
     LaunchedEffect(state.pendingBrowserUrl) {
         val url = state.pendingBrowserUrl
         if (url != null) {

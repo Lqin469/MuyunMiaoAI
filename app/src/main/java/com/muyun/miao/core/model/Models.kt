@@ -345,7 +345,7 @@ data class LocalModelConfig(
     val isConfigured: Boolean get() = path.isNotBlank()
 }
 
-/** 扩展功能开关（通知 / 手机控制 / 悬浮球 / 防烧屏 / 后台运行 / 自动清理无效模型等），整体持久化。 */
+/** 扩展功能开关（通知 / 权限模式 / 悬浮球 / 防烧屏 / 后台运行 / 自动清理无效模型等），整体持久化。 */
 data class FeatureSettings(
     /** 允许系统通知与顶部横幅。 */
     val notifyEnabled: Boolean = true,
@@ -359,9 +359,7 @@ data class FeatureSettings(
     val notifyAsk: Boolean = true,
     /** 实时活动（状态栏/锁屏/灵动岛进度，Android 16 Live Updates 优先，其余回退应用内灵动岛）。 */
     val liveActivity: Boolean = true,
-    /** 启用手机控制（AI 可读取手机文件、打开应用、执行手机操作）。 */
-    val phoneControlEnabled: Boolean = true,
-    /** 控制权限模式：auto / accessibility / shizuku / root。 */
+    /** 系统能力权限模式：auto / accessibility / shizuku / root（原手机控制开关已合并到内置逆向与系统能力）。 */
     val phoneMode: String = "auto",
     /** 防烧屏（移动像素点 + 轻微压暗，AMOLED 保护）。 */
     val burnInProtection: Boolean = false,

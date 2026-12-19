@@ -75,7 +75,7 @@ private data class FeatureGroup(val title: String, val cells: List<FeatureCell>)
 
 /**
  * 更多功能（原「全部功能」改名，v0.1.23）：
- * - 只保留设置页之外的功能（设置已有的 AI 设置/技能/手机控制/通知/使用手册/外观/记忆/用量/存储等不在此重复）；
+ * - 只保留设置页之外的功能（设置已有的 AI 设置/技能/设备控制/通知/使用手册/外观/记忆/用量/存储等不在此重复）；
  * - 去除对话详情；常用功能（终端/产出的文件/内置环境/导出项目源码/浏览器/悬浮球/防烧屏/后台运行）排前面；
  * - 顶部搜索框按标题/副标题/关键词实时过滤。
  */
@@ -128,7 +128,7 @@ fun AllFeaturesScreen(
                 ),
                 FeatureCell(
                     key = "locamcp", icon = MiaoIcons.Shield, title = "设备控制与权限",
-                    subtitle = "缺少权限检测 · 手机控制 · 内置逆向与系统能力（按权限开启）",
+                    subtitle = "缺少权限检测 · 内置逆向与系统能力（按权限开启）",
                     keywords = "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 服务器",
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SettingsPhoneControl) },
                 ),

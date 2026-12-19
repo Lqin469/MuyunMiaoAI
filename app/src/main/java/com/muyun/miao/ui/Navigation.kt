@@ -28,7 +28,7 @@ sealed interface Screen {
     data object SettingsAppearance : Screen
     data object SettingsConversation : Screen
     data object SettingsAi : Screen
-    /** 设备控制与权限（缺少权限检测 / 手机控制 / 内置逆向与系统能力；原手机控制与逆向与系统控制合并）。 */
+    /** 设备控制与权限（缺少权限检测 / 内置逆向与系统能力；原手机控制重复工具已合并移除）。 */
     data object SettingsPhoneControl : Screen
     /** 通知（完成 / 出错 / 确认 / 提问 / 实时活动）。 */
     data object SettingsNotifications : Screen

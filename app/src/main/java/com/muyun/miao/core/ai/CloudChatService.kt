@@ -38,6 +38,9 @@ object CloudChatService {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    /** 应用层流式空闲超时：即使连接保活/心跳不断，只要超过 90 秒没有新增正文或思考内容就主动中断，避免「一段话后卡住不动」。 */
+    private const val STREAM_IDLE_TIMEOUT_NANOS = 90_000_000_000L
+
     /** 鉴权/计费/限流类状态码：多 Key 模式下命中后自动切换下一个 Key 重发。 */
     private val KEY_SWITCH_CODES = setOf(401, 402, 403, 429)
 
@@ -95,9 +98,15 @@ object CloudChatService {
                     var doneReason: String? = null
                     var sawDone = false
                     var failureMessage: String? = null
+                    var lastActivityAt = System.nanoTime()
                     while (!source.exhausted()) {
                         currentCoroutineContext().ensureActive()
                         val line = source.readUtf8Line() ?: break
+                        // 连接仍有心跳但长时间没有正文/思考增量：主动中断并给出可恢复提示，不让界面无限停在「生成中」
+                        if (System.nanoTime() - lastActivityAt > STREAM_IDLE_TIMEOUT_NANOS) {
+                            failureMessage = "服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"
+                            break
+                        }
                         if (!line.startsWith("data:")) continue
                         val payload = line.removePrefix("data:").trim()
                         if (payload.isEmpty()) continue
@@ -111,10 +120,12 @@ object CloudChatService {
                             when (chunk) {
                                 is ChatChunk.Delta -> {
                                     produced = true
+                                    lastActivityAt = System.nanoTime()
                                     emit(chunk)
                                 }
                                 is ChatChunk.Reasoning -> {
                                     producedReasoning = true
+                                    lastActivityAt = System.nanoTime()
                                     emit(chunk)
                                 }
                                 is ChatChunk.Usage -> emit(chunk)

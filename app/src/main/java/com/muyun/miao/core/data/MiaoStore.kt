@@ -517,7 +517,6 @@ class MiaoStore(private val context: Context) {
             .put("notifyConfirm", features.notifyConfirm)
             .put("notifyAsk", features.notifyAsk)
             .put("liveActivity", features.liveActivity)
-            .put("phoneControlEnabled", features.phoneControlEnabled)
             .put("phoneMode", features.phoneMode)
             .put("burnInProtection", features.burnInProtection)
             .put("floatingBall", features.floatingBall)
@@ -847,7 +846,6 @@ class MiaoStore(private val context: Context) {
             notifyConfirm = o.optBoolean("notifyConfirm", true),
             notifyAsk = o.optBoolean("notifyAsk", true),
             liveActivity = o.optBoolean("liveActivity", true),
-            phoneControlEnabled = o.optBoolean("phoneControlEnabled", true),
             phoneMode = o.optString("phoneMode", "auto").ifBlank { "auto" },
             burnInProtection = o.optBoolean("burnInProtection", false),
             floatingBall = o.optBoolean("floatingBall", false),

@@ -102,7 +102,7 @@ fun SettingsScreen(
         "全局 ${customServers.count { it.scope != "project" }} · 项目 ${customServers.count { it.scope == "project" }} · $enabledTools 个工具启用"
     }
     val features = state.features
-    val phoneSummary = "缺少权限检测 · 手机控制${if (features.phoneControlEnabled) "已启用" else "已关闭"} · 内置逆向与系统能力（模式 ${features.phoneMode}）"
+    val phoneSummary = "缺少权限检测 · 内置逆向与系统能力（权限模式 ${features.phoneMode}）"
     val notifySummary = "通知${if (features.notifyEnabled) "已开启" else "已关闭"} · 完成/出错/确认/提问 · 实时活动${if (features.liveActivity) "开" else "关"}"
     val storageSummary = "细粒度存储占用与逐项清理 · 对话/笔记/附件/缓存/统一数据(MuyunData)/产物"
 
@@ -120,7 +120,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、金额、每日 AI 与应用使用时间（今天/昨天/本月/上月/全部）", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 内置环境 linux"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.46 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 0.1.47 · 开源许可", "数据", Screen.SettingsAbout, "版本 关于 许可 开源"),
         )
     }
 
