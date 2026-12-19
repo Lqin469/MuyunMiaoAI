@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.47 去重手机控制与内置能力、修复 read_file 误截断、工具执行实时进度/可中断、SSE 空闲超时；已推送 GitHub，Release v0.1.47（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.47-test.apk`）已发布
-- **正在做**：待实机验收 v0.1.47（读取完整返回、工具行进度/停止中断、设置页去重）
-- **GitHub**：业务提交 `bc0bc05` + 文档提交已推送 main；Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.47 （资产 `MuyunMiaoAI-v0.1.47-test.apk`，33,719,154 字节，sha256 `c984bc52…6cbee4`）；旧 v0.1.46 Release/tag 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.48 环境镜像测速与本地一键添加安装、沙盒提速、Aiqyll 模型上下文三项/拉取请求与对话输入输出优化、30 动作抠图桌宠；构建通过并归档，待推送 GitHub 与发布 Release v0.1.48
+- **正在做**：待实机验收 v0.1.48（镜像测速/本地导入/模型上下文/上下文占用/桌宠 30 动作）
+- **GitHub**：业务提交 `784ab25`；发布 Release v0.1.48（测试版，单 APK 资产 `MuyunMiaoAI-v0.1.48-test.apk`）后更新此处；旧 v0.1.47 Release/tag 需清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **做到哪了**：
+  - v0.1.48（最新）：`DevEnvironment` Alpine 四镜像并行测速写最快源 + `installFromLocalFile`（zip/tar.gz/单文件本地一键导入/识别启动脚本/取消清理）；`LinuxEnv` `/root/env` 绑定、20ms 轮询、`updateApkRepositories`/`extractTarGz`；`SettingsEnvScreen` 本地一键添加卡片/确认弹窗/重复任务阻断；`AiModelConfig/AiConfig` 增 `inputTokens`（总窗口/输入/输出三项独立、0=跟随自动）与 `ModelCatalog.normalizeSaved` 保留 0 语义、`contextBudgetChars` 按输入上限计算；`CloudChatService` 拉取候选 URL/404-405 切换/fullUrl/limit.context/input/output 解析；`ChatScreen` TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条；`PetActions` + 30 个 `pet_action_01..30.png`（3 张原图 k-means 分列抠图透明化）点击循环切换+空闲随机日常动作+动效；版本 0.1.48 code 49
   - v0.1.47（最新）：移除与内置逆向/系统能力重复的 7 个 `phone_*` 工具与「启用手机控制」独立开关/`phoneControlEnabled` 字段（旧 phone_* 调用返回迁移引导，`app_launch`/终端保留 PhoneControl 共用实现）；`read_file` 小文件 ≤24KB 从 offset 起完整返回、大文件 limit 下限 2000/上限 60000、宽松 JSON 保留 offset/limit 等数值字段、截断提示不再建议对已有文件 append_file；工具调用先插入「执行中」工具行并每 500ms 刷新阶段/百分比/字节/日志尾/已用时，`runDevIoBlocking` 监听取消调用 `DevEnvironment.cancelActiveTask()`；`CloudChatService` 增加 90 秒流式空闲超时；文档/手册/版本 0.1.47 code 48 同步
   - v0.1.46（详见本节下方 2026-12-19 03:45 记录；compileDebugKotlin/assembleDebug 通过，APK 33,727,214 字节 sha256 `9c817a687e31bceb0a7b90155304b26063ebb576f2a85adb54f5ee5b4dd4e6c8`，归档 `a沐云杪AI-v0.1.46-20261219测试版.apk`）：`DevWorkspace` 根探测/目录状态缓存、`inside`/`relPathOf` 快速路径、`writeResolved` 单次解析写入；`DevSandbox` 写文件不回读计行、`read_file` 单遍流式窗口读取、`stripStreamingCalls` 无标记快路径+预编译正则、删除重复别名；`DevEnvironment/LinuxEnv` 进度流 `EnvInstallProgress`+`EnvCancelToken`+`cancelActiveTask`+`ensureLinuxBase`，安装/下载串行锁、流式行进度/真实字节进度、取消终止进程/断开连接、清理 `.part`/半成品目录/标记、`manifest` 缓存、`lastUsedAt` 60s 节流、状态查询短缓存、`cleanupTemp`；`SettingsEnvScreen` 进度卡+取消按钮+finally 状态恢复；`McpService` 会话复用/失效重建/invalidateAll；`LocAmcpCatalog` 缓存；`PhoneControl` Root 缓存；`DataWorkspace` 根缓存+`dirSize` 复用；`MiaoViewModel` 流式增量省复制/跳过未变写入、`updateMessage` 单遍、`mergeLocAmcpTools` 去重、引擎重启清会话、`web_preview` 工作区校验、启动后台预释放 Alpine；`ChatScreen` 输入 `State<String>` 缩小重组范围；移除废弃 `Screen.SettingsLocAmcp` 与重复别名；版本 0.1.46/code47
   - v0.1.45：新增 `core/dev/CodeUiPreview.kt`（Python Tkinter/ttk·PyQt·PySide·Kivy、C/C++ GTK·Win32·Qt·ImGui、C# WinForms/WPF/MAUI、Kotlin Compose → HTML 界面渲染，无界面回退类/函数结构）；`DevWorkspace.previewKind` 增 `codeui`（py/c/h/cpp/cc/cxx/hpp/hh/cs/kt）、`DevSandbox` 预览/运行分支与 `ui/dev/DevPreview.kt` `CodeUiPreviewView`（500ms 轮询文件改动自动刷新）；`ConversationModelSheet.kt`/`SettingsProviderEditScreen.kt` 模型行文本区改 `horizontalScroll`+`softWrap=false`（不再省略号截断）、`SettingsModelEditScreen.kt` 档位/默认强度行横向滚动；`MiaoViewModel.kt` 新增 `isExplicitlyDone`（仅状态标记，不续跑）、`finishAssistant`/`stopGeneration` 不再伪造「已完成，共交付 N 个文件」、开发轮次未声明完成时走 `OverlayPhase.DELIVERED`（新增，strings `overlay_state_delivered`=已交付文件）、通知标题改「本轮结束」、未配置云端早退不再报已完成；`MiaoLiveActivity.kt` 通知权限校验 + 发送后 `activeNotifications` 校验 + 被移除/超时后补发 + IMPORTANCE_MIN 渠道删除重建 + 锁屏 PUBLIC + `status()`/`openPromotionSettings()`，`SettingsNotificationsScreen.kt` 实时活动卡片显示状态与授权入口；guides `dev-sandbox.md`/`thinking-delivery.md`/`notifications.md` 同步。
@@ -52,11 +53,19 @@
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.47（read_file 完整返回、工具行实时进度/停止中断、去重后设置页、SSE 空闲超时）
-2. 实机复核 v0.1.46 内置环境进度条/取消与清理、性能体感、逆向会话复用/权限缓存
+1. 实机验收 v0.1.48（镜像测速/本地一键导入、模型上下文/拉取、上下文占用与光标、30 动作桌宠）
+2. 实机复核 v0.1.47 读取截断/工具行进度/去重与 v0.1.46 环境进度条/取消
 3. 后续批次：真实云端 Key 验证 browse/subagent/长文本转义；附件多模态、本地 MNN、语音、RAG；Shizuku binder、MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-19 12:10 — v0.1.48：环境加速与本地一键安装 / 沙盒提速 / Aiqyll 模型上下文与拉取 / 对话输入输出优化 / 30 动作桌宠（versionCode 49）
+- 环境：Alpine 镜像测速写最快源；本地 zip/tar.gz/脚本一键导入到 环境/local/ 并识别入口；`/root/env` 挂载；PRoot 轮询 20ms。
+- 模型：总窗口/输入上限/输出上限三项独立 + 跟随自动（0/留空）；拉取候选 URL/完整 URL/自定义头与 limit.context/input/output 解析。
+- 对话：TextFieldValue 光标保持；长按灯泡优化要求弹窗；上下文占用小条。
+- 桌宠：用户 3 张图重新抠图生成 30 个透明底精灵（日常/交互/状态各 10），点击循环切换并显示动作气泡，空闲随机日常动作+动效。
+- 版本 0.1.48 / code 49；compileDebugKotlin、assembleDebug 离线通过（17s）；APK 35,352,284 字节 sha256 `1fe690d0909e057f00ec12d26211171290304653afc048843ba72f4d4aab9450`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.48-20261219测试版.apk`（旧 v0.1.47 删除）。**未实机**。
+
 
 ### 2026-12-19 11:40 — v0.1.47：去重手机控制与内置能力 / 修复 read_file 误截断 / 解决一段话后长时间卡住（versionCode 48）
 - 去重：移除重叠的 `phone_list_files/read_file/open_app/open_url/action/shell/status` 工具与独立手机控制开关；设置页仅保留统一内置能力分组与权限模式；旧调用返回迁移引导。

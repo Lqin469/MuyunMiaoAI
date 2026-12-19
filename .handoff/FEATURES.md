@@ -270,7 +270,12 @@
 | 修复 read_file 误截断（小文件完整返回、宽松 JSON 保留 offset/limit、截断提示不再误导 append_file） | dev | done | `DevSandbox.kt` | v0.1.47（未实机） |
 | 修复一段话后长时间卡住（工具行即时占位+实时进度/已用时、停止/插话中断安装、SSE 90 秒空闲超时） | vm, ui, ai, dev | done | `MiaoViewModel.kt`、`CloudChatService.kt`、`DevEnvironment.kt` | v0.1.47（未实机） |
 
-- 总计 249 项：done 243 / doing 0 / todo 4 / deferred 2 / broken 0
+| 环境下载加速与本地一键添加（镜像并行测速写最快源、本地 zip/tar.gz/脚本一键导入识别入口、/root/env 挂载、PRoot 轮询 20ms） | dev, ui | done | `DevEnvironment.kt`、`LinuxEnv.kt`、`SettingsEnvScreen.kt` | v0.1.48（未实机） |
+| 模型上下文三项与拉取优化（总窗口/输入上限/输出上限、跟随自动 0 语义、上下文预算裁剪、候选 URL/fullUrl/limit 元数据解析） | ai, model, ui | done | `Models.kt`、`ModelCatalog.kt`、`CloudProtocols.kt`、`CloudChatService.kt`、`SettingsModelEditScreen.kt` | v0.1.48（未实机） |
+| 对话输入输出优化（TextFieldValue 光标保持、长按灯泡优化要求弹窗、上下文占用小条） | ui, vm | done | `ChatScreen.kt`、`MiaoViewModel.kt` | v0.1.48（未实机） |
+| 30 动作抠图桌宠（三张原图 k-means 分列透明化 30 精灵、点击切换动作气泡、空闲随机日常动作与动效） | ui, res | done | `PetActions.kt`、`WhaleBalance.kt`、`res/drawable-nodpi/pet_action_01..30.png` | v0.1.48（未实机） |
+
+- 总计 253 项：done 247 / doing 0 / todo 4 / deferred 2 / broken 0
 
 ## 坏掉的功能
 
