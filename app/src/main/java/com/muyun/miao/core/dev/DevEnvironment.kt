@@ -1,6 +1,8 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -249,17 +251,18 @@ object DevEnvironment {
      */
     private fun apkInstallScript(packages: String): String = """
 rm -f /usr/bin/.apk.* /usr/lib/.apk.* /etc/.apk.* 2>/dev/null || true
+mkdir -p /etc/apk/cache
 echo "== apk update =="
 apk update --no-check-certificate 2>&1 || (sleep 2; apk update --no-check-certificate 2>&1)
 echo "== apk fix =="
 apk fix 2>&1 || true
-echo "== apk add $packages =="
-if ! apk add --no-cache --no-check-certificate $packages 2>&1; then
+echo "== apk add $packages（保留缓存，可断点续装） =="
+if ! apk add --no-check-certificate $packages 2>&1; then
   echo "== apk add 失败：资源检查（df -h / free -m）+ apk fix 后使用 -v 重试 =="
   df -h / /tmp 2>&1 || true
   free -m 2>&1 || true
   apk fix 2>&1 || true
-  apk add --no-cache --no-check-certificate -v $packages 2>&1
+  apk add --no-check-certificate -v $packages 2>&1
 fi
 """.trimIndent()
 
@@ -350,10 +353,19 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ${apkInstallScript("bash openjdk17-jdk curl unzip zip")}
 echo "== 安装 Kotlin 编译器 kotlinc 2.0.21 =="
 if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
-  rm -rf /opt/kotlinc /tmp/kotlin.zip
+  echo "下载 Kotlin 编译器（断点续传，已下载内容保留）…"
   mkdir -p /opt/kotlinc
-  curl -fL --retry 2 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
-  unzip -q -o /tmp/kotlin.zip -d /opt/kotlinc
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip || true
+  if ! unzip -tq /tmp/kotlin.zip >/dev/null 2>&1; then
+    echo "Kotlin 压缩包不完整，重新下载…"
+    rm -f /tmp/kotlin.zip
+    curl -fL --retry 3 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip || true
+  fi
+  if unzip -tq /tmp/kotlin.zip >/dev/null 2>&1; then
+    unzip -q -o /tmp/kotlin.zip -d /opt/kotlinc
+  else
+    echo "Kotlin 压缩包未下载完整，已保留 /tmp/kotlin.zip，稍后重试 env_install env=compile 将断点续传"; exit 1
+  fi
 fi
 if [ -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
   printf '#!/bin/sh\nexec /opt/kotlinc/kotlinc/bin/kotlinc "§@"\n' > /usr/local/bin/kotlinc
@@ -382,24 +394,27 @@ java -version 2>&1 | head -n 2
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ${apkInstallScript("bash openjdk17-jre-headless python3 curl unzip")}
-if [ ! -s /opt/apktool.jar ]; then
-  echo "== 下载 apktool 2.11.1 =="
-  curl -fL --retry 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+if [ ! -x /usr/local/bin/apktool ] || ! unzip -tq /opt/apktool.jar >/dev/null 2>&1; then
+  echo "== 下载 apktool 2.11.1（断点续传，已下载内容保留） =="
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar || true
 fi
-if [ -s /opt/apktool.jar ]; then
+if [ -s /opt/apktool.jar ] && unzip -tq /opt/apktool.jar >/dev/null 2>&1; then
   printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "§@"\n' > /usr/local/bin/apktool
   chmod +x /usr/local/bin/apktool
 else
-  echo "apktool 下载失败"
+  echo "apktool 尚未下载完整，已保留 /opt/apktool.jar，请重试 env_install env=reverse 续传（或点清理未完成下载后重装）"
   exit 1
 fi
 if [ ! -x /opt/jadx/bin/jadx ]; then
-  echo "== 下载 jadx 1.5.1 =="
-  curl -fL --retry 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
-  if [ -s /tmp/jadx.zip ]; then
+  echo "== 下载 jadx 1.5.1（断点续传，已下载内容保留） =="
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip || true
+  if unzip -tq /tmp/jadx.zip >/dev/null 2>&1; then
     rm -rf /opt/jadx && mkdir -p /opt/jadx
     unzip -q -o /tmp/jadx.zip -d /opt/jadx
     chmod +x /opt/jadx/bin/* 2>/dev/null || true
+  else
+    echo "jadx 压缩包尚未下载完整，已保留 /tmp/jadx.zip，请重试 env_install env=reverse 续传"
+    exit 1
   fi
 fi
 if [ -x /opt/jadx/bin/jadx ]; then ln -sf /opt/jadx/bin/jadx /usr/local/bin/jadx; else echo "jadx 下载失败"; exit 1; fi
@@ -428,15 +443,19 @@ ${apkInstallScript("bash openjdk17-jdk curl unzip")}
 SDK=/root/android/sdk
 mkdir -p "§SDK/cmdline-tools"
 if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
-  echo "== 下载 Android cmdline-tools =="
-  rm -f /tmp/clt.zip
-  (curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip \
-    || curl -fL --retry 3 --connect-timeout 20 -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip)
-  rm -rf /tmp/clt && mkdir -p /tmp/clt
-  unzip -q -o /tmp/clt.zip -d /tmp/clt
-  mkdir -p "§SDK/cmdline-tools/latest"
-  mv /tmp/clt/cmdline-tools/* "§SDK/cmdline-tools/latest/"
-  rm -rf /tmp/clt /tmp/clt.zip
+  echo "== 下载 Android cmdline-tools（断点续传，已下载内容保留） =="
+  (curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/clt.zip https://mirrors.cloud.tencent.com/AndroidSDK/commandlinetools-linux-13114758_latest.zip \
+    || curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip) || true
+  if unzip -tq /tmp/clt.zip >/dev/null 2>&1; then
+    rm -rf /tmp/clt && mkdir -p /tmp/clt
+    unzip -q -o /tmp/clt.zip -d /tmp/clt
+    mkdir -p "§SDK/cmdline-tools/latest"
+    mv /tmp/clt/cmdline-tools/* "§SDK/cmdline-tools/latest/"
+    rm -rf /tmp/clt
+  else
+    echo "cmdline-tools 压缩包尚未下载完整，已保留 /tmp/clt.zip，请重试 env_install env=android 续传"
+    exit 1
+  fi
   test -x "§SDK/cmdline-tools/latest/bin/sdkmanager"
 fi
 export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
@@ -449,8 +468,8 @@ echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 3
 (yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "platforms;android-35" "platforms;android-34" "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
 if [ "§(uname -m)" = "aarch64" ]; then
   echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
-  curl -fL --retry 2 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
-  if [ -s /tmp/armtools.zip ]; then
+  curl -fL -C - --retry 3 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
+  if unzip -tq /tmp/armtools.zip >/dev/null 2>&1; then
     rm -rf /tmp/armtools && mkdir -p /tmp/armtools
     unzip -q -o /tmp/armtools.zip -d /tmp/armtools || true
     for dir in "§SDK"/build-tools/*; do
@@ -465,16 +484,21 @@ if [ "§(uname -m)" = "aarch64" ]; then
 fi
 echo "== 安装 Gradle 8.11.1 =="
 if [ ! -x /opt/gradle/bin/gradle ] && ! command -v gradle >/dev/null 2>&1; then
-  rm -rf /opt/gradle /tmp/gradle.zip
   mkdir -p /opt/gradle
-  (curl -fL --retry 2 --connect-timeout 20 -o /tmp/gradle.zip https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip \
-    || curl -fL --retry 2 --connect-timeout 20 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip)
-  unzip -q -o /tmp/gradle.zip -d /opt/gradle
-  GDIR="§(find /opt/gradle -maxdepth 2 -type d -name 'gradle-8.11.1' | head -n 1)"
-  if [ -n "§GDIR" ] && [ -x "§GDIR/bin/gradle" ]; then
-    ln -sf "§GDIR/bin/gradle" /usr/local/bin/gradle
+  echo "== 下载 Gradle 8.11.1（断点续传，已下载内容保留） =="
+  (curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/gradle.zip https://mirrors.cloud.tencent.com/gradle/gradle-8.11.1-bin.zip \
+    || curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.11.1-bin.zip) || true
+  if unzip -tq /tmp/gradle.zip >/dev/null 2>&1; then
+    unzip -q -o /tmp/gradle.zip -d /opt/gradle
+    GDIR="§(find /opt/gradle -maxdepth 2 -type d -name 'gradle-8.11.1' | head -n 1)"
+    if [ -n "§GDIR" ] && [ -x "§GDIR/bin/gradle" ]; then
+      ln -sf "§GDIR/bin/gradle" /usr/local/bin/gradle
+    else
+      echo "Gradle 解压失败"; exit 1
+    fi
   else
-    echo "Gradle 解压失败"; exit 1
+    echo "Gradle 压缩包尚未下载完整，已保留 /tmp/gradle.zip，请重试 env_install env=android 续传"
+    exit 1
   fi
 fi
 if [ -x /opt/gradle/bin/gradle ]; then ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle; fi
@@ -725,6 +749,38 @@ java -version 2>&1 | head -n 1
         }
     }
 
+    // ---------------- v0.1.59：WiFi / 流量检测（决定是否后台自动安装） ----------------
+
+    private fun cm(context: Context): ConnectivityManager? =
+        runCatching { context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager }.getOrNull()
+
+    fun hasActiveNetwork(context: Context): Boolean = runCatching {
+        val c = cm(context) ?: return false
+        val n = c.activeNetwork ?: return false
+        val caps = c.getNetworkCapabilities(n) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
+
+    /** 当前是否为非计费 WiFi（以太网也视为 WiFi）；是则可静默后台自动安装内置环境。 */
+    fun isOnUnmeteredWifi(context: Context): Boolean = runCatching {
+        val c = cm(context) ?: return false
+        val n = c.activeNetwork ?: return false
+        val caps = c.getNetworkCapabilities(n) ?: return false
+        val wifiLike = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        wifiLike && !c.isActiveNetworkMetered
+    }.getOrDefault(false)
+
+    /** 当前是否为移动数据（计费网络）。 */
+    fun isMeteredNetwork(context: Context): Boolean {
+        if (!hasActiveNetwork(context)) return false
+        if (isOnUnmeteredWifi(context)) return false
+        return runCatching { cm(context)?.isActiveNetworkMetered == true }.getOrDefault(true)
+    }
+
+    /** 是否还有未就绪的可选内置环境（reverse / compile / quick / android）。 */
+    fun hasPendingBuiltinInstalls(context: Context): Boolean =
+        builtinEnvs.any { !isBuiltinReady(context, it.key) }
+
     @Volatile
     private var autoInstallingKey: String? = null
 
@@ -736,13 +792,18 @@ java -version 2>&1 | head -n 1
      * lite 离线即时就绪；逆向分析 / 编译 APK / 快速开发 / Android 构建环境按顺序在后台自动安装，已就绪则跳过。
      * 启动时由 ViewModel 调用；进度在同一进度卡显示，失败时保留可手动重试。
      */
-    fun autoInstallDefaults(context: Context, workspaceRoot: File): List<String> {
+    fun autoInstallDefaults(context: Context, workspaceRoot: File, allowMetered: Boolean = false): List<String> {
         val installed = ArrayList<String>()
+        // lite 为离线随包环境，始终立即确保就绪（不耗流量）
         runCatching { ensureLiteInstalled(context, workspaceRoot) }
+        if (!hasActiveNetwork(context)) return installed
+        // WiFi 自动安装；移动数据只有在用户明确允许（allowMetered=true）时才安装
+        if (!allowMetered && isMeteredNetwork(context)) return installed
         // 先装体积较小、最常用的逆向与编译环境，再装快速开发，最后装体积最大的 Android 构建环境
         val order = listOf("reverse", "compile", "quick", "android")
         for (key in order) {
             if (isBuiltinReady(context, key)) continue
+            if (!allowMetered && isMeteredNetwork(context)) break
             if (!LinuxEnv.isInstalled(context)) {
                 val base = LinuxEnv.ensureInstalled(context)
                 if (!base.ok) break
@@ -756,6 +817,66 @@ java -version 2>&1 | head -n 1
             }
         }
         return installed
+    }
+
+    // ---------------- v0.1.59：未完成下载统计 / 清理（仅用户点击清理按钮才删除断点） ----------------
+
+    private fun partialTargets(context: Context, workspaceRoot: File): List<File> {
+        val list = ArrayList<File>()
+        val rootfs = LinuxEnv.rootfsDir(context)
+        // 临时压缩包（断点续传文件）
+        list += File(rootfs, "tmp")
+        // 各环境半成品目录（仅在对应环境未就绪时才视为未完成内容）
+        val ready = builtinEnvs.associate { it.key to isBuiltinReady(context, it.key) }
+        if (!ready["compile"].orFalse()) list += File(rootfs, "opt/kotlinc")
+        if (!ready["reverse"].orFalse()) { list += File(rootfs, "opt/jadx"); list += File(rootfs, "opt/apktool.jar") }
+        if (!ready["android"].orFalse()) {
+            list += File(rootfs, "opt/gradle")
+            list += File(rootfs, "root/android/sdk")
+        }
+        // apk 包缓存目录
+        list += File(rootfs, "etc/apk/cache")
+        // 统一环境目录的 .part / .tmp
+        val envDir = envRoot(workspaceRoot)
+        if (envDir.isDirectory) {
+            runCatching {
+                envDir.walkTopDown().maxDepth(4).filter { it.isFile && (it.name.endsWith(".part") || it.name.endsWith(".tmp")) }
+                    .forEach { list += it }
+            }
+        }
+        return list
+    }
+
+    private fun Boolean?.orFalse(): Boolean = this == true
+
+    fun incompleteDownloadsSize(context: Context, workspaceRoot: File): Long = runCatching {
+        partialTargets(context, workspaceRoot).distinctBy { it.absolutePath }.filter { it.exists() }
+            .sumOf { f -> if (f.isDirectory) dirSize(f) else f.length() }
+    }.getOrDefault(0L)
+
+    /** 仅在用户点击「清理未完成下载」时调用：删除保留的未完成压缩包、SDK 半成品与 .part 断点。 */
+    fun clearIncompleteDownloads(context: Context, workspaceRoot: File): EnvOpResult {
+        val targets = runCatching { partialTargets(context, workspaceRoot) }.getOrDefault(emptyList())
+        val before = runCatching { targets.distinctBy { it.absolutePath }.filter { it.exists() }.sumOf { f -> if (f.isDirectory) dirSize(f) else f.length() } }.getOrDefault(0L)
+        var failed = 0
+        val rootfsCanon = runCatching { LinuxEnv.rootfsDir(context).canonicalPath + File.separator }.getOrDefault("")
+        val rootCanon = runCatching { context.filesDir.canonicalPath + File.separator }.getOrDefault("")
+        targets.distinctBy { it.absolutePath }.forEach { f ->
+            runCatching {
+                if (!f.exists()) return@runCatching
+                val p = f.canonicalPath
+                val allowed = if (p.startsWith(rootfsCanon)) true else p.startsWith(envRoot(workspaceRoot).canonicalPath + File.separator)
+                if (!allowed) return@runCatching
+                if (f.name.endsWith(".part") || f.name.endsWith(".tmp")) f.delete() else f.deleteRecursively()
+            }.onFailure { failed++ }
+        }
+        cleanupEnvTemp(workspaceRoot)
+        val after = incompleteDownloadsSize(context, workspaceRoot)
+        val freed = (before - after).coerceAtLeast(0L)
+        return EnvOpResult(
+            freed > 0 || failed == 0,
+            "已清理未完成下载内容：释放 ${DevWorkspace.sizeLabel(freed)}（剩余 ${DevWorkspace.sizeLabel(after)}）" + if (failed > 0) "，有 $failed 项未能删除" else "",
+        )
     }
 
     /**
@@ -809,34 +930,19 @@ java -version 2>&1 | head -n 1
             )
         }
         fun cleanupCancelled(): EnvOpResult {
+            // v0.1.59：中断不再清理已下载内容（apk 缓存 / 压缩包 / SDK 半成品全部保留），下次应安装断点续传；
+            // 仅清除安装完成标记避免误判已安装，用户点「清理未完成下载」时才真正清除。
             if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
-            LinuxEnv.cleanupTemp(context)
-            cleanupEnvTemp(workspaceRoot)
-            // 清理本次安装产生的半成品目录/压缩包，恢复为未安装的干净状态
-            val rootfs = LinuxEnv.rootfsDir(context)
-            val rootCanon = runCatching { rootfs.canonicalFile.path.trimEnd(File.separatorChar) }.getOrNull().orEmpty()
-            val partials = when (key) {
-                "compile" -> listOf("opt/kotlinc")
-                "reverse" -> listOf("opt/apktool.jar", "opt/jadx")
-                "android" -> listOf("opt/gradle", "root/android/sdk")
-                else -> emptyList()
-            }
-            partials.forEach { rel ->
-                val f = File(rootfs, rel)
-                val canon = runCatching { f.canonicalFile.path }.getOrNull().orEmpty()
-                if (rootCanon.isNotBlank() && canon.startsWith(rootCanon + File.separator)) {
-                    runCatching { f.deleteRecursively() }
-                }
-            }
+            val keptBytes = runCatching { incompleteDownloadsSize(context, workspaceRoot) }.getOrDefault(0L)
             publishProgress(
                 EnvInstallProgress(
-                    active = true, envKey = key, title = env.name, stage = "已取消，已清理临时资源",
+                    active = true, envKey = key, title = env.name, stage = "已取消，已保留已下载内容（下次续传）",
                     progress = _progress.value.progress, logTail = _progress.value.logTail,
                 ),
             )
             return EnvOpResult(
                 false,
-                "已取消安装「${env.name}」：已终止下载/安装进程并清理临时文件，环境保持原状态（未安装）",
+                "已取消安装「${env.name}」：已终止进程并保留已下载内容（${DevWorkspace.sizeLabel(keptBytes)}），下次 env_install 会断点续传；如需清除请点击「清理未完成下载」",
                 null,
                 cancelled = true,
             )
@@ -914,11 +1020,10 @@ java -version 2>&1 | head -n 1
             if (result.cancelled || cancelledNow()) return cleanupCancelled()
             if (!result.ok) {
                 if (!wasReady) LinuxEnv.clearEnvMarker(context, env.key)
-                LinuxEnv.cleanupTemp(context)
-                cleanupEnvTemp(workspaceRoot)
                 val log = result.output.ifBlank { "（无输出）" }
                 val summary = extractErrorSummary(log)
-                val msg = "安装「${env.name}」失败（退出码 ${result.exitCode}）：$summary\n\n${log.takeLast(4000)}"
+                val keptBytes = runCatching { incompleteDownloadsSize(context, workspaceRoot) }.getOrDefault(0L)
+                val msg = "安装「${env.name}」失败（退出码 ${result.exitCode}）：$summary\n\n${log.takeLast(4000)}\n\n已保留已下载内容（${DevWorkspace.sizeLabel(keptBytes)}），下次 env_install 会断点续传；如需清除请点击「清理未完成下载」。"
                 return EnvOpResult(false, msg, null, false, log)
             }
             // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
@@ -932,7 +1037,7 @@ java -version 2>&1 | head -n 1
                     val summary = extractErrorSummary(verify.output.ifBlank { log })
                     return EnvOpResult(
                         false,
-                        "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}）：$summary\n\n${log.takeLast(3000)}",
+                        "「${env.name}」安装未完成：关键工具校验失败（退出码 ${verify.exitCode}）：$summary\n\n${log.takeLast(3000)}\n\n已保留已下载内容，下次 env_install 会继续补齐或断点续传；如需清除请点击「清理未完成下载」。",
                         null,
                         false,
                         log,
@@ -974,7 +1079,7 @@ java -version 2>&1 | head -n 1
     /**
      * 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用。
      * v0.1.50：网络异常/5xx/429 自动重试（最多 3 次，指数退避），保留 `.part` 断点并支持 Range 续传；
-     * 取消时仍会中断连接、删除临时文件并恢复状态。
+     * v0.1.59：取消/失败时保留 .part 断点（不删除），点击「清理未完成下载」才清除。
      */
     fun installFromUrl(
         context: Context?,
@@ -1014,8 +1119,11 @@ java -version 2>&1 | head -n 1
             if (tmp.exists() && tmp.length() > MAX_DOWNLOAD_BYTES) tmp.delete()
             for (attempt in 1..maxAttempts) {
                 if (token.cancelled) {
-                    tmp.delete()
-                    return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                    return EnvOpResult(
+                        false,
+                        "已取消下载「$cleanName」：已保留 .part 断点（${DevWorkspace.sizeLabel(if (tmp.isFile) tmp.length() else 0L)}），下次 env_install 会自动续传；如需清除请点击「清理未完成下载」",
+                        cancelled = true,
+                    )
                 }
                 val resumeFrom = if (tmp.isFile) tmp.length() else 0L
                 publishProgress(
@@ -1163,14 +1271,20 @@ java -version 2>&1 | head -n 1
                     )
                 } catch (e: java.io.InterruptedIOException) {
                     if (token.cancelled || e.message == "cancelled") {
-                        tmp.delete()
-                        return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                        return EnvOpResult(
+                            false,
+                            "已取消下载「$cleanName」：已保留 .part 断点（${DevWorkspace.sizeLabel(if (tmp.isFile) tmp.length() else 0L)}），下次 env_install 会自动续传；如需清除请点击「清理未完成下载」",
+                            cancelled = true,
+                        )
                     }
                     lastError = e.message ?: "读取中断"
                 } catch (e: java.io.IOException) {
                     if (token.cancelled) {
-                        tmp.delete()
-                        return EnvOpResult(false, "已取消下载「$cleanName」，已清理临时文件并恢复状态", cancelled = true)
+                        return EnvOpResult(
+                            false,
+                            "已取消下载「$cleanName」：已保留 .part 断点（${DevWorkspace.sizeLabel(if (tmp.isFile) tmp.length() else 0L)}），下次 env_install 会自动续传；如需清除请点击「清理未完成下载」",
+                            cancelled = true,
+                        )
                     }
                     lastError = e.message ?: "网络错误"
                 } finally {

@@ -13,7 +13,9 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
@@ -106,6 +108,30 @@ object MiaoNotificationCenter {
             .setOngoing(ongoing)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setSilent(true)
+            .setContentIntent(
+                android.app.PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .build()
+
+    /**
+     * v0.1.59：常驻运行通知 —— 统一只显示标题大字「沐云杪正在运行中...」，
+     * 不再显示唤醒锁/网络锁/看门狗等细节文案。
+     */
+    fun runningNotification(context: Context): Notification =
+        base(context, CHANNEL_SERVICE)
+            .setContentTitle("沐云杪正在运行中...")
+            .setContentText("")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("沐云杪正在运行中..."))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setContentIntent(
                 android.app.PendingIntent.getActivity(
                     context,
@@ -242,16 +268,30 @@ object KeepAliveHelper {
         }
     }
 
-    /** 流式对话期间临时持有 CPU 唤醒锁（最长 60 分钟，结束时主动释放），避免息屏后网络被挂起。 */
+    /** 流式对话期间临时持有 CPU 唤醒锁（v0.1.59：最长 6 小时，结束时主动释放），避免长任务息屏后网络被挂起。 */
     fun acquireStreamWakeLock(context: Context): PowerManager.WakeLock? = runCatching {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return null
         val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miao:stream")
         lock.setReferenceCounted(false)
-        lock.acquire(60 * 60 * 1000L)
+        lock.acquire(6 * 60 * 60 * 1000L)
         lock
     }.getOrNull()
 
     fun releaseWakeLock(lock: PowerManager.WakeLock?) {
+        runCatching { if (lock?.isHeld == true) lock.release() }
+    }
+
+    /** 流式对话期间同时持有 WiFi 高性能锁，长时间后台任务网络不被休眠断开。 */
+    fun acquireStreamWifiLock(context: Context): WifiManager.WifiLock? = runCatching {
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return null
+        @Suppress("DEPRECATION")
+        val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "miao:stream-net")
+        lock.setReferenceCounted(false)
+        lock.acquire()
+        lock
+    }.getOrNull()
+
+    fun releaseWifiLock(lock: WifiManager.WifiLock?) {
         runCatching { if (lock?.isHeld == true) lock.release() }
     }
 }
@@ -279,6 +319,15 @@ class MiaoKeepAliveReceiver : BroadcastReceiver() {
 class MiaoKeepAliveService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val heartbeat = object : Runnable {
+        override fun run() {
+            // v0.1.59：每 45 秒自检并续持唤醒锁/WiFi 锁 + 重刷常驻通知，防止长时间后台被厂商回收或断网
+            runCatching { ensureForeground() }
+            runCatching { acquireLocks() }
+            heartbeatHandler.postDelayed(this, HEARTBEAT_MS)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -286,6 +335,8 @@ class MiaoKeepAliveService : Service() {
         super.onCreate()
         ensureForeground()
         acquireLocks()
+        heartbeatHandler.removeCallbacks(heartbeat)
+        heartbeatHandler.postDelayed(heartbeat, HEARTBEAT_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -317,6 +368,7 @@ class MiaoKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        heartbeatHandler.removeCallbacks(heartbeat)
         releaseLocks()
         if (KeepAliveHelper.isEnabled(this)) {
             KeepAliveHelper.scheduleWatchdog(this)
@@ -328,12 +380,8 @@ class MiaoKeepAliveService : Service() {
 
     private fun ensureForeground() {
         MiaoNotificationCenter.ensureChannels(this)
-        val full = KeepAliveHelper.isFullMode(this)
-        val n = MiaoNotificationCenter.serviceNotification(
-            this,
-            if (full) "沐云杪AI 已完全允许后台运行" else "沐云杪AI 正在后台运行",
-            if (full) "常驻唤醒锁 + 高性能网络锁 + 3 分钟看门狗，点按返回应用" else "已加强保活：对话与任务保持在线，点按返回应用",
-        )
+        // v0.1.59：常驻通知统一为「沐云杪正在运行中...」标题大字，只显示标题
+        val n = MiaoNotificationCenter.runningNotification(this)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(MiaoNotificationCenter.ID_KEEP_ALIVE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -380,6 +428,7 @@ class MiaoKeepAliveService : Service() {
     companion object {
         const val ACTION_STOP = "com.muyun.miao.KEEP_ALIVE_STOP"
         const val ACTION_BOOT = "com.muyun.miao.KEEP_ALIVE_BOOT"
+        private const val HEARTBEAT_MS = 45_000L
     }
 }
 

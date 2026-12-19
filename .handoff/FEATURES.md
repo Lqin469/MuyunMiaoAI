@@ -376,3 +376,14 @@
 | 默认环境自动加载（lite 离线即时 + 逆向/编译/快速/Android 后台自动安装）并移出 lite 安装列表 | dev, vm, ui | done | `DevEnvironment.kt` `liteEnv`/`defaultEnvs`/`ensureLiteInstalled`/`autoInstallDefaults`/`isAutoInstalling`、`ToolRegistry.kt`、`MiaoViewModel.kt` init、`SettingsEnvScreen.kt` | v0.1.58（未实机） |
 | 内置环境检测信息收缩展开 | ui/settings | done | `SettingsEnvScreen.kt` `outputExpanded` | v0.1.58（未实机） |
 | 持续工具循环修复（动作预告续跑/防复读/多格式解析/格式纠正） | vm, dev | done | `MiaoViewModel.kt` `looksLikeToolIntent`/`AUTO_CONTINUE_MAX`/`skippedTurnIds`；`DevSandbox.kt` `<tool_call>`/裸 JSON 解析 | v0.1.58（未实机） |
+
+## v0.1.59 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 内置浏览器搜索精简与单轮读取上限 | dev, vm | done | `WebBrowser.kt` `extractSearchResults`、`MiaoViewModel.kt` browse 分支/提示词 | v0.1.59（未实机） |
+| WiFi 自动 / 流量询问安装与聊天页进度条 | dev, vm, ui | done | `DevEnvironment.kt` 网络检测、`MiaoViewModel.kt` 弹窗状态、`MainActivity.kt` 对话框、`ChatScreen.kt` `EnvAutoInstallBanner` | v0.1.59（未实机） |
+| 常驻通知标题大字与保活加强 | device, vm | done | `MiaoBackgroundServices.kt` `runningNotification`/心跳/流式 WiFi 锁 | v0.1.59（未实机） |
+| 断点续传与清理未完成下载按钮 | dev, ui | done | `DevEnvironment.kt` 取消/失败保留 + `clearIncompleteDownloads`；`SettingsEnvScreen.kt` 按钮 | v0.1.59（未实机） |
+| 内置免下载免加载终端/沙箱 | dev, ui | done | `BuiltinShell.kt`、`TerminalScreen.kt` | v0.1.59（未实机） |
+| 交付文件仅限本轮写入产物 | vm | done | `MiaoViewModel.kt` turnFiles 过滤 | v0.1.59（未实机） |

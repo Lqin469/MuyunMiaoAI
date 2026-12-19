@@ -87,9 +87,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -151,6 +153,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevProject
 import com.muyun.miao.core.dev.DevWorkspace
@@ -203,6 +206,8 @@ fun ChatScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val listState = rememberLazyListState()
+    // v0.1.59：后台自动安装内置环境时，在聊天输入框上方显示正在安装的环境与进度条
+    val envProgress by DevEnvironment.progress.collectAsState()
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
     // v0.1.46：输入状态以 State 对象传入输入框/全屏弹窗，打字只重组输入区本身，不再带动整页消息列表重组
     val inputState = remember { mutableStateOf(vm.chatDraft) }
@@ -633,6 +638,15 @@ fun ChatScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
+                )
+            }
+            // v0.1.59：后台自动安装内置环境进度条（输入框上方，显示安装哪个环境与进度）
+            if (envProgress.active) {
+                EnvAutoInstallBanner(
+                    progress = envProgress,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 5.dp),
                 )
             }
             Composer(
@@ -4203,5 +4217,59 @@ private fun SendButton(
                 )
             }
         }
+    }
+}
+
+/** v0.1.59：聊天输入框上方显示后台自动安装的内置环境名称、阶段与进度条。 */
+@Composable
+private fun EnvAutoInstallBanner(
+    progress: com.muyun.miao.core.dev.EnvInstallProgress,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val frac = progress.progress.coerceIn(0f, 1f)
+    val pct = (frac * 100f).toInt().coerceIn(0, 100)
+    val name = progress.title.ifBlank { progress.envKey.ifBlank { "内置环境" } }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface.copy(alpha = 0.97f))
+            .border(1.dp, palette.hairline, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "正在后台安装环境：$name",
+                color = palette.text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text("$pct%", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { frac },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(99.dp)),
+            color = palette.primary,
+            trackColor = palette.primary.copy(alpha = 0.15f),
+        )
+        val stage = progress.stage.ifBlank { "正在准备…" }
+        val bytes = if (progress.bytesTotal > 0) " · ${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesDone)}/${com.muyun.miao.core.dev.DevWorkspace.sizeLabel(progress.bytesTotal)}" else ""
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stage + bytes,
+            color = palette.textSub,
+            fontSize = 10.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

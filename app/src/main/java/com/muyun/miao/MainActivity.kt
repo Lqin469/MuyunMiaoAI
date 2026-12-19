@@ -332,11 +332,43 @@ class MainActivity : ComponentActivity() {
             ) {
                 ApplySystemBars()
                 if (state.loaded) {
-                    // v0.1.55：全新安装首次启动显示权限申请页（右上角可跳过）
-                    if (state.showPermissionOnboarding) {
-                        PermissionOnboardingScreen(vm = vm)
-                    } else {
-                        MiaoRoot(vm, state)
+                    Box(Modifier.fillMaxSize()) {
+                        // v0.1.55：全新安装首次启动显示权限申请页（右上角可跳过）
+                        if (state.showPermissionOnboarding) {
+                            PermissionOnboardingScreen(vm = vm)
+                        } else {
+                            MiaoRoot(vm, state)
+                        }
+                        // v0.1.59：移动数据网络下询问用户是否后台安装内置环境（WiFi 下自动安装不询问）
+                        if (state.showMeteredEnvPrompt) {
+                            val palette = MiaoColors.current
+                            AlertDialog(
+                                onDismissRequest = { vm.dismissMeteredEnvInstall() },
+                                containerColor = palette.surface,
+                                shape = RoundedCornerShape(24.dp),
+                                title = {
+                                    Text("当前正在使用移动数据", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                },
+                                text = {
+                                    Text(
+                                        "检测到当前为移动数据网络。内置环境（逆向分析 / 编译 APK / 快速开发 / Android 构建）体积较大，是否允许在后台自动下载安装？\n\n· WiFi 下会自动安装，无需询问\n· 暂不安装时仍可立即使用离线简易环境（lite）、内置终端与 JS 引擎",
+                                        color = palette.textSub,
+                                        fontSize = 13.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { vm.allowMeteredEnvInstall() }) {
+                                        Text("允许安装", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { vm.dismissMeteredEnvInstall() }) {
+                                        Text("暂不安装", color = palette.textSub)
+                                    }
+                                },
+                            )
+                        }
                     }
                 } else {
                     MiaoBackground {

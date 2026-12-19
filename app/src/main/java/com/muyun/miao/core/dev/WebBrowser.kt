@@ -36,7 +36,40 @@ object WebBrowser {
         return if (looksLikeDomain) "https://$text" else searchUrl(text)
     }
 
-    /** 拉取网页并转为纯文本（最多 maxChars 字符）。 */
+    private val SEARCH_URL_HINTS = listOf("bing.com/search", "baidu.com/s", "google.com/search", "duckduckgo.com/html", "so.com/s", "sogou.com/web")
+
+    fun isSearchUrl(url: String): Boolean = SEARCH_URL_HINTS.any { url.contains(it, ignoreCase = true) }
+
+    /** 解析 Bing 搜索结果条目（标题 + 链接 + 摘要），只返回精简结果，避免把导航/菜单整页塞给 AI 浪费 Token。 */
+    private fun extractSearchResults(html: String, max: Int = 5): List<Triple<String, String, String>> {
+        val out = ArrayList<Triple<String, String, String>>()
+        val blocks = Regex("(?is)<li[^>]*class=\"[^\"]*b_algo[^\"]*\"[^>]*>(.*?)</li>").findAll(html).map { it.groupValues[1] }.toList()
+        for (b in blocks) {
+            if (out.size >= max) break
+            val a = Regex("(?is)<h2[^>]*>.*?<a[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>").find(b) ?: continue
+            val href = a.groupValues[1].trim()
+            if (!href.startsWith("http")) continue
+            val title = stripHtml(a.groupValues[2]).replace("\n", " ").trim().take(90)
+            val snippetRaw = Regex("(?is)<p[^>]*>(.*?)</p>").find(b)?.groupValues?.get(1)
+                ?: Regex("(?is)<div[^>]*class=\"[^\"]*b_caption[^\"]*\"[^>]*>(.*?)</div>").find(b)?.groupValues?.get(1).orEmpty()
+            val snippet = stripHtml(snippetRaw).replace("\n", " ").trim().take(140)
+            if (title.isNotBlank()) out += Triple(title, href, snippet)
+        }
+        if (out.isNotEmpty()) return out
+        // 兜底：通用标题链接提取（取包含摘要的 h2/h3 链接，最多 max 条）
+        val generic = Regex("(?is)<h[23][^>]*>\\s*<a[^>]*href=\"(https?://[^\"]+)\"[^>]*>(.*?)</a>\\s*</h[23]>").findAll(html)
+        for (m in generic) {
+            if (out.size >= max) break
+            val title = stripHtml(m.groupValues[2]).replace("\n", " ").trim().take(90)
+            if (title.isNotBlank()) out += Triple(title, m.groupValues[1].trim(), "")
+        }
+        return out
+    }
+
+    /**
+     * 拉取网页并转为纯文本（最多 maxChars 字符）。
+     * v0.1.59：搜索页只解析前 5 条结果（标题/链接/摘要）；解析不到时明确说明，不再把整页导航与无关结果塞给模型。
+     */
     suspend fun fetchText(rawUrl: String, maxChars: Int = 6000): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val url = normalizeUrl(rawUrl)
@@ -44,6 +77,16 @@ object WebBrowser {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
                 val body = resp.body?.string().orEmpty()
+                if (isSearchUrl(url)) {
+                    val results = extractSearchResults(body, 5)
+                    if (results.isEmpty()) {
+                        return@runCatching "（搜索未返回可用结果条目：可能被反爬、页面改版或关键词无结果。请不要重复用内置浏览器搜索，改用本地工具或让用户提供具体网址。）"
+                    }
+                    val text = results.joinToString("\n\n") { (t, u, sn) ->
+                        "· $t\n  $u" + if (sn.isNotBlank()) "\n  摘要：$sn" else ""
+                    }
+                    return@runCatching "搜索结果（最多 5 条，仅供快速参考）：\n$text"
+                }
                 val text = stripHtml(body)
                 if (text.isBlank()) "（页面没有可读文本）" else if (text.length > maxChars) text.take(maxChars) + "\n…（已截断）" else text
             }

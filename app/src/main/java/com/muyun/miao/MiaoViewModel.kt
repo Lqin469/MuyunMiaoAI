@@ -177,6 +177,8 @@ data class MiaoUiState(
     val pendingQueueCount: Int = 0,
     /** 新用户首次启动权限申请页（v0.1.55）。 */
     val showPermissionOnboarding: Boolean = false,
+    /** v0.1.59：移动数据网络下询问用户是否后台下载内置环境的弹窗。 */
+    val showMeteredEnvPrompt: Boolean = false,
     val toast: ToastMsg? = null,
 ) {
     /** 当前会话（未创建时返回 null）。 */
@@ -275,6 +277,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var steerCarryOut = 0
     /** 最近一次非图片主题的配色 id（关闭背景图取色/移除背景图时回退）。 */
     private var lastNonImageTheme: String = "mist"
+    /** v0.1.59：移动数据安装询问是否已被用户忽略（本次运行内不再弹）。 */
+    private var meteredPromptDismissed: Boolean = false
+    /** v0.1.59：本轮联网读取次数（限制乱搜索浪费 Token）。 */
+    @Volatile
+    private var turnBrowseReads: Int = 0
 
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
@@ -582,8 +589,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
             runCatching { LinuxEnv.ensureInstalled(getApplication()) }
-            // v0.1.58：默认环境后台自动加载无需手动安装（lite 离线即时就绪；逆向/编译/快速/Android 环境后台自动安装）
-            runCatching { DevEnvironment.autoInstallDefaults(getApplication(), DevWorkspace.resolveRoot(getApplication()).first) }
+            // v0.1.59：lite 离线即时就绪；WiFi 下自动后台安装 reverse/compile/quick/android；
+            // 移动数据下不自动下载，改为弹窗询问用户是否安装。
+            val app = getApplication<Application>()
+            val ws = DevWorkspace.resolveRoot(app).first
+            runCatching { DevEnvironment.ensureLiteInstalled(app, ws) }
+            if (DevEnvironment.isOnUnmeteredWifi(app)) {
+                runCatching { DevEnvironment.autoInstallDefaults(app, ws, allowMetered = false) }
+            } else if (DevEnvironment.isMeteredNetwork(app) && DevEnvironment.hasPendingBuiltinInstalls(app) && !meteredPromptDismissed) {
+                runCatching { withContext(Dispatchers.Main) { _ui.update { it.copy(showMeteredEnvPrompt = true) } } }
+            }
             // 启动加载模型元数据目录（APK 内置 → 磁盘缓存 → 后台按镜像刷新，带重试/回退）
             runCatching { ModelMetadataCatalog.ensureLoaded(getApplication()) }
             runCatching { ModelMetadataCatalog.refreshIfStale(getApplication()) }
@@ -614,6 +629,24 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (!_ui.value.showPermissionOnboarding) return
         _ui.update { it.copy(showPermissionOnboarding = false) }
         viewModelScope.launch { runCatching { store.saveOnboardingDone(true) } }
+    }
+
+    /** v0.1.59：移动数据下用户确认允许后台安装内置环境。 */
+    fun allowMeteredEnvInstall() {
+        _ui.update { it.copy(showMeteredEnvPrompt = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val app = getApplication<Application>()
+                val ws = DevWorkspace.resolveRoot(app).first
+                DevEnvironment.autoInstallDefaults(app, ws, allowMetered = true)
+            }
+        }
+    }
+
+    /** v0.1.59：移动数据下用户选择暂不安装（仅本次运行不再询问）。 */
+    fun dismissMeteredEnvInstall() {
+        meteredPromptDismissed = true
+        _ui.update { it.copy(showMeteredEnvPrompt = false) }
     }
 
     // ---------------- 主题 / 偏好 / 上次页面 ----------------
@@ -2593,7 +2626,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- edit_file：编辑已有文件，参数 path、old_string（要替换的原文本，先 read_file 确认原文与缩进）、new_string（新文本，可为空表示删除）、可选 replace_all=true；返回 +N 字 / -N 字。")
         sb.append("\n- search_files：搜索文本，参数 query、可选 path（目录/文件）、limit；返回 路径:行号: 内容。")
         sb.append("\n- run：运行沙盒能力，参数 path（预览 HTML/CSS/JS/Java 界面）或 command（支持 mkdir -p、ls、cat、echo 内容 > 文件、pwd、rm 等基础命令）。")
-        sb.append("\n- browse：内置浏览器。action=open + url 打开（url 也可为搜索词）；action=read + url 读取网页正文。")
+        sb.append("\n- browse：内置浏览器。action=open + url 打开（仅当用户明确要求打开网页/搜索时使用）；action=read + url 读取网页正文（搜索页只返回最多 5 条标题/链接/摘要）。重要：本地任务（APK 分析、代码开发、设备操作、文件处理）不要用 browse 联网搜索；只有用户明确要求上网查资料或给出网址时才用，且搜索词必须与用户需求精确相关；单轮最多 3 次联网读取，结果无关/为空立即停止，不要换关键词反复刷网页。")
         sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
         sb.append("\n- env_list：查看真实内置 Linux 环境（Alpine PRoot）与已安装环境/工具记录。")
         sb.append("\n- env_check：检测沙箱环境——容器信息、安卓目录挂载（/root/workspace←Mychangwu、/root/env←MuyunData/环境、/sdcard←安卓共享存储）以及各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。")
@@ -2849,7 +2882,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         // v0.1.42 保活增强：流式/长任务期间临时持有 CPU 唤醒锁，息屏也不挂起网络；结束/取消在 finally 释放
+        // v0.1.59：同时持有 WiFi 高性能锁并把唤醒锁延长到 6 小时，长时间后台任务不断网
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
+        val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
+        turnBrowseReads = 0
         chatJob = viewModelScope.launch {
             val baseSystem = buildSystemPrompt(explicitSkill)
             val system = if (steer) {
@@ -3153,7 +3189,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 } finally {
                                     progressJob.cancel()
                                 }
-                                turnFiles.addAll(result.files)
+                                // v0.1.59：只把本轮实际写入/编辑的文件作为交付文件，避免把 preview/read 等无关文件挂成交付导致干扰与误结束
+                                if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file")) {
+                                    turnFiles.addAll(result.files)
+                                }
                                 turnScreenshots.addAll(result.screenshots)
                                 // v0.1.57：记录文件完整性警告与 APK 产出，供结束前交付校验
                                 if (result.warnings.isNotEmpty()) {
@@ -3539,6 +3578,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 KeepAliveHelper.releaseWakeLock(streamWakeLock)
+                KeepAliveHelper.releaseWifiLock(streamWifiLock)
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
                 queuedNext?.let { (qText, qSkill) ->
                     sendMessage(qText, qSkill, steer = true)
@@ -3651,14 +3691,24 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         _ui.update { it.copy(pendingBrowserUrl = url) }
                         DevToolResult(
                             ok = true, tool = "browse", title = "内置浏览器", detail = url,
-                            output = "已在内置浏览器打开：$url\n（用户可在浏览器页查看、前进后退与刷新；需要网页正文时请调用 action=read）",
+                            output = "已在内置浏览器打开：$url\n（用户可在浏览器页查看、前进后退与刷新；需要网页正文时请调用 action=read。仅用户要求打开网页时才用 open，本地任务不要随意打开浏览器）",
                         )
                     } else {
+                        // v0.1.59：限制单轮联网读取次数与返回长度，避免 AI 用内置浏览器乱搜索无关内容浪费 Token
+                        if (turnBrowseReads >= 3) {
+                            return DevToolResult(
+                                false, "browse", "内置浏览器", target.take(60),
+                                "本轮联网检索已达 3 次上限，已停止继续联网读取（避免浪费 Token）。请基于已获得的信息继续，或改用本地工具（read_file / search_files / apk_analyze / dex_search 等）；确需联网时请先说明并让用户明确提供网址。",
+                            )
+                        }
+                        turnBrowseReads++
+                        val isSearch = WebBrowser.isSearchUrl(WebBrowser.normalizeUrl(target))
                         val url = WebBrowser.normalizeUrl(target)
-                        val fetched = WebBrowser.fetchText(url, 6000)
+                        val fetched = WebBrowser.fetchText(url, if (isSearch) 1800 else 3500)
                         fetched.fold(
                             onSuccess = { text ->
-                                DevToolResult(true, "browse", "内置浏览器", url, text)
+                                val clipped = if (text.length > 3500) text.take(3500) + "\n…（已截断）" else text
+                                DevToolResult(true, "browse", "内置浏览器", url, clipped)
                             },
                             onFailure = { e ->
                                 DevToolResult(false, "browse", "内置浏览器", url, "读取网页失败：${e.message ?: "未知错误"}")

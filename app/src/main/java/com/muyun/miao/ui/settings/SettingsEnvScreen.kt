@@ -213,6 +213,25 @@ fun SettingsEnvScreen(
         }
     }
 
+    fun clearIncompleteDownloads() {
+        if (envProgress.active) {
+            vm.notify("当前有环境安装任务进行中，请先等待完成或取消后再清理")
+            return
+        }
+        busyKey = "__clear__"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    DevEnvironment.clearIncompleteDownloads(context, DevWorkspace.resolveRoot(context).first)
+                }.getOrNull()
+            }
+            busyKey = null
+            lastOutput = r?.message ?: "清理未完成下载失败"
+            vm.notify(r?.message ?: "清理未完成下载失败")
+            refresh++
+        }
+    }
+
     fun testLinux() {
         if (linuxBusy || busyKey != null) return
         if (taskBusyGuard()) return
@@ -347,6 +366,11 @@ fun SettingsEnvScreen(
                         onClick = { testLinux() },
                     )
                 }
+                PillChip(
+                    text = if (busyKey == "__clear__") "清理中…" else "清理未完成下载",
+                    selected = false,
+                    onClick = { if (busyKey != "__clear__") clearIncompleteDownloads() },
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
