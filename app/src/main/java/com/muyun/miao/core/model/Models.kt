@@ -396,6 +396,8 @@ data class FeatureSettings(
     val autoPruneModels: Boolean = true,
     /** 思考过程翻译（切换思考行显示为中文提示 / 原文）。 */
     val thinkingTranslate: Boolean = false,
+    /** 询问模式（v0.1.62）：risk=按风险询问（默认）/ all=调用和执行都需要询问 / none=全部无需询问。 */
+    val askMode: String = "risk",
 )
 
 /** 酒馆角色卡（SillyTavern 风格：名称、人设、开场白、场景）。 */

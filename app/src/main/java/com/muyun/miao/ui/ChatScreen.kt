@@ -83,6 +83,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -152,6 +154,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
@@ -162,6 +165,7 @@ import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.dev.ToolPolicy
 import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
@@ -208,6 +212,8 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     // v0.1.59：后台自动安装内置环境时，在聊天输入框上方显示正在安装的环境与进度条
     val envProgress by DevEnvironment.progress.collectAsState()
+    // v0.1.62：工具调用/执行确认改为在输入框顶部内联展示（原 MainActivity AlertDialog 已移除）
+    val pendingApproval by vm.pendingApproval.collectAsState()
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
     // v0.1.46：输入状态以 State 对象传入输入框/全屏弹窗，打字只重组输入区本身，不再带动整页消息列表重组
     val inputState = remember { mutableStateOf(vm.chatDraft) }
@@ -661,6 +667,25 @@ fun ChatScreen(
                         .padding(bottom = 5.dp),
                 )
             }
+            // v0.1.62：工具调用/执行确认与移动数据安装确认显示在输入框顶部（参考 dsh-Go 审批卡 + Aiqyll 内联权限面板）
+            InlineToolApprovalHost(
+                request = pendingApproval,
+                onAllow = { id, remember -> vm.resolveApproval(id, true, remember) },
+                onDeny = { id -> vm.resolveApproval(id, false) },
+            )
+            AnimatedVisibility(
+                visible = state.showMeteredEnvPrompt,
+                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+            ) {
+                InlineMeteredEnvPrompt(
+                    onAllow = { vm.allowMeteredEnvInstall() },
+                    onDismiss = { vm.dismissMeteredEnvInstall() },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 6.dp),
+                )
+            }
             Composer(
                 state = state,
                 inputState = inputState,
@@ -699,6 +724,8 @@ fun ChatScreen(
                 onExpand = { fullScreenOpen = true },
                 queueSendMode = queueSendMode,
                 onQueueSendModeChange = { queueSendMode = it },
+                askMode = state.features.askMode,
+                onAskModeChange = { vm.setAskMode(it) },
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -3251,6 +3278,8 @@ private fun Composer(
     onExpand: () -> Unit,
     queueSendMode: Boolean,
     onQueueSendModeChange: (Boolean) -> Unit,
+    askMode: String,
+    onAskModeChange: (String) -> Unit,
 ) {
     val palette = MiaoColors.current
     val input = inputState.value
@@ -3402,14 +3431,26 @@ private fun Composer(
                     }
                 },
             )
-            // 下排：左下角「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
+            // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
             ) {
+                // v0.1.62：左下角询问模式按钮（切换确认策略，立即影响后续工具调用与执行）
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
-                if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
-                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AskModeChip(
+                        selectedKey = askMode,
+                        onSelect = onAskModeChange,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
+                }
+                Spacer(Modifier.width(6.dp))
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -3476,6 +3517,423 @@ private fun Composer(
                 }
             }
         }
+    }
+}
+
+/**
+ * v0.1.62：输入框左下角「询问模式」按钮。
+ * 中文文案 + 胶囊样式与「项目」按钮一致；点击展开三项策略（按风险 / 调用和执行都需要询问 / 全部无需询问），
+ * 选择后立即写入 FeatureSettings 并影响后续工具调用与执行。
+ */
+@Composable
+private fun AskModeChip(
+    selectedKey: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val mode = ToolPolicy.askModeOf(selectedKey)
+    var menuOpen by remember { mutableStateOf(false) }
+    val accent = when (mode) {
+        ToolPolicy.AskMode.ALL -> palette.primary
+        ToolPolicy.AskMode.NONE -> palette.warning
+        ToolPolicy.AskMode.RISK -> palette.textSub
+    }
+    val bg = when (mode) {
+        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.10f)
+        ToolPolicy.AskMode.NONE -> palette.warning.copy(alpha = 0.12f)
+        ToolPolicy.AskMode.RISK -> palette.text.copy(alpha = 0.04f)
+    }
+    val borderColor = when (mode) {
+        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.28f)
+        ToolPolicy.AskMode.NONE -> palette.warning.copy(alpha = 0.35f)
+        ToolPolicy.AskMode.RISK -> palette.hairline
+    }
+    val shape = RoundedCornerShape(999.dp)
+    Box(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .background(bg)
+                .border(1.dp, borderColor, shape)
+                .pressable(onClick = { menuOpen = true }, shape = shape, scaleDown = 0.94f)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .semantics { contentDescription = "询问模式：${mode.label}，点击切换" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = MiaoIcons.Shield,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = mode.label,
+                color = accent,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(2.dp))
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(12.dp),
+            )
+        }
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            ToolPolicy.AskMode.entries.forEach { option ->
+                val active = option.key == mode.key
+                val optionAccent = when (option) {
+                    ToolPolicy.AskMode.ALL -> palette.primary
+                    ToolPolicy.AskMode.NONE -> palette.warning
+                    ToolPolicy.AskMode.RISK -> palette.textSub
+                }
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = option.label,
+                                color = if (active) palette.primary else palette.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = option.description,
+                                color = palette.textSub,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onSelect(option.key)
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = MiaoIcons.Shield,
+                            contentDescription = null,
+                            tint = optionAccent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    },
+                    trailingIcon = if (active) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "当前模式",
+                                tint = palette.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * v0.1.62：工具调用/执行确认内联宿主，放在聊天输入框顶部。
+ * 参考 dsh-Go 的审批卡（警示细线 + 命令/参数区 + 拒绝/允许 + 本轮不再询问）与 Aiqyll 的
+ * ToolPermissionPanel（悬浮在输入框上方、可折叠内联面板）；不复制其源码，按本工程主题与动效令牌实现。
+ */
+@Composable
+private fun InlineToolApprovalHost(
+    request: PendingApproval?,
+    onAllow: (Long, Boolean) -> Unit,
+    onDeny: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // 退场动画期间 request 已置空：保留最后一次请求，避免卡片闪空
+    var lastRequest by remember { mutableStateOf<PendingApproval?>(null) }
+    if (request != null) lastRequest = request
+    AnimatedVisibility(
+        visible = request != null,
+        modifier = modifier,
+        enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
+            expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+        exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+            shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+    ) {
+        lastRequest?.let { req ->
+            InlineApprovalCard(
+                request = req,
+                onAllow = { remember -> onAllow(req.id, remember) },
+                onDeny = { onDeny(req.id) },
+                // 内边距放在可见内容内：无待确认请求时 AnimatedVisibility 不占据任何高度，避免改变输入框原有位置
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 6.dp),
+            )
+        }
+    }
+}
+
+/** v0.1.62：输入框顶部内联确认卡（替代原系统 AlertDialog；视觉与输入框/环境进度条一致）。 */
+@Composable
+private fun InlineApprovalCard(
+    request: PendingApproval,
+    onAllow: (Boolean) -> Unit,
+    onDeny: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    var rememberChoice by remember(request.id) { mutableStateOf(false) }
+    val isMcp = request.tool.startsWith("mcp:")
+    val toolLabel = if (isMcp) request.tool.removePrefix("mcp:") else request.tool
+    val title = if (isMcp) "允许调用外部 MCP 工具「${request.title.removePrefix("外部 MCP 工具「").removeSuffix("」")}」？" else "允许执行「${request.title}」？"
+    val rememberName = if (isMcp) toolLabel else request.title
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.warning.copy(alpha = 0.32f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(palette.warning.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Shield,
+                    contentDescription = null,
+                    tint = palette.warning,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        color = palette.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(palette.warning.copy(alpha = 0.10f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = toolLabel.take(18),
+                            color = palette.warning,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "AI 请求调用/执行工具，确认后才会继续；拒绝则本次不执行。",
+                    color = palette.textSub,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (request.detail.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.text.copy(alpha = 0.04f))
+                    .border(1.dp, palette.hairline, RoundedCornerShape(10.dp))
+                    .heightIn(max = 84.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = request.detail,
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { rememberChoice = !rememberChoice }
+                .padding(vertical = 1.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = rememberChoice,
+                onCheckedChange = { rememberChoice = it },
+                modifier = Modifier.size(26.dp),
+                colors = CheckboxDefaults.colors(
+                    checkedColor = palette.primary,
+                    uncheckedColor = palette.textFaint,
+                    checkmarkColor = palette.onPrimary,
+                ),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "本轮内不再询问「$rememberName」",
+                color = palette.textSub,
+                fontSize = 10.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ConfirmActionButton(
+                text = "拒绝",
+                filled = false,
+                tint = palette.danger,
+                onClick = onDeny,
+                modifier = Modifier.weight(1f),
+            )
+            ConfirmActionButton(
+                text = if (isMcp) "允许调用" else "允许执行",
+                filled = true,
+                tint = palette.primary,
+                onClick = { onAllow(rememberChoice) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** v0.1.62：移动数据安装内置环境确认（原系统弹窗 → 输入框顶部内联卡片，保留允许/暂不安装）。 */
+@Composable
+private fun InlineMeteredEnvPrompt(
+    onAllow: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.98f))
+            .border(1.dp, palette.primary.copy(alpha = 0.25f), shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(palette.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Shield,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "当前正在使用移动数据",
+                color = palette.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = "内置环境体积较大，是否允许在后台自动下载安装？WiFi 下会自动安装；暂不安装仍可使用离线简易环境、内置终端与 JS 引擎。",
+            color = palette.textSub,
+            fontSize = 10.5.sp,
+            lineHeight = 15.sp,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ConfirmActionButton(
+                text = "暂不安装",
+                filled = false,
+                tint = palette.textSub,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            ConfirmActionButton(
+                text = "允许安装",
+                filled = true,
+                tint = palette.primary,
+                onClick = onAllow,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** v0.1.62：内联确认卡操作按钮（36dp 左右等宽，与输入框按钮圆角语言一致）。 */
+@Composable
+private fun ConfirmActionButton(
+    text: String,
+    filled: Boolean,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(if (filled) tint else Color.Transparent)
+            .border(1.dp, if (filled) Color.Transparent else tint.copy(alpha = 0.45f), shape)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (filled) palette.onPrimary else tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

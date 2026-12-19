@@ -275,7 +275,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 待确认请求对应的工具标识（id → tool），用于「本轮内同类工具不再询问」按工具记忆。 */
     private val approvalTools = ConcurrentHashMap<Long, String>()
     /** v0.1.61：本轮用户消息内已确认过的工具，同类后续调用不再弹窗；每次发送新消息时清空。 */
-    private val turnApprovedTools = HashSet<String>()
+    private val turnApprovedTools: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** v0.1.61：本轮随最后一条用户消息发送的图片（data URL）；下一轮用户消息开始时重置。 */
     private var turnImages: List<String> = emptyList()
     private val MAX_TURN_IMAGES = 6
@@ -655,7 +655,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** 弹窗「允许 / 拒绝」回调（v0.1.60，安全审计问题 1）。remember=true 时本轮内同类工具不再询问（v0.1.61）。 */
+    /**
+     * 输入框上方内联确认卡片「允许 / 拒绝」回调（v0.1.60；v0.1.62 由弹窗改为输入框顶部卡片）。
+     * remember=true 时本轮内同类工具不再询问（v0.1.61）。
+     */
     fun resolveApproval(id: Long, allow: Boolean, remember: Boolean = false) {
         val tool = approvalTools.remove(id)
         if (allow && remember && tool != null) turnApprovedTools.add(tool)
@@ -663,12 +666,39 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 高危工具执行前挂起等待用户决定；普通工具直接放行。force=true 用于外部 MCP 一律确认。
+     * 切换询问模式（v0.1.62，输入框左下角按钮）：
+     * - RISK 按风险询问（默认，保持 v0.1.61 行为）；
+     * - ALL 调用和执行都需要询问（每次工具调用/执行前都确认）；
+     * - NONE 全部无需询问（后续工具调用/执行直接放行；当前挂起的确认也立即放行，避免卡住）。
+     * 切换后清空本轮「不再询问」记忆，确保新策略立即作用于后续工具调用与执行流程。
+     */
+    fun setAskMode(key: String) {
+        val mode = ToolPolicy.askModeOf(key)
+        if (mode.key == _ui.value.features.askMode) return
+        turnApprovedTools.clear()
+        if (mode == ToolPolicy.AskMode.NONE) {
+            approvalWaiters.keys.toList().forEach { id ->
+                approvalWaiters.remove(id)?.complete(true)
+            }
+            _pendingApproval.value = null
+        }
+        val next = _ui.value.features.copy(askMode = mode.key)
+        _ui.update { it.copy(features = next) }
+        persist { store.saveFeatures(next) }
+        toast("询问模式：${mode.label}")
+    }
+
+    /**
+     * 工具调用/执行前挂起等待用户决定（v0.1.60；v0.1.62 支持询问模式）：
+     * - NONE：全部直接放行；
+     * - ALL：任何工具调用/执行都先确认；
+     * - RISK：仅 ToolPolicy 判定的高危工具与外部 MCP（force=true）确认，其余直接放行。
      * 本轮内用户已勾选「不再询问」的同类工具直接放行；新一轮用户消息开始时记忆清空。
      */
     private suspend fun awaitApproval(tool: String, args: JSONObject, force: Boolean = false): Boolean {
+        val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
+        if (!ToolPolicy.needsApproval(tool, args, mode, force)) return true
         if (tool in turnApprovedTools) return true
-        if (!force && ToolPolicy.riskOf(tool, args) != ToolPolicy.Risk.CONFIRM) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
             tool = tool,

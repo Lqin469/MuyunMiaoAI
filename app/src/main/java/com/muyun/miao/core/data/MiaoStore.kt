@@ -563,6 +563,7 @@ class MiaoStore(private val context: Context) {
             .put("backgroundFull", features.backgroundFull)
             .put("autoPruneModels", features.autoPruneModels)
             .put("thinkingTranslate", features.thinkingTranslate)
+            .put("askMode", features.askMode)
         context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
     }
 
@@ -898,6 +899,9 @@ class MiaoStore(private val context: Context) {
             backgroundFull = o.optBoolean("backgroundFull", false),
             autoPruneModels = o.optBoolean("autoPruneModels", true),
             thinkingTranslate = o.optBoolean("thinkingTranslate", false),
+            askMode = o.optString("askMode", "risk").let { key ->
+                if (key == "all" || key == "none" || key == "risk") key else "risk"
+            },
         )
     }
 

@@ -83,8 +83,6 @@ import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -319,7 +317,6 @@ class MainActivity : ComponentActivity() {
             val vm: MiaoViewModel = viewModel()
             appVm = vm
             val state by vm.ui.collectAsState()
-            val pendingApproval by vm.pendingApproval.collectAsState()
             // 前台每 20 秒落一次使用时长，避免长时间停留或异常退出丢数据
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 while (isActive) {
@@ -344,90 +341,8 @@ class MainActivity : ComponentActivity() {
                         } else {
                             MiaoRoot(vm, state)
                         }
-                        // v0.1.59：移动数据网络下询问用户是否后台安装内置环境（WiFi 下自动安装不询问）
-                        if (state.showMeteredEnvPrompt) {
-                            val palette = MiaoColors.current
-                            AlertDialog(
-                                onDismissRequest = { vm.dismissMeteredEnvInstall() },
-                                containerColor = palette.surface,
-                                shape = RoundedCornerShape(24.dp),
-                                title = {
-                                    Text("当前正在使用移动数据", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                },
-                                text = {
-                                    Text(
-                                        "检测到当前为移动数据网络。内置环境（逆向分析 / 编译 APK / 快速开发 / Android 构建）体积较大，是否允许在后台自动下载安装？\n\n· WiFi 下会自动安装，无需询问\n· 暂不安装时仍可立即使用离线简易环境（lite）、内置终端与 JS 引擎",
-                                        color = palette.textSub,
-                                        fontSize = 13.sp,
-                                        lineHeight = 19.sp,
-                                    )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { vm.allowMeteredEnvInstall() }) {
-                                        Text("允许安装", color = palette.primary, fontWeight = FontWeight.SemiBold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { vm.dismissMeteredEnvInstall() }) {
-                                        Text("暂不安装", color = palette.textSub)
-                                    }
-                                },
-                            )
-                        }
-                        // v0.1.60（安全审计问题 1）：高危工具执行前逐次确认，拒绝则本次不执行
-                        pendingApproval?.let { req ->
-                            val palette = MiaoColors.current
-                            // v0.1.61：勾选后本轮内同类工具不再弹窗
-                            var rememberChoice by remember(req.id) { mutableStateOf(false) }
-                            AlertDialog(
-                                onDismissRequest = { vm.resolveApproval(req.id, false) },
-                                containerColor = palette.surface,
-                                shape = RoundedCornerShape(24.dp),
-                                title = {
-                                    Text("允许执行「${req.title}」？", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                },
-                                text = {
-                                    Column {
-                                    Text(
-                                        "AI 请求调用可能修改设备、删除文件、对外发消息或执行脚本的工具。\n\n" +
-                                            (if (req.detail.isNotBlank()) "参数：${req.detail}\n\n" else "") +
-                                            "仅在你确认本次操作符合自己的要求时点击「允许」；拒绝后该工具不会执行。",
-                                        color = palette.textSub,
-                                        fontSize = 13.sp,
-                                        lineHeight = 19.sp,
-                                    )
-                                    // v0.1.61：勾选后本轮内同类工具不再弹窗
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.pressable(onClick = { rememberChoice = !rememberChoice }, shape = RoundedCornerShape(8.dp)),
-                                    ) {
-                                        Checkbox(
-                                            checked = rememberChoice,
-                                            onCheckedChange = { rememberChoice = it },
-                                            colors = CheckboxDefaults.colors(checkedColor = palette.primary),
-                                        )
-                                        Text(
-                                            "本轮内不再询问「${req.title}」",
-                                            color = palette.textSub,
-                                            fontSize = 13.sp,
-                                            lineHeight = 18.sp,
-                                        )
-                                    }
-                                    }
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = { vm.resolveApproval(req.id, true, rememberChoice) }) {
-                                        Text("允许执行", color = palette.primary, fontWeight = FontWeight.SemiBold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { vm.resolveApproval(req.id, false) }) {
-                                        Text("拒绝", color = palette.danger)
-                                    }
-                                },
-                            )
-                        }
+                        // v0.1.62：工具确认卡片（pendingApproval）与移动数据安装确认（showMeteredEnvPrompt）
+                        // 已改到 ChatScreen 输入框顶部内联展示，不再使用系统 AlertDialog 弹窗。
                     }
                 } else {
                     MiaoBackground {
