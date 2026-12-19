@@ -358,3 +358,12 @@
 | 截图 OCR 识别并点击（本地 ML Kit 中文） | device | done | `core/device/ScreenshotOcr.kt`、`PhoneAgent.kt`、`gradle/libs.versions.toml` | v0.1.56（未实机） |
 | 截图任务完成后自动删除 | device, vm | done | `DevToolResult.screenshots`、`turnScreenshots` 清理 | v0.1.56（未实机） |
 | 灵动岛具体进度+操作步数进度条 | device, vm | done | `MiaoLiveActivity.kt` ProgressStyle 分段/setProgress、`MiaoViewModel.kt` publishLive 步数 | v0.1.56（未实机） |
+
+## v0.1.57 追加（2026-12-19）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 交付前成品校验（完整性警告/APK/HTML/成品文件）与未达标自动补齐/不标完成 | vm, dev | done | `MiaoViewModel.kt` `deliveryProblems`/`requiresApkProduct`/`requiresProductDelivery`；`DevSandbox.kt` `contentWarningItems`/`DevToolResult.warnings` | v0.1.57（未实机） |
+| 容错 DEV_CALL 标记（`<<</DEV_CALL>>>`/`</DEV_CALL>>>`/裸 JSON）与移除失败跳过 | dev, vm | done | `DevSandbox.kt` 正则/`parseBareJsonCalls`/`stripCalls`；`MiaoViewModel.kt` 删除 `failedCallCache` | v0.1.57（未实机） |
+| 修复 Android 环境 ash 语法错误 + lite 离线简易环境 + js_run（Rhino） | dev, vm, ui | done | `DevEnvironment.kt` `JAVA_BIN/JAVA_REAL/JAVA_HOME`、lite BuiltinEnv；`JsRuntime.kt`、`DevSandbox.kt` `js_run`、`ToolRegistry.kt` | v0.1.57（未实机） |
+| 融合 Mika：observe/find/wait 文字/节点优先滚动/自动 OCR 补充 | device | done | `PhoneAgent.kt` `deviceUi`；`FUSION/PROVENANCE.md` | v0.1.57（未实机） |

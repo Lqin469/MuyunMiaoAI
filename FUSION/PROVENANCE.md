@@ -177,3 +177,13 @@
 | `com.google.mlkit:text-recognition-chinese:16.0.1` | Google ML Kit 中文离线文字识别（随 APK 打包模型，本地推理不上传），用于控件树不可读时的截图 OCR 与坐标点击；依赖经 Google Maven 获取并已缓存。 |
 | `core/device/ScreenshotOcr.kt` | 参考 dsh-Go `MlKitLocalOcr.kt` / `MlKitSession.kt`（AGPL-3.0，仅参考「ML Kit 初始化 → 截图 OCR → 坐标点击」策略），独立实现，未复制其代码。 |
 | `core/device/MiaoLiveActivity.kt` 步数进度 | 参考 dsh-Go `notify/LiveContent.kt`（AGPL-3.0）的 kind/title/text/chip 状态设计，独立实现 Android 16 ProgressStyle 分段步数进度条。 |
+
+## v0.1.57 GitHub 高星融合与第三方依赖（2026-12-19）
+
+检索时 star 数（GitHub Search API）：termux/termux-app 67,389；skylot/jadx 52,389；wangzan101/Mika 11,748；droidrun/mobilerun 10,406；firerpa/lamda 8,835；Acode-Foundation/Acode 8,251；jindrapetrik/jpexs-decompiler 6,124；Cateners/tiny_container 4,510；vaibhavpandeyvpz/apkstudio 4,773；Xed-Editor 2,509；Rosemoe/sora-editor 1,479 等。
+
+| 本工程文件/依赖 | 来源 | 许可 | 使用方式 |
+|---|---|---|---|
+| `org.mozilla:rhino:1.7.14`（Maven） | Mozilla Rhino — https://github.com/mozilla/rhino | MPL-2.0 | 作为库直接依赖（Maven Central 拉取并缓存），在 APK 内离线执行 JavaScript；未修改源码 |
+| `core/dev/JsRuntime.kt`（新增） | 基于 Rhino 公共 API 自写封装 | — | ContextFactory 指令计数超时、print/console 收集、表达式结果输出 |
+| `core/device/PhoneAgent.kt` `observe` / `find` / `wait(text)` / `scroll` / 自动 OCR 补充 | 参考 `wangzan101/Mika`（Apache-2.0）的 `phone_observe` / `phone_find` / `phone_wait` / `phone_scroll` 提示词与 `a11y` 交互设计（`ScreenAccessibility.kt`、`prompts/tools/phone_*.md`） | Apache-2.0（仅参考设计思路） | 独立实现：控件树+OCR 双视图、滚动节点优先再手势回退并检测文本变化、文字出现/消失等待、滚动查找不点击；未复制其源码 |

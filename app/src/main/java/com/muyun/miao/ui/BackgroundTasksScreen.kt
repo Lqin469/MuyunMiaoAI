@@ -379,6 +379,7 @@ private fun toolTitle(name: String): String = when (name) {
     "app_send_message" -> "应用发消息"
     "device_ui" -> "设备界面操作"
     "device_shell" -> "系统命令"
+    "js_run" -> "运行 JavaScript"
     else -> "工具"
 }
 

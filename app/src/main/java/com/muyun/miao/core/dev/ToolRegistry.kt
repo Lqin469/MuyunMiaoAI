@@ -41,6 +41,7 @@ object ToolRegistry {
         "app_send_message" to "应用发消息",
         "device_ui" to "设备界面操作",
         "device_shell" to "系统命令",
+        "js_run" to "运行 JavaScript",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */
@@ -87,6 +88,9 @@ object ToolRegistry {
         "dex_analysis" to "dex_info", "dex_classes" to "dex_info",
         "dex_string" to "dex_strings", "dex_str" to "dex_strings",
         "dex_find" to "dex_search", "search_dex" to "dex_search",
+        // v0.1.57：内置 Rhino JS 运行时（简易开发环境脚本引擎）
+        "run_js" to "js_run", "eval_js" to "js_run", "node" to "js_run", "javascript" to "js_run", "js" to "js_run",
+        "执行js" to "js_run", "运行javascript" to "js_run",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -131,7 +135,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
         }
     }
 

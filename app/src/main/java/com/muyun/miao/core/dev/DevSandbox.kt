@@ -37,17 +37,20 @@ data class DevToolResult(
     val removedChars: Int = 0,
     /** v0.1.56：本轮工具生成的截图（相对 Mychangwu；任务完成后由主流程自动删除，不作为交付文件展示）。 */
     val screenshots: List<String> = emptyList(),
+    /** v0.1.57：写入/编辑后的内容完整性警告（未闭合/占位/HTML 结构不完整），用于交付前校验，避免把半成品当成品完成。 */
+    val warnings: List<String> = emptyList(),
 )
 
 object DevSandbox {
     const val START_MARKER = "<<<DEV_CALL>>>"
     const val END_MARKER = "<<<END_DEV_CALL>>>"
 
-    // 兼容模型偶尔只写单/双尖括号的调用标签（如 <DEV_CALL>...</DEV_CALL>），避免调用内容直接漏进正文
-    private val DEV_OPEN_REGEX = Regex("<{1,3}DEV_CALL>{1,3}")
-    private val DEV_CLOSE_REGEX = Regex("<{1,3}END_DEV_CALL>{1,3}")
-    private val MCP_OPEN_REGEX = Regex("<{1,3}MCP_CALL>{1,3}")
-    private val MCP_CLOSE_REGEX = Regex("<{1,3}END_MCP_CALL>{1,3}")
+    // v0.1.57：容错解析调用标记——模型常写出 <<</DEV_CALL>>>、</DEV_CALL>>>、<<< DEV_CALL >>>、</END_DEV_CALL>>> 等变体，
+    // 统一允许 1-4 个尖括号、可选斜杠与空白、大小写不敏感，避免调用未执行且原始标记漏进正文。
+    private val DEV_OPEN_REGEX = Regex("<{1,4}\\s*/?\\s*DEV_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
+    private val DEV_CLOSE_REGEX = Regex("<{1,4}\\s*/?\\s*END_DEV_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
+    private val MCP_OPEN_REGEX = Regex("<{1,4}\\s*/?\\s*MCP_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
+    private val MCP_CLOSE_REGEX = Regex("<{1,4}\\s*/?\\s*END_MCP_CALL\\s*/?\\s*>{1,4}", RegexOption.IGNORE_CASE)
 
     /** 内置沙盒工具白名单（同时写入系统提示；解析器/执行器只认这里的真实工具名）。 */
     val tools: List<Pair<String, String>> = listOf(
@@ -63,12 +66,12 @@ object DevSandbox {
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_check" to "检测真实 Linux 沙箱环境：容器系统信息、是否挂载安卓目录（/sdcard 共享存储、/root/workspace 工作区、/root/env 工具目录）以及各目录文件读写测试结果；排查环境/权限/挂载问题时使用",
-        "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=android 应用开发/quick 快速开发/reverse 逆向/compile 编译 APK）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载",
+        "env_install" to "在真实 Alpine Linux 容器内安装内置环境（env=lite 简易离线开发环境/quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url 或 path、env、note；已存在自动复用不重复下载；离线/网络不稳时可用 lite（随包零下载）",
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具（无需重新下载/安装）：name（环境 key / 工具名/ID）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
         "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称，或「第一个/列表第一个/第N个」选择会话列表第 N 个）、message（消息内容），可选 send=false 仅输入不发送、index=N 按序号选人",
-        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/ocr（截图 OCR 识别文字与坐标）/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll/back/home/recents/notifications/key/open(app)/wait(ms)/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
+        "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/observe/ocr（截图 OCR 识别文字与坐标）/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll（优先滚动节点，失败手势滑动）/find（滚动查找文字）/back/home/recents/notifications/key/open(app)/wait（可传 text+present 等待界面文字出现/消失）/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
         "edit_file" to "编辑已有文件：path + old_string（要替换的原文本）+ new_string（新文本），可选 replace_all=true；返回 +N 字/-N 字",
         "search_files" to "在工作区或共享目录搜索文本：query（或 pattern），可选 path、limit",
         "system_info" to "读取本机系统信息（型号/Android 版本/ABI/内存/存储/Root·Shizuku·无障碍真实状态）",
@@ -80,6 +83,7 @@ object DevSandbox {
         "dex_strings" to "列出 APK DEX 字符串表（可带 query 筛选）",
         "dex_search" to "在 DEX 类名与字符串中搜索关键字",
         "device_shell" to "执行系统 shell 命令（command 参数）：自动模式有 Root 先用 Root，否则用 Shizuku；未授权时返回明确授权引导",
+        "js_run" to "运行 JavaScript 代码（内置 Rhino 引擎，离线零下载）：code（JS 源码，支持 console.log / print 输出与表达式返回值）或 path（运行工作区内的 .js 文件），可选 timeout_ms",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */
@@ -96,6 +100,49 @@ object DevSandbox {
             from = end.range.last + 1
         }
         out += parseDsmlCalls(content)
+        if (out.isEmpty()) out += parseBareJsonCalls(content)
+        return out
+    }
+
+    /**
+     * 裸 JSON 调用兜底（v0.1.57）：模型偶尔只输出 {"tool":"device_ui",...} 而漏掉/写坏起始标记。
+     * 仅在整段以 {"tool" 开头，或正文残留 DEV_CALL 标记时才尝试，避免把讲解用 JSON 示例误当工具调用。
+     */
+    private fun parseBareJsonCalls(content: String): List<DevCall> {
+        val trimmed = content.trim()
+        val leak = Regex("(?i)(END_)?DEV_CALL|<{1,4}\\s*/?\\s*DEV_CALL").containsMatchIn(trimmed)
+        if (!leak && !trimmed.startsWith("{\"tool\"") && !trimmed.startsWith("{ \"tool\"")) return emptyList()
+        val out = mutableListOf<DevCall>()
+        var i = 0
+        while (i < content.length) {
+            val start = content.indexOf("{\"tool\"", i).let { if (it >= 0) it else content.indexOf("{ \"tool\"", i) }
+            if (start < 0) break
+            var depth = 0
+            var inStr = false
+            var esc = false
+            var end = -1
+            var k = start
+            while (k < content.length) {
+                val c = content[k]
+                if (inStr) {
+                    when {
+                        esc -> esc = false
+                        c == '\\' -> esc = true
+                        c == '"' -> inStr = false
+                    }
+                } else {
+                    when (c) {
+                        '"' -> inStr = true
+                        '{' -> depth++
+                        '}' -> { depth--; if (depth == 0) { end = k; break } }
+                    }
+                }
+                k++
+            }
+            if (end < 0) break
+            parseCallJson(content.substring(start, end + 1))?.let { out += it }
+            i = end + 1
+        }
         return out
     }
 
@@ -114,6 +161,11 @@ object DevSandbox {
             val end = MCP_CLOSE_REGEX.find(s, after)
             s = if (end != null) s.removeRange(start.range.first, end.range.last + 1) else s.substring(0, start.range.first)
         }
+        // 清理孤立/写坏的标记（如单独出现的 <<<END_DEV_CALL>>> 或 </DEV_CALL>>>）
+        s = DEV_OPEN_REGEX.replace(s, "")
+        s = DEV_CLOSE_REGEX.replace(s, "")
+        s = MCP_OPEN_REGEX.replace(s, "")
+        s = MCP_CLOSE_REGEX.replace(s, "")
         if (s.contains("DSML", ignoreCase = true)) {
             val unclosed = findUnclosedDsml(s)
             if (unclosed >= 0) s = s.substring(0, unclosed)
@@ -150,6 +202,8 @@ object DevSandbox {
         if (content.isEmpty()) return content
         var hasMarker = false
         for (m in CALL_MARKERS) if (content.contains(m)) { hasMarker = true; break }
+        // v0.1.57：模型可能写出 <<</DEV_CALL>>> 等容错变体，含关键字一律走完整剥离路径
+        if (!hasMarker && (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true))) hasMarker = true
         val hasDsml = !hasMarker && content.contains("DSML", ignoreCase = true)
         var tailRisk = false
         if (!hasMarker && !hasDsml) {
@@ -956,7 +1010,7 @@ object DevSandbox {
                     }
                     else -> EnvOpResult(
                         false,
-                        "env_install 参数不足：安装内置环境用 env=android/quick/reverse/compile/all；下载工具用 name + url；登记已有文件用 name + path。",
+                        "env_install 参数不足：安装内置环境用 env=lite（离线简易，零下载）/android/quick/reverse/compile/all；下载工具用 name + url；登记已有文件用 name + path。",
                     )
                 }
                 DevToolResult(
@@ -1048,6 +1102,26 @@ object DevSandbox {
                     else -> ""
                 }
                 DevToolResult(true, tool, title, displayPath(root, file), out)
+            }
+            "js_run", "run_js", "eval_js" -> {
+                val code = firstStringRaw(args, "code", "script", "source", "js").ifBlank {
+                    val p = args.optString("path").trim()
+                    if (p.isNotBlank()) {
+                        val f = resolveAnyFile(root, p, project)
+                        if (f != null) runCatching { f.readText() }.getOrNull().orEmpty() else ""
+                    } else ""
+                }
+                if (code.isBlank()) {
+                    return DevToolResult(false, tool, title, "（缺少 code）", "js_run 需要 code 参数（JavaScript 源码）或 path（工作区 .js 文件路径）")
+                }
+                val timeoutMs = args.optLong("timeout_ms", args.optLong("timeout", 8000L)).coerceIn(500L, 30_000L)
+                val r = JsRuntime.run(code, timeoutMs)
+                DevToolResult(
+                    ok = r.ok, tool = tool, title = title,
+                    detail = if (args.optString("path").isNotBlank()) args.optString("path") else code.lineSequence().firstOrNull().orEmpty().take(48),
+                    output = r.output.ifBlank { if (r.ok) "（无输出；脚本已成功执行）" else "脚本执行失败（无输出）" },
+                    log = r.output,
+                )
             }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
@@ -1213,7 +1287,9 @@ object DevSandbox {
         } else {
             "已写入 $rel"
         }
-        val warn = contentWarnings(target.name, content)
+        val combinedForCheck = if (append) ((oldText ?: "") + content) else content
+        val warnItems = if (combinedForCheck.length <= 600_000) contentWarningItems(target.name, combinedForCheck) else emptyList()
+        val warn = contentWarningText(warnItems)
         val lineCount = if (content.isEmpty()) 0 else content.count { it == '\n' } + if (content.endsWith('\n')) 0 else 1
         val (addedChars, removedChars) = when {
             append -> content.length to 0
@@ -1229,6 +1305,7 @@ object DevSandbox {
             }.orEmpty(),
             addedChars = addedChars,
             removedChars = removedChars,
+            warnings = warnItems,
         )
     }
 
@@ -1268,10 +1345,12 @@ object DevSandbox {
         if (!ok) return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
         val (added, removed) = DiffStats.between(oldText, newText)
         val rel = displayPath(root, file)
+        val warnItems = contentWarningItems(file.name, newText)
         return DevToolResult(
             true, tool, title, rel,
-            "已编辑 $rel（替换 $occurrences 处）\n变更：新增 $added 字 · 删减 $removed 字",
+            "已编辑 $rel（替换 $occurrences 处）\n变更：新增 $added 字 · 删减 $removed 字" + contentWarningText(warnItems),
             files = listOf(rel), addedChars = added, removedChars = removed,
+            warnings = warnItems,
         )
     }
 
@@ -1362,8 +1441,8 @@ object DevSandbox {
         }.trim()
     }
 
-    /** 写入内容完整性校验（v0.1.43）：识别未闭合括号/省略占位/截断尾巴，返回校验警告。 */
-    private fun contentWarnings(name: String, content: String): String {
+    /** 写入内容完整性校验（v0.1.43，v0.1.57 拆成条目供交付前校验）：识别未闭合括号/省略占位/截断尾巴/HTML 不完整。 */
+    private fun contentWarningItems(name: String, content: String): List<String> {
         val ext = name.substringAfterLast('.', "").lowercase()
         val trimmed = content.trimEnd()
         val warnings = mutableListOf<String>()
@@ -1386,11 +1465,20 @@ object DevSandbox {
             if (open > close + 1) warnings += "大括号未闭合（{ 比 } 多 ${open - close} 个）"
             if (parOpen > parClose + 2) warnings += "小括号未闭合（( 比 ) 多 ${parOpen - parClose} 个）"
         }
-        if (ext in setOf("html", "htm") && trimmed.length > 40 && !trimmed.endsWith(">")) {
-            warnings += "HTML 末尾不是闭合标签"
+        if (ext in setOf("html", "htm") && trimmed.isNotEmpty()) {
+            val low = trimmed.lowercase()
+            if (trimmed.length > 40 && (!low.contains("<html") || !low.contains("</html>"))) {
+                warnings += "HTML 文档结构不完整（缺少 <html>…</html> 闭合）"
+            } else if (trimmed.length > 40 && !trimmed.endsWith(">")) {
+                warnings += "HTML 末尾不是闭合标签"
+            }
         }
-        if (warnings.isEmpty()) return ""
-        return "\n内容校验：⚠ ${warnings.joinToString("；")} —— 文件可能未写完或被截断，请立即用 append_file 追加剩余完整内容（或重新 write_file 完整内容），并用 read_file 校验；校验通过前不要输出完成总结。"
+        return warnings
+    }
+
+    private fun contentWarningText(items: List<String>): String {
+        if (items.isEmpty()) return ""
+        return "\n内容校验：⚠ ${items.joinToString("；")} —— 文件可能未写完或被截断，请立即用 append_file 追加剩余完整内容（或重新 write_file 完整内容），并用 read_file 校验；校验通过前不要输出完成总结。"
     }
 
     private fun runInSandbox(

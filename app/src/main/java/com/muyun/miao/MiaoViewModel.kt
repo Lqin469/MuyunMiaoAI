@@ -349,6 +349,96 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return false
     }
 
+    // ---------------- v0.1.57：交付前成品校验（避免未完成品文件直接提示开发完成） ----------------
+
+    private val PRODUCT_REQUEST_REGEXES = listOf(
+        Regex("(开发|做|写|创建|制作|生成|实现|构建|搭建|设计|重构|完成)[一个一款一套个份]?[^\\s，。,;；]{0,14}(应用|app|android|安卓|apk|网页|网站|页面|小游戏|游戏|计算器|待办|工具|脚本|程序|项目|软件|组件|界面|首页|登录页|接口|后端|前端)"),
+        Regex("(打包|出包|编译|构建|生成|产出)[^\\n，。,;；]{0,16}(apk|安装包)"),
+        Regex("(开发|制作|实现|生成|完成|交付)[^\\n，。,;；]{0,12}(成品|完整版|可运行|可安装|完整)"),
+    )
+
+    /** 用户请求是否要求交付真正的成品（网页/应用/脚本/APK 等），纯分析/环境配置/消息操作不算。 */
+    private fun requiresProductDelivery(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        val low = t.lowercase()
+        val analyzeOnly = listOf("逆向", "反编译", "分析这个", "分析一下", "解析", "签名校验", "dex", "查看信息").any { low.contains(it) } &&
+            !listOf("开发", "打包", "构建", "编译", "制作", "成品", "出包").any { low.contains(it) }
+        if (analyzeOnly) return false
+        if (PRODUCT_REQUEST_REGEXES.any { it.containsMatchIn(t) }) return true
+        if (low.contains("成品") || low.contains("完整代码") || low.contains("完整源码") || low.contains("可安装")) return true
+        return false
+    }
+
+    /** 用户请求是否要求安卓应用 / APK 成品（必须真实构建出 APK 才能算完成）。 */
+    private fun requiresApkProduct(text: String): Boolean {
+        val t = text.trim()
+        if (t.isBlank()) return false
+        val low = t.lowercase()
+        val analyzeOnly = listOf("逆向", "反编译", "分析这个", "分析一下", "解析", "查看", "签名校验", "dex").any { low.contains(it) } &&
+            !listOf("开发", "打包", "构建", "编译", "制作", "出包", "成品").any { low.contains(it) }
+        if (analyzeOnly) return false
+        if (Regex("(打包|出包|编译|构建|生成|产出|输出|制作)[^\\n，。,;；]{0,16}(apk|安装包)").containsMatchIn(t)) return true
+        if (Regex("(开发|制作|做|写|实现)[^\\n，。,;；]{0,20}(apk|安卓应用|android\\s*应用|安卓\\s*app|安卓软件|安卓程序)").containsMatchIn(t)) return true
+        if (low.contains("apk") && listOf("开发", "成品", "完整", "能安装", "可安装").any { low.contains(it) }) return true
+        return false
+    }
+
+    /** 用户请求是否要求网页 / 页面成品（必须交付完整 HTML，不能只有计划或半截代码）。 */
+    private fun requiresWebProduct(text: String): Boolean {
+        val t = text.lowercase()
+        val webNoun = listOf("网页", "网站", "页面", "html", "前端", "首页", "登录页", "h5").any { t.contains(it) }
+        if (!webNoun) return false
+        val verb = listOf("开发", "做", "写", "创建", "制作", "生成", "实现", "构建", "搭建", "设计", "美化", "重写", "改").any { t.contains(it) }
+        return verb
+    }
+
+    /** 工具输出是否已真实产出 APK 成品（构建成功或交付 .apk）。 */
+    private fun isApkProductOutput(toolName: String, result: DevToolResult): Boolean {
+        if (result.files.any { it.endsWith(".apk", ignoreCase = true) }) return true
+        if (toolName !in setOf("run", "env_call", "device_shell", "subagent")) return false
+        val out = result.output
+        if (out.contains("BUILD SUCCESSFUL", ignoreCase = true)) return true
+        if (Regex("outputs/apk/[^\\s\"']+\\.apk").containsMatchIn(out)) return true
+        if (out.contains("app-debug.apk") || out.contains("app-release.apk")) return true
+        return false
+    }
+
+    /**
+     * 交付校验（v0.1.57）：返回尚未达成成品的问题列表；为空才允许把任务标成「已完成」。
+     * - 写入/编辑文件的完整性警告（省略占位/括号未闭合/HTML 结构不完整）必须清零；
+     * - 安卓应用/APK 请求必须真实构建并交付 APK；网页请求必须交付 .html；
+     * - 明确要求开发成品却没有任何成品文件也必须继续。
+     */
+    private fun deliveryProblems(
+        userText: String,
+        files: Set<String>,
+        warnings: Map<String, List<String>>,
+        apkBuilt: Boolean,
+        devTurn: Boolean,
+    ): List<String> {
+        if (!devTurn) return emptyList()
+        val issues = ArrayList<String>()
+        warnings.forEach { (key, ws) ->
+            if (ws.isNotEmpty()) issues += "交付文件 $key 未写完：${ws.joinToString("；")}"
+        }
+        val apkRequired = requiresApkProduct(userText)
+        if (apkRequired) {
+            val apkFile = files.any { it.endsWith(".apk", ignoreCase = true) }
+            if (!apkFile && !apkBuilt) {
+                issues += "用户要求安卓应用/APK 成品，但本轮尚未构建出 APK（需要完成源码并实际构建出 .apk 成品后再结束）"
+            }
+        }
+        if (!apkRequired && requiresWebProduct(userText)) {
+            val webFile = files.any { it.endsWith(".html", true) || it.endsWith(".htm", true) }
+            if (!webFile) issues += "用户要求网页/页面成品，但本轮没有交付任何完整 HTML 文件（需要 write_file 写入完整 .html 并用 preview/run 校验）"
+        }
+        if (requiresProductDelivery(userText) && files.isEmpty() && !apkBuilt) {
+            issues += "用户要求开发并交付成品，但本轮没有写入/交付任何成品文件"
+        }
+        return issues
+    }
+
     /** 模型正文是否明确声明本轮任务已完成。 */
     private fun isExplicitlyDone(body: String): Boolean {
         val t = body.trim()
@@ -2465,9 +2555,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n\n## 工具调用协议")
         sb.append("\n- 需要操作文件、运行命令或调用能力时，直接发起工具调用，不要把调用只写成解释、计划或普通代码块。")
         sb.append("\n- 唯一调用格式（JSON 必须合法：换行写 \\n、双引号写 \\\"）：\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"相对项目根的路径\",\"project\":\"项目名\",\"content\":\"完整文件内容\"}\n<<<END_DEV_CALL>>>")
-        sb.append("\n- 只有 <<<DEV_CALL>>> 标记块会被执行；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。")
+        sb.append("\n- 只有 <<<DEV_CALL>>> 标记块会被执行；严格按 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>> 原样书写（不要写成 <<</DEV_CALL>>>、</DEV_CALL>>> 等变体，否则调用可能无法执行）；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。")
         sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
-        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、system_info、app_send_message、device_ui、device_shell、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、system_info、app_send_message、device_ui、device_shell、js_run、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
         // ---------- 工具说明 ----------
         sb.append("\n\n## 工具说明")
         sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
@@ -2482,11 +2572,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- subagent：子代理，参数 role（researcher / coder / reviewer / writer）与 task。适合独立调研、审查、写作等子任务。")
         sb.append("\n- env_list：查看真实内置 Linux 环境（Alpine PRoot）与已安装环境/工具记录。")
         sb.append("\n- env_check：检测沙箱环境——容器信息、安卓目录挂载（/root/workspace←Mychangwu、/root/env←MuyunData/环境、/sdcard←安卓共享存储）以及各目录真实文件读写测试结果；怀疑挂载/权限/读写异常时先调用它。")
-        sb.append("\n- env_install：在真实 Alpine 容器内安装内置环境 env=quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。")
-        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）。容器内命令都用 env_call。")
-        sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
+        sb.append("\n- env_install：在真实 Alpine 容器内安装内置环境 env=lite（离线简易开发环境，随包零下载，busybox sh/awk/sed/grep + 内置 JS 引擎）/quick（Node.js/Python/Git）/compile（JDK 17+Kotlin）/reverse（apktool/jadx）/android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1）/all；或下载/登记工具：name + url 或 name + path（path 为工作区已有文件），可带 env、note。已安装或已存在会直接复用，不重复下载。网络受限或 apk 源安装失败时改用 env=lite（零下载，立刻可用），不要反复重试联网安装。")
+        sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key 或工具名）、command（如 node -v、javac Hello.java、gradle assembleDebug）；lite 环境可直接用 sh/awk/sed/grep/tar。容器内命令都用 env_call。")
+        sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。\n- js_run：运行 JavaScript 代码（内置 Rhino 引擎，完全离线、无需 Node）：参数 code（JS 源码，支持 print / console.log 输出与表达式返回值）或 path（工作区 .js 文件），可选 timeout_ms；用于脚本计算、算法验证、数据处理，不联网。")
         sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称，或「第一个 / 列表第一个 / 第N个」直接选择会话列表第 N 个会话，也可传 index=N）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给第一个人发消息 / 列表第一个发消息」时直接调用它并让 contact=「第一个」，不要反问收件人是谁；缺少 message 时只问消息内容。用户只补充上一轮所问的信息时，按上一轮问题理解并沿用已确定的另一项参数（例如上一轮问消息内容，用户回复「love」就是 message，不要把「love」当成联系人）。")
-        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面）/ dump（界面节点树）/ texts（可见文本）/ click（text 或 desc）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 dump 或 texts 查看当前界面再决定；控件树读不到文字时会自动截图本地 OCR 识别并返回文字与坐标，click 找不到控件也会自动截图识别后点击，也可用 action=ocr 主动识别（识别结果中的中心坐标可直接 tap）。")
+        sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面，树文本少时自动附截图 OCR）/ observe（同时返回控件树 + 本地 OCR 文字与中心坐标，界面看不懂时优先用）/ dump（界面节点树）/ texts（可见文本）/ ocr（仅截图 OCR）/ click（text 或 desc，控件找不到自动 OCR 定位并坐标点击）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down，可选 amount=1-5；先滚动可滚动节点，无节点/无效再用手机势滑动，并报告内容是否变化）/ find（text=要查找的文字，向下滚动最多 max_scrolls 次查找，不点击，返回中心坐标供 tap 或 click）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（传 text + present=true/false 等待界面文字出现/消失，超时 timeout_ms；不传 text 则等待 ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 observe 或 dump/texts 查看当前界面再决定；列表里找不到目标时用 find 滚动查找；页面看似没响应时用 scroll 的「内容是否变化」判断是否已到底。")
         sb.append("\n- device_shell：执行系统 shell 命令，参数 command（如 pm list packages、dumpsys window）、可选 mode（auto/root/shizuku）、timeout_ms。默认 auto：有 Root 先用 Root，没有 Root 用 Shizuku；也遵循设置里的权限模式。未授权时会返回明确提示，请引导用户到「设置 → 设备控制与权限」授权；仅需普通容器命令时用 env_call。")
         sb.append("\n- system_info：读取本机型号/Android/ABI/内存/存储与 Root·Shizuku·无障碍真实状态。")
         sb.append("\n- 逆向分析直连工具（原生解析，无需 MCP/apktool）：apk_info（包名/版本/SDK/权限/组件/签名证书）、apk_analyze（一键深度分析：包信息+ZIP 结构+DEX 统计+签名方案）、apk_verify（v1/v2/v3 签名校验与证书 SHA-256）、axml_dump（二进制 AndroidManifest.xml）、dex_info（类清单）、dex_strings（字符串表，可带 query）、dex_search（搜索类名/字符串）。path 支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；需要反编译 Java/Smali 时先 env_install env=reverse，再 env_call name=reverse command=\"jadx -d /root/workspace/out <apk>\"。")
@@ -2497,8 +2587,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 开发任务直接落盘完整产物：逐个 write_file 写入/覆盖，较大文件分段写入后 read_file 校验；HTML/Java 等界面可 run preview 预览。不要把整份源码贴在回复正文里。")
         sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
+        sb.append("\n- 交付前必须完成成品校验（系统会在结束前自动校验，不通过会自动让你继续补齐）：写入/编辑的文件不能有省略占位、未闭合括号，HTML 必须包含完整 <html>…</html> 并用 run preview 校验；用户要求安卓应用/APK 时必须真实构建并交付 .apk 成品（构建日志出现 BUILD SUCCESSFUL / 产出 .apk）；要求网页/页面时必须交付完整 .html 文件；任何一项未达成前不得输出「已完成 / 全部完成 / 任务完成」等完成结论。")
         sb.append("\n- 环境内执行 Android/Gradle 构建：先 env_install env=android（首次较久；中断后再次 env_install 续装），再 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
-        sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制），可直接重试 env_install 续装；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
+        sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制），可直接重试 env_install 续装；若网络/软件源不稳定反复下载失败，改用 env_install env=lite（离线简易开发环境，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具完成开发，不要卡在联网安装上；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
         // ---------- 统一数据位置 ----------
         sb.append("\n\n## 数据位置")
         sb.append("\n- 开发环境、工具与默认软件数据统一位于 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("（MuyunData：环境/软件/数据/模型/配置，清单见 数据清单.md）。")
@@ -2752,8 +2843,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var rounds = 0
             var devRounds = 0
             var turnFailed = false
-            // 每轮按「工具名+参数」缓存失败结果，防止模型反复触发同一失败调用/重复识别导致工具不可用
-            val failedCallCache = HashMap<String, String>()
             // 最终输出完整性：未收到正常结束标记或输出被截断时不得判定完成
             var outputIncomplete = false
             var lastRoundComplete = true
@@ -2765,6 +2854,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val turnFiles = LinkedHashSet<String>()
             // v0.1.56：本轮工具生成的截图，任务结束后自动删除（不上交付列表）
             val turnScreenshots = LinkedHashSet<String>()
+            // v0.1.57：交付校验状态——文件完整性警告 + 是否真实构建出 APK
+            val turnWarnings = LinkedHashMap<String, List<String>>()
+            var turnApkBuilt = false
             // v0.1.56：任务未完成但模型停在说明/计划时自动续跑（用户只需发一遍消息）
             var autoNudge: String? = null
             var autoContinues = 0
@@ -3016,17 +3108,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         // 工具执行完成后取消计时协程
                                     }
                                 }
-                                val callKey = devCall.tool + "|" + devCall.args.toString().take(600)
-                                val cachedFailure = failedCallCache[callKey]
-                                val result: DevToolResult = if (cachedFailure != null) {
-                                    DevToolResult(
-                                        ok = false,
-                                        tool = devCall.tool,
-                                        title = "重复调用已跳过",
-                                        detail = initialDetail,
-                                        output = "该相同调用刚刚已失败，本次未重复执行，避免反复触发工具识别导致不可用。请修改参数或改用其他工具。\n上次错误：$cachedFailure",
-                                    )
-                                } else try {
+                                // v0.1.57：移除「同参数失败缓存跳过」——OCR 初始化/环境首次就绪等瞬时失败后模型重试会直接执行，
+                                // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
+                                val result: DevToolResult = try {
                                     executeDevCall(cfg, devCall, convId)
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
@@ -3042,13 +3126,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 } finally {
                                     progressJob.cancel()
                                 }
-                                if (!result.ok) {
-                                    if (result.title != "重复调用已跳过") failedCallCache[callKey] = result.output.take(400)
-                                } else {
-                                    failedCallCache.remove(callKey)
-                                }
                                 turnFiles.addAll(result.files)
                                 turnScreenshots.addAll(result.screenshots)
+                                // v0.1.57：记录文件完整性警告与 APK 产出，供结束前交付校验
+                                if (result.warnings.isNotEmpty()) {
+                                    val warnKey = result.files.firstOrNull() ?: result.detail.ifBlank { result.tool }
+                                    turnWarnings[warnKey] = ((turnWarnings[warnKey] ?: emptyList()) + result.warnings).distinct()
+                                } else if (result.ok) {
+                                    // 后续成功写入/编辑同一文件后清除旧警告
+                                    result.files.forEach { f -> turnWarnings.remove(f) }
+                                }
+                                if (!turnApkBuilt && isApkProductOutput(canonTool, result)) turnApkBuilt = true
                                 liveCompleted++
                                 if (liveTotal < liveCompleted + 1) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 1)
                                 publishLive(
@@ -3221,15 +3309,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
 
                     // v0.1.56：模型停在「计划/下一步/说明」而没有继续调用工具时，自动续跑（用户只需发一遍消息）；
-                    // 普通对话、需要用户确认/提供信息、已完成声明不会续跑。
+                    // v0.1.57：交付校验未通过（文件半成品/缺 APK/缺 HTML 成品）时同样自动续跑补齐，达标前绝不标记完成。
                     val bodyNow = DevSandbox.stripCalls(rawFinal).trim()
                     val usedTools = devRounds > 0 || rounds > 0
+                    val devTurnNow = usedTools || turnFiles.isNotEmpty()
                     val taskLike = usedTools || isDevTaskRequest(text) || looksLikeActionRequest(text)
-                    val wantContinue = !localMode && autoContinues < AUTO_CONTINUE_MAX &&
-                        needsAutoContinue(bodyNow, usedTools, taskLike)
+                    val pendingStop = needsAutoContinue(bodyNow, usedTools, taskLike)
+                    val deliveryIssues = deliveryProblems(text, turnFiles, turnWarnings, turnApkBuilt, devTurnNow)
+                    val blockedByUser = listOf("请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "请您", "需要确认", "缺少参数").any { bodyNow.contains(it) }
+                    val deliveryBlocked = deliveryIssues.isNotEmpty() && !(blockedByUser && turnWarnings.isEmpty())
+                    val wantContinue = !localMode && autoContinues < AUTO_CONTINUE_MAX && (pendingStop || deliveryBlocked)
                     if (wantContinue) {
                         autoContinues++
-                        autoNudge = "（系统自动续跑 $autoContinues/$AUTO_CONTINUE_MAX）上一段回复停在说明/计划阶段但没有调用工具。请立即继续完成用户请求：直接调用下一个所需工具执行，不要重复已完成步骤、不要只复述计划；全部完成后给出最终结果与验证。"
+                        autoNudge = if (deliveryBlocked && !pendingStop) {
+                            "（系统交付校验未通过 $autoContinues/$AUTO_CONTINUE_MAX）上一段交付的还不是合格成品，问题：\n" +
+                                deliveryIssues.joinToString("\n") { "· $it" } +
+                                "\n请立即继续补齐并真正交付完整成品（写完整文件、修复校验警告、构建并交付 APK/成品），全部通过后再输出完成总结；不要只复述计划，也不要提前声称已完成。"
+                        } else {
+                            "（系统自动续跑 $autoContinues/$AUTO_CONTINUE_MAX）上一段回复停在说明/计划阶段但没有调用工具。请立即继续完成用户请求：直接调用下一个所需工具执行，不要重复已完成步骤、不要只复述计划；全部完成后给出最终结果与验证。"
+                        }
                         updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
                         currentAiId = nextId()
                         appendMessage(
@@ -3243,18 +3341,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             ),
                         )
                         liveStage = "think"
-                        publishLive("$liveCompleted/$liveTotal", "第 ${liveCompleted + 1} 步/$liveTotal · 系统自动继续未完成步骤（$autoContinues/$AUTO_CONTINUE_MAX）")
+                        publishLive(
+                            "$liveCompleted/$liveTotal",
+                            if (deliveryBlocked && !pendingStop) "第 ${liveCompleted + 1} 步/$liveTotal · 交付校验未通过，自动继续完善成品（$autoContinues/$AUTO_CONTINUE_MAX）"
+                            else "第 ${liveCompleted + 1} 步/$liveTotal · 系统自动继续未完成步骤（$autoContinues/$AUTO_CONTINUE_MAX）",
+                        )
                         continue
                     }
-                    if (!localMode && autoContinues >= AUTO_CONTINUE_MAX &&
-                        needsAutoContinue(bodyNow, usedTools, taskLike)
-                    ) {
-                        // 续跑次数用尽仍未完成：不判定完成，明确提示
-                        outputIncomplete = true
-                        lastRoundComplete = false
-                        updateMessage(currentAiId) { msg ->
-                            val notice = "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
-                            msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
+                    if (!localMode) {
+                        val pendingExhausted = pendingStop && autoContinues >= AUTO_CONTINUE_MAX
+                        if (pendingExhausted || deliveryBlocked) {
+                            // 续跑次数用尽仍未交付成品 / 仍未继续：不判定完成，明确提示
+                            outputIncomplete = true
+                            lastRoundComplete = false
+                            updateMessage(currentAiId) { msg ->
+                                val notice = if (deliveryBlocked) {
+                                    "（交付校验未通过，本轮任务未完成：已自动续跑 $AUTO_CONTINUE_MAX 次仍未交付完整成品——\n" +
+                                        deliveryIssues.joinToString("\n") { "· $it" } +
+                                        "\n请继续发送「继续」或修正后再完成。）"
+                                } else {
+                                    "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
+                                }
+                                msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
+                            }
                         }
                     }
                     break
@@ -3320,14 +3429,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val steerCut = cancelledRun && steerAbortPending
-                    // v0.1.50：完成判定必须以「最终输出已完整生成并持久化/返回」为准：
-                    // 先检查内容非空且本轮正常结束，再持久化成功，之后才允许标记任务完成。
+                    // v0.1.50：完成判定必须以「最终输出已完整生成并持久化/返回」为准；
+                    // v0.1.57：还必须通过交付校验（文件完整 + 所需成品真实交付），之后才允许标记任务完成。
                     val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
                         ?.messages?.firstOrNull { it.id == currentAiId }?.content.orEmpty()
-                    val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
-                    val persisted = finishAssistant(currentAiId, interrupted = steerCut, outputComplete = contentReady)
-                    val completionOk = contentReady && persisted
                     val devTurn = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty()
+                    val finalDeliveryIssues = deliveryProblems(text, turnFiles, turnWarnings, turnApkBuilt, devTurn)
+                    val deliveryOk = finalDeliveryIssues.isEmpty()
+                    val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
+                    val persisted = finishAssistant(currentAiId, interrupted = steerCut, outputComplete = contentReady && deliveryOk)
+                    val completionOk = contentReady && deliveryOk && persisted
                     val explicitlyDone = completionOk && isExplicitlyDone(finalBody)
                     runCatching {
                         when {

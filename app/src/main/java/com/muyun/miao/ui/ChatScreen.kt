@@ -2157,6 +2157,7 @@ private fun DevToolMessage(
         "app_send_message" -> "应用发消息"
         "device_ui" -> "设备界面操作"
         "device_shell" -> "系统命令"
+        "js_run" -> "运行 JavaScript"
         else -> "工具"
     }
     val icon = when (tool) {
@@ -2165,7 +2166,7 @@ private fun DevToolMessage(
         "system_info" -> MiaoIcons.Shield
         "apk_info", "apk_analyze", "apk_verify", "axml_dump", "dex_info", "dex_strings", "dex_search" -> MiaoIcons.FileDoc
         "make_dir" -> MiaoIcons.Folder
-        "run", "device_shell" -> Icons.Rounded.PlayArrow
+        "run", "device_shell", "js_run" -> Icons.Rounded.PlayArrow
         "preview" -> MiaoIcons.Image
         "delete_file" -> Icons.Rounded.Delete
         "browse" -> MiaoIcons.Layers

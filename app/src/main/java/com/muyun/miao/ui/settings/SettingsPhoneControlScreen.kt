@@ -543,7 +543,7 @@ fun SettingsPhoneControlScreen(
                     ),
                     DirectToolGroup(
                         "开发沙盒与内置环境",
-                        "run / preview / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info",
+                        "run / preview / browse / subagent / js_run（内置 JS 引擎）/ env_list / env_check / env_install（lite 离线简易环境）/ env_call / env_remove / data_list / system_info",
                         "无需额外权限（沙盒写入 Mychangwu / 容器环境在应用内运行）",
                         true,
                         "none",
@@ -611,7 +611,7 @@ fun SettingsPhoneControlScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "说明：v0.1.55 起系统控制、文件写入/编辑、逆向分析等均为直连工具（Aiqyll 文件/系统工具思路 + 原生 APK/DEX/AXML 解析重写），不注册 MCP 服务，AI 通过 DEV_CALL 直接调用；历史对话遗留的旧 MCP_CALL 写法会自动翻译为直连调用。所有权限均为真实探测，权限不足时返回授权引导，不会伪造结果。",
+            text = "说明：v0.1.57 起内置 lite 离线简易开发环境（BusyBox + Rhino JS 引擎，零下载）与 Mika 风格界面观察/滚动查找策略；系统控制、文件写入/编辑、逆向分析等均为直连工具（Aiqyll 文件/系统工具思路 + 原生 APK/DEX/AXML 解析重写），不注册 MCP 服务，AI 通过 DEV_CALL 直接调用；历史对话遗留的旧 MCP_CALL 写法会自动翻译为直连调用。所有权限均为真实探测，权限不足时返回授权引导，不会伪造结果。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

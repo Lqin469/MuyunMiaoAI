@@ -275,8 +275,36 @@ fi
         return (key ?: lines.lastOrNull { !it.startsWith("(") } ?: lines.lastOrNull() ?: "未知错误").take(300)
     }
 
-    /** 四套内置环境：在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
+    /** 五套内置环境：lite 零下载离线可用；quick / compile / reverse / android 在真实 Alpine Linux 容器中通过 apk / 官方源安装。 */
     val builtinEnvs: List<BuiltinEnv> = listOf(
+        BuiltinEnv(
+            key = "lite",
+            name = "简易开发环境（离线内置）",
+            subtitle = "BusyBox Shell · awk/sed/grep · tar/gzip · 内置 JS 引擎 · 文件工具 · 原生 APK 分析",
+            desc = "随 APK 离线就绪、全程零下载：直接复用内置 Alpine rootfs 的 busybox 命令（sh/awk/sed/grep/find/tar/gzip），" +
+                "加上应用内置 JavaScript 引擎（js_run，Rhino）、沙盒文件写入/编辑/搜索/预览与原生 APK/DEX/AXML 解析；" +
+                "网络不可用或 apk 源安装失败时依然可以开发脚本、网页与应用，不会卡在下载环境。",
+            tools = listOf(
+                "BusyBox Shell（sh / awk / sed / grep / find / tar / gzip）",
+                "内置 JavaScript 引擎（js_run 工具，离线 Rhino）",
+                "沙盒文件工具（write/edit/read/search/preview）",
+                "原生 APK 逆向分析（apk_info / apk_analyze / apk_verify / axml_dump / dex_*）",
+            ),
+            installCommand = sh(
+                """set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+echo "== 简易开发环境（离线内置，无需联网下载） =="
+for c in sh awk sed grep find tar gzip wget; do
+  if command -v "§c" >/dev/null 2>&1; then echo "可用: §c"; else echo "缺少: §c"; fi
+done
+echo "内置 JS 引擎：直接调用 js_run 工具（Rhino，离线）"
+uname -a 2>/dev/null || true
+""",
+            ),
+            defaultCommand = "uname -a; for c in sh awk sed grep find tar gzip; do command -v §c; done",
+            verifyCommand = "command -v sh >/dev/null 2>&1 && command -v awk >/dev/null 2>&1 && command -v sed >/dev/null 2>&1 && command -v grep >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && command -v gzip >/dev/null 2>&1",
+            approxSize = "约 8 MB（随包内置，零下载）",
+        ),
         BuiltinEnv(
             key = "quick",
             name = "快速开发工具环境",
@@ -401,7 +429,9 @@ if [ ! -x "§SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
   test -x "§SDK/cmdline-tools/latest/bin/sdkmanager"
 fi
 export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
-export JAVA_HOME="§(dirname "§(dirname "§(readlink -f "§(command -v java)"))")"
+JAVA_BIN="§(command -v java)"
+JAVA_REAL="§(readlink -f "§JAVA_BIN")"
+export JAVA_HOME="§(dirname "§(dirname "§JAVA_REAL")")"
 export PATH="§JAVA_HOME/bin:§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
 echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 36·35·34 =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
@@ -756,12 +786,13 @@ java -version 2>&1 | head -n 1
             }
             if (base.cancelled || cancelledNow()) return cleanupCancelled()
             if (!base.ok) return EnvOpResult(false, base.output)
-            update("正在测速选择最快的 Alpine 软件源…", 0.10f)
-            val mirror = fastestAlpineMirror()
+            val offline = env.key == "lite"
+            val mirror = if (offline) "" else fastestAlpineMirror()
             if (cancelledNow()) return cleanupCancelled()
-            LinuxEnv.updateApkRepositories(context, mirror)
-            val mirrorHost = mirror.substringAfter("://").substringBefore("/")
-            update("正在容器内安装「${env.name}」（软件源 $mirrorHost，可随时取消）…", 0.11f, "已选择最快软件源：$mirrorHost")
+            if (mirror.isNotBlank()) LinuxEnv.updateApkRepositories(context, mirror)
+            val mirrorHost = if (mirror.isNotBlank()) mirror.substringAfter("://").substringBefore("/") else "离线内置（无需网络）"
+            if (offline) update("正在启用离线简易开发环境（零下载）…", 0.11f, "离线内置环境，不访问任何软件源")
+            else update("正在容器内安装「${env.name}」（软件源 $mirrorHost，可随时取消）…", 0.11f, "已选择最快软件源：$mirrorHost")
             var lineCount = 0
             val tail = StringBuilder()
             var lastEmit = 0L

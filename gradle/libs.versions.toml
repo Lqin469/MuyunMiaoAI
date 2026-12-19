@@ -14,6 +14,7 @@ okhttp = "5.1.0"
 coroutines = "1.10.2"
 shizuku = "13.1.5"
 mlkitTextChinese = "16.0.1"
+rhino = "1.7.14"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -32,6 +33,7 @@ shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref
 shizuku-aidl = { group = "dev.rikka.shizuku", name = "aidl", version.ref = "shizuku" }
 shizuku-shared = { group = "dev.rikka.shizuku", name = "shared", version.ref = "shizuku" }
 mlkit-text-chinese = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitTextChinese" }
+rhino = { group = "org.mozilla", name = "rhino", version.ref = "rhino" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

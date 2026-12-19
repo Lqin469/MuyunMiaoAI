@@ -52,3 +52,10 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 
 - 全新安装首次启动显示权限申请页（右上角可跳过）；权限均为真实探测，之后可在「设置 → 设备控制与权限」管理；无障碍需系统开启且服务已连接。
 - 模型配置：新建供应商在点击「拉取模型」之前不显示模型列表，DeepSeek 预设不再预填默认模型。
+
+## v0.1.57 离线简易开发环境与脚本引擎
+
+- **lite 简易开发环境（离线内置，零下载）**：`env_install env=lite` 直接复用随包的 Alpine rootfs（BusyBox：sh/awk/sed/grep/find/tar/gzip），不测速、不联网、不执行 apk add，几秒即可用；网络受限或 apk 源安装失败时可改用它继续开发，不再卡在环境下载。
+- **内置 JavaScript 引擎 `js_run`**：集成 Mozilla Rhino（离线），参数 `code` 或 `path`（工作区 .js 文件）+ 可选 `timeout_ms`，支持 `print/console.log` 与表达式返回值；可离线计算、验证算法与脚本，无需安装 Node。
+- **修复 Android 环境安装失败**：安装脚本中 `JAVA_HOME` 改为分步变量赋值，避免 BusyBox ash 对多层嵌套引号命令替换报 `syntax error: unexpected end of file (expecting ")")`；安装成功后会继续下载 SDK/Gradle 并做二次校验。
+- **文件完整性警告**：write/append/edit 的结果返回 `warnings`（未闭合括号、省略占位、HTML 结构不完整）；后续成功写入会清除旧警告；交付校验会读取这些警告并在结束前拦截半成品。

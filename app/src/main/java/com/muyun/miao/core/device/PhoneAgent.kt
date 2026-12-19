@@ -473,6 +473,32 @@ object PhoneAgent {
         if (action == "apps" || action == "app_list") return appList(context)
         if (action == "app_info") return appInfo(context, args)
         if (action == "wait" || action == "sleep") {
+            // v0.1.57（参考 Mika phone_wait 设计）：wait 可等待界面文字出现/消失，无 text 时保持原毫秒等待
+            val targetText = args.optString("text").ifBlank { args.optString("target") }.ifBlank { args.optString("for_text") }.trim()
+            val present = args.optBoolean("present", true)
+            if (targetText.isNotBlank()) {
+                val svcWait = MiaoAccessibilityService.instance()
+                    ?: return AgentResult(false, "等待界面文字", targetText, ACCESSIBILITY_HINT)
+                val timeout = args.optInt("timeout_ms", args.optInt("timeout", 4000)).coerceIn(300, 15_000)
+                val deadline = System.currentTimeMillis() + timeout
+                var lastSeen = false
+                while (System.currentTimeMillis() < deadline) {
+                    lastSeen = svcWait.collectNodes(340).any { n ->
+                        svcWait.isVisible(n) && (svcWait.textOf(n).contains(targetText, ignoreCase = true) || svcWait.descOf(n).contains(targetText, ignoreCase = true))
+                    }
+                    if (lastSeen == present) {
+                        return AgentResult(
+                            true, "等待界面文字", "${if (present) "出现" else "消失"}「$targetText」",
+                            "已满足：${if (present) "出现" else "消失"}「$targetText」（用时 ${timeout - (deadline - System.currentTimeMillis()).coerceAtLeast(0)}ms）",
+                        )
+                    }
+                    Thread.sleep(200)
+                }
+                return AgentResult(
+                    false, "等待界面文字", "${timeout}ms 超时",
+                    "等待超时：${timeout}ms 内未${if (present) "出现" else "消失"}「$targetText」。当前可见文本：${visibleTexts(svcWait, 20)}",
+                )
+            }
             val ms = args.optInt("ms", args.optInt("duration", 500)).coerceIn(50, 5000)
             Thread.sleep(ms.toLong())
             return AgentResult(true, "等待", "${ms}ms", "已等待 ${ms}ms")
@@ -508,34 +534,66 @@ object PhoneAgent {
                 val root = svc.rootNode()
                 val pkg = svc.packageOf(root)
                 val dump = svc.dumpNodes(24)
-                if (treeTextCount(svc) == 0) {
+                val count = treeTextCount(svc)
+                if (count < 3) {
+                    // 参考 Mika phone_observe：树文本稀疏（<3 个）时补充截图 OCR 文字与点击中心，且不因 OCR 失败把读取界面判成失败
                     val snap = ocrSnap(context, svc)
-                    AgentResult(
-                        snap.ok, "截图识别 · 当前界面", pkg,
-                        "前台应用：$pkg\n控件树读不到任何文字，已自动截图识别（本地 OCR，不上传）：\n${snap.text}\n可直接用 click(text) 自动识别点击，或 tap(x,y)。",
-                    )
+                    val treeBlock = if (dump.isNotBlank()) "\n控件树：\n${dump.take(900)}" else ""
+                    if (snap.ok) {
+                        AgentResult(
+                            true, "截图识别 · 当前界面", pkg,
+                            "前台应用：$pkg\n控件树文字较少（$count 个），已自动截图识别（本地 OCR，不上传）：\n${snap.text}\n可直接用 click(text) 自动识别点击，或 tap(x,y)。$treeBlock",
+                        )
+                    } else {
+                        AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n控件树文字较少（$count 个）；截图识别不可用：${snap.text}$treeBlock")
+                    }
                 } else {
                     AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n当前界面节点：\n$dump")
                 }
             }
+            "observe", "look" -> {
+                // 参考 Mika phone_observe（Apache-2.0 设计思路，独立实现）：同时返回控件树 + 本地 OCR 文字与中心坐标
+                val root = svc.rootNode()
+                val pkg = svc.packageOf(root)
+                val dump = svc.dumpNodes(60)
+                val count = treeTextCount(svc)
+                val snap = ocrSnap(context, svc)
+                val ocrText = if (snap.ok) snap.text else "（截图识别不可用：${snap.text}）"
+                AgentResult(
+                    true, "观察当前界面", "$pkg · 控件文本 $count · OCR ${snap.lines.size} 行",
+                    "前台应用：$pkg\n== 控件树（可见文本节点 $count 个${if (count < 3) "，树可能不完整" else ""}）==\n${dump.ifBlank { "（控件树为空）" }.take(2400)}\n== 截图 OCR 文字与中心坐标（本地识别，不保存截图）==\n$ocrText",
+                )
+            }
             "dump", "tree", "nodes" -> {
                 val limit = args.optInt("limit", args.optInt("max", 60)).coerceIn(5, 200)
                 val dump = svc.dumpNodes(limit)
-                if (treeTextCount(svc) == 0 || dump.isBlank()) {
+                val count = treeTextCount(svc)
+                if (count < 3 || dump.isBlank()) {
                     val snap = ocrSnap(context, svc)
-                    AgentResult(
-                        snap.ok, "截图识别 · 界面文字", "控件树不可用",
-                        "控件树读不到文字，已自动截图识别（本地 OCR）：\n${snap.text}",
-                    )
+                    if (snap.ok) {
+                        val treeBlock = if (dump.isNotBlank()) "\n控件树：\n${dump.take(900)}" else ""
+                        AgentResult(true, "截图识别 · 界面文字", "控件树文字较少（$count 个）", "控件树文字较少，已自动截图识别（本地 OCR）：\n${snap.text}$treeBlock")
+                    } else if (dump.isNotBlank()) {
+                        AgentResult(true, "界面结构", "$limit 节点内", dump)
+                    } else {
+                        AgentResult(true, "界面结构", "控件树为空", "控件树为空且截图识别不可用：${snap.text}")
+                    }
                 } else {
                     AgentResult(true, "界面结构", "$limit 节点内", dump)
                 }
             }
             "texts", "read" -> {
                 val texts = visibleTexts(svc, 30)
-                if (texts == "（无）" || treeTextCount(svc) == 0) {
+                val count = treeTextCount(svc)
+                if (texts == "（无）" || count < 3) {
                     val snap = ocrSnap(context, svc)
-                    AgentResult(snap.ok, "截图识别 · 可见文字", "控件树不可用", "控件树读不到文字，已自动截图识别（本地 OCR）：\n${snap.text}")
+                    if (snap.ok) {
+                        AgentResult(true, "截图识别 · 可见文字", "控件树文字较少（$count 个）", "控件树文字较少，已自动截图识别（本地 OCR）：\n${snap.text}\n控件树文本：\n$texts")
+                    } else if (texts != "（无）") {
+                        AgentResult(true, "界面文本", "可见文本", texts)
+                    } else {
+                        AgentResult(true, "界面文本", "不可用", "控件树与截图识别均未读到文字：${snap.text}")
+                    }
                 } else {
                     AgentResult(true, "界面文本", "可见文本", texts)
                 }
@@ -624,15 +682,98 @@ object PhoneAgent {
                 AgentResult(ok, "滑动", "(${x1.toInt()},${y1.toInt()})→(${x2.toInt()},${y2.toInt()})", if (ok) "已滑动" else "滑动手势派发失败")
             }
             "scroll" -> {
+                // v0.1.57（参考 Mika phone_scroll 策略）：先请求可滚动节点 ACTION_SCROLL，无效果再回退手势滑动；
+                // 对比滚动前后可见文本判断是否真的移动（到底/无变化也返回 ok=true 并说明，避免误判工具失败）。
                 val dir = args.optString("direction").ifBlank { args.optString("dir") }.ifBlank { "down" }.lowercase(Locale.ROOT)
+                val up = dir == "up" || dir == "上" || dir == "backward"
+                val amount = args.optInt("amount", args.optInt("times", 1)).coerceIn(1, 5)
+                val before = visibleTexts(svc, 80)
+                var moved = false
+                var how = ""
+                val scrollable = runCatching {
+                    svc.collectNodes(340).firstOrNull { n ->
+                        svc.isVisible(n) && runCatching { n.isScrollable }.getOrDefault(false)
+                    }
+                }.getOrNull()
+                if (scrollable != null) {
+                    val act = if (up) AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+                    repeat(amount) {
+                        if (runCatching { scrollable.performAction(act) }.getOrDefault(false)) moved = true
+                    }
+                    if (moved) {
+                        how = "滚动节点"
+                        Thread.sleep(350)
+                    }
+                }
+                if (!moved) {
+                    val dm = context.resources.displayMetrics
+                    val cx = dm.widthPixels * 0.5f
+                    val y1 = dm.heightPixels * (if (up) 0.42f else 0.72f)
+                    val y2 = dm.heightPixels * (if (up) 0.72f else 0.42f)
+                    var gestureOk = false
+                    repeat(amount) {
+                        if (svc.swipe(cx, y1, cx, y2, 320L)) gestureOk = true
+                        Thread.sleep(140)
+                    }
+                    Thread.sleep(260)
+                    if (!gestureOk) {
+                        return AgentResult(false, "滚动", if (up) "向上" else "向下", "滚动手势派发失败（检查无障碍服务是否允许手势）")
+                    }
+                    how = "手势滑动"
+                }
+                val after = visibleTexts(svc, 80)
+                val changedText = after != before
+                val ordered = if (up) "向上" else "向下"
+                AgentResult(
+                    true, "滚动", ordered,
+                    if (changedText) "已${ordered}滚动（$how，界面内容已变化）"
+                    else "已${ordered}滚动（$how），界面文本未变化，可能已到${if (up) "顶部" else "底部"}或当前页面不可滚动",
+                )
+            }
+            "find", "scroll_find", "find_text" -> {
+                // v0.1.57（参考 Mika phone_find 设计）：在当前界面/向下滚动中查找文字，不直接点击，返回中心坐标供 tap 或 click
+                val target = args.optString("text").ifBlank { args.optString("target") }.ifBlank { args.optString("query") }.trim()
+                if (target.isBlank()) return AgentResult(false, "查找文字", "", "find 需要 text 参数（要查找的文字）")
+                val exact = args.optBoolean("exact", false)
+                val maxScrolls = args.optInt("max_scrolls", args.optInt("maxScrolls", 5)).coerceIn(1, 15)
+                fun nodeHit(): AccessibilityNodeInfo? = findClickNode(context, svc, target, exact)
+                    ?: svc.collectNodes(340).firstOrNull { n ->
+                        svc.isVisible(n) && (svc.textOf(n).contains(target, ignoreCase = true) || svc.descOf(n).contains(target, ignoreCase = true))
+                    }
+                fun describeHit(n: AccessibilityNodeInfo, prefix: String): AgentResult {
+                    val b = svc.boundsOf(n)
+                    return AgentResult(
+                        true, "查找文字", target,
+                        "${prefix}找到「$target」中心(${b.exactCenterX().toInt()},${b.exactCenterY().toInt()}) 边界(${b.left},${b.top},${b.right},${b.bottom})；可直接 click(text=\"$target\") 或 tap(x,y)。",
+                    )
+                }
+                nodeHit()?.let { return describeHit(it, "当前屏") }
+                ocrFind(context, svc, target, exact)?.let { line ->
+                    return AgentResult(
+                        true, "截图识别找到", target,
+                        "当前屏截图识别找到「${line.text}」中心(${line.centerX},${line.centerY})；可直接 tap(${line.centerX},${line.centerY}) 或 click(text=\"$target\")。",
+                    )
+                }
                 val dm = context.resources.displayMetrics
-                val cx = dm.widthPixels * 0.5f
-                val up = dir == "up" || dir == "上"
-                val y1 = dm.heightPixels * (if (up) 0.42f else 0.72f)
-                val y2 = dm.heightPixels * (if (up) 0.72f else 0.42f)
-                val ok = svc.swipe(cx, y1, cx, y2, 320L)
-                Thread.sleep(320)
-                AgentResult(ok, "滚动", if (up) "向上" else "向下", if (ok) "已${if (up) "向上" else "向下"}滚动" else "滚动手势派发失败")
+                var lastSig = visibleTexts(svc, 80)
+                var scrolled = 0
+                while (scrolled < maxScrolls) {
+                    val okSwipe = svc.swipe(dm.widthPixels * 0.5f, dm.heightPixels * 0.72f, dm.widthPixels * 0.5f, dm.heightPixels * 0.42f, 320L)
+                    if (!okSwipe) break
+                    Thread.sleep(650)
+                    scrolled++
+                    nodeHit()?.let { return describeHit(it, "向下滚动 $scrolled 次后") }
+                    ocrFind(context, svc, target, exact)?.let { line ->
+                        return AgentResult(
+                            true, "截图识别找到", target,
+                            "向下滚动 $scrolled 次后截图识别找到「${line.text}」中心(${line.centerX},${line.centerY})；可直接 tap(${line.centerX},${line.centerY})。",
+                        )
+                    }
+                    val sig = visibleTexts(svc, 80)
+                    if (sig == lastSig) break
+                    lastSig = sig
+                }
+                AgentResult(false, "查找文字", target, "滚动查找 $scrolled 次仍未找到「$target」。当前可见文本：${visibleTexts(svc, 20)}")
             }
             "back" -> AgentResult(svc.globalBack(), "返回", "返回键", "已执行返回")
             "home" -> AgentResult(svc.globalHome(), "回到桌面", "Home", "已回到桌面")
@@ -844,13 +985,13 @@ object PhoneAgent {
         return null
     }
 
-    private fun treeTextCount(svc: MiaoAccessibilityService): Int {
+    private fun treeTextCount(svc: MiaoAccessibilityService, cap: Int = 4): Int {
         var n = 0
         for (node in svc.collectNodes(260)) {
             if (!svc.isVisible(node)) continue
             if (svc.textOf(node).isNotBlank() || svc.descOf(node).isNotBlank()) {
                 n++
-                if (n >= 2) break
+                if (n >= cap) break
             }
         }
         return n
@@ -862,6 +1003,16 @@ object PhoneAgent {
         val (bmp, out) = ScreenshotOcr.capture(svc, context)
         runCatching { bmp?.recycle() }
         if (!out.ok) OcrSnap(false, out.lines, out.error) else OcrSnap(true, out.lines, ScreenshotOcr.formatLines(out.lines, 28))
+    }
+
+    /** 截图 OCR 查找文字位置（不点击、不落盘；Mika find_visually 的轻量实现）。 */
+    private fun ocrFind(context: Context, svc: MiaoAccessibilityService, target: String, exact: Boolean): ScreenshotOcr.Line? = runBlocking {
+        val (bmp, out) = ScreenshotOcr.capture(svc, context)
+        try {
+            if (!out.ok) null else ScreenshotOcr.findLine(out.lines, target, exact)
+        } finally {
+            runCatching { bmp?.recycle() }
+        }
     }
 
     /** 从 OCR 行中提取会话列表候选项（按纵向分组成行，过滤标题/时间/底部导航）。 */
