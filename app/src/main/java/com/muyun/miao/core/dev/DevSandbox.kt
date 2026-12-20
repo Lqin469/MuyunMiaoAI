@@ -943,7 +943,7 @@ object DevSandbox {
                 )
             }
             "list_files" -> {
-                val sharedDir = args.optString("path").trim()
+                val sharedDir = firstString(args, "path", "dir", "directory", "folder").trim()
                 if (sharedDir.isNotBlank() && isAbsoluteLike(sharedDir)) {
                     val dir = resolveSharedFile(root, sharedDir)
                         ?: return DevToolResult(false, tool, title, sharedDir, "路径不合法或超出可访问范围：$sharedDir")
@@ -955,33 +955,88 @@ object DevSandbox {
                     }
                     return DevToolResult(true, tool, title, dir.absolutePath, "目录 ${dir.absolutePath}（${children.size} 项）：\n$out")
                 }
-                val filterLabel = args.optString("category").trim()
-                val catKey = when {
-                    filterLabel.isBlank() -> null
-                    else -> DevCategories.firstOrNull { it.key == filterLabel || it.label == filterLabel || it.dir == filterLabel }?.key
-                        ?: when (filterLabel.lowercase()) {
-                            "app", "apps" -> "app"
-                            "code" -> "code"
-                            "doc", "docs" -> "doc"
-                            "image", "images" -> "image"
-                            "data" -> "data"
-                            else -> null
-                        }
-                }
-                val files = DevWorkspace.listFiles(root, catKey).take(80)
-                val out = if (files.isEmpty()) {
-                    "工作区为空（根目录：${root.absolutePath}）"
-                } else {
-                    files.joinToString("\n") { f ->
-                        "${f.relPath} · ${DevWorkspace.sizeLabel(f.size)} · ${DevWorkspace.timeLabel(f.lastModified)}"
+                // v0.1.81（自检第三轮 P2-B）：支持相对目录 path（如 其他/项目 或 代码/项目）直接查看
+                if (sharedDir.isNotBlank()) {
+                    val relDir = sharedDir.trimStart('/').removePrefix("${DevWorkspace.ROOT_NAME}/")
+                    val candidate = File(root, relDir)
+                    val dir = when {
+                        candidate.isDirectory -> candidate
+                        else -> DevWorkspace.resolveTarget(root, sharedDir, project)?.takeIf { it.isDirectory }
                     }
+                    if (dir == null) {
+                        return DevToolResult(
+                            false, tool, title, sharedDir,
+                            "目录不存在：$sharedDir（工作区根：${root.absolutePath}；请用本工具不带 path 或 category 查看现有分类/目录）",
+                        )
+                    }
+                    val under = DevWorkspace.relPathOf(root, dir).trim('/')
+                    val top = under.substringBefore('/')
+                    if (under.isNotBlank() && !under.contains('/')) {
+                        val files = DevWorkspace.listFilesInDir(root, top).orEmpty().take(80)
+                        val out = if (files.isEmpty()) "「$under」目录为空（根目录：${root.absolutePath}）" else files.joinToString("\n") { f ->
+                            "${f.relPath} · ${DevWorkspace.sizeLabel(f.size)} · ${DevWorkspace.timeLabel(f.lastModified)}"
+                        }
+                        return DevToolResult(true, tool, title, under, out, files = files.map { it.relPath })
+                    }
+                    val children = runCatching { dir.listFiles()?.sortedBy { it.name } }.getOrNull().orEmpty()
+                    val out = if (children.isEmpty()) "（空目录）" else children.take(120).joinToString("\n") { c ->
+                        val rel = DevWorkspace.relPathOf(root, c)
+                        if (c.isDirectory) "$rel/ · 目录" else "$rel · ${DevWorkspace.sizeLabel(c.length())}"
+                    }
+                    return DevToolResult(true, tool, title, under.ifBlank { dir.absolutePath }, out)
+                }
+                val filterLabel = firstString(args, "category", "cat", "dir_name", "分类").trim()
+                if (filterLabel.isBlank()) {
+                    val files = DevWorkspace.listFiles(root, null).take(80)
+                    val out = if (files.isEmpty()) {
+                        "工作区为空（根目录：${root.absolutePath}）"
+                    } else {
+                        files.joinToString("\n") { f ->
+                            "${f.relPath} · ${DevWorkspace.sizeLabel(f.size)} · ${DevWorkspace.timeLabel(f.lastModified)}"
+                        }
+                    }
+                    return DevToolResult(true, tool, title, root.absolutePath, out)
+                }
+                val cat = DevCategories.firstOrNull {
+                    it.key == filterLabel || it.label == filterLabel || it.dir == filterLabel ||
+                        it.key == filterLabel.lowercase()
+                } ?: when (filterLabel.lowercase()) {
+                    "app", "apps" -> DevCategories.firstOrNull { it.key == "app" }
+                    "code" -> DevCategories.firstOrNull { it.key == "code" }
+                    "doc", "docs" -> DevCategories.firstOrNull { it.key == "doc" }
+                    "image", "images" -> DevCategories.firstOrNull { it.key == "image" }
+                    "data" -> DevCategories.firstOrNull { it.key == "data" }
+                    else -> null
+                }
+                val files = if (cat != null) {
+                    DevWorkspace.listFiles(root, cat.key)
+                } else {
+                    // 非标准分类（如 截图/导出 等顶层目录）按真实目录列出；不存在则明确报错，不再静默回退成全部文件
+                    DevWorkspace.listFilesInDir(root, filterLabel)
+                }
+                if (files == null) {
+                    val topDirs = runCatching { root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.joinToString("、") { it.name } }.getOrNull().orEmpty()
+                    return DevToolResult(
+                        false, tool, title, filterLabel,
+                        "未知分类或目录：$filterLabel。可用分类：${DevCategories.joinToString("、") { "${it.label}(${it.key})" }}" +
+                            (if (topDirs.isNotBlank()) "；工作区现有顶层目录：$topDirs" else "") + "。",
+                    )
+                }
+                val shown = files.take(80)
+                val out = if (shown.isEmpty()) {
+                    "「${cat?.label ?: filterLabel}」目录为空（根目录：${root.absolutePath}）"
+                } else {
+                    shown.joinToString("\n") { f ->
+                        "${f.relPath} · ${DevWorkspace.sizeLabel(f.size)} · ${DevWorkspace.timeLabel(f.lastModified)}"
+                    } + if (files.size > shown.size) "\n…（共 ${files.size} 个，已显示前 ${shown.size} 个）" else ""
                 }
                 DevToolResult(
                     ok = true,
                     tool = tool,
                     title = title,
-                    detail = if (filterLabel.isBlank()) root.absolutePath else filterLabel,
+                    detail = filterLabel,
                     output = out,
+                    files = shown.map { it.relPath },
                 )
             }
             "make_dir" -> {
@@ -1046,31 +1101,39 @@ object DevSandbox {
                         "缺少「所有文件访问权限」，无法扫描/查询手机文件。请让用户到 开发工作台底部点击「扫描手机文件」并授权后再试。",
                     )
                 }
+                var autoRescanNote = ""
                 if (!PhoneFileScanner.indexExists(context)) {
-                    // v0.1.80（自检报告 P1-2）：区分「从未扫描」与「有元数据但索引文件缺失」，不再一律回未扫描
+                    // v0.1.81（自检第三轮 P1-A）：索引缺失时自动重扫恢复（无需用户手动去设置页），失败再给出手动入口
                     val meta = PhoneFileScanner.loadMeta(context)
-                    return if (meta != null && meta.totalFiles > 0) {
-                        DevToolResult(
-                            false, tool, title, "索引缺失",
-                            "扫描索引文件缺失（元数据记录：${meta.totalFiles} 文件 · ${meta.totalDirs} 目录 · ${DevWorkspace.sizeLabel(meta.totalBytes)}，" +
-                                "但 files.tsv.gz 不存在，搜索暂不可用；可能上次扫描中断或被清理）。请到 开发工作台底部「扫描手机文件」重新扫描一次即可恢复检索。",
-                        )
+                    val rescan = runCatching { PhoneFileScanner.scan(context) }.getOrNull()
+                    if (rescan?.ok == true && PhoneFileScanner.indexExists(context)) {
+                        autoRescanNote = "（检测到索引文件缺失，已自动重新扫描恢复：${rescan.message}）\n"
                     } else {
-                        DevToolResult(
-                            false, tool, title, args.optString("query"),
-                            "尚未扫描手机文件：请让用户到 开发工作台底部点击「扫描手机文件」完成一次扫描，知识库会同步写入索引摘要。",
-                        )
+                        val reason = rescan?.message?.takeIf { it.isNotBlank() }
+                        return if (meta != null && meta.totalFiles > 0) {
+                            DevToolResult(
+                                false, tool, title, "索引缺失",
+                                "扫描索引文件缺失（元数据记录：${meta.totalFiles} 文件 · ${meta.totalDirs} 目录 · ${DevWorkspace.sizeLabel(meta.totalBytes)}，" +
+                                    "但 files.tsv.gz 不存在或已损坏）。已尝试自动重扫但未成功${if (reason != null) "：$reason" else ""}。" +
+                                    "请让用户到 开发工作台底部「扫描手机文件」手动重新扫描一次恢复检索。",
+                            )
+                        } else {
+                            DevToolResult(
+                                false, tool, title, args.optString("query"),
+                                "尚未扫描手机文件（自动重扫未成功${if (reason != null) "：$reason" else ""}）：请让用户到 开发工作台底部点击「扫描手机文件」完成一次扫描，知识库会同步写入索引摘要。",
+                            )
+                        }
                     }
                 }
                 val query = args.optString("query").ifBlank { args.optString("q") }.trim()
                 val ext = args.optString("ext").ifBlank { args.optString("extension") }.trim()
                 if (query.isBlank() && ext.isBlank()) {
-                    return DevToolResult(true, tool, title, "stats", PhoneFileScanner.statsText(context) + "\n\n请提供 query 或 ext 进行搜索。")
+                    return DevToolResult(true, tool, title, "stats", autoRescanNote + PhoneFileScanner.statsText(context) + "\n\n请提供 query 或 ext 进行搜索。")
                 }
                 val limit = args.optInt("limit", 30)
                 val hits = PhoneFileScanner.search(context, query, ext, limit)
-                val text = if (hits.isEmpty()) {
-                    "未找到匹配的文件（query=$query, ext=$ext）。可尝试更短关键词或 action=stats 查看目录分布。"
+                val text = autoRescanNote + if (hits.isEmpty()) {
+                    "未找到匹配的文件（query=$query，ext=$ext）。可尝试更短关键词或 action=stats 查看目录分布。"
                 } else {
                     "找到 ${hits.size} 个匹配文件（最多显示 $limit 条）：\n" + hits.joinToString("\n")
                 }
@@ -1899,17 +1962,20 @@ public class MainActivity extends Activity {
         }
         if (!baseDir.exists()) return DevToolResult(false, tool, title, rawPath, "路径不存在：$rawPath")
         val files = ArrayList<File>()
+        val skipDirs = setOf(".git", "build", "node_modules", "环境", "导出")
         fun walk(f: File, depth: Int) {
-            if (files.size > 1200 || depth > 8) return
+            if (files.size >= 1500 || depth > 12) return
             if (f.isFile) { if (isTextFile(f)) files += f; return }
             val children = runCatching { f.listFiles() }.getOrNull() ?: return
-            for (c in children) {
+            // v0.1.81（自检第三轮 P3-A）：固定按路径排序遍历，多次搜索结果与「扫描文件数」不再随机漂移
+            for (c in children.sortedBy { it.name.lowercase() }) {
                 val n = c.name
-                if (c.isDirectory && (n == ".git" || n == "build" || n == "node_modules" || n == "环境" || n == "导出" || n.startsWith("."))) continue
+                if (c.isDirectory && (n in skipDirs || n.startsWith("."))) continue
                 walk(c, depth + 1)
             }
         }
         if (baseDir.isFile) { if (isTextFile(baseDir)) files += baseDir } else walk(baseDir, 0)
+        files.sortBy { displayPath(root, it) }
         val hits = ArrayList<String>()
         var scanned = 0
         for (f in files) {
@@ -1923,9 +1989,9 @@ public class MainActivity extends Activity {
             }
         }
         return if (hits.isEmpty()) {
-            DevToolResult(true, tool, title, query, "未找到包含「$query」的文本（已扫描 $scanned 个文件）")
+            DevToolResult(true, tool, title, query, "未找到包含「$query」的文本（已扫描 $scanned 个文本文件，共 ${files.size} 个候选）")
         } else {
-            DevToolResult(true, tool, title, query, "搜索「$query」命中 ${hits.size} 处（扫描 $scanned 个文件）：\n" + hits.joinToString("\n"))
+            DevToolResult(true, tool, title, query, "搜索「$query」命中 ${hits.size} 处（扫描 $scanned 个文件，共 ${files.size} 个候选文本文件）：\n" + hits.joinToString("\n"))
         }
     }
 

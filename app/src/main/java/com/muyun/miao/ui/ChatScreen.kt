@@ -239,6 +239,8 @@ fun ChatScreen(
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
     // 交付文件预览（点击工具交付卡片中的文件打开）
     var previewPath by remember { mutableStateOf<String?>(null) }
+    // v0.1.81：自由选择复制模式（快速双击 AI 输出或长按菜单「选择复制」进入）
+    var selectingMessageId by remember { mutableStateOf<Long?>(null) }
     // 引用文件、对话与技能合并为一个 Skills 面板（输入框 @ 或 Skills 按钮触发）
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
@@ -566,6 +568,7 @@ fun ChatScreen(
     // 切换会话时回到最新位置
     LaunchedEffect(state.currentConversationId) {
         followBottom = true
+        selectingMessageId = null
         if (displayMessages.isNotEmpty()) {
             withFrameNanos { }
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
@@ -607,6 +610,9 @@ fun ChatScreen(
                         onOpenFile = { previewPath = it },
                         onLongPress = { msg -> actionMessage = msg },
                         onRetry = { msg -> vm.retryInterruptedTurn(state.currentConversationId, msg.id) },
+                        selectionActive = selectingMessageId == message.id,
+                        onEnterSelection = { msg -> selectingMessageId = msg.id },
+                        onExitSelection = { selectingMessageId = null },
                     )
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
@@ -1009,6 +1015,10 @@ fun ChatScreen(
                                 "请在这条回复基础上补充遗漏的细节与可执行的后续内容，不要重复已有内容。\n\n[消息引用：$roleLabel]\n" + msgText.take(2000),
                             )
                             vm.notify(if (state.streaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
+                        }
+                        MessageAction.SELECT -> {
+                            selectingMessageId = target.id
+                            vm.notify("已进入自由选择模式：拖动文字选择要复制的段落")
                         }
                     }
                 },
@@ -1598,10 +1608,11 @@ private data class QuotedMessage(
 
 /** AI 消息长按菜单动作。 */
 private enum class MessageAction(val label: String) {
-    COPY("复制"),
+    COPY("复制全文"),
     QUOTE("引用"),
-    REGENERATE("再次回答"),
+    REGENERATE("重新回答"),
     SUPPLEMENT("补充内容"),
+    SELECT("选择复制"),
 }
 
 @Composable
@@ -1743,6 +1754,7 @@ private fun messageActionHint(action: MessageAction): String = when (action) {
     MessageAction.QUOTE -> "引用到输入框，输入要求后随下一条消息发送"
     MessageAction.REGENERATE -> "基于这条回复让 AI 重新回答更准确完整的版本"
     MessageAction.SUPPLEMENT -> "在这条回复基础上补充细节与后续步骤"
+    MessageAction.SELECT -> "进入自由选择模式，拖动可选任意段落/句子"
 }
 
 /**
@@ -1763,8 +1775,8 @@ private fun MessageActionOverlay(
         messageMenuPreview(message.content.ifBlank { message.reasoning }).take(260).ifBlank { "（无正文）" }
     }
     val actions = remember(isAi) {
-        if (isAi) listOf(MessageAction.COPY, MessageAction.QUOTE, MessageAction.REGENERATE, MessageAction.SUPPLEMENT)
-        else listOf(MessageAction.COPY, MessageAction.QUOTE)
+        if (isAi) listOf(MessageAction.COPY, MessageAction.QUOTE, MessageAction.REGENERATE, MessageAction.SUPPLEMENT, MessageAction.SELECT)
+        else listOf(MessageAction.COPY, MessageAction.QUOTE, MessageAction.SELECT)
     }
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -1873,6 +1885,7 @@ private fun MessageActionOverlay(
                         MessageAction.QUOTE -> MiaoIcons.Layers
                         MessageAction.REGENERATE -> MiaoIcons.Spark
                         MessageAction.SUPPLEMENT -> Icons.Rounded.Edit
+                        MessageAction.SELECT -> Icons.Rounded.List
                     }
                     Row(
                         modifier = Modifier
@@ -1994,6 +2007,9 @@ private fun MessageBubble(
     onOpenFile: (String) -> Unit,
     onLongPress: (ChatMessage) -> Unit,
     onRetry: (ChatMessage) -> Unit = {},
+    selectionActive: Boolean = false,
+    onEnterSelection: (ChatMessage) -> Unit = {},
+    onExitSelection: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -2037,47 +2053,64 @@ private fun MessageBubble(
                     } else {
                         emptyList()
                     }
+                    val bubbleClickModifier = if (selectionActive) {
+                        Modifier
+                    } else {
+                        Modifier.combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onDoubleClick = { onEnterSelection(message) },
+                            onLongClick = { onLongPress(message) },
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             // 带圆角的正方形气泡（四角统一 13dp，更紧凑小巧）
                             .clip(RoundedCornerShape(13.dp))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                                onLongClick = { onLongPress(message) },
-                            )
+                            .then(bubbleClickModifier)
                             .background(palette.primaryBrush())
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Column {
-                            if (bodyText.isNotEmpty()) {
-                                Text(
-                                    text = bodyText,
-                                    color = Color.White,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 19.5.sp,
-                                )
-                            }
-                            if (refLabels.isNotEmpty()) {
-                                if (bodyText.isNotEmpty()) Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = refLabels.joinToString("  ") { (kind, label) ->
-                                        when {
-                                            kind == "消息引用" -> "引用消息 · $label"
-                                            kind.startsWith("引用") -> "@$kind · $label"
-                                            else -> "$kind · $label"
-                                        }
-                                    },
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 11.sp,
-                                    lineHeight = 15.sp,
-                                )
+                        val bubbleContent: @Composable () -> Unit = {
+                            Column {
+                                if (bodyText.isNotEmpty()) {
+                                    Text(
+                                        text = bodyText,
+                                        color = Color.White,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 19.5.sp,
+                                    )
+                                }
+                                if (refLabels.isNotEmpty()) {
+                                    if (bodyText.isNotEmpty()) Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = refLabels.joinToString("  ") { (kind, label) ->
+                                            when {
+                                                kind == "消息引用" -> "引用消息 · $label"
+                                                kind.startsWith("引用") -> "@$kind · $label"
+                                                else -> "$kind · $label"
+                                            }
+                                        },
+                                        color = Color.White.copy(alpha = 0.85f),
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                    )
+                                }
                             }
                         }
+                        if (selectionActive) {
+                            SelectionContainer { bubbleContent() }
+                        } else {
+                            bubbleContent()
+                        }
+                    }
+                    if (selectionActive) {
+                        Spacer(Modifier.height(4.dp))
+                        SelectionModeHint(onExit = onExitSelection)
                     }
                 } else {
-                    // 助手消息（v0.1.80）：正文内长按可自由拖选任意段落复制；消息级操作（复制全文/引用/重新回答/补充）改为长按右下时间
+                    // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
                         message = message,
                         showReasoning = showReasoning,
@@ -2085,6 +2118,19 @@ private fun MessageBubble(
                         onTranslate = onTranslate,
                         onOpenFile = onOpenFile,
                         onRetry = { onRetry(message) },
+                        selectionActive = selectionActive,
+                        onExitSelection = onExitSelection,
+                        modifier = if (selectionActive) {
+                            Modifier
+                        } else {
+                            Modifier.combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onDoubleClick = { onEnterSelection(message) },
+                                onLongClick = { onLongPress(message) },
+                            )
+                        },
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -2729,6 +2775,39 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
  * - 正常回复正文始终完整展示，不再折叠成「展开全文」预览（正文中的长代码块仍可单独展开）；
  * - 交付文件卡片位于回复正文下方，汇总本轮全部产物。
  */
+/** v0.1.81：自由选择复制模式提示条（双击正文或长按菜单「选择复制」后显示，拖动文字选择后点系统工具条复制）。 */
+@Composable
+private fun SelectionModeHint(onExit: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.primary.copy(alpha = 0.08f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "自由选择模式 · 按住或拖动文字选择后复制",
+            color = palette.textSub,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "完成",
+            color = palette.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .pressable(onClick = onExit, shape = RoundedCornerShape(999.dp), scaleDown = 0.94f)
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
 @Composable
 private fun AssistantCard(
     message: ChatMessage,
@@ -2738,6 +2817,8 @@ private fun AssistantCard(
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    selectionActive: Boolean = false,
+    onExitSelection: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -2806,18 +2887,31 @@ private fun AssistantCard(
                 }
                 bodyText.isNotBlank() -> {
                     // 正常输出结果始终完整展示（只有上方思考链可收缩），不再截断为「展开全文」预览；
-                    // v0.1.80：包裹 SelectionContainer，长按正文可自由拖选任意段落/句子复制（系统复制工具条）
+                    // v0.1.81：默认不包裹 SelectionContainer（长按留给操作菜单），快速双击或菜单「选择复制」后才开启自由选择
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        SelectionContainer {
+                        if (selectionActive) {
+                            SelectionContainer {
+                                AssistantMarkdownText(
+                                    text = bodyText,
+                                    error = message.error && errorText.isBlank(),
+                                    fontSize = 14.sp,
+                                    lineHeight = 21.sp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        } else {
                             AssistantMarkdownText(
                                 text = bodyText,
-                                // 当正文本身就是纯报错（如「请求失败：…」）时才整段标红；正文 + 报错提示时正文保持黑色
                                 error = message.error && errorText.isBlank(),
                                 fontSize = 14.sp,
                                 lineHeight = 21.sp,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
+                    }
+                    if (selectionActive) {
+                        Spacer(Modifier.height(4.dp))
+                        SelectionModeHint(onExit = onExitSelection)
                     }
                 }
                 errorText.isNotBlank() -> Unit

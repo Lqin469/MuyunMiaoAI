@@ -58,7 +58,7 @@ enum class DevStorageAccess { PUBLIC_OK, NEED_PERMISSION, FALLBACK }
 
 object DevWorkspace {
     const val ROOT_NAME = "Mychangwu"
-    private const val MAX_SCAN_DEPTH = 3
+    private const val MAX_SCAN_DEPTH = 12
     /** 根目录写权限探测结果短缓存（默认每轮工具调用都会 resolveRoot，避免每次写探针文件拖慢读写）。 */
     private const val ROOT_CACHE_MS = 3000L
     private val CATEGORY_DIRS: Set<String> = DevCategories.map { it.dir }.toSet()
@@ -189,20 +189,22 @@ object DevWorkspace {
         if (segments.isEmpty() || segments.any { it == ".." || it == "." }) return null
         val catDirs = CATEGORY_DIRS
         val proj = sanitizeSegment(project).takeIf { project.isNotBlank() && it != "未命名" }.orEmpty()
-        val rel: String = if (proj.isNotBlank()) {
+        val rel: String = if (segments.first() in catDirs) {
+            // v0.1.81（自检第三轮 P2-A）：显式写了分类目录（如 其他/项目/run_probe.txt）时必须保留该分类，
+            // 不能因 project 模式再按扩展名改归到别的分类（原实现把 .txt 强制改到 文档/ 导致落盘路径与提示不一致）
+            val catDir = segments.first()
+            var rest = segments.drop(1)
+            if (proj.isNotBlank() && rest.isNotEmpty() && rest.first().equals(proj, ignoreCase = true)) rest = rest.drop(1)
+            if (rest.isEmpty()) return null
+            val safe = rest.joinToString("/") { sanitizeSegment(it) }
+            if (proj.isNotBlank()) "$catDir/$proj/$safe" else "$catDir/$safe"
+        } else if (proj.isNotBlank()) {
             var rest = segments
-            if (rest.first() in catDirs) rest = rest.drop(1)
             if (rest.size > 1 && rest.first().equals(proj, ignoreCase = true)) rest = rest.drop(1)
             if (rest.isEmpty()) return null
             val safe = rest.joinToString("/") { sanitizeSegment(it) }
             val category = categoryByKey(categoryKeyFor(rest.last()))
             "${category.dir}/$proj/$safe"
-        } else if (segments.first() in catDirs) {
-            val rest = segments.drop(1)
-            if (rest.isEmpty()) return null
-            segments.joinToString("/") { seg ->
-                if (seg == segments.first()) seg else sanitizeSegment(seg)
-            }
         } else {
             val category = categoryByKey(categoryKeyFor(segments.last()))
             val safeName = segments.joinToString("/") { sanitizeSegment(it) }
@@ -271,33 +273,49 @@ object DevWorkspace {
         else -> false
     }
 
-    /** 列出工作区内所有产物文件（按修改时间倒序，最多 300 个）。 */
+    /** 列出工作区内所有产物文件（按修改时间倒序，最多 400 个；v0.1.81 深度放宽到 12 层，项目源码不再漏报为空）。 */
     fun listFiles(root: File, categoryKey: String? = null): List<DevFile> {
         val out = mutableListOf<DevFile>()
         val cats = if (categoryKey != null) listOf(categoryByKey(categoryKey)) else DevCategories
         cats.forEach { cat ->
-            val dir = File(root, cat.dir)
-            if (!dir.isDirectory) return@forEach
-            dir.walkTopDown()
-                .maxDepth(MAX_SCAN_DEPTH)
-                .onEnter { it.name == dir.name || !it.name.startsWith(".") }
-                .filter { it.isFile && !it.name.startsWith(".") }
-                .forEach { f ->
-                    if (out.size < 400) {
-                        out.add(
-                            DevFile(
-                                filePath = f.absolutePath,
-                                name = f.name,
-                                relPath = relPathOf(root, f),
-                                category = cat.key,
-                                size = f.length(),
-                                lastModified = f.lastModified(),
-                            ),
-                        )
-                    }
-                }
+            collectCategoryFiles(root, File(root, cat.dir), cat.key, out)
         }
         return out.sortedByDescending { it.lastModified }
+    }
+
+    /** 列出工作区根下任意顶层目录（如 截图、导出 等非标准分类目录）内的文件；目录不存在返回 null。 */
+    fun listFilesInDir(root: File, dirName: String): List<DevFile>? {
+        val clean = dirName.trim().trim('/')
+        if (clean.isBlank() || clean.contains("..") || clean.contains('/')) return null
+        val dir = File(root, clean)
+        if (!dir.isDirectory) return null
+        val catKey = DevCategories.firstOrNull { it.dir == clean || it.key == clean || it.label == clean }?.key ?: "other"
+        val out = mutableListOf<DevFile>()
+        collectCategoryFiles(root, dir, catKey, out)
+        return out.sortedByDescending { it.lastModified }
+    }
+
+    private fun collectCategoryFiles(root: File, dir: File, category: String, out: MutableList<DevFile>) {
+        if (!dir.isDirectory) return
+        val dirPath = dir.absolutePath
+        dir.walkTopDown()
+            .maxDepth(MAX_SCAN_DEPTH)
+            .onEnter { f -> f.absolutePath == dirPath || !f.name.startsWith(".") }
+            .filter { it.isFile && !it.name.startsWith(".") }
+            .forEach { f ->
+                if (out.size < 400) {
+                    out.add(
+                        DevFile(
+                            filePath = f.absolutePath,
+                            name = f.name,
+                            relPath = relPathOf(root, f),
+                            category = category,
+                            size = f.length(),
+                            lastModified = f.lastModified(),
+                        ),
+                    )
+                }
+            }
     }
 
     /**

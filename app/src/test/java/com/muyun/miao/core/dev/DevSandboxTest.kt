@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import org.json.JSONObject
 
 /** 工具解析与路径防护单元测试（v0.1.60，审计问题 13）。 */
 class DevSandboxTest {
@@ -64,5 +65,44 @@ class DevSandboxTest {
         assertTrue(reverse.contains("/tmp"))
         assertTrue(reverse.contains("timeout_sec"))
         assertTrue(DevEnvironment.timeoutAdvice("android", 1800).contains("timeout_sec"))
+    }
+
+    @Test
+    fun resolveTarget_preservesExplicitCategoryInProjectMode() {
+        // v0.1.81 回归（自检第三轮 P2-A）：run 重定向写 其他/.../run_probe.txt 不能被改归到 文档/
+        val root = tmp.newFolder("ws")
+        val target = DevWorkspace.resolveTarget(root, "其他/自检一次开发环境/测试调试/run_probe.txt", "自检一次开发环境")
+        assertNotNull(target)
+        assertEquals("其他/自检一次开发环境/测试调试/run_probe.txt", DevWorkspace.relPathOf(root, target!!))
+
+        // 未显式分类时仍按扩展名归类 + 项目目录
+        val plain = DevWorkspace.resolveTarget(root, "index.html", "demo")
+        assertNotNull(plain)
+        assertEquals("应用/demo/index.html", DevWorkspace.relPathOf(root, plain!!))
+    }
+
+    @Test
+    fun listFiles_andListFilesInDir_supportDeepAndArbitraryDirs() {
+        // v0.1.81 回归（自检第三轮 P2-B）：深层项目文件与任意顶层目录（如 截图）都能列出，未知分类明确报错
+        val root = tmp.newFolder("ws2")
+        val deep = File(root, "代码/demo/src/main/java/com/muyun/Main.kt")
+        deep.parentFile!!.mkdirs()
+        deep.writeText("class Main")
+        val shot = File(root, "截图/shot.png")
+        shot.parentFile!!.mkdirs()
+        shot.writeText("png")
+
+        assertEquals(1, DevWorkspace.listFiles(root, "code").size)
+        val shots = DevWorkspace.listFilesInDir(root, "截图")
+        assertNotNull(shots)
+        assertEquals("截图/shot.png", shots!!.single().relPath)
+        assertNull(DevWorkspace.listFilesInDir(root, "不存在的分类"))
+
+        val ok = DevSandbox.execute(root, DevCall("list_files", JSONObject().put("category", "截图")))
+        assertTrue(ok.ok)
+        assertTrue(ok.output.contains("截图/shot.png"))
+        val unknown = DevSandbox.execute(root, DevCall("list_files", JSONObject().put("category", "不存在的分类")))
+        assertTrue(!unknown.ok)
+        assertTrue(unknown.output.contains("未知分类或目录"))
     }
 }
