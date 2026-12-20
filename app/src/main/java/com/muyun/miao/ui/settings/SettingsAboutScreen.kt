@@ -1,5 +1,6 @@
 package com.muyun.miao.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,28 +8,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.R
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
-import com.muyun.miao.core.ui.MiaoIcons
 
 @Composable
 fun SettingsAboutScreen(
@@ -49,18 +51,24 @@ fun SettingsAboutScreen(
             contentPadding = PaddingValues(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // v0.1.68：新吉祥物「沐沐」立绘（蓝发鲸鱼少女，抱小鲸鱼）
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(palette.primary, palette.accent))),
+                        .size(width = 58.dp, height = 82.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(palette.primary.copy(alpha = 0.14f), palette.accent.copy(alpha = 0.10f)),
+                            ),
+                        )
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = MiaoIcons.Spark,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(23.dp),
+                    Image(
+                        painter = painterResource(R.drawable.miao_mascot),
+                        contentDescription = "吉祥物沐沐",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -72,7 +80,7 @@ fun SettingsAboutScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "版本 0.1.59（测试版 · 全新重写）",
+                        text = "版本 0.1.68（测试版 · 全新重写）",
                         color = palette.textSub,
                         fontSize = 12.sp,
                     )

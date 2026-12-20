@@ -500,8 +500,8 @@ private fun rememberAvatar(path: String?): ImageBitmap? {
     val context = LocalContext.current
     return remember(path) {
         runCatching {
-            // 悬浮球默认形象 = 打包素材：`assets/overlay/whale_girl.webp`
-            // 与应用图标用的是同一张原图，两处观感一致；换图只需替换这一份素材 + 重生成 mipmap。
+            // 悬浮球默认形象 = 打包素材：`assets/overlay/whale_girl.webp`（v0.1.68 重新设计：蓝发鲸鱼少女）
+            // 换图只需替换这一份素材即可。
             if (path.isNullOrBlank()) {
                 context.assets.open(OverlaySettingsRepository.DEFAULT_AVATAR_ASSET)
                     .use { decodeAvatar(it)?.asImageBitmap() }

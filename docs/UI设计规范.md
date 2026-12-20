@@ -629,3 +629,12 @@
 - **发送箭头居中**（`MiaoIcons.kt` `ArrowUp`、`ChatScreen.kt` `SendButton`）：箭头路径由 y 6..20 整体上移 1 到 5..19（x 5..19），在 24 视口内水平/垂直居中；`AnimatedContent` 增加 `contentAlignment = Alignment.Center`。
 - **思考框固定贴底**（`ChatScreen.kt` 悬浮输入层顺序）：自下而上为 输入框 → 思考状态条（紧贴输入框固定第一位）→ 任务中发送回显 → 移动数据安装确认 → 工具执行确认卡 → 余额+环境下载同排行（最上）。工具确认卡与下载进度条均在思考框上方。
 - **环境进度与余额同行**（`ChatScreen.kt` `ComposerTopRow`/`EnvProgressInline`）：`ComposerTopRow` 新增 `envProgress` 参数；下载中时同一 40dp 行内 `Row`：左侧 `EnvProgressInline`（weight 0.52，28dp 胶囊：环境名称 ≤56dp + 4dp 进度条 + 百分比）在左，右侧 `WhaleBalanceBar`（weight 0.48，余额气泡+桌宠限右半区）在右；无下载任务时保持原全宽余额行为。删除原独立 30dp `EnvAutoInstallBanner` 行。
+
+## 三十七、v0.1.68：全屏键归位模式行 / 左右边缘滑动侧栏 / 悬浮球·吉祥物·应用图标视觉重设计
+
+- **全屏按钮归位**（`WorkbenchPanel.kt` `WorkbenchLiveTab`）：工作台顶栏不再显示「全屏」；直显底部模式行右侧统一固定 `WorkbenchMiniButton`（非全屏「全屏」、全屏「退出全屏」，主色 14% 底 + 主色文字）；非全屏有已选/笔迹统计时在按钮左侧展示（最多 90dp）。
+- **边缘滑动拉出侧栏**（`MainActivity.kt` 根布局）：左右各 14dp 宽全高热区（不遮挡顶部 16dp 起排的菜单/云胶囊），`detectHorizontalDragGestures` 累计位移 ≥44dp 触发：左缘向右滑打开抽屉（`drawerOpen = true`），右缘向左滑打开开发工作台（`workbenchFullscreen = false; workbenchOpen = true`）；抽屉/工作台已打开时热区移除，返回键逻辑不变。
+- **悬浮球默认图标**（`assets/overlay/whale_girl.webp` 512×512 WebP）：参考图 2/3 清透水彩二次元风格重绘——浅蓝渐变短发、鲸鱼尾发饰与贝壳发夹、蓝白水手服领结、怀抱圆滚滚小鲸鱼的蓝发少女，浅蓝天空/气泡/海浪光晕背景，圆形裁切后居中饱满；`OverlayBubble` 圆形 Crop 直接生效。
+- **新吉祥物「沐沐」**（`res/drawable-nodpi/miao_mascot.png`，446×1024 透明背景 PNG）：同一角色全身立绘（蓝白水手服短裙、白袜蓝白鞋、双手抱小鲸鱼、正面微笑），用于关于页头部（58×82dp 圆角浅蓝渐变卡片）与视觉素材；原 30 帧桌宠 `pet_action_*` 保持不变以免破坏已编号动作。
+- **应用图标**（`mipmap-{mdpi..xxxhdpi}/ic_launcher.png` 与 `ic_launcher_round.png` + `AndroidManifest.xml` `android:icon`/`android:roundIcon`）：天蓝→海蓝渐变底、中心蓝发少女抱小鲸鱼与气泡浪花高光；方形与圆形掩码两套，mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192。
+- **文案同步**（`OverlaySettingsRepository.kt`、`OverlayBubble.kt`、`assets/docs/guide/overlay.md`）：默认悬浮球形象描述由「小鲸鱼」改为「蓝发鲸鱼少女」。

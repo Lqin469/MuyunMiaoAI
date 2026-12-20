@@ -67,7 +67,7 @@ class OverlaySettingsRepository(
     private val context: Context
 ) {
     companion object {
-        /** 默认形象素材（悬浮球与应用图标共用同一张图，改图时两处一起变）。 */
+        /** 默认悬浮球形象素材（v0.1.68 新设计：蓝发鲸鱼少女抱小鲸鱼，换图只需替换该素材）。 */
         const val DEFAULT_AVATAR_ASSET = "overlay/whale_girl.webp"
 
         /** 自定义形象目录（相对 filesDir）。 */

@@ -358,15 +358,6 @@ fun WorkbenchPanel(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
-                if (tab == "live") {
-                    WorkbenchMiniButton(
-                        text = "全屏",
-                        active = false,
-                        enabled = true,
-                        onClick = onToggleFullscreen,
-                        modifier = Modifier.padding(end = 6.dp),
-                    )
-                }
                 GlassIconButton(
                     icon = Icons.Rounded.Close,
                     contentDescription = "关闭开发工作台",
@@ -405,6 +396,7 @@ fun WorkbenchPanel(
                     vm = vm,
                     onBackToChat = onOpenChat,
                     fullscreen = false,
+                    onToggleFullscreen = onToggleFullscreen,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
@@ -1305,15 +1297,7 @@ private fun WorkbenchLiveTab(
                     Spacer(Modifier.width(6.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                if (fullscreen) {
-                    // v0.1.67：全屏退出按钮固定在模式切换行右侧（绿色标注位置）
-                    WorkbenchMiniButton(
-                        text = "退出全屏",
-                        active = true,
-                        enabled = true,
-                        onClick = onToggleFullscreen,
-                    )
-                } else if (picks.isNotEmpty() || brush.strokeCount > 0) {
+                if (!fullscreen && (picks.isNotEmpty() || brush.strokeCount > 0)) {
                     Text(
                         text = listOfNotNull(
                             picks.takeIf { it.isNotEmpty() }?.let { "已选 ${it.size} 项" },
@@ -1324,9 +1308,17 @@ private fun WorkbenchLiveTab(
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 130.dp),
+                        modifier = Modifier.widthIn(max = 90.dp),
                     )
+                    Spacer(Modifier.width(5.dp))
                 }
+                // v0.1.68：全屏/退出全屏按钮统一固定在模式行右侧（绿线位置）
+                WorkbenchMiniButton(
+                    text = if (fullscreen) "退出全屏" else "全屏",
+                    active = true,
+                    enabled = true,
+                    onClick = onToggleFullscreen,
+                )
             }
             if (mode == LiveMode.PICK) {
                 Spacer(Modifier.height(5.dp))

@@ -43,6 +43,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1214,6 +1215,57 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     .fillMaxHeight()
                     .fillMaxWidth(if (workbenchFullscreen) 1f else 0.88f)
                     .widthIn(max = 390.dp),
+            )
+        }
+
+        // v0.1.68：屏幕左右边缘滑动拉出侧栏（左侧抽屉从左向右滑出，右侧开发工作台从右向左滑出）
+        if (!drawerOpen && !workbenchOpen) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .fillMaxHeight()
+                    .width(14.dp)
+                    .pointerInput(Unit) {
+                        var dragged = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = { dragged = 0f },
+                            onDragCancel = { dragged = 0f },
+                        ) { change, dragAmount ->
+                            if (dragAmount > 0f) {
+                                dragged += dragAmount
+                                change.consume()
+                                if (dragged >= 44.dp.toPx()) {
+                                    drawerOpen = true
+                                    dragged = 0f
+                                }
+                            }
+                        }
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(14.dp)
+                    .pointerInput(Unit) {
+                        var dragged = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragged = 0f },
+                            onDragEnd = { dragged = 0f },
+                            onDragCancel = { dragged = 0f },
+                        ) { change, dragAmount ->
+                            if (dragAmount < 0f) {
+                                dragged += -dragAmount
+                                change.consume()
+                                if (dragged >= 44.dp.toPx()) {
+                                    workbenchFullscreen = false
+                                    workbenchOpen = true
+                                    dragged = 0f
+                                }
+                            }
+                        }
+                    },
             )
         }
 
