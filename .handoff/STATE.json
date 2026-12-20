@@ -1,23 +1,35 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T12:20:00+08:00",
+  "updated_at": "2026-12-20T12:55:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "c6c9f6b",
+    "commit": "b8945a8",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.67：全屏退出键移至直显模式行右侧；多行输入底排底部对齐且左下按钮再缩小一号；发送箭头居中；思考状态条固定紧贴输入框、确认卡在其上；环境下载进度条与余额同一行（左进度右余额）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.68：直显全屏/退出全屏键统一移到模式行右侧；左右 14dp 边缘滑动拉出抽屉/工作台；重设计悬浮球头像（蓝发鲸鱼少女 512 WebP）、新吉祥物「沐沐」透明底立绘并用于关于页、生成应用图标五档方形/圆形 mipmap 且在清单声明；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.67 交互细节修复：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.66",
-    "started_at": "2026-12-20T12:14:00+08:00",
+    "task": "v0.1.68 交互与视觉升级：图标/吉祥物设计、打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.67",
+    "started_at": "2026-12-20T12:46:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlaySettingsRepository.kt",
+      "app/src/main/assets/overlay/whale_girl.webp",
+      "app/src/main/assets/docs/guide/overlay.md",
+      "app/src/main/res/drawable-nodpi/miao_mascot.png",
+      "app/src/main/res/mipmap-mdpi/ic_launcher.png",
+      "app/src/main/res/mipmap-hdpi/ic_launcher.png",
+      "app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+      "app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+      "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+      "app/src/main/AndroidManifest.xml",
       "app/build.gradle.kts",
+      "e开发产物/图标设计/",
       "README.md",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -29,12 +41,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.67 / versionCode 68；离线 compileDebugKotlin/assembleDebug 通过；APK 48,658,812 字节 sha256 cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb；归档 e开发产物/测试版/a沐云杪AI-v0.1.67-20261220测试版.apk（旧 v0.1.66 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.68 / versionCode 69；离线 compileDebugKotlin/assembleDebug 通过；APK 49,390,129 字节 sha256 99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547；归档 e开发产物/测试版/a沐云杪AI-v0.1.68-20261220测试版.apk（旧 v0.1.67 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.67：全屏退出键位于模式行右侧；多行输入底排对齐且左下按钮更小；发送箭头居中；思考条紧贴输入框且确认卡在上；环境下载进度与余额同行（左进度右余额）",
-    "实机验收 v0.1.66：输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、直显去除转语言并按单行顶部工具条、全屏隐藏顶栏/信息、满屏预览",
-    "实机验收 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
+    "实机验收 v0.1.68：全屏/退出全屏键在直显模式行右侧；左缘右滑开抽屉、右缘左滑开工作台；悬浮球新头像；关于页吉祥物；桌面应用图标方形/圆形",
+    "实机验收 v0.1.67：全屏退出键位置、多行输入底排对齐与左下按钮更小、发送箭头居中、思考条贴底、环境下载进度与余额同行",
+    "实机验收 v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -49,7 +61,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T12:18:00+08:00"
+    "last_checked": "2026-12-20T12:52:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -63,11 +75,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.67",
-    "tag": "v0.1.67",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.67",
-    "asset": "MuyunMiaoAI-v0.1.67-test.apk",
-    "size": 48658812,
-    "sha256": "cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb"
+    "version": "0.1.68",
+    "tag": "v0.1.68",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.68",
+    "asset": "MuyunMiaoAI-v0.1.68-test.apk",
+    "size": 49390129,
+    "sha256": "99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547"
   }
 }

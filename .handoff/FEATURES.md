@@ -474,3 +474,13 @@
 | 发送按钮箭头视觉居中 | chat, ui | done | `core/ui/MiaoIcons.kt` `ArrowUp`、`ui/ChatScreen.kt` `SendButton` | v0.1.67（未实机）；路径上移 1 单位 + AnimatedContent 居中 |
 | 思考状态条固定在输入框正上方第一位，其他确认卡/回显在其上 | chat, ui | done | `ui/ChatScreen.kt` 悬浮输入层顺序 | v0.1.67（未实机）；顺序：余额行→确认卡→流量提示→发送回显→思考条→输入框 |
 | 环境下载进度条与余额同一行（进度左、余额右） | dev, ui | done | `ui/ChatScreen.kt` `ComposerTopRow`/`EnvProgressInline` | v0.1.67（未实机）；有下载时左进度 weight0.52 / 右余额 weight0.48，删除独立进度条行 |
+
+## v0.1.68 追加（2026-12-20，versionCode 69）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 全屏/退出全屏按钮统一放到直显模式行右侧 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab` | v0.1.68（未实机）；移除工作台顶栏全屏键 |
+| 左侧边缘右滑拉出抽屉、右侧边缘左滑拉出开发工作台 | ui | done | `MainActivity.kt` 根布局边缘热区 | v0.1.68（未实机）；14dp 热区、44dp 阈值，打开时互斥 |
+| 悬浮球默认图标重设计（蓝发鲸鱼少女抱小鲸鱼） | overlay, ui | done | `assets/overlay/whale_girl.webp`、`OverlayBubble.kt`、`OverlaySettingsRepository.kt`、`guide/overlay.md` | v0.1.68（未实机）；512×512 WebP |
+| 新吉祥物「沐沐」全身立绘 | ui, art | done | `res/drawable-nodpi/miao_mascot.png`、`ui/settings/SettingsAboutScreen.kt` | v0.1.68（未实机）；透明底 446×1024，关于页头部展示 |
+| 应用图标（方形+圆形五档密度）与清单 icon/roundIcon | app, ui | done | `res/mipmap-*/ic_launcher[_round].png`、`AndroidManifest.xml` | v0.1.68（未实机）；天蓝渐变底+少女抱鲸鱼 |

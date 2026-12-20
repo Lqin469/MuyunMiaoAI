@@ -142,3 +142,6 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改全屏退出键位置 / 直显模式行右侧（v0.1.67） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchLiveTab`/`WorkbenchMiniButton` | 移除 `WorkbenchFloatingButton` 悬浮右上角 |
 | 改底排对齐 / 左下按钮尺寸 / 发送箭头居中（v0.1.67） | `ui/ChatScreen.kt` `Composer`/`AskModeChip`/`ComposerProjectChip`/`SendButton`、`core/ui/MiaoIcons.kt` `ArrowUp` | 底部对齐+30dp 行；5×3dp/9.5sp；箭头 y5..19 |
 | 改浮层顺序 / 环境进度与余额同行（v0.1.67） | `ui/ChatScreen.kt` 悬浮输入层、`ComposerTopRow`/`EnvProgressInline` | 思考条固定贴输入框；进度左余额右同一 40dp 行 |
+| 改全屏按钮位置 / 模式行统一切换（v0.1.68） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab` | 移除顶栏全屏键，模式行右侧固定「全屏/退出全屏」 |
+| 改侧栏手势 / 左右边缘滑动拉出（v0.1.68） | `MainActivity.kt` 根布局边缘热区 | 左缘右滑开抽屉、右缘左滑开工作台；14dp 热区 44dp 阈值 |
+| 改悬浮球图标/吉祥物/应用图标（v0.1.68） | `assets/overlay/whale_girl.webp`、`res/drawable-nodpi/miao_mascot.png`、`res/mipmap-*/ic_launcher[_round].png`、`AndroidManifest.xml`、`SettingsAboutScreen.kt` | 蓝发鲸鱼少女风格；关于页展示吉祥物；五档密度图标 |

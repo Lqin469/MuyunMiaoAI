@@ -259,3 +259,14 @@
   - `ComposerTopRow` 接收 `envProgress`；下载中同一 40dp 行左侧 `EnvProgressInline`（0.52 权重，28dp 胶囊：名称+进度条+百分比）、右侧 `WhaleBalanceBar`（0.48 权重，桌宠/余额限右半区）；无下载时保持原全宽余额行为；移除独立 `EnvAutoInstallBanner` 行。
 - **代价**：下载时桌宠活动范围限制在右半区；进度条名称/百分比字号较小（9–9.5sp）；模式行右侧有退出全屏时不再显示已选数量统计（全屏中）；
 - **证据**：`WorkbenchPanel.kt`、`ChatScreen.kt`、`MiaoIcons.kt`、`docs/UI设计规范.md` 第三十六节
+
+## D-023 全屏键归位模式行 + 左右边缘滑动侧栏 + 悬浮球/吉祥物/应用图标重设计（v0.1.68）
+
+- **状态**：accepted（用户 2026-12-20 12:46 指令，附 ui-ux-pro-max）
+- **决定**：
+  - 直显「全屏/退出全屏」统一放到底部模式行右侧，顶栏不再放全屏按钮；已选/笔迹统计在非全屏时展示于其左（≤90dp）。
+  - 根布局左右各 14dp 全高热区用 `detectHorizontalDragGestures`：左滑右≥44dp 打开抽屉，右滑左≥44dp 打开开发工作台（自动退出全屏）；打开时热区不参与，避免遮挡/冲突；顶部菜单仍从 16dp 起排不被遮盖。
+  - 用图像生成（2K，消耗 3 次额度）参考图 2/3 画风重设计：512 WebP 悬浮球头像；透明底 446×1024 吉祥物「沐沐」；1024 应用图标并切五档方形/圆形 mipmap，清单声明 icon/roundIcon；关于页头部展示吉祥物。
+  - 原 30 帧桌宠 `pet_action_*` 未替换（避免破坏编号动作与体积）；旧 `pet_whale_*` 未引用保持不动。
+- **代价**：悬浮球默认形象与旧版不同，用户已自定义形象不受影响；14dp 边缘热区可能与系统返回手势竞争；应用图标为位图 mipmap（未做自适应分层 XML）；新吉祥物仅在关于页头部静态展示，桌宠仍为旧 30 帧。
+- **证据**：`MainActivity.kt`、`WorkbenchPanel.kt`、`SettingsAboutScreen.kt`、`AndroidManifest.xml`、`assets/overlay/whale_girl.webp`、`res/drawable-nodpi/miao_mascot.png`、`res/mipmap-*`、`docs/UI设计规范.md` 第三十七节

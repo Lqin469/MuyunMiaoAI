@@ -4,24 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.67 交互细节修复（versionCode 68）：全屏退出按钮从预览右上角移到直显底部模式行右侧；多行输入时底排改底部对齐、左下按钮与右侧对齐且再缩小一号（5×3dp/9.5sp/9dp 图标）；发送箭头路径上移 1 单位居中 + AnimatedContent 居中；思考状态条固定在输入框正上方第一位，工具确认卡/流量确认/发送回显在其上方；环境下载进度条并入余额同一行（左进度胶囊 + 右余额/桌宠）；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,658,812 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.67 测试版 Release（旧 v0.1.66 Release 已清理）；待实机验收 v0.1.67 及历史项
-- **v0.1.66（已发布）**：聊天输入框恢复原大小仅底排按钮缩小；顶栏已用小时数结束后 3 秒平滑收缩；开发直显去除转 Python/转 C，重排顶部单行工具条；全屏隐藏工作台顶栏/直显信息，满屏预览 + 顶层退出键；APK 48,659,808 字节
-- **v0.1.65（已发布）**：输入框底排按钮收紧、任务中消息回显、立即读/排队读取与已用时并排、任务临时前台保活、开发环境缓存与超时、完成态粗黑无续跑报错、报错复制仅错误信息、顶栏对话中小时数；APK 48,659,664 字节
-- **待实机验收（历史）**：v0.1.67（全屏退出键在模式行右侧；多行输入底排对齐；左下按钮更小；发送箭头居中；思考条紧贴输入框且确认卡在上；环境进度与余额同行左进度右余额）及 v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `c6c9f6b` 已推送 main；已发布 Release v0.1.67（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.67 ，单 APK 资产 `MuyunMiaoAI-v0.1.67-test.apk`，48,658,812 字节，sha256 `cfe47664…7e23fb`，Pre-release 标题「沐云杪AI v0.1.67（测试版）」）；旧 v0.1.66 Release 已清理（清理 tag 时提示远端无 v0.1.66 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；后台保活依赖系统允许的通知与前台服务（Android 14+ 已声明 `FOREGROUND_SERVICE_SPECIAL_USE`）；Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需用户授权；browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
+- **阶段**：v0.1.68 交互与视觉升级（versionCode 69）：直显「全屏/退出全屏」按钮统一放到输入框上方模式行右侧（移除顶栏全屏键）；根布局新增左右 14dp 边缘热区，左缘右滑拉出抽屉、右缘左滑拉出开发工作台（44dp 阈值）；参考图二/三画风重设计悬浮球默认图标（蓝发鲸鱼少女抱小鲸鱼 512 WebP）；新增吉祥物「沐沐」透明底全身立绘并在关于页展示；生成应用图标（天蓝渐变底+少女抱鲸鱼）配置五档方形/圆形 mipmap 并在清单声明 icon/roundIcon；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,390,129 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.68 测试版 Release（旧 v0.1.67 Release 已清理）；待实机验收 v0.1.68 及历史项
+- **v0.1.67（已发布）**：全屏退出键下移模式行、底排底部对齐且左下按钮再缩小、发送箭头居中、思考条贴底、环境下载进度与余额同行；APK 48,658,812 字节
+- **v0.1.66（已发布）**：输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、开发直显去除转语言并重排顶部工具条、全屏隐藏顶栏/信息满屏预览；APK 48,659,808 字节
+- **待实机验收（历史）**：v0.1.68（全屏键在模式行右侧、左右边缘滑动拉出侧栏、悬浮球新头像、关于页吉祥物显示、桌面应用图标方形/圆形）及 v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `b8945a8` 已推送 main；已发布 Release v0.1.68（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.68 ，单 APK 资产 `MuyunMiaoAI-v0.1.68-test.apk`，49,390,129 字节，sha256 `99af52a8…14a547`，Pre-release 标题「沐云杪AI v0.1.68（测试版）」）；旧 v0.1.67 Release 已清理（清理 tag 时提示远端无 v0.1.67 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；边缘手势可能受系统返回手势影响；桌面图标为新 mipmap 位图（未做自适应分层 XML）；悬浮球/关于页图片尚未真机查看；后台保活/Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需真机授权；browse/subagent 依真实 Key；待逐项验证
 - **做到哪了**：
-  - v0.1.67（最新）：`WorkbenchPanel.kt` 删除 `WorkbenchFloatingButton`，`WorkbenchLiveTab` 新增 `onToggleFullscreen` 并在全屏时于底部模式行右侧显示「退出全屏」`WorkbenchMiniButton`（active 文字主色）；`ChatScreen.kt` `Composer` 底排外层 Bottom、左行 `heightIn(min=30)` 居中，`AskModeChip`/`ComposerProjectChip` 缩至 5×3dp/9.5sp/9–10dp；`MiaoIcons.ArrowUp` 路径 y5..19，`SendButton` AnimatedContent 居中；悬浮层顺序：余额+进度行→确认卡→流量确认→发送回显→思考条→输入框；`ComposerTopRow` 接收 `envProgress`，下载中左 `EnvProgressInline`（weight .52）右 `WhaleBalanceBar`（weight .48），删除 `EnvAutoInstallBanner`；版本 0.1.67/code 68；APK 48,658,812 字节 sha256 `cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.67-20261220测试版.apk`（旧 v0.1.66 本地测试包已删）；未实机、未跑单测
+  - v0.1.68（最新）：`WorkbenchPanel.kt` 移除顶栏「全屏」，`WorkbenchLiveTab` 模式行右侧统一 `WorkbenchMiniButton`（全屏/退出全屏）；`MainActivity.kt` 根布局左右 14dp 边缘热区 `detectHorizontalDragGestures`（44dp 阈值）打开抽屉/工作台；`assets/overlay/whale_girl.webp` 换新 512 WebP 蓝发鲸鱼少女头像，注释与 `guide/overlay.md` 同步；新增 `res/drawable-nodpi/miao_mascot.png`（446×1024 透明底吉祥物）并在 `SettingsAboutScreen.kt` 关于页头部展示（版本号更新 0.1.68）；新增 `res/mipmap-{mdpi..xxxhdpi}/ic_launcher[_round].png` 并在 `AndroidManifest.xml` 声明 `android:icon`/`android:roundIcon`；生成原图保留 `e开发产物/图标设计/`；版本 0.1.68/code 69；APK 49,390,129 字节 sha256 `99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.68-20261220测试版.apk`（旧 v0.1.67 本地测试包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.67：全屏退出键在直显模式行右侧；多行输入时左下询问/项目按钮与右侧按钮底对齐且更小；发送箭头居中；思考状态条固定紧贴输入框，确认卡在其上方；环境下载进度条与余额同一行（左进度、右余额/桌宠）
-2. 实机验收 v0.1.66（输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、直显无转语言按钮与单行顶部工具条、全屏隐藏顶栏/信息、满屏预览）
-3. 实机验收 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
+1. 实机验收 v0.1.68：直显模式行右侧「全屏/退出全屏」；左缘右滑拉出抽屉、右缘左滑拉出开发工作台；悬浮球默认新头像显示正常；关于页吉祥物「沐沐」显示；桌面应用图标方形/圆形生效
+2. 实机验收 v0.1.67（全屏退出键位置、多行输入底排对齐与左下按钮更小、发送箭头居中、思考条贴底、环境下载进度与余额同行）与 v0.1.66/v0.1.65 历史项
+3. 实机验收 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 12:55 — v0.1.68：全屏键归位模式行 / 左右边缘滑动侧栏 / 悬浮球图标·吉祥物·应用图标重设计（versionCode 69）
+- 需求：全屏按钮改到模式行右侧绿线处；左侧菜单支持左→右滑拉出、右侧菜单支持右→左滑拉出；参考图二/图三风格重设计悬浮球图标与吉祥物；生成应用图标。
+- 实现：`WorkbenchPanel.kt` 移除顶栏全屏键，`WorkbenchLiveTab` 模式行右侧统一显示全屏/退出全屏；`MainActivity.kt` 14dp 左右边缘热区 + 44dp 阈值滑动打开抽屉/工作台；图像生成 3 张（消耗图像额度）：`whale_girl.webp` 512 新头像、`miao_mascot.png` 446×1024 透明底吉祥物并在 `SettingsAboutScreen` 关于页展示、`mipmap-*` 五档方形/圆形应用图标 + 清单 icon/roundIcon；原图保留 `e开发产物/图标设计/`。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,390,129 字节 sha256 `99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.68-20261220测试版.apk`（旧 v0.1.67 本地包已删）；业务提交 `b8945a8` 已推送 main；已发布 Pre-release v0.1.68（单资产 `MuyunMiaoAI-v0.1.68-test.apk`），旧 v0.1.67 Release 已删除；未实机、未跑单测。
 
 ### 2026-12-20 12:20 — v0.1.67：全屏退出键下移 / 底排对齐与左下按钮缩小 / 发送箭头居中 / 思考框贴底 / 进度条与余额同行（versionCode 68）
 - 需求：退出全屏按钮放到绿线位置（模式行右侧）；多行输入时左下询问按钮与右侧按钮对齐并再缩小一号；发送箭头居中；思考框固定在输入框正上方第一位，其他确认卡与下载进度在其上；下载进度条与余额同一行（左进度右余额）。
