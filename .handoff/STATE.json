@@ -1,32 +1,36 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T13:30:00+08:00",
+  "updated_at": "2026-12-20T14:15:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "bd56697",
+    "commit": "f6ace77",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.69：主页任意位置横滑拉出侧栏（48dp）；几何风应用图标五档 mipmap；webcat 云控接入（冷启动拉配置/stat 上报/更新·公告·通知串行弹窗/apkDirect 下载安装）与使用统计页（设置顶栏「统计」入口）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.70：统计融合进使用统计并新增超级详情（不显示 App ID）；双击返回防误触；环境/会话导出；备份与恢复；关于页检测更新与免责声明；存储新增清理项；全盘文件扫描（工作台底部、权限前置、知识库摘要+phone_files 工具+自动重扫）；设置模糊搜索覆盖更多功能；更多功能移除后台运行；简洁几何图标；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.69 交互优化与 webcat 云控接入：图标生成、打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.68",
-    "started_at": "2026-12-20T13:22:00+08:00",
+    "task": "v0.1.70 功能与体验更新：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.69",
+    "started_at": "2026-12-20T13:58:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatConfig.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatClient.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatStore.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatManager.kt",
-      "app/src/main/java/com/muyun/miao/ui/WebcatDialogs.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsStatsScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/data/BackupManager.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneFileScanner.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/AndroidManifest.xml",
-      "app/src/main/res/xml/network_security_config.xml",
-      "app/src/main/res/xml/file_paths.xml",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsBackupScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsComponents.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
       "app/src/main/res/mipmap-*/ic_launcher.png",
       "app/src/main/res/mipmap-*/ic_launcher_round.png",
       "scripts/gen_geometric_icon.py",
@@ -43,12 +47,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.69 / versionCode 70；离线 compileDebugKotlin/assembleDebug 通过；APK 49,237,069 字节 sha256 b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034；归档 e开发产物/测试版/a沐云杪AI-v0.1.69-20261220测试版.apk（旧 v0.1.68 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.70 / versionCode 71；离线 compileDebugKotlin/assembleDebug 通过；APK 49,297,081 字节 sha256 179906b5bec8a42f94266a2978369a34cbfc422d168d9b43183d233dd7ceb33b；归档 e开发产物/测试版/a沐云杪AI-v0.1.70-20261220测试版.apk（旧 v0.1.69 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.69：任意位置横滑拉出抽屉/工作台；几何风桌面图标；设置顶栏统计入口与使用统计数据/刷新；云控弹窗串行与更新/公告/通知动作；apkDirect 安装权限",
-    "后台开启配置后联调 webcat：公告 oneShot 去重、update versionCode 比较与强更/稍后、notify 时间窗、stat 上报开关",
-    "实机验收 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
+    "实机验收 v0.1.70：统计融合与超级详情、双击返回、环境/会话导出、备份恢复重启、检测更新/免责声明、存储新增清理、全盘扫描授权与自动刷新/phone_files 工具、设置模糊搜索、简洁图标",
+    "实机验收 v0.1.69：任意位置横滑侧栏、webcat 配置/上报/弹窗、apkDirect 安装权限",
+    "实机验收 v0.1.68 及更早历史项",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -63,7 +67,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T13:29:00+08:00"
+    "last_checked": "2026-12-20T14:12:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -77,11 +81,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.69",
-    "tag": "v0.1.69",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.69",
-    "asset": "MuyunMiaoAI-v0.1.69-test.apk",
-    "size": 49237069,
-    "sha256": "b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034"
+    "version": "0.1.70",
+    "tag": "v0.1.70",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.70",
+    "asset": "MuyunMiaoAI-v0.1.70-test.apk",
+    "size": 49297081,
+    "sha256": "179906b5bec8a42f94266a2978369a34cbfc422d168d9b43183d233dd7ceb33b"
   }
 }

@@ -148,3 +148,8 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改侧栏滑动范围（v0.1.69） | `MainActivity.kt` `MiaoRoot` 根容器 `pointerInput` | 任意位置横滑 ≥48dp：右滑抽屉、左滑工作台；移除边缘热区 |
 | 改应用图标 / 几何风（v0.1.69） | `scripts/gen_geometric_icon.py`、`res/mipmap-*/ic_launcher[_round].png` | 运行脚本重新生成五档方形/圆形图标 |
 | 改 webcat 云控 / 使用统计（v0.1.69） | `core/net/WebcatConfig.kt`、`WebcatClient.kt`、`WebcatStore.kt`、`WebcatManager.kt`、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`、`MainActivity.kt`、`AndroidManifest.xml`、`res/xml/network_security_config.xml`、`res/xml/file_paths.xml` | APP_ID 仅在 `WebcatConfig`；冷启动 `WebcatManager.coldStart`；弹窗串行；设置顶栏「统计」 |
+| 改使用统计 / 统计融合 / 超级详情（v0.1.70） | `ui/settings/SettingsUsageScreen.kt`、`SettingsCenterScreen.kt` | 顶栏统计按钮与独立 Stats 页已删除；不再显示 App ID |
+| 改备份恢复 / 关于检测更新 / 存储清理 / 设置搜索（v0.1.70） | `core/data/BackupManager.kt`、`ui/settings/SettingsBackupScreen.kt`、`SettingsAboutScreen.kt`、`SettingsDataScreen.kt`、`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt` | 路由 `settings_backup`；搜索模糊子序列 |
+| 改全盘文件扫描 / 知识库 / AI 文件查找（v0.1.70） | `core/device/PhoneFileScanner.kt`、`ui/workbench/WorkbenchPanel.kt` `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`/init 观察者、`DevSandbox.phone_files`、`ToolRegistry` | 工作台底部扫描；缺权限拒绝；索引自动刷新 |
+| 改环境导出 / 会话导出 / 双击返回（v0.1.70） | `DevEnvironment.exportRecord`、`SettingsEnvScreen.kt`、`MainActivity.kt`、`MiaoViewModel.exportConversation` | 双击返回 2 秒 |
+| 改应用图标更简洁（v0.1.70） | `scripts/gen_geometric_icon.py` | 运行脚本重新生成五档 mipmap |

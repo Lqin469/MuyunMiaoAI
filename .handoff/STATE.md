@@ -4,24 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.69 交互与云控接入（versionCode 70）：主页任意位置横滑拉出侧栏（根容器 `pointerInput`，阈值 48dp：右滑抽屉 / 左滑开发工作台，子组件消费事件自动取消）；应用图标重设计为几何风（`scripts/gen_geometric_icon.py`，对角切面蓝底+圆形拼合云朵+折线几何浪+菱形星芒，五档方形/圆形 mipmap）；对接 webcat 云控（App ID `e7b5a745bd1642dd84ead6b322bdad40`）：冷启动异步拉配置、stat 上报、更新/公告/时间通知串行弹窗、`apkDirect` 下载安装；设置页顶栏新增「统计」按钮与「使用统计」页（2×2 数据卡 + 统计 ID/版本 + 刷新 + 说明）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,237,069 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.69 测试版 Release（旧 v0.1.68 Release 清理时提示远端无 tag）；待实机验收 v0.1.69 及历史项
-- **v0.1.68（已发布）**：直显全屏/退出全屏按钮归位模式行右侧、左右 14dp 边缘滑动侧栏、悬浮球新头像、吉祥物「沐沐」、首版应用图标；APK 49,390,129 字节
-- **v0.1.67（已发布）**：全屏退出键下移模式行、底排底部对齐且左下按钮再缩小、发送箭头居中、思考条贴底、环境下载进度与余额同行；APK 48,658,812 字节
-- **待实机验收（历史）**：v0.1.69（任意位置横滑不干扰点击/滚动、几何图标、设置顶栏统计入口与数据累计、云控弹窗串行与更新/公告/通知动作、apkDirect 安装权限）及 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `bd56697` 已推送 main；已发布 Release v0.1.69（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.69 ，单 APK 资产 `MuyunMiaoAI-v0.1.69-test.apk`，49,237,069 字节，sha256 `b022e9e2…481034`，Pre-release 标题「沐云杪AI v0.1.69（测试版）」）；旧 v0.1.68 Release 已清理（远端无 tag）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；云控后台当前配置开关均为关闭（接口实测 `success=true`，stat/update/announce/notify enabled 均 false），需后台开启后真机验证弹窗与上报；`startupScript` 远程脚本未执行（安全取舍）；bg 后台保活/Shizuku 等仍待真机授权验证
+- **阶段**：v0.1.70 功能与体验大更新（versionCode 71）：设置顶栏「统计」融合进使用统计（移除独立页/不显示 App ID）并新增超级详情（余额/模型/逐轮）；双击返回防误触退出；内置环境/工具导出与会话长按导出；设置新增备份与恢复（DataStore+SharedPreferences zip，恢复自动重启）；关于页检测更新与免责声明；存储新增待办/用户记忆/日志清理；全盘文件扫描（工作台底部按钮、权限前置、压缩索引+知识库置顶摘要、AI `phone_files` 工具、MediaStore 监听/升级自动重扫）；设置模糊搜索覆盖更多功能并直达、更多功能去除后台运行；图标更简洁（亮蓝底+白云+青色折浪）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,297,081 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.70 测试版 Release（旧 v0.1.69 Release 清理时提示远端无 tag）；待实机验收 v0.1.70 及历史项
+- **v0.1.69（已发布）**：任意位置横滑拉出侧栏、几何风图标（首版）、webcat 云控接入（配置/上报/更新·公告·通知弹窗）、顶栏统计入口与使用统计页；APK 49,237,069 字节
+- **v0.1.68（已发布）**：直显全屏/退出全屏键归位模式行、14dp 边缘滑动、悬浮球新头像、吉祥物、首版应用图标；APK 49,390,129 字节
+- **待实机验收（历史）**：v0.1.70（统计融合与超级详情、双击返回、环境/会话导出、备份恢复重启、检测更新/免责声明、存储新增清理、全盘扫描授权与自动刷新/phone_files、设置模糊搜索、简洁图标）及 v0.1.69/v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `f6ace77` 已推送 main；已发布 Release v0.1.70（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.70 ，单 APK 资产 `MuyunMiaoAI-v0.1.70-test.apk`，49,297,081 字节，sha256 `179906b5…ceb33b`，Pre-release 标题「沐云杪AI v0.1.70（测试版）」）；旧 v0.1.69 Release 已清理（远端无 tag）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；全盘扫描需用户在系统设置授予所有文件访问权限；MediaStore 监听在不同 ROM 上触发频率可能不同；备份恢复后依赖进程重启生效；云控后台开关仍为关闭；bg 后台保活/Shizuku 等仍待真机授权验证
 - **做到哪了**：
-  - v0.1.69（最新）：`MainActivity.kt` 移除 14dp 边缘热区，根容器 `pointerInput` 全屏横滑（48dp 阈值）；`MiaoApp` 调 `WebcatManager.coldStart`，`onResume/onPause` 调 `onForeground/onBackground`，内容层挂 `WebcatDialogHost()`；新增 `core/net/WebcatConfig.kt`（唯一 `APP_ID`/URL/超时/模型）、`WebcatClient.kt`（fetchConfig/reportStat/downloadApk）、`WebcatStore.kt`（`stat_*`、`ann_*`）、`WebcatManager.kt`（同步、串行队列、performUpdate、安装）、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`（2×2 卡 + 刷新 + 说明）、`SettingsCenterScreen.kt` 顶栏「统计」按钮、`Screen.SettingsStats` 路由与页面恢复；`network_security_config.xml` 放行 `source.webcat.top` 明文、`AndroidManifest.xml` 加 `REQUEST_INSTALL_PACKAGES`、`file_paths.xml` 加 `webcat_downloads`；`scripts/gen_geometric_icon.py` 生成几何风图标并覆盖五档 mipmap；版本 0.1.69/code 70；APK 49,237,069 字节 sha256 `b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.69-20261220测试版.apk`（旧 v0.1.68 本地测试包已删）；未实机、未跑单测
+  - v0.1.70（最新）：`SettingsUsageScreen.kt` 融合启动/本机使用卡与超级详情；删除 `SettingsStatsScreen.kt` 与 SettingsCenter 顶栏统计按钮；`MainActivity.kt` 根层级双击返回、会话菜单导出、备份路由；`DevEnvironment.exportRecord` + `SettingsEnvScreen` 导出；`MiaoViewModel` 新增 `exportConversation`/`clearTodos`/`clearUserMemory`/`applyPhoneScanResult`/文件索引观察者、prompt 增 `phone_files`；新增 `core/device/PhoneFileScanner.kt` 与 `WorkbenchPanel` `WorkbenchScanBar`；新增 `core/data/BackupManager.kt` 与 `SettingsBackupScreen.kt`；`SettingsAboutScreen.kt` 检测更新与免责声明；`SettingsDataScreen.kt` 新增待办/记忆/日志清理；`SettingsCenterScreen.kt` 模糊搜索与更多功能入口；`AllFeaturesScreen.kt` 去除后台运行与模糊搜索；`DevSandbox.phone_files`、`ToolRegistry` 别名；`scripts/gen_geometric_icon.py` 简化图标并重生成五档 mipmap；版本 0.1.70/code 71；APK 49,297,081 字节 sha256 `179906b5bec8a42f94266a2978369a34cbfc422d168d9b43183d233dd7ceb33b`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.70-20261220测试版.apk`（旧 v0.1.69 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.69：主页任意位置横滑拉出抽屉/开发工作台且不干扰点击、输入、纵向滚动；桌面新几何图标（方形/圆形）；设置顶栏「统计」入口、使用统计四项数据与刷新轻提示；云控弹窗串行、更新/公告/通知按钮动作、apkDirect 下载安装权限
-2. 后台配置开启后联调 webcat：公告 oneShot 去重、update versionCode 比较与强更/稍后、notify 时间窗、stat 上报与关闭不上报
-3. 实机验收 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
+1. 实机验收 v0.1.70：使用统计融合卡与超级详情；双击返回 2 秒退出；环境导出 zip 与长按会话导出；备份创建/恢复重启/导入/删除；关于页检测更新与免责声明；存储新增清理项；全盘扫描授权→扫描→知识库摘要→AI phone_files 查询→文件变化自动重扫；设置模糊搜索直达更多功能；简洁图标显示
+2. 实机验收 v0.1.69（任意位置横滑侧栏、webcat 配置/上报/弹窗、使用统计融合后的刷新轻提示、apkDirect 安装权限）
+3. 实机验收 v0.1.68 及更早历史项（直显全屏/退出全屏、悬浮球/吉祥物、内联确认卡、任务回显与后台保活等）
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 14:10 — v0.1.70：统计融合与超级详情 / 备份恢复 / 全盘扫描入库 / 搜索增强 / 更新与免责声明 / 简洁图标（versionCode 71）
+- 需求：统计融合且不显示 App ID、双击返回防误触、环境导出、会话长按导出、设置备份、关于页检测更新与免责声明、使用统计超级详情、存储任意清理、全盘文件扫描入知识库并自动刷新且 AI 可查、设置模糊搜索覆盖更多功能、更多功能移除后台运行、图标更简洁。
+- 实现：见上「新增关键位置」表；新增 `PhoneFileScanner`、`BackupManager`、`SettingsBackupScreen`，删除 `SettingsStatsScreen`，扩展 `DevSandbox.phone_files` 与 `ToolRegistry`，图标脚本简化重生成。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,297,081 字节 sha256 `179906b5bec8a42f94266a2978369a34cbfc422d168d9b43183d233dd7ceb33b`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.70-20261220测试版.apk`（旧 v0.1.69 本地包已删）；业务提交 `f6ace77` 已推送 main；已发布 Pre-release v0.1.70（单资产 `MuyunMiaoAI-v0.1.70-test.apk`），旧 v0.1.69 Release 已清理；未实机、未跑单测。
 
 ### 2026-12-20 13:30 — v0.1.69：任意位置横滑侧栏 / 几何风应用图标 / webcat 云控接入与使用统计页（versionCode 70）
 - 需求：主页任意位置可滑动拉出侧栏；应用图标改几何风；按文档对接 webcat App ID `e7b5a745bd1642dd84ead6b322bdad40`。

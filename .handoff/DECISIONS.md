@@ -282,3 +282,18 @@
   - `startupScript` 远程脚本不执行（文档标注可选）：避免执行网络下发 JS 的安全风险。
 - **代价**：任意位置横滑与横向滚动条/横向手势组件可能竞争（子组件优先，消费后父级取消）；侧栏手势在垂直滚动起始后不会触发；几何图标为位图 mipmap（未做自适应分层 XML）；apkDirect 安装需用户允许未知应用来源（或 Root）；`stat.enabled=false` 时统计页仍可本地查看但刷新不会上报；统计 ID 仅在页面底部/服务信息行展示。
 - **证据**：`MainActivity.kt`、`core/net/*`、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`、`scripts/gen_geometric_icon.py`、`docs/UI设计规范.md` 第三十八节
+
+## D-025 统计融合与超级详情 + 备份恢复 + 全盘扫描入库 + 搜索增强 + 更新/免责声明 + 简洁图标（v0.1.70）
+
+- **状态**：accepted（用户 2026-12-20 13:58 指令，附 ui-ux-pro-max）
+- **决定**：
+  - 移除设置页顶栏「统计」按钮与独立 `SettingsStatsScreen`，把启动/使用统计卡与刷新并入 `SettingsUsageScreen`（不显示 App ID）；新增超级详情卡（余额、区间消耗、输入/输出/平均、按模型、逐轮明细）。
+  - 根层级返回键改为 2 秒内双击退出，首次 Toast 提示；界面有抽屉/弹层时仍优先关闭。
+  - 新增 `DevEnvironment.exportRecord` 与 `SettingsEnvScreen` 导出按钮；会话长按菜单新增导出 Markdown。
+  - 新增 `BackupManager` + `SettingsBackupScreen`：备份 zip（DataStore + SharedPreferences）到 Mychangwu/备份；恢复覆盖后自动重启；支持导入外部 zip。
+  - 关于页检测更新复用 webcat config；新增免责声明；存储页新增待办/用户记忆/日志清理。
+  - `PhoneFileScanner` 全盘扫描 `/storage/emulated/0`，权限前置；索引压缩存储 + 知识库置顶摘要；`phone_files` 工具供 AI 搜索/统计；MediaStore 监听 4 秒防抖重扫、文件工具写入触发刷新、应用升级自动重扫。扫描按钮位于开发工作台底部。
+  - 设置搜索索引覆盖更多功能入口，模糊子序列 + 多关键词；更多功能页去除「后台运行」。
+  - 图标脚本简化为纯色亮蓝底 + 白色云朵（V 负形）+ 单道青色折浪。
+- **代价**：备份含 API Key 与设置；恢复后自动重启；全盘扫描 12 万文件上限，跳过隐藏目录与 Android/data/obb；AI 工具只读索引；设置搜索模糊匹配可能返回略多结果；图标更极简（无渐变/星芒）。
+- **证据**：`SettingsUsageScreen.kt`、`SettingsBackupScreen.kt`、`BackupManager.kt`、`PhoneFileScanner.kt`、`WorkbenchPanel.kt`、`MiaoViewModel.kt`、`SettingsAboutScreen.kt`、`SettingsCenterScreen.kt`、`scripts/gen_geometric_icon.py`、`docs/UI设计规范.md` 第三十九节

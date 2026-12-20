@@ -495,3 +495,19 @@
 | 云控弹窗：更新（jumpUrl/apkDirect/force）→ 公告（oneShot）→ 时间通知，串行 | net, ui | done | `core/net/WebcatManager.kt`、`ui/WebcatDialogs.kt`、`MainActivity.kt` `MiaoApp`/`onResume`/`onPause` | v0.1.69（未实机）；apkDirect 下载到外部私有 Download + Root 静默安装/系统安装器 |
 | 设置顶栏「统计」入口 + 使用统计页（启动次数/使用分钟/最近使用/刷新） | ui, settings | done | `ui/settings/SettingsStatsScreen.kt`、`SettingsCenterScreen.kt`、`Navigation.kt` `Screen.SettingsStats` | v0.1.69（未实机）；键名 `stat_*` / `ann_*` |
 | 明文白名单 / 安装权限 / FileProvider | security | done | `res/xml/network_security_config.xml`、`AndroidManifest.xml`、`res/xml/file_paths.xml` | v0.1.69；仅 `source.webcat.top` 放行明文 |
+
+## v0.1.70 追加（2026-12-20，versionCode 71）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 统计融合进使用统计（移除设置顶栏统计按钮/独立统计页、不显示 App ID） | ui, settings | done | `ui/settings/SettingsUsageScreen.kt`、`SettingsCenterScreen.kt`（删除 `SettingsStatsScreen.kt`） | v0.1.70（未实机）；2×2 启动/使用卡 + 刷新 |
+| 使用统计超级详情（余额 vs 消耗、按模型、逐轮明细） | ui, settings | done | `SettingsUsageScreen.kt` | v0.1.70（未实机） |
+| 双击返回防误触退出桌面（2 秒窗口） | ui | done | `MainActivity.kt` `MiaoRoot` 根层级 BackHandler | v0.1.70（未实机） |
+| 内置环境 / 工具导出 zip | dev, ui | done | `DevEnvironment.exportRecord`、`SettingsEnvScreen.kt` | v0.1.70（未实机）；导出到 Mychangwu/导出 |
+| 会话长按导出 Markdown | chat, ui, vm | done | `ConversationActionSheet` `onExport`、`MiaoViewModel.exportConversation` | v0.1.70（未实机） |
+| 备份与恢复（zip 含 DataStore + SharedPreferences；恢复自动重启/删除/导入） | data, ui | done | `core/data/BackupManager.kt`、`ui/settings/SettingsBackupScreen.kt`、`Screen.SettingsBackup` | v0.1.70（未实机）；备份位于 Mychangwu/备份 |
+| 关于页检测更新 + 免责声明 | ui, net | done | `SettingsAboutScreen.kt`（`WebcatClient.fetchConfig`/`WebcatManager.performUpdate`） | v0.1.70（未实机） |
+| 存储空间新增待办/用户记忆/日志清理 | ui, vm | done | `SettingsDataScreen.kt`、`MiaoViewModel.clearTodos/clearUserMemory` | v0.1.70（未实机） |
+| 全盘文件扫描入库（权限前置、知识库摘要、phone_files AI 工具、变化自动重扫） | device, dev, vm, ui | done | `core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`、`DevSandbox.phone_files`、`ToolRegistry` | v0.1.70（未实机）；索引在 filesDir/phone_index，知识库置顶摘要 |
+| 设置模糊搜索覆盖更多功能入口并直达；更多功能去除后台运行 | ui | done | `SettingsCenterScreen.kt`、`AllFeaturesScreen.kt` | v0.1.70（未实机） |
+| 更简洁几何应用图标 | app, ui | done | `scripts/gen_geometric_icon.py`、`res/mipmap-*` | v0.1.70（未实机）；亮蓝底+白云+青色折浪 |
