@@ -236,3 +236,13 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 去会话文件夹 | `MainActivity.kt` `DrawerPanel`/`ConversationActionSheet`/`ConversationItem`；`MiaoViewModel.kt` `projectOf`/`ensureDevProject`/`bindConversation*` | v0.1.80；抽屉扁平列表，保留项目/目录绑定 |
 | 改 read_file/run/phone_files/私有 APK/失败文案 | `DevSandbox.kt` `looksBinaryFile`/`runInSandbox`/`stagePrivateAppFile`/`phone_files`；`PhoneFileScanner.kt`；`DevEnvironment.purgeLegacyQuickFallbacks`；`MiaoViewModel` 扫描应用/失败文案 | v0.1.80；自检报告 P1/P2/P3 |
 | 改输出截断续写 | `MiaoViewModel.kt` `continuedByTruncation`/截断续写分支、`silentAfterTools`、长内容分段落盘提示 | v0.1.80；会话中断防护 |
+
+## v0.1.81 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改任务完成/交付判定（防未完成结束交付） | `core/ai/TaskDeliveryPolicy.kt`；`MiaoViewModel.kt` 收尾 `willComplete`/`finishAssistant`、工具循环 `lastToolFailure`/`repeatedToolFailures` | v0.1.81；APP/应用请求必须构建 APK，未通过交付校验标红不展示交付文件 |
+| 改 AI 输出选择复制/长按菜单 | `ui/ChatScreen.kt` `selectingMessageId`/`SelectionModeHint`、`MessageAction.SELECT`、`MessageBubble` 双击 `onDoubleClick`、`AssistantCard` | v0.1.81；快速双击进入自由选择，长按菜单五项 |
+| 改手机文件索引恢复/一致性 | `core/device/PhoneFileScanner.kt` `isIndexHealthy`/`snapshotFromMeta`/原子 rename；`DevSandbox` `phone_files`；`MiaoViewModel` 启动同步 | v0.1.81；索引缺失自动重扫，知识库摘要与 meta 一致 |
+| 改 run 写文件路径 / list_files / search_files | `DevWorkspace.resolveTarget`/`listFilesInDir`/`listFiles`；`DevSandbox.kt` `list_files`/`search_files` | v0.1.81；显式分类保留、任意目录/深层、未知分类报错、排序稳定 |
+| 跑单测 | `app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt`、`core/dev/DevSandboxTest.kt` | v0.1.81；共 19 项通过 |

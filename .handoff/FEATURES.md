@@ -618,3 +618,12 @@
 | 去除会话文件夹功能 | ui, vm | done | `MainActivity.kt` `DrawerPanel`/`ConversationActionSheet`/`ConversationItem`；`MiaoViewModel` 删除文件夹方法、`projectOf`/`bind*` 无 ChatFolder | v0.1.80（未实机）；抽屉平整列表 |
 | 一次性开发 APP 并交付 APK | dev, ai | done | `DevSandbox.runApkBuildTool`、`ToolRegistry`/`ToolPolicy` `apk_build`、`MiaoViewModel` 提示词与 `DEV_PROJECT_TOOLS` | v0.1.80（未实机）；web/native/scaffold + 离线 aapt2/javac/d8/zipalign/apksigner |
 | 输出截断自动续写 / 空正文续跑 / 分段落盘规则 | ai | done | `MiaoViewModel.kt` `continuedByTruncation`/`autoNudge`/`silentAfterTools`（内置）、`buildSystemPrompt` | v0.1.80（未实机） |
+
+## v0.1.81 追加（2026-12-21，versionCode 82）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 任务未完成不结束不交付文件 + 交付策略抽取 | ai, vm | done | `core/ai/TaskDeliveryPolicy.kt`、`MiaoViewModel.kt` 收尾 `willComplete`/`finishAssistant` | v0.1.81（未实机）；APP/应用请求必须构建 APK，未通过校验标红且不挂交付文件/不触发 onTaskDelivered |
+| 自由选择复制改为快速双击 + 长按菜单五项 | ui | done | `ChatScreen.kt` `selectingMessageId`/`SelectionModeHint`/`MessageAction.SELECT`、`MessageBubble` `onDoubleClick`、`AssistantCard` 条件 `SelectionContainer` | v0.1.81（未实机）；长按显示复制全文/引用/重新回答/补充内容/选择复制 |
+| 第三轮自检报告修复（索引原子/自动重扫/路径分类/列表/搜索） | data, dev, vm | done | `PhoneFileScanner.isIndexHealthy/snapshotFromMeta`、`DevWorkspace.resolveTarget/listFilesInDir`、`DevSandbox` `list_files`/`search_files`/`phone_files`、`MiaoViewModel` 启动重扫同步 | v0.1.81（未实机）；P1-A/P1-3/P2-A/P2-B/P3-A |
+| 工具循环重复失败纠偏与完成铁律提示 | ai | done | `MiaoViewModel.kt` `repeatedToolFailures`/`lastToolFailure`、`buildSystemPrompt` | v0.1.81（未实机）；同调用连续失败≥2 提示换参/换工具 |

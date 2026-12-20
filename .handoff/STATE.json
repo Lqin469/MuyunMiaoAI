@@ -1,29 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-21T00:50:00+08:00",
+  "updated_at": "2026-12-21T01:15:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "d842ce9",
+    "commit": "2086c99",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.80：自检报告修复（read_file 二进制拦截、run 路径/管道、/data/app APK 中转、phone_files 索引一致性、失败文案、quick 清理）+ AI 输出长按自由选择复制 + 去除会话文件夹 + 新增 apk_build 一次对话开发 APP 并离线编译签名交付 APK + 输出截断自动续写；离线 compileDebugKotlin/testDebugUnitTest 9/9/assembleDebug 通过；未实机",
+  "phase": "v0.1.81：修复 AI 任务未完成却结束并交付文件（TaskDeliveryPolicy 抽取、APP/应用必须构建 APK、未通过交付校验标红且不挂交付文件）；AI 输出快速双击自由选择复制 + 长按菜单（复制全文/引用/重新回答/补充内容/选择复制）；第三轮自检报告修复（phone_files 索引健康/原子覆盖/自动重扫/知识库一致、run 显式分类路径、list_files 分类/任意目录/深层、search_files 排序稳定）；工具循环重复失败纠偏；离线 compileDebugKotlin/testDebugUnitTest 19/19/assembleDebug 通过；未实机",
   "now": {
-    "task": "v0.1.80 自检报告修复 + AI 输出自由选择复制 + 去除会话文件夹 + 一次对话开发 APP 编译交付 APK：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.79",
-    "started_at": "2026-12-21T00:33:00+08:00",
+    "task": "v0.1.81 修复任务未完成却结束交付 + 双击选择复制 + 第三轮自检报告修复 + 工具循环重构优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.80",
+    "started_at": "2026-12-21T00:58:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/TaskDeliveryPolicy.kt",
       "app/src/main/java/com/muyun/miao/core/device/PhoneFileScanner.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/ManualCatalog.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/SpotlightTour.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt",
+      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
       "app/build.gradle.kts",
       "docs/待开发.md",
       "docs/开发日志.md",
@@ -34,11 +32,11 @@
       ".handoff/STATE.md",
       ".handoff/STATE.json"
     ],
-    "note": "0.1.80 / versionCode 81；离线 compileDebugKotlin/testDebugUnitTest 9/9/assembleDebug 通过；APK 49,439,025 字节 sha256 cf0efc057c04dcb1d626765a05604c7ac48af79a289af4ac30deda9660f10d42；归档 a沐云杪AI-v0.1.80-20261221测试版.apk；未实机"
+    "note": "0.1.81 / versionCode 82；离线 compileDebugKotlin/testDebugUnitTest 19/19/assembleDebug 通过；APK 49,458,125 字节 sha256 dac857aa4a760072f7af322795db9f576418d760040167ea8aa8877fcb1a3d59；归档 a沐云杪AI-v0.1.81-20261221测试版.apk；未实机"
   },
   "next": [
-    "实机验收 v0.1.80：长按 AI 输出自由拖选复制；抽屉扁平无会话文件夹；一次性对话生成 APP 并由 apk_build 编译出可安装 APK；read_file 拒读 APK、run 路径/管道提示、phone_files 索引恢复、/data/app APK 自动中转、截断自动续写",
-    "实机验收 v0.1.79（体检报告 B1–B7）：超时/取消无 PRoot 孤儿进程；timeout_sec 与 /tmp 省时命令成功；环境已就绪不再生成/展示 quick-*；长会话更快；180s 流式空闲不断流；重复说明提前停止续跑",
+    "实机验收 v0.1.81：双击自由选择复制/长按五项菜单；任务未完成自动续跑且不展示交付文件并标红；开发 APP 必须 apk_build 成功；run 显式分类路径提示一致；list_files 分类/截图/深层与未知报错；phone_files 索引缺失自动重扫、知识库与 stats 数字一致；search_files 扫描计数稳定",
+    "实机验收 v0.1.80：apk_build 真机生成可安装 APK、去除会话文件夹、read_file 拒读 APK、run 路径/管道提示、/data/app APK 自动中转、截断自动续写",
     "维护 docs/待开发.md 并按清单推进真机验收、云端 Key 联调与后续批次（MNN/语音/RAG、MCP OAuth/stdio）"
   ],
   "blockers": [
@@ -51,15 +49,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.80 :app:testDebugUnitTest 9/9 通过）",
+    "test": "ok（v0.1.81 :app:testDebugUnitTest 19/19 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-21T00:48:00+08:00"
+    "last_checked": "2026-12-21T01:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（9/9 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（19/19 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -67,11 +65,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.80",
-    "tag": "v0.1.80",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.80",
-    "asset": "MuyunMiaoAI-v0.1.80-test.apk",
-    "size": 49439025,
-    "sha256": "cf0efc057c04dcb1d626765a05604c7ac48af79a289af4ac30deda9660f10d42"
+    "version": "0.1.81",
+    "tag": "v0.1.81",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.81",
+    "asset": "MuyunMiaoAI-v0.1.81-test.apk",
+    "size": 49458125,
+    "sha256": "dac857aa4a760072f7af322795db9f576418d760040167ea8aa8877fcb1a3d59"
   }
 }
