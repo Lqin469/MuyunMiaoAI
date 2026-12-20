@@ -190,6 +190,9 @@ import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
+import com.muyun.miao.ui.settings.SettingsStatsScreen
+import com.muyun.miao.core.net.WebcatManager
+import com.muyun.miao.ui.WebcatDialogHost
 import com.muyun.miao.ui.workbench.WorkbenchPanel
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
@@ -209,6 +212,8 @@ class MiaoApp : Application() {
         super.onCreate()
         // 手动单例容器（承接 Aiqyll 的 Hilt @Singleton：防烧屏 / 悬浮窗依赖）
         MiaoServices.init(this)
+        // v0.1.69：webcat 云控冷启动（本机使用统计 + 后台拉配置/上报/弹窗，静默失败不阻塞）
+        runCatching { WebcatManager.coldStart(this) }
         // v0.1.62：日志滚动落盘（filesDir/logs/miao.log，便于问题回溯）
         runCatching { com.muyun.miao.core.util.FileLogger.init(this) }
         // 通知渠道（完成 / 错误 / 后台服务 / 防烧屏 / 悬浮窗）
@@ -252,6 +257,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         MiaoApp.isForeground = true
         appResumeAt = System.currentTimeMillis()
+        runCatching { WebcatManager.onForeground() }
         // 回到应用时同步后台运行服务（授权后自动生效）
         runCatching {
             appVm?.let { vm -> FeatureServices.sync(this, vm.ui.value.features) }
@@ -283,6 +289,7 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         MiaoApp.isForeground = false
         flushAppUsage()
+        runCatching { WebcatManager.onBackground(this) }
     }
 
     /** 把上次累计点以来的前台时长记入当天应用使用时间。 */
@@ -345,6 +352,8 @@ class MainActivity : ComponentActivity() {
                         }
                         // v0.1.62：工具确认卡片（pendingApproval）与移动数据安装确认（showMeteredEnvPrompt）
                         // 已改到 ChatScreen 输入框顶部内联展示，不再使用系统 AlertDialog 弹窗。
+                        // v0.1.69：webcat 云控弹窗（更新 / 公告 / 时间通知，串行展示）
+                        WebcatDialogHost()
                     }
                 } else {
                     MiaoBackground {
@@ -389,7 +398,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
     Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
-    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout -> 2
+    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsStats -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
     is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
     is Screen.SettingsModelEdit -> 4
@@ -432,6 +441,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsUsage -> "settings_usage"
     Screen.SettingsData -> "settings_data"
     Screen.SettingsAbout -> "settings_about"
+    Screen.SettingsStats -> "settings_stats"
     is Screen.Editor -> "chat"
 }
 
@@ -453,6 +463,7 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_usage" -> Screen.SettingsUsage
     "settings_data" -> Screen.SettingsData
     "settings_about" -> Screen.SettingsAbout
+    "settings_stats" -> Screen.SettingsStats
     else -> null
 }
 
@@ -602,7 +613,38 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     MiaoBackground {
         Box(
             modifier = Modifier
-                .fillMaxSize(),
+                .fillMaxSize()
+                // v0.1.69：主页任意位置左右横滑拉出侧栏（左→右：抽屉；右→左：开发工作台）
+                // 阈值 48dp；纵向滚动 / 横向滚动等子组件消费事件后自动取消，不影响点击与输入
+                .then(
+                    if (!drawerOpen && !workbenchOpen) {
+                        Modifier.pointerInput(Unit) {
+                            var total = 0f
+                            var fired = false
+                            val threshold = 48.dp.toPx()
+                            detectHorizontalDragGestures(
+                                onDragStart = { total = 0f; fired = false },
+                                onDragEnd = { total = 0f; fired = false },
+                                onDragCancel = { total = 0f; fired = false },
+                            ) { change, dragAmount ->
+                                if (fired) return@detectHorizontalDragGestures
+                                total += dragAmount
+                                if (total >= threshold) {
+                                    fired = true
+                                    change.consume()
+                                    drawerOpen = true
+                                } else if (total <= -threshold) {
+                                    fired = true
+                                    change.consume()
+                                    workbenchFullscreen = false
+                                    workbenchOpen = true
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             // 页面内容层：录制成 GraphicsLayer，顶部栏区域对它做模糊采样（磨砂透明背景）
             val pageLayer = rememberGraphicsLayer()
@@ -786,6 +828,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.Manual -> ManualScreen(onBack = { back() }, onNavigate = { push(it) })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
+                        Screen.SettingsStats -> SettingsStatsScreen(onBack = { back() })
                         is Screen.Editor -> EditorScreen(
                             state = state,
                             vm = vm,
@@ -1215,57 +1258,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     .fillMaxHeight()
                     .fillMaxWidth(if (workbenchFullscreen) 1f else 0.88f)
                     .widthIn(max = 390.dp),
-            )
-        }
-
-        // v0.1.68：屏幕左右边缘滑动拉出侧栏（左侧抽屉从左向右滑出，右侧开发工作台从右向左滑出）
-        if (!drawerOpen && !workbenchOpen) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxHeight()
-                    .width(14.dp)
-                    .pointerInput(Unit) {
-                        var dragged = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { dragged = 0f },
-                            onDragEnd = { dragged = 0f },
-                            onDragCancel = { dragged = 0f },
-                        ) { change, dragAmount ->
-                            if (dragAmount > 0f) {
-                                dragged += dragAmount
-                                change.consume()
-                                if (dragged >= 44.dp.toPx()) {
-                                    drawerOpen = true
-                                    dragged = 0f
-                                }
-                            }
-                        }
-                    },
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(14.dp)
-                    .pointerInput(Unit) {
-                        var dragged = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { dragged = 0f },
-                            onDragEnd = { dragged = 0f },
-                            onDragCancel = { dragged = 0f },
-                        ) { change, dragAmount ->
-                            if (dragAmount < 0f) {
-                                dragged += -dragAmount
-                                change.consume()
-                                if (dragged >= 44.dp.toPx()) {
-                                    workbenchFullscreen = false
-                                    workbenchOpen = true
-                                    dragged = 0f
-                                }
-                            }
-                        }
-                    },
             )
         }
 

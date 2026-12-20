@@ -80,7 +80,7 @@ fun SettingsAboutScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "版本 0.1.68（测试版 · 全新重写）",
+                        text = "版本 ${com.muyun.miao.BuildConfig.VERSION_NAME}（测试版 · 全新重写）",
                         color = palette.textSub,
                         fontSize = 12.sp,
                     )

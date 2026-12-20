@@ -638,3 +638,16 @@
 - **新吉祥物「沐沐」**（`res/drawable-nodpi/miao_mascot.png`，446×1024 透明背景 PNG）：同一角色全身立绘（蓝白水手服短裙、白袜蓝白鞋、双手抱小鲸鱼、正面微笑），用于关于页头部（58×82dp 圆角浅蓝渐变卡片）与视觉素材；原 30 帧桌宠 `pet_action_*` 保持不变以免破坏已编号动作。
 - **应用图标**（`mipmap-{mdpi..xxxhdpi}/ic_launcher.png` 与 `ic_launcher_round.png` + `AndroidManifest.xml` `android:icon`/`android:roundIcon`）：天蓝→海蓝渐变底、中心蓝发少女抱小鲸鱼与气泡浪花高光；方形与圆形掩码两套，mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192。
 - **文案同步**（`OverlaySettingsRepository.kt`、`OverlayBubble.kt`、`assets/docs/guide/overlay.md`）：默认悬浮球形象描述由「小鲸鱼」改为「蓝发鲸鱼少女」。
+
+
+## 三十八、v0.1.69：主页任意位置横滑侧栏 / 几何风应用图标 / webcat 云控（统计·公告·更新·使用统计页）
+
+- **任意位置滑动拉出侧栏**（`MainActivity.kt` `MiaoRoot`）：移除左右 14dp 边缘热区，改为根容器级 `detectHorizontalDragGestures`——主页任意位置横滑 ≥48dp：向右滑打开左侧抽屉，向左滑打开右侧开发工作台（自动退出全屏）；抽屉/工作台已打开时不参与；纵向滚动 / 横向滚动 / 文本选择等子组件消费事件后自动取消，不影响点击、输入与滚动。
+- **几何风应用图标**（`scripts/gen_geometric_icon.py` 生成，`res/mipmap-*/ic_launcher[_round].png`）：对角切面钴蓝/宝蓝底 + 右下深蓝三角 + 右上双层圆环光晕；白色圆形拼合云朵（底部钴蓝几何 M/V 负形）+ 两道折线几何浪（亮青/浅青）+ 右上菱形星芒与青色圆点；纯几何色块、无渐变无文字。方形与圆形掩码两套，mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192。
+- **webcat 云控**（`core/net/WebcatConfig.kt`、`WebcatClient.kt`、`WebcatStore.kt`、`WebcatManager.kt`、`ui/WebcatDialogs.kt`）：
+  - `WebcatConfig.APP_ID`（唯一一处）`e7b5a745bd1642dd84ead6b322bdad40`，基地址 `http://source.webcat.top`，超时 8s、响应上限 256KB；`network_security_config.xml` 仅对 `source.webcat.top` 放行明文。
+  - 冷启动（`MiaoApp.onCreate`）记录本机统计并异步拉配置；`success==true && code∈200..299` 才生效，失败静默；`stat.enabled=true` 时同一次联网 POST 上报 `appId/versionCode/versionName`（form-urlencoded，无设备标识）。
+  - 弹窗串行：更新（`versionCode > 本机`）→ 公告（`announce.enabled` 且内容非全空、`oneShot` 去重键 `ann_shown_<appId>_<version>` 入队即标记已读）→ 时间通知（`notify.enabled` 且当前在 `startAt..endAt` 窗口内，字段容错）。界面不可见时挂起，回前台再显示；`AlertDialog` 沿用项目 24dp 圆角与主题色。
+  - 更新动作：`jumpUrl` 系统浏览器打开；`apkDirect` 后台下载到应用外部私有 `Download/`（FileProvider `webcat_downloads`），有 Root 时 `pm install -r` 静默安装，否则拉起系统安装器（`REQUEST_INSTALL_PACKAGES`，未授权时引导开启）。
+  - 统计页 `ui/settings/SettingsStatsScreen.kt`（路由 `Screen.SettingsStats`）：设置页顶栏右上角「统计」ghost 小按钮进入；标题「使用统计」，2×2 数据卡（今日启动/累计启动/累计使用分钟向上取整/最近使用日期），服务信息行「统计 ID：… · 版本 v…」+「刷新」小按钮（重拉配置并重新上报，轻提示「已刷新 / 网络不可用」），底部说明不上传个人信息。本地键 `stat_*` 存 `webcat_stats` SharedPreferences；冷启动每进程计一次，前台时长在 `onPause` 结算（秒级累计、余数保留）。
+  - 远程脚本 `startupScript` 出于安全考虑不执行网络下发 JS（文档标为可选项）。

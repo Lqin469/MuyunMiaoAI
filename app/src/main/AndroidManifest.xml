@@ -24,6 +24,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- webcat 云控更新：apkDirect 下载后拉起系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 让 Shizuku（含 Sui）能识别沐云杪AI 并回传 binder；应用内直接弹授权框，无需跳转 Shizuku 应用 -->
     <queries>

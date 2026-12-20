@@ -7,4 +7,6 @@
     <external-files-path name="mychangwu_ext" path="Mychangwu" />
     <!-- 无外部目录时的回退位置：应用内部目录 / Mychangwu -->
     <files-path name="mychangwu_int" path="Mychangwu" />
+    <!-- v0.1.69：webcat 云控 apkDirect 更新包（应用外部私有 Download 目录） -->
+    <external-files-path name="webcat_downloads" path="Download/" />
 </paths>
