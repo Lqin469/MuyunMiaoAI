@@ -521,3 +521,12 @@
 | 设置页移除更多功能快捷入口 | ui | done | `SettingsCenterScreen.kt` | v0.1.71（未实机）；模糊搜索保留 |
 | 扫描文件入口移到使用手册右侧并进入独立扫描页 | dev, ui | done | `SettingsCenterScreen.kt` `ScanFileSideButton`、`ui/settings/FileScanScreen.kt`、`Screen.FileScan` | v0.1.71（未实机）；工作台底部扫描条移除 |
 | 扫描页进度条 + 8 类文件分类 + 压缩包列表 | dev, ui | done | `FileScanScreen.kt`、`PhoneFileScanner.scan(onProgress)`、`PhoneScanMeta.categories/archives` | v0.1.71（未实机）；知识库与 phone_files 同步分类 |
+
+## v0.1.72 追加（2026-12-20，versionCode 73）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 顶栏恢复上一版样式（仍去除开发工作台按钮） | ui | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch`/`CloudLocalSwitch` | v0.1.72（未实机）；AI 已用小时数与 3 秒收缩恢复；工作台仍横滑打开 |
+| 扫描文件入口迁至开发工作台底部使用手册右方 | ui, dev | done | `WorkbenchPanel.kt` `WorkbenchBottomLinks`、`MainActivity.kt` `onOpenScan`、`SettingsCenterScreen.kt` 移除侧键 | v0.1.72（未实机）；全屏直显隐藏 |
+| 扫描递归文件夹内全部文件（含隐藏项）+ 文件夹分布 | dev, ui | done | `PhoneFileScanner.kt`（不跳过隐藏、`topDirs`）、`FileScanScreen.kt` 文件夹分布卡 | v0.1.72（未实机）；跳过 Android/data、Android/obb |
+| 使用手册聚光灯教学引导（24 步、操作封锁、右上角跳过） | ui, tutorial | done | `ui/manual/SpotlightTour.kt`、`ManualScreen.kt` 顶部「功能引导」+ 首页「开始引导」、`MainActivity.kt` `MiaoRoot` | v0.1.72（未实机）；自动切页、高亮 + 教学卡 + 上一步/下一步、返回键拦截、结束恢复页面栈 |

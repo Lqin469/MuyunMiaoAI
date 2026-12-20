@@ -308,3 +308,14 @@
   - `PhoneFileScanner.scan` 增加 `onProgress` 回调（按顶层目录推进）；`PhoneScanMeta` 增加 `categories`、`archives`；知识库摘要与 `phone_files stats` 同步分类。
 - **代价**：顶栏不再直接显示已用小时数；工作台入口仅保留横滑（从右侧向左滑）；扫描进度按顶层目录分段（单个超大目录内进度推进较慢但显示已发现文件数）；移除设置中直达更多功能的搜索入口后，需进入更多功能页访问这些页面。
 - **证据**：`MainActivity.kt`、`SettingsCenterScreen.kt`、`FileScanScreen.kt`、`PhoneFileScanner.kt`、`WorkbenchPanel.kt`、`docs/UI设计规范.md` 第四十节
+
+## D-027 顶栏恢复上一版 + 扫描入口迁至工作台底部 + 递归扫描文件夹 + 使用手册聚光灯引导（v0.1.72）
+
+- **状态**：accepted（用户 2026-12-20 15:10 指令，附 ui-ux-pro-max）
+- **决定**：
+  - 顶栏恢复 v0.1.70 样式：菜单 + 「常规 | AI」分段（保留 AI 已用小时数/3 秒收缩）+ 云端/本地胶囊，仍不显示工作台展开按钮；会话名称融合样式撤销。
+  - 扫描入口从设置页使用手册右侧移到开发工作台底部快捷栏（使用手册 + 右侧扫描文件），设置页恢复普通手册卡片；全屏直显时隐藏该栏。
+  - `PhoneFileScanner` 不再跳过隐藏目录/文件，顶层与递归子目录全部扫描（仍跳过 Android/data、Android/obb，深度上限 14）；meta 新增 `topDirs`，扫描页增加「文件夹分布」卡（含全部子文件夹）。
+  - 新增 `SpotlightTour` 24 步功能介绍：手册顶部「功能引导」与首页卡片「开始引导」入口；每步自动切到对应功能页，Canvas EvenOdd 挖孔高亮 + 主色描边 + 卡片自动上/下定位 + 上一步/下一步/完成；右上角固定「跳过」及进度；遮罩消费所有触摸、根横滑手势禁用、返回键空拦截（操作封锁）；引导结束恢复进入前页面栈。
+- **代价**：扫描包含隐藏文件（如 .thumbnails）可能更慢/更多条目（上限仍 12 万）；引导自动切换页面，无法在引导中操作原页面；高亮区域是按屏幕比例近似，不同分辨率/字体下位置可能略有偏差；未持久化「已看过引导」（可随时重播）。
+- **证据**：`MainActivity.kt`、`WorkbenchPanel.kt`、`SettingsCenterScreen.kt`、`PhoneFileScanner.kt`、`FileScanScreen.kt`、`ui/manual/SpotlightTour.kt`、`ManualScreen.kt`、`docs/UI设计规范.md` 第四十一节

@@ -156,3 +156,7 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改顶栏布局（v0.1.71） | `MainActivity.kt` `AppTopBar`/`TopRightCluster`/`TopModeSegment`/`CloudLocalInline` | 左侧会话名；右侧 常规/AI ┃ 云端 单一胶囊 |
 | 改设置入口 / 移除快捷入口（v0.1.71） | `SettingsCenterScreen.kt` | 删除更多功能快捷入口；使用手册右侧 `ScanFileSideButton` |
 | 改扫描入口与扫描页（v0.1.71） | `ui/settings/FileScanScreen.kt`、`core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` | 路由 `FileScan`；进度回调、分类统计、压缩包样本 |
+| 改顶栏恢复上一版（v0.1.72） | `MainActivity.kt` `AppTopBar`/`ModeSwitch`/`CloudLocalSwitch` | 仍无工作台按钮 |
+| 改扫描入口到工作台底部（v0.1.72） | `WorkbenchPanel.kt` `WorkbenchBottomLinks`、`MainActivity.kt` `onOpenScan`、`SettingsCenterScreen.kt` | 使用手册 + 右侧扫描文件 |
+| 改扫描递归与文件夹分布（v0.1.72） | `PhoneFileScanner.kt`、`FileScanScreen.kt` | 含隐藏目录/文件；跳过 Android/data、Android/obb |
+| 加聚光灯教学引导（v0.1.72） | `ui/manual/SpotlightTour.kt`、`ManualScreen.kt`、`MainActivity.kt` `MiaoRoot` | 24 步；遮罩消费触摸 + 禁横滑 + 拦截返回；右上角跳过 |
