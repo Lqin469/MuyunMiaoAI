@@ -511,3 +511,13 @@
 | 全盘文件扫描入库（权限前置、知识库摘要、phone_files AI 工具、变化自动重扫） | device, dev, vm, ui | done | `core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`、`DevSandbox.phone_files`、`ToolRegistry` | v0.1.70（未实机）；索引在 filesDir/phone_index，知识库置顶摘要 |
 | 设置模糊搜索覆盖更多功能入口并直达；更多功能去除后台运行 | ui | done | `SettingsCenterScreen.kt`、`AllFeaturesScreen.kt` | v0.1.70（未实机） |
 | 更简洁几何应用图标 | app, ui | done | `scripts/gen_geometric_icon.py`、`res/mipmap-*` | v0.1.70（未实机）；亮蓝底+白云+青色折浪 |
+
+## v0.1.71 追加（2026-12-20，versionCode 72）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 顶栏左侧显示当前会话名称（对话中带呼吸小圆点） | ui | done | `MainActivity.kt` `AppTopBar` | v0.1.71（未实机）；替代原常规/AI 切换 |
+| 右上角常规/AI 切换与云端状态融合胶囊（细线分隔，移除工作台按钮） | ui | done | `MainActivity.kt` `TopRightCluster`/`TopModeSegment`/`CloudLocalInline` | v0.1.71（未实机）；工作台仍可横滑打开 |
+| 设置页移除更多功能快捷入口 | ui | done | `SettingsCenterScreen.kt` | v0.1.71（未实机）；模糊搜索保留 |
+| 扫描文件入口移到使用手册右侧并进入独立扫描页 | dev, ui | done | `SettingsCenterScreen.kt` `ScanFileSideButton`、`ui/settings/FileScanScreen.kt`、`Screen.FileScan` | v0.1.71（未实机）；工作台底部扫描条移除 |
+| 扫描页进度条 + 8 类文件分类 + 压缩包列表 | dev, ui | done | `FileScanScreen.kt`、`PhoneFileScanner.scan(onProgress)`、`PhoneScanMeta.categories/archives` | v0.1.71（未实机）；知识库与 phone_files 同步分类 |

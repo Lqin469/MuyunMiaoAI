@@ -4,24 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.70 功能与体验大更新（versionCode 71）：设置顶栏「统计」融合进使用统计（移除独立页/不显示 App ID）并新增超级详情（余额/模型/逐轮）；双击返回防误触退出；内置环境/工具导出与会话长按导出；设置新增备份与恢复（DataStore+SharedPreferences zip，恢复自动重启）；关于页检测更新与免责声明；存储新增待办/用户记忆/日志清理；全盘文件扫描（工作台底部按钮、权限前置、压缩索引+知识库置顶摘要、AI `phone_files` 工具、MediaStore 监听/升级自动重扫）；设置模糊搜索覆盖更多功能并直达、更多功能去除后台运行；图标更简洁（亮蓝底+白云+青色折浪）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,297,081 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.70 测试版 Release（旧 v0.1.69 Release 清理时提示远端无 tag）；待实机验收 v0.1.70 及历史项
-- **v0.1.69（已发布）**：任意位置横滑拉出侧栏、几何风图标（首版）、webcat 云控接入（配置/上报/更新·公告·通知弹窗）、顶栏统计入口与使用统计页；APK 49,237,069 字节
-- **v0.1.68（已发布）**：直显全屏/退出全屏键归位模式行、14dp 边缘滑动、悬浮球新头像、吉祥物、首版应用图标；APK 49,390,129 字节
-- **待实机验收（历史）**：v0.1.70（统计融合与超级详情、双击返回、环境/会话导出、备份恢复重启、检测更新/免责声明、存储新增清理、全盘扫描授权与自动刷新/phone_files、设置模糊搜索、简洁图标）及 v0.1.69/v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `f6ace77` 已推送 main；已发布 Release v0.1.70（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.70 ，单 APK 资产 `MuyunMiaoAI-v0.1.70-test.apk`，49,297,081 字节，sha256 `179906b5…ceb33b`，Pre-release 标题「沐云杪AI v0.1.70（测试版）」）；旧 v0.1.69 Release 已清理（远端无 tag）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；全盘扫描需用户在系统设置授予所有文件访问权限；MediaStore 监听在不同 ROM 上触发频率可能不同；备份恢复后依赖进程重启生效；云控后台开关仍为关闭；bg 后台保活/Shizuku 等仍待真机授权验证
+- **阶段**：v0.1.71 顶栏与扫描体验重构（versionCode 72）：顶栏左侧改为当前会话名称（对话中带呼吸小圆点），右上角开发工作台按钮改为「常规 / AI」切换并与云端状态融合成单一胶囊（中间细线分隔）；设置页移除更多功能快捷入口；扫描文件从工作台底部移至设置页「使用手册」右侧，点击进入独立文件扫描页（权限确认、进度条、文件/目录/占用统计、8 类分类统计、压缩包列表）；扫描器新增进度回调与分类/压缩包数据；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,332,685 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.71 测试版 Release（旧 v0.1.70 Release 清理时提示远端无 tag）；待实机验收 v0.1.71 及历史项
+- **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、检测更新与免责声明、存储清理扩展、全盘文件扫描入库、设置模糊搜索、简洁几何图标；APK 49,297,081 字节
+- **v0.1.69（已发布）**：任意位置横滑侧栏、几何风图标（首版）、webcat 云控接入；APK 49,237,069 字节
+- **待实机验收（历史）**：v0.1.71（顶栏会话名、融合胶囊、设置无快捷入口、使用手册右侧扫描入口、扫描页进度/分类/压缩包）及 v0.1.70/v0.1.69/v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `3f5b229` 已推送 main；已发布 Release v0.1.71（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.71 ，单 APK 资产 `MuyunMiaoAI-v0.1.71-test.apk`，49,332,685 字节，sha256 `824649dc…084826`，Pre-release 标题「沐云杪AI v0.1.71（测试版）」）；旧 v0.1.70 Release 已清理（远端无 tag）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；扫描进度按顶层目录推进；全盘扫描需系统授予所有文件访问权限；MediaStore 监听在不同 ROM 触发频率可能不同；云控后台开关仍为关闭；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.70（最新）：`SettingsUsageScreen.kt` 融合启动/本机使用卡与超级详情；删除 `SettingsStatsScreen.kt` 与 SettingsCenter 顶栏统计按钮；`MainActivity.kt` 根层级双击返回、会话菜单导出、备份路由；`DevEnvironment.exportRecord` + `SettingsEnvScreen` 导出；`MiaoViewModel` 新增 `exportConversation`/`clearTodos`/`clearUserMemory`/`applyPhoneScanResult`/文件索引观察者、prompt 增 `phone_files`；新增 `core/device/PhoneFileScanner.kt` 与 `WorkbenchPanel` `WorkbenchScanBar`；新增 `core/data/BackupManager.kt` 与 `SettingsBackupScreen.kt`；`SettingsAboutScreen.kt` 检测更新与免责声明；`SettingsDataScreen.kt` 新增待办/记忆/日志清理；`SettingsCenterScreen.kt` 模糊搜索与更多功能入口；`AllFeaturesScreen.kt` 去除后台运行与模糊搜索；`DevSandbox.phone_files`、`ToolRegistry` 别名；`scripts/gen_geometric_icon.py` 简化图标并重生成五档 mipmap；版本 0.1.70/code 71；APK 49,297,081 字节 sha256 `179906b5bec8a42f94266a2978369a34cbfc422d168d9b43183d233dd7ceb33b`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.70-20261220测试版.apk`（旧 v0.1.69 本地包已删）；未实机、未跑单测
+  - v0.1.71（最新）：`MainActivity.kt` 重写 `AppTopBar`（会话标题 + 呼吸点）与 `TopRightCluster`/`TopModeSegment`/`CloudLocalInline`（常规/AI + 细线 + 云端/本地），移除工作台按钮并新增 `FileScan` 路由；`SettingsCenterScreen.kt` 删除更多功能快捷入口，新增使用手册右侧 `ScanFileSideButton` 并补充使用手册关键词；新增 `ui/settings/FileScanScreen.kt`（权限卡/进度条/三格统计/8 类分类/压缩包列表）；`PhoneFileScanner.kt` 增加 `onProgress`、分类统计与压缩包样本（meta 扩展）；`WorkbenchPanel.kt` 移除 `WorkbenchScanBar`；版本 0.1.71/code 72；APK 49,332,685 字节 sha256 `824649dc60323813d06da64c67ed51568bb878e842f0c4f6197a4bde5b084826`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.71-20261220测试版.apk`（旧 v0.1.70 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.70：使用统计融合卡与超级详情；双击返回 2 秒退出；环境导出 zip 与长按会话导出；备份创建/恢复重启/导入/删除；关于页检测更新与免责声明；存储新增清理项；全盘扫描授权→扫描→知识库摘要→AI phone_files 查询→文件变化自动重扫；设置模糊搜索直达更多功能；简洁图标显示
-2. 实机验收 v0.1.69（任意位置横滑侧栏、webcat 配置/上报/弹窗、使用统计融合后的刷新轻提示、apkDirect 安装权限）
-3. 实机验收 v0.1.68 及更早历史项（直显全屏/退出全屏、悬浮球/吉祥物、内联确认卡、任务回显与后台保活等）
+1. 实机验收 v0.1.71：顶栏左侧会话名与呼吸点；右侧「常规/AI ┃ 云端」融合胶囊切换与长按切引擎；设置页无快捷入口；使用手册右侧「扫描文件」卡片进入扫描页，验证权限拦截、进度条推进、8 类分类与压缩包列表
+2. 实机验收 v0.1.70（统计融合与超级详情、双击返回、备份恢复、检测更新/免责声明、全盘扫描自动刷新、phone_files、简洁图标）与 v0.1.69（横滑侧栏、webcat 云控）
+3. 实机验收 v0.1.68 及更早历史项
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 14:35 — v0.1.71：顶栏融合重构 / 设置快捷入口清理 / 文件扫描独立页（versionCode 72）
+- 需求：右上角工作台按钮改常规/AI 切换并与云端融合加细线、原切换改显示会话名；去除设置更多功能快捷入口；扫描文件移到使用手册右边并进入带进度条/分类/压缩包的扫描页。
+- 实现：`MainActivity.kt` 重写顶栏与融合胶囊；`SettingsCenterScreen.kt` 删除快捷入口、使用手册右侧 `ScanFileSideButton`；新增 `FileScanScreen.kt` 与 `Screen.FileScan`；`PhoneFileScanner.kt` 增加进度回调/分类/压缩包样本；移除工作台底部扫描条。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,332,685 字节 sha256 `824649dc60323813d06da64c67ed51568bb878e842f0c4f6197a4bde5b084826`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.71-20261220测试版.apk`（旧 v0.1.70 本地包已删）；业务提交 `3f5b229` 已推送 main；已发布 Pre-release v0.1.71（单资产 `MuyunMiaoAI-v0.1.71-test.apk`），旧 v0.1.70 Release 已清理；未实机、未跑单测。
 
 ### 2026-12-20 14:10 — v0.1.70：统计融合与超级详情 / 备份恢复 / 全盘扫描入库 / 搜索增强 / 更新与免责声明 / 简洁图标（versionCode 71）
 - 需求：统计融合且不显示 App ID、双击返回防误触、环境导出、会话长按导出、设置备份、关于页检测更新与免责声明、使用统计超级详情、存储任意清理、全盘文件扫描入知识库并自动刷新且 AI 可查、设置模糊搜索覆盖更多功能、更多功能移除后台运行、图标更简洁。

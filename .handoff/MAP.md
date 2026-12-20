@@ -153,3 +153,6 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改全盘文件扫描 / 知识库 / AI 文件查找（v0.1.70） | `core/device/PhoneFileScanner.kt`、`ui/workbench/WorkbenchPanel.kt` `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`/init 观察者、`DevSandbox.phone_files`、`ToolRegistry` | 工作台底部扫描；缺权限拒绝；索引自动刷新 |
 | 改环境导出 / 会话导出 / 双击返回（v0.1.70） | `DevEnvironment.exportRecord`、`SettingsEnvScreen.kt`、`MainActivity.kt`、`MiaoViewModel.exportConversation` | 双击返回 2 秒 |
 | 改应用图标更简洁（v0.1.70） | `scripts/gen_geometric_icon.py` | 运行脚本重新生成五档 mipmap |
+| 改顶栏布局（v0.1.71） | `MainActivity.kt` `AppTopBar`/`TopRightCluster`/`TopModeSegment`/`CloudLocalInline` | 左侧会话名；右侧 常规/AI ┃ 云端 单一胶囊 |
+| 改设置入口 / 移除快捷入口（v0.1.71） | `SettingsCenterScreen.kt` | 删除更多功能快捷入口；使用手册右侧 `ScanFileSideButton` |
+| 改扫描入口与扫描页（v0.1.71） | `ui/settings/FileScanScreen.kt`、`core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` | 路由 `FileScan`；进度回调、分类统计、压缩包样本 |

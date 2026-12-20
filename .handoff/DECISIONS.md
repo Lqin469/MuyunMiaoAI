@@ -297,3 +297,14 @@
   - 图标脚本简化为纯色亮蓝底 + 白色云朵（V 负形）+ 单道青色折浪。
 - **代价**：备份含 API Key 与设置；恢复后自动重启；全盘扫描 12 万文件上限，跳过隐藏目录与 Android/data/obb；AI 工具只读索引；设置搜索模糊匹配可能返回略多结果；图标更极简（无渐变/星芒）。
 - **证据**：`SettingsUsageScreen.kt`、`SettingsBackupScreen.kt`、`BackupManager.kt`、`PhoneFileScanner.kt`、`WorkbenchPanel.kt`、`MiaoViewModel.kt`、`SettingsAboutScreen.kt`、`SettingsCenterScreen.kt`、`scripts/gen_geometric_icon.py`、`docs/UI设计规范.md` 第三十九节
+
+## D-026 顶栏会话名 + 常规/AI 与云端融合胶囊 + 清理设置快捷入口 + 文件扫描独立页（v0.1.71）
+
+- **状态**：accepted（用户 2026-12-20 14:31 指令，附 ui-ux-pro-max）
+- **决定**：
+  - `AppTopBar` 左侧改为当前会话标题（16sp SemiBold 单行省略；streaming 时前置呼吸小圆点）；原 `ModeSwitch` 移除；右上角移除工作台按钮，改为单一玻璃胶囊：`常规 | AI` 分段 + 1×16dp 细线 + `● 云端/本地` 内联状态（点击配置、长按切换），共用 42dp 高/999 圆角/单层阴影。
+  - 设置页删除 v0.1.70 新增的「更多功能快捷入口」条目（只保留设置自身功能与模糊搜索）；使用手册关键词补充扫描相关词。
+  - 文件扫描入口由工作台底部改为使用手册卡片右侧的 84×78dp 紧凑卡片，进入 `FileScanScreen`：权限卡（缺权限仅去授权）、进度条（百分比/已发现数/当前项/三格统计）、8 类分类统计与压缩包列表。
+  - `PhoneFileScanner.scan` 增加 `onProgress` 回调（按顶层目录推进）；`PhoneScanMeta` 增加 `categories`、`archives`；知识库摘要与 `phone_files stats` 同步分类。
+- **代价**：顶栏不再直接显示已用小时数；工作台入口仅保留横滑（从右侧向左滑）；扫描进度按顶层目录分段（单个超大目录内进度推进较慢但显示已发现文件数）；移除设置中直达更多功能的搜索入口后，需进入更多功能页访问这些页面。
+- **证据**：`MainActivity.kt`、`SettingsCenterScreen.kt`、`FileScanScreen.kt`、`PhoneFileScanner.kt`、`WorkbenchPanel.kt`、`docs/UI设计规范.md` 第四十节
