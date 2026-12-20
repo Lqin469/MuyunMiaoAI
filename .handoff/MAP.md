@@ -226,3 +226,13 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改 env_call 超时与省时提示 | `core/dev/DevEnvironment.kt` `call(timeoutSec)`/`timeoutAdvice`、`core/dev/DevSandbox.kt` `env_call` 参数 `timeout_sec` | v0.1.79；B2 |
 | 改自动兜底 quick-* 生成/清理 | `DevEnvironment.ensureQuickFallbackTool`/`autoRepair`/`removeQuickFallback`、`DevSandbox.env_list` | v0.1.79；B3 |
 | 改上下文裁剪/流式落盘/自动续跑 | `MiaoViewModel.kt` `buildTurns`/`foldOldToolContent`、`persistStreamingSoon`（2.5s）、`wantContinue`/`repeatedAutoCount`、`core/ai/CloudChatService.kt` 空闲/读取超时 | v0.1.79；B4/B5/B6/B7 |
+
+## v0.1.80 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 一次对话开发 APP 并编译交付 APK | `core/dev/DevSandbox.kt` `runApkBuildTool`（WebView/原生/最小示例、离线 aapt2+javac+d8+zipalign+apksigner）、`ToolRegistry.kt`/`ToolPolicy.kt`、`MiaoViewModel.buildSystemPrompt`/`DEV_PROJECT_TOOLS` | v0.1.80；输出 `应用/<项目>/app-debug.apk` 并进入交付卡片 |
+| 长按 AI 输出自由选择复制 | `ui/ChatScreen.kt` `AssistantCard`（`SelectionContainer`）、`MessageBubble` 时间戳长按操作菜单 | v0.1.80；消息操作改为长按时间 |
+| 去会话文件夹 | `MainActivity.kt` `DrawerPanel`/`ConversationActionSheet`/`ConversationItem`；`MiaoViewModel.kt` `projectOf`/`ensureDevProject`/`bindConversation*` | v0.1.80；抽屉扁平列表，保留项目/目录绑定 |
+| 改 read_file/run/phone_files/私有 APK/失败文案 | `DevSandbox.kt` `looksBinaryFile`/`runInSandbox`/`stagePrivateAppFile`/`phone_files`；`PhoneFileScanner.kt`；`DevEnvironment.purgeLegacyQuickFallbacks`；`MiaoViewModel` 扫描应用/失败文案 | v0.1.80；自检报告 P1/P2/P3 |
+| 改输出截断续写 | `MiaoViewModel.kt` `continuedByTruncation`/截断续写分支、`silentAfterTools`、长内容分段落盘提示 | v0.1.80；会话中断防护 |

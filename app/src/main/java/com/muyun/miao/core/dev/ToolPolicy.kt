@@ -46,7 +46,7 @@ object ToolPolicy {
     /** 高危工具：无论参数如何都需要用户确认。 */
     private val ALWAYS_CONFIRM = setOf(
         "device_shell", "app_send_message", "delete_file", "env_install", "env_remove",
-        "js_run", "env_call", "run", "subagent",
+        "js_run", "env_call", "run", "subagent", "apk_build",
     )
 
     /** 设备界面操作里会改变设备状态或代用户对外发送的动作，需要确认；type/open 可能只做界面导航，仍按高危处理避免注入代操作。 */

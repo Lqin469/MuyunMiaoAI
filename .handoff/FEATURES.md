@@ -607,3 +607,14 @@
 | 流式落盘节流 2.5s（B5） | data | done | `MiaoViewModel.persistStreamingSoon` | v0.1.79（未实机）；onPause 仍立即 flush |
 | 流式空闲 180s / read 210s（B6） | ai | done | `core/ai/CloudChatService.kt` | v0.1.79（未实机） |
 | 重复说明提前停止自动续跑（B7） | ai | done | `MiaoViewModel` `lastAutoBody`/`repeatedAutoCount` | v0.1.79（未实机）；连续复述 2 次即停 |
+
+
+## v0.1.80 追加（2026-12-21，versionCode 81）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 自检报告工具层修复（二进制读取/run/私有APK/phone_files/失败文案/quick清理） | dev, data | done | `DevSandbox.kt` `looksBinaryFile`/`runInSandbox`/`stagePrivateAppFile`/`phone_files`；`PhoneFileScanner.kt` `scanLock`/`scannedAt`；`DevEnvironment.purgeLegacyQuickFallbacks`；`MiaoViewModel.applyPhoneScanResult`/`maybeAutoRepairToolFailure` | v0.1.80（未实机） |
+| AI 输出长按自由选择复制段落 | ui | done | `ChatScreen.kt` `AssistantCard`（`SelectionContainer`）、`MessageBubble` 时间戳长按操作菜单 | v0.1.80（未实机） |
+| 去除会话文件夹功能 | ui, vm | done | `MainActivity.kt` `DrawerPanel`/`ConversationActionSheet`/`ConversationItem`；`MiaoViewModel` 删除文件夹方法、`projectOf`/`bind*` 无 ChatFolder | v0.1.80（未实机）；抽屉平整列表 |
+| 一次性开发 APP 并交付 APK | dev, ai | done | `DevSandbox.runApkBuildTool`、`ToolRegistry`/`ToolPolicy` `apk_build`、`MiaoViewModel` 提示词与 `DEV_PROJECT_TOOLS` | v0.1.80（未实机）；web/native/scaffold + 离线 aapt2/javac/d8/zipalign/apksigner |
+| 输出截断自动续写 / 空正文续跑 / 分段落盘规则 | ai | done | `MiaoViewModel.kt` `continuedByTruncation`/`autoNudge`/`silentAfterTools`（内置）、`buildSystemPrompt` | v0.1.80（未实机） |

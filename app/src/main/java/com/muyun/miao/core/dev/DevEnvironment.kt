@@ -1528,6 +1528,8 @@ java -version 2>&1 | head -n 1
     ): EnvRecord? = runCatching {
         val root = envRoot(workspaceRoot)
         val slug = sanitize(hint.ifBlank { "helper" }).lowercase(Locale.ROOT).take(24).ifBlank { "helper" }
+        // v0.1.80（自检报告 P2-3）：不再生成重名「quick-quick」类兜底脚本
+        if (slug == "quick" || slug.startsWith("quick-")) return@runCatching null
         // v0.1.79（报告 B3）：目标内置环境已就绪或后台安装中时绝不创建 quick-* 兜底——
         // 之前只要失败累计 4 次就生成误导脚本，模型转而调用它继续失败，轮次与耗时暴涨。
         val builtinKey = builtinEnvs.firstOrNull { it.key.equals(slug, true) }?.key
@@ -1691,6 +1693,28 @@ java -version 2>&1 | head -n 1
         hits.forEach { runCatching { File(root, it.entry).delete() } }
         val hitIds = hits.map { it.id }.toSet()
         save(context, workspaceRoot, items.filterNot { it.id in hitIds })
+    }
+
+    /**
+     * v0.1.80（自检报告 P3-5）：清理对应内置环境已就绪的遗留 quick-* 兜底脚本（含历史 quick-android/quick-reverse/quick-quick）。
+     * 返回清理条数；env_list 调用后不会再反复展示「已弃用」提示。
+     */
+    fun purgeLegacyQuickFallbacks(context: Context?, workspaceRoot: File): Int {
+        if (context == null) return 0
+        val items = list(workspaceRoot)
+        val targets = items.filter { it.kind == "tool" && it.source == "quick-generated" }
+        if (targets.isEmpty()) return 0
+        val remove = targets.filter { rec ->
+            val key = rec.name.removePrefix("quick-")
+            val b = builtin(key) ?: return@filter false
+            isBuiltinReady(context, b.key)
+        }
+        if (remove.isEmpty()) return 0
+        val root = envRoot(workspaceRoot)
+        remove.forEach { runCatching { File(root, it.entry).delete() } }
+        val ids = remove.map { it.id }.toSet()
+        save(context, workspaceRoot, items.filterNot { it.id in ids })
+        return remove.size
     }
 
     data class CallResult(

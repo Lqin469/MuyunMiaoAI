@@ -9,6 +9,7 @@ import com.muyun.miao.core.device.PhoneFileScanner
 import com.muyun.miao.core.device.PrivilegedShell
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 
 /**
  * 内置开发沙盒的 AI 工具调用解析与执行器。
@@ -80,6 +81,7 @@ object DevSandbox {
         "edit_file" to "编辑已有文件：path + old_string（要替换的原文本）+ new_string（新文本），可选 replace_all=true；返回 +N 字/-N 字",
         "search_files" to "在工作区或共享目录搜索文本：query（或 pattern），可选 path、limit",
         "system_info" to "读取本机系统信息（型号/Android 版本/ABI/内存/存储/Root·Shizuku·无障碍真实状态）",
+        "apk_build" to "一次性把项目目录编译成已签名 APK 并交付（离线 aapt2+javac+d8+zipalign+apksigner，不下载 Gradle 依赖）：project（项目名，默认当前会话项目）+ 可选 app_name（应用名）/package（包名，默认 com.muyun.webapp）/output（APK 文件名，默认 app-debug.apk）。支持：①目录里只有 index.html（HTML/CSS/JS 应用，建议单文件内联）→ 自动套 WebView 壳生成 APK；②已有 AndroidManifest.xml + src/**.java + res/ → 按原生项目编译；③为空 → 生成最小可运行示例 APK。成功后在交付卡片返回 app-debug.apk 可直接安装",
         "apk_info" to "解析 APK 基本信息（包名/版本/SDK/权限/组件/启动入口/签名证书 SHA-256）",
         "apk_analyze" to "一键深度分析 APK（包信息 + ZIP 结构 + DEX 类/方法统计 + v1/v2/v3 签名）",
         "apk_verify" to "校验 APK 签名（v1/v2/v3）与证书 SHA-256",
@@ -864,6 +866,16 @@ object DevSandbox {
                 val file = resolveAnyFile(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在或不可读：$rawPath")
                 val rel = displayPath(root, file)
+                // v0.1.80（自检报告 P1-1）：二进制文件禁止按文本读，避免 APK 乱码撑爆上下文
+                if (looksBinaryFile(file)) {
+                    return DevToolResult(
+                        false, tool, title, rel,
+                        "read_file 不能按文本读取二进制文件：$rel（${DevWorkspace.sizeLabel(file.length())}）。\n" +
+                            "· APK 请用 apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_search / dex_strings；\n" +
+                            "· 压缩包/APK 文件清单用 env_call name=lite command=\"unzip -l /root/workspace/$rel | head -n 60\"；\n" +
+                            "请勿用 read_file 读 APK 等二进制文件（会产生乱码并撑爆上下文）。",
+                    )
+                }
                 val startLine = args.optInt("offset", args.optInt("start_line", args.optInt("start", 1))).let { if (it <= 0) 1 else it }
                 // 小文件（≤ 24KB）直接从 offset 返回剩余全文，不受模型误传的小 limit 影响，避免无故「内容已截断」；
                 // 大文件按 limit 分段（下限 2000 / 上限 60000，缺省 12000 字符），并提示下一段 offset。
@@ -1035,10 +1047,20 @@ object DevSandbox {
                     )
                 }
                 if (!PhoneFileScanner.indexExists(context)) {
-                    return DevToolResult(
-                        false, tool, title, args.optString("query"),
-                        "尚未扫描手机文件：请让用户到 开发工作台底部点击「扫描手机文件」完成一次扫描，知识库会同步写入索引摘要。",
-                    )
+                    // v0.1.80（自检报告 P1-2）：区分「从未扫描」与「有元数据但索引文件缺失」，不再一律回未扫描
+                    val meta = PhoneFileScanner.loadMeta(context)
+                    return if (meta != null && meta.totalFiles > 0) {
+                        DevToolResult(
+                            false, tool, title, "索引缺失",
+                            "扫描索引文件缺失（元数据记录：${meta.totalFiles} 文件 · ${meta.totalDirs} 目录 · ${DevWorkspace.sizeLabel(meta.totalBytes)}，" +
+                                "但 files.tsv.gz 不存在，搜索暂不可用；可能上次扫描中断或被清理）。请到 开发工作台底部「扫描手机文件」重新扫描一次即可恢复检索。",
+                        )
+                    } else {
+                        DevToolResult(
+                            false, tool, title, args.optString("query"),
+                            "尚未扫描手机文件：请让用户到 开发工作台底部点击「扫描手机文件」完成一次扫描，知识库会同步写入索引摘要。",
+                        )
+                    }
                 }
                 val query = args.optString("query").ifBlank { args.optString("q") }.trim()
                 val ext = args.optString("ext").ifBlank { args.optString("extension") }.trim()
@@ -1055,6 +1077,8 @@ object DevSandbox {
                 DevToolResult(true, tool, title, listOf(query, ext).filter { it.isNotBlank() }.joinToString(" · "), text)
             }
             "env_list" -> {
+                // v0.1.80（自检报告 P3-5）：自动清理已就绪环境的遗留 quick-* 兜底脚本，且不再每次展示「已弃用」提示
+                runCatching { DevEnvironment.purgeLegacyQuickFallbacks(context, root) }
                 val installed = DevEnvironment.refreshSizes(context, root)
                 val sb = StringBuilder()
                 if (context != null) {
@@ -1083,7 +1107,7 @@ object DevSandbox {
                     }
                 }
                 if (quickLegacy.isNotEmpty()) {
-                    sb.appendLine("下列自动兜底脚本已弃用（${quickLegacy.joinToString("、") { it.name }}）：请直接调用对应内置环境 env_call name=<环境>，不要调用这些脚本。")
+                    // v0.1.80：自动清理后仍残留的兜底脚本静默略过，不再每次 env_list 重复输出「已弃用」噪音
                 }
                 DevToolResult(
                     ok = true, tool = tool, title = title,
@@ -1099,7 +1123,7 @@ object DevSandbox {
                     DevToolResult(
                         ok = r.ok, tool = tool, title = title,
                         detail = "安卓目录挂载与文件读写检测",
-                        output = r.output,
+                        output = r.output + "\n\n说明：PRoot 下 `df /root/workspace` 可能报 can't find mount point 属正常现象（FUSE 挂载点不暴露），挂载与读写请以本检测结果为准。",
                         log = r.output,
                     )
                 }
@@ -1225,23 +1249,35 @@ object DevSandbox {
             }
             // v0.1.55：逆向分析直连工具（原生解析 APK / DEX / AXML，无需 MCP）
             "apk_info", "apk_analyze", "apk_verify", "apk_verify_v2", "axml_dump", "dex_info", "dex_strings", "dex_search" -> {
-                val file = resolveAnyFile(root, rawPath, project)
-                    ?: return DevToolResult(
+                // v0.1.80（自检报告 P2-2）：/data/app 私有目录 APK 先用 Shizuku/Root 临时复制到工作区再分析，用完删除
+                val (stagePath, stagedCopy) = stagePrivateAppFile(context, root, rawPath)
+                val file = resolveAnyFile(root, stagePath, project)
+                if (file == null) {
+                    runCatching { stagedCopy?.delete() }
+                    return DevToolResult(
                         false, tool, title, rawPath.ifBlank { "（缺少 path）" },
-                        "APK 文件不存在或不可读：${rawPath.ifBlank { "path 参数为空" }}（支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；共享目录需已授权所有文件访问权限）",
+                        "APK 文件不存在或不可读：${rawPath.ifBlank { "path 参数为空" }}（支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；共享目录需已授权所有文件访问权限）。" +
+                            "若 APK 位于 /data/app 等应用私有目录：本工具已尝试经 Shizuku 自动复制，失败时请先 device_shell command=\"mkdir -p /storage/emulated/0/Mychangwu/其他 && cp <apk绝对路径> /storage/emulated/0/Mychangwu/其他/\"，再传 /storage/emulated/0/Mychangwu/其他/<文件名>。",
                     )
-                val ctx = context
-                val out = when (tool) {
-                    "apk_info" -> if (ctx == null) "apk_info 需要 Android Context" else ApkInspector.apkInfo(ctx, file)
-                    "apk_analyze" -> if (ctx == null) "apk_analyze 需要 Android Context" else ApkInspector.apkAnalyze(ctx, file)
-                    "apk_verify", "apk_verify_v2" -> if (ctx == null) "apk_verify 需要 Android Context" else ApkInspector.apkVerify(ctx, file)
-                    "axml_dump" -> ApkInspector.axmlDump(file)
-                    "dex_info" -> ApkInspector.dexInfo(file)
-                    "dex_strings" -> ApkInspector.dexStrings(file, args.optString("query").ifBlank { args.optString("filter") }, args.optInt("limit", 80))
-                    "dex_search" -> ApkInspector.dexSearch(file, args.optString("query"), args.optInt("limit", 60))
-                    else -> ""
                 }
-                DevToolResult(true, tool, title, displayPath(root, file), out)
+                val ctx = context
+                try {
+                    val out = when (tool) {
+                        "apk_info" -> if (ctx == null) "apk_info 需要 Android Context" else ApkInspector.apkInfo(ctx, file)
+                        "apk_analyze" -> if (ctx == null) "apk_analyze 需要 Android Context" else ApkInspector.apkAnalyze(ctx, file)
+                        "apk_verify", "apk_verify_v2" -> if (ctx == null) "apk_verify 需要 Android Context" else ApkInspector.apkVerify(ctx, file)
+                        "axml_dump" -> ApkInspector.axmlDump(file)
+                        "dex_info" -> ApkInspector.dexInfo(file)
+                        "dex_strings" -> ApkInspector.dexStrings(file, args.optString("query").ifBlank { args.optString("filter") }, args.optInt("limit", 80))
+                        "dex_search" -> ApkInspector.dexSearch(file, args.optString("query"), args.optInt("limit", 60))
+                        else -> ""
+                    }
+                    val detailText = if (stagedCopy != null) "$rawPath（已自动复制分析）" else displayPath(root, file)
+                    DevToolResult(true, tool, title, detailText, out)
+                } finally {
+                    // 临时中转副本用完即删，避免 47MB 副本长期占用工作区（自检报告 P3-7）
+                    runCatching { stagedCopy?.delete() }
+                }
             }
             "js_run", "run_js", "eval_js" -> {
                 val code = firstStringRaw(args, "code", "script", "source", "js").ifBlank {
@@ -1263,6 +1299,7 @@ object DevSandbox {
                     log = r.output,
                 )
             }
+            "apk_build" -> runApkBuildTool(root, tool, title, args, context, project, onOutput)
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
                 val result = DevEnvironment.remove(context, root, target)
@@ -1375,11 +1412,327 @@ object DevSandbox {
         if (c.startsWith(r)) c.removePrefix(r) else c
     }.getOrDefault(file.absolutePath)
 
+    // ============================================================
+    // v0.1.80：一次性 APP → APK 编译交付（apk_build）
+    // ============================================================
+
+    private fun xmlAttr(s: String): String = s
+        .replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+    private fun validPackageName(raw: String, fallback: String): String {
+        val p = raw.trim()
+        return if (p.matches(Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$"))) p else fallback
+    }
+
+    private fun webViewManifest(pkg: String, label: String): String = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="${xmlAttr(label)}" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+"""
+
+    private fun webViewActivityJava(pkg: String): String = """package $pkg;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+public class MainActivity extends Activity {
+    private WebView web;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        web.setWebViewClient(new WebViewClient());
+        web.loadUrl("file:///android_asset/index.html");
+        setContentView(web);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+}
+"""
+
+    private fun helloManifest(pkg: String, label: String): String = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$pkg">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+    <application android:label="${xmlAttr(label)}" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+"""
+
+    private fun helloActivityJava(pkg: String, label: String): String = """package $pkg;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.widget.TextView;
+
+public class MainActivity extends Activity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        TextView tv = new TextView(this);
+        tv.setText("${label.replace("\"", "'")}\n\n由沐云杪AI 一次性生成并编译");
+        tv.setTextSize(22f);
+        tv.setGravity(Gravity.CENTER);
+        setContentView(tv);
+    }
+}
+"""
+
+    /**
+     * 一次性把项目编译为已签名 APK：合并项目在各分类目录下的文件 → 按模式补全脚手架 →
+     * 调 android 环境离线 aapt2/javac/d8/zipalign/apksigner（不下载 Gradle 依赖）→ 把 APK 放入项目分类目录并作为交付文件返回。
+     */
+    private fun runApkBuildTool(
+        root: File,
+        tool: String,
+        title: String,
+        args: JSONObject,
+        context: Context?,
+        projectInjected: String,
+        onOutput: (String) -> Unit,
+    ): DevToolResult {
+        if (context == null) return DevToolResult(false, tool, title, "（缺少 context）", "apk_build 需要 Android Context")
+        val explicitDirRaw = args.optString("dir").ifBlank { args.optString("path") }.trim()
+        val rawProject = args.optString("project").ifBlank { projectInjected }.ifBlank { "MyApp" }.trim()
+        val projectName = DevWorkspace.sanitizeSegment(
+            rawProject.removePrefix("代码/").removePrefix("应用/").removePrefix("文档/").substringAfterLast('/'),
+        ).ifBlank { "MyApp" }
+        val appName = args.optString("app_name").ifBlank { args.optString("name") }.trim().ifBlank { projectName }.take(32)
+        val apkName = DevWorkspace.sanitizeSegment(args.optString("output").ifBlank { "app-debug.apk" })
+            .let { if (it.endsWith(".apk", true)) it else "$it.apk" }
+        val ts = System.currentTimeMillis()
+        val stageRoot = File(root, "其他/.tmp_apkbuild_$ts")
+        val projStage = File(stageRoot, "proj")
+        var outFile: File? = null
+        return try {
+            projStage.mkdirs()
+            // 1) 收集项目源码：显式目录优先；否则合并各分类目录下的同名项目文件夹（write_file project= 模式）
+            val sources = mutableListOf<File>()
+            if (explicitDirRaw.isNotBlank()) {
+                val rel = explicitDirRaw.trim('/').replace('\\', '/')
+                    .removePrefix("/root/workspace/").removePrefix("Mychangwu/").removePrefix("storage/emulated/0/Mychangwu/")
+                File(root, rel).takeIf { it.isDirectory }?.let { sources += it }
+            }
+            if (sources.isEmpty()) {
+                DevCategories.forEach { cat ->
+                    File(File(root, cat.dir), projectName).takeIf { it.isDirectory }?.let { sources += it }
+                }
+                File(root, projectName).takeIf { it.isDirectory }?.let { sources += it }
+            }
+            fun copyProject(src: File) {
+                src.walkTopDown().maxDepth(12).filter { f ->
+                    val rel = f.relativeTo(src).path.replace('\\', '/')
+                    f.isFile && !f.name.endsWith(".apk", true) && !f.name.startsWith(".") &&
+                        !rel.startsWith("build/") && !rel.contains("/build/") && !rel.startsWith(".gradle")
+                }.forEach { f ->
+                    val rel = f.relativeTo(src).path.replace('\\', '/')
+                    val out = File(projStage, rel)
+                    runCatching {
+                        out.parentFile?.mkdirs()
+                        f.copyTo(out, overwrite = true)
+                        out.setLastModified(f.lastModified())
+                    }
+                }
+            }
+            sources.forEach { copyProject(it) }
+            val sourceCount = sources.sumOf { s -> s.walkTopDown().count { it.isFile } }
+
+            // 2) 判定模式并补全脚手架（web: index.html → WebView 壳；native: 有 Manifest；scaffold: 最小 Hello）
+            val manifestFile = File(projStage, "AndroidManifest.xml")
+            val rootIndex = listOf("index.html", "Index.html", "index.htm").map { File(projStage, it) }.firstOrNull { it.isFile }
+            val assetsDir = File(projStage, "assets").apply { mkdirs() }
+            var htmlSource = File(assetsDir, "index.html").takeIf { it.isFile }
+                ?: File(projStage, "www/index.html").takeIf { it.isFile }
+                ?: rootIndex
+            var mode = "native"
+            var pkg = validPackageName(args.optString("package"), "com.muyun.webapp")
+            if (!manifestFile.isFile) {
+                if (htmlSource != null) {
+                    mode = "web"
+                    // 根目录下的 Web 资源（html/js/css/图片等）一并放入 assets，避免引用路径失效
+                    val webExts = setOf("html", "htm", "css", "js", "mjs", "json", "png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "woff", "woff2", "ttf", "mp3", "mp4", "wav")
+                    projStage.listFiles()?.filter { it.isFile && it.extension.lowercase() in webExts }?.forEach { f ->
+                        val dst = File(assetsDir, f.name)
+                        if (!dst.exists()) runCatching { f.copyTo(dst, overwrite = false) }
+                    }
+                    val idx = File(assetsDir, "index.html")
+                    if (!idx.isFile) runCatching { htmlSource.copyTo(idx, overwrite = true) }
+                    manifestFile.writeText(webViewManifest(pkg, appName), Charsets.UTF_8)
+                    val activity = File(projStage, "src/${pkg.replace('.', '/')}/MainActivity.java")
+                    activity.parentFile?.mkdirs()
+                    activity.writeText(webViewActivityJava(pkg), Charsets.UTF_8)
+                } else {
+                    val hasJava = File(projStage, "src").walkTopDown().any { it.isFile && it.name.endsWith(".java") }
+                    mode = if (hasJava) "native-manifest" else "scaffold"
+                    if (hasJava) {
+                        pkg = validPackageName(args.optString("package"), "com.muyun.app")
+                        manifestFile.writeText(helloManifest(pkg, appName), Charsets.UTF_8)
+                    } else {
+                        pkg = validPackageName(args.optString("package"), "com.muyun.oneapp")
+                        manifestFile.writeText(helloManifest(pkg, appName), Charsets.UTF_8)
+                        val activity = File(projStage, "src/${pkg.replace('.', '/')}/MainActivity.java")
+                        activity.parentFile?.mkdirs()
+                        activity.writeText(helloActivityJava(pkg, appName), Charsets.UTF_8)
+                    }
+                }
+            } else if (htmlSource != null && !File(assetsDir, "index.html").isFile) {
+                // 原生项目自带 WebView 资源但只放了根 index.html：补到 assets/index.html
+                mode = "native+web"
+                runCatching { htmlSource.copyTo(File(assetsDir, "index.html"), overwrite = true) }
+            }
+
+            // 3) 输出目录：默认 应用/<项目名>/（APK 分类），显式目录则放该目录
+            val outDir = sources.firstOrNull()?.takeIf { DevWorkspace.relPathOf(root, it).startsWith("应用/") || explicitDirRaw.isNotBlank() }
+                ?: File(root, "应用/$projectName")
+            outDir.mkdirs()
+            val apkOut = File(outDir, apkName)
+            outFile = apkOut
+            val stageRel = DevWorkspace.relPathOf(root, projStage)
+            val outRel = DevWorkspace.relPathOf(root, apkOut)
+            val shEscape: (String) -> String = { it.replace("'", "'\\''") }
+            val script = """
+                set -e
+                SDK=/root/android/sdk
+                BT=${'§'}(ls -d ${'§'}SDK/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+                PLATJAR=${'§'}(ls -d ${'§'}SDK/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1)
+                [ -x "${'§'}BT/aapt2" ] || { echo "APK_BUILD_ERROR: 未找到 android build-tools/aapt2（请确认 android 环境已安装：env_install env=android）"; exit 2; }
+                [ -f "${'§'}PLATJAR" ] || { echo "APK_BUILD_ERROR: 未找到 android.jar（platforms/android-*）"; exit 2; }
+                PROJ='/root/workspace/${shEscape(stageRel)}'
+                OUT_APK='/root/workspace/${shEscape(outRel)}'
+                BUILD="/tmp/muyun_apk_build_${'§'}${'§'}"
+                rm -rf "${'§'}BUILD"; mkdir -p "${'§'}BUILD/gen" "${'§'}BUILD/classes" "${'§'}BUILD/dex"
+                echo "== [1/5] 编译资源 aapt2 compile =="
+                HAS_RES=0
+                if [ -d "${'§'}PROJ/res" ] && find "${'§'}PROJ/res" -type f 2>/dev/null | grep -q .; then
+                  "${'§'}BT/aapt2" compile --dir "${'§'}PROJ/res" -o "${'§'}BUILD/res.zip"
+                  HAS_RES=1
+                fi
+                echo "== [2/5] 链接资源与 Manifest aapt2 link =="
+                ASSET_OPT=""
+                [ -d "${'§'}PROJ/assets" ] && ASSET_OPT="-A ${'§'}PROJ/assets"
+                if [ "${'§'}HAS_RES" = "1" ]; then
+                  "${'§'}BT/aapt2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT "${'§'}BUILD/res.zip"
+                else
+                  "${'§'}BT/aapt2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT
+                fi
+                echo "== [3/5] 编译 Java javac =="
+                find "${'§'}BUILD/gen" "${'§'}PROJ/src" -name "*.java" 2>/dev/null > "${'§'}BUILD/sources.txt" || true
+                if [ -s "${'§'}BUILD/sources.txt" ]; then
+                  javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath "${'§'}PLATJAR" -d "${'§'}BUILD/classes" @"${'§'}BUILD/sources.txt"
+                  find "${'§'}BUILD/classes" -name "*.class" > "${'§'}BUILD/classes.txt"
+                  echo "== [4/5] 转换 DEX d8 =="
+                  "${'§'}BT/d8" --release --lib "${'§'}PLATJAR" --min-api 26 --output "${'§'}BUILD/dex" @"${'§'}BUILD/classes.txt"
+                  if command -v zip >/dev/null 2>&1; then
+                    (cd "${'§'}BUILD/dex" && zip -q "${'§'}BUILD/base.apk" classes.dex)
+                  else
+                    jar -uf "${'§'}BUILD/base.apk" -C "${'§'}BUILD/dex" classes.dex
+                  fi
+                else
+                  echo "（无 Java 源码，生成纯资源 APK）"
+                fi
+                echo "== [5/5] 对齐并签名 zipalign / apksigner =="
+                "${'§'}BT/zipalign" -f 4 "${'§'}BUILD/base.apk" "${'§'}BUILD/aligned.apk"
+                KS=/root/.android/debug.keystore
+                if [ ! -f "${'§'}KS" ]; then
+                  mkdir -p /root/.android
+                  keytool -genkeypair -keystore "${'§'}KS" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1 || true
+                fi
+                "${'§'}BT/apksigner" sign --ks "${'§'}KS" --ks-pass pass:android --key-pass pass:android --out "${'§'}BUILD/signed.apk" "${'§'}BUILD/aligned.apk"
+                mkdir -p "$(dirname "${'§'}OUT_APK")"
+                cp -f "${'§'}BUILD/signed.apk" "${'§'}OUT_APK"
+                echo "APK_BUILD_SUCCESS ${'§'}OUT_APK"
+                ls -l "${'§'}OUT_APK"
+            """.trimIndent().replace('§', '$')
+            val scriptFile = File(stageRoot, "build.sh")
+            scriptFile.writeText(script, Charsets.UTF_8)
+            val cmd = "sh \"/root/workspace/${DevWorkspace.relPathOf(root, scriptFile)}\""
+            val res = DevEnvironment.call(context, root, "android", cmd, onOutput = onOutput, timeoutSec = 600L)
+            val built = apkOut.isFile && apkOut.length() > 0L
+            if (res.ok && built) {
+                val rel = DevWorkspace.relPathOf(root, apkOut)
+                val tail = res.message.takeLast(2600)
+                DevToolResult(
+                    ok = true, tool = tool, title = title,
+                    detail = "$projectName · $apkName（${DevWorkspace.sizeLabel(apkOut.length())}）",
+                    output = "APK 构建成功（模式：$mode，合并源码文件 $sourceCount 个，包名 $pkg）\n" +
+                        "交付 APK：$rel（已用调试密钥签名，可直接安装运行）\n" +
+                        "安装：点击下方交付文件卡片，或到 开发沙盒 → 应用 查看；需要重新构建可修改源码后再次调用 apk_build。\n\n" +
+                        "构建日志（尾部）：\n$tail",
+                    files = listOf(rel),
+                    log = res.message,
+                )
+            } else {
+                if (apkOut.exists()) runCatching { apkOut.delete() }
+                DevToolResult(
+                    ok = false, tool = tool, title = title,
+                    detail = "$projectName · 构建失败",
+                    output = "APK 构建失败（模式：$mode，包名 $pkg）：\n" + res.message.takeLast(4200) +
+                        "\n\n请根据报错修正源码/Manifest（package、Java 语法、资源 XML）后重新调用 apk_build；常见原因：aapt2 资源/Manifest 错误、javac 编译错误。" +
+                        "\n若日志出现 Exec format error / cannot execute binary file，说明容器内 build-tools 二进制与当前设备 CPU 架构不匹配（arm64 需 ARM 版 aapt2/zipalign）：请重试 env_install env=android 补齐 ARM 工具，或改用 env_call name=android 的 gradle 构建。",
+                    log = res.message,
+                )
+            }
+        } catch (e: Exception) {
+            runCatching { outFile?.delete() }
+            DevToolResult(false, tool, title, projectName, "APK 构建异常：${e.message ?: "未知错误"}")
+        } finally {
+            runCatching { stageRoot.deleteRecursively() }
+        }
+    }
+
     private fun resolveAnyFile(root: File, raw: String, project: String): File? {
         val p = raw.trim()
         if (p.isBlank()) return null
         if (isAbsoluteLike(p)) return resolveSharedFile(root, p)?.takeIf { it.exists() }
         return resolveExisting(root, p, project)
+    }
+
+    /**
+     * v0.1.80（自检报告 P2-2）：分析 /data/app 等应用私有目录 APK 时，先经 Shizuku/Root 复制一份到工作区临时目录，
+     * 返回（可读取路径, 需清理的临时文件）；已可直读或复制失败则原样返回。
+     */
+    private fun stagePrivateAppFile(context: Context?, root: File, rawPath: String): Pair<String, File?> {
+        val raw = rawPath.trim()
+        if (raw.isEmpty()) return rawPath to null
+        val privatePath = raw.startsWith("/data/") || raw.startsWith("/apex/") || raw.startsWith("/system/") || raw.startsWith("/vendor/")
+        if (!privatePath) return rawPath to null
+        val src = File(raw)
+        if (src.isFile && src.canRead()) return rawPath to null
+        if (context == null) return rawPath to null
+        return runCatching {
+            val safe = DevWorkspace.sanitizeSegment(raw.substringAfterLast('/').ifBlank { "private_apk" }).take(48)
+            val dir = File(root, "其他/临时分析").apply { mkdirs() }
+            val dst = File(dir, "auto_${System.currentTimeMillis()}_$safe")
+            val r = PrivilegedShell.run(context, "cp \"$raw\" \"${dst.absolutePath}\"", "auto", 20_000L)
+            if (r.ok && dst.isFile && dst.length() > 0) dst.absolutePath to dst else rawPath to null
+        }.getOrDefault(rawPath to null)
     }
 
     private fun sharedWriteDenied(context: Context?): String? =
@@ -1492,6 +1845,34 @@ object DevSandbox {
             files = listOf(rel), addedChars = added, removedChars = removed,
             warnings = warnItems,
         )
+    }
+
+    /**
+     * v0.1.80（自检报告 P1-1）：判定二进制文件（危险扩展名或前 4KB 含 NUL/大量控制字符），
+     * read_file 遇到二进制直接拒绝并给出对应分析工具，避免整份 APK 乱码进入上下文。
+     */
+    private val BINARY_EXTS = setOf(
+        "apk", "aab", "apks", "xapk", "dex", "so", "zip", "jar", "7z", "rar", "gz", "tgz", "tar", "bz2", "xz",
+        "png", "jpg", "jpeg", "webp", "gif", "bmp", "ico", "mp3", "mp4", "mkv", "mov", "avi", "wav", "ogg",
+        "pdf", "ttf", "otf", "woff", "woff2", "class", "bin", "exe", "dll", "db", "sqlite", "wasm", "o", "a",
+    )
+
+    private fun looksBinaryFile(file: File): Boolean {
+        if (file.name.substringAfterLast('.', "").lowercase() in BINARY_EXTS) return true
+        return runCatching {
+            FileInputStream(file).use { input ->
+                val buf = ByteArray(4096)
+                val n = input.read(buf)
+                if (n <= 0) return@use false
+                var ctrl = 0
+                for (i in 0 until n) {
+                    val b = buf[i].toInt() and 0xFF
+                    if (b == 0) return@use true
+                    if (b < 0x09 || (b in 0x0E..0x1F)) ctrl++
+                }
+                ctrl * 10 > n
+            }
+        }.getOrDefault(false)
     }
 
     private fun isTextFile(f: File): Boolean {
@@ -1673,47 +2054,100 @@ object DevSandbox {
                 else -> DevToolResult(false, tool, title, rel, "该文件类型不支持在沙盒中运行：$rel")
             }
         }
-        // 2) run command：极简内置命令解释器
+        // 2) run command：极简内置命令解释器（v0.1.80：路径归一、管道/多命令明确提示、不再静默返回空）
         val command = args.optString("command").ifBlank { args.optString("cmd") }.trim()
         if (command.isBlank()) {
             return DevToolResult(false, tool, title, "（缺少 path / command）", "run 需要 path（运行已有文件）或 command（mkdir/ls/cat/echo/pwd/rm）")
         }
         val detail = command.replace("\n", " ").take(120)
-        val parts = command.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val cmdOne = command.trim()
+        val anyHead = cmdOne.split(Regex("\\s+")).firstOrNull()?.lowercase().orEmpty()
+        // v0.1.80（自检报告 P2-1/P3-2）：管道/分号/&&/重定向（echo > 除外）直接说明不支持，并引导 env_call lite；不再提 shell_exec 内部词
+        val hasShellSyntax = Regex("[|;&`]|\\$\\(").containsMatchIn(cmdOne) ||
+            (anyHead != "echo" && Regex("[<>]").containsMatchIn(cmdOne))
+        if (hasShellSyntax) {
+            val escaped = cmdOne.replace("\\", "\\\\").replace("\"", "\\\"")
+            return DevToolResult(
+                false, tool, title, detail,
+                "内置 run 仅支持单条基础命令（ls/cat/echo/mkdir/rm/pwd），不支持管道 `|`、分号 `;`、`&&`、重定向或命令替换。\n" +
+                    "请改用已就绪的 BusyBox 执行：env_call name=lite command=\"$escaped\"（支持管道/重定向/多命令）；或拆成多条单条内置命令。",
+            )
+        }
+        val parts = cmdOne.split(Regex("\\s+")).filter { it.isNotBlank() }
         val head = parts.firstOrNull()?.lowercase().orEmpty()
         val rest = parts.drop(1)
+        // /root/workspace、/sdcard/Mychangwu 等常见容器/共享路径映射回工作区根；其他绝对路径明确报错而非静默空
+        fun mapBuiltinPath(raw: String): Pair<String?, String?> {
+            val p = raw.trim().trim('"').trim('\'')
+            val rel = when {
+                p == "/root/workspace" || p == "/sdcard" || p == "/sdcard/Mychangwu" || p == "/storage/emulated/0/Mychangwu" -> ""
+                p.startsWith("/root/workspace/") -> p.removePrefix("/root/workspace/")
+                p.startsWith("/sdcard/Mychangwu/") -> p.removePrefix("/sdcard/Mychangwu/")
+                p.startsWith("/storage/emulated/0/Mychangwu/") -> p.removePrefix("/storage/emulated/0/Mychangwu/")
+                p.startsWith("/") -> return null to
+                    "路径「$p」不在沙盒工作区（$root），内置 run 只操作工作区（/root/workspace 等价于工作区根）。\n" +
+                        "· 容器内路径请用 env_call name=lite command=\"ls $p\"；\n" +
+                        "· 共享存储其他目录请用 list_files/read_file（支持 /storage/emulated/0/... 绝对路径）。"
+                else -> p
+            }
+            return rel.trimStart('/') to null
+        }
+        fun listChildren(dir: File, baseRel: String): List<String> = runCatching { dir.listFiles()?.toList() }.getOrNull().orEmpty()
+            .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name })
+            .map { f ->
+                val r = if (baseRel.isBlank()) f.name else "$baseRel/${f.name}"
+                if (f.isDirectory) "$r/ · 目录" else "$r · ${DevWorkspace.sizeLabel(f.length())}"
+            }
         return when (head) {
             "pwd" -> DevToolResult(true, tool, title, detail, root.absolutePath)
             "ls", "dir" -> {
                 val target = rest.lastOrNull { !it.startsWith("-") }
-                val files = if (target != null) {
-                    val cat = DevCategories.firstOrNull { it.key == target || it.dir == target || it.label == target }
-                    if (cat != null) DevWorkspace.listFiles(root, cat.key)
-                    else (runCatching { File(root, target).listFiles()?.toList() }.getOrNull() ?: emptyList())
-                        .filter { it.isFile }
-                        .map { f ->
-                            DevFile(f.absolutePath, f.name, DevWorkspace.relPathOf(root, f), "other", f.length(), f.lastModified())
-                        }
+                if (target.isNullOrBlank()) {
+                    val items = listChildren(root, "")
+                    DevToolResult(true, tool, title, detail, if (items.isEmpty()) "（工作区为空：${root.absolutePath}）" else "工作区 ${root.absolutePath}：\n" + items.joinToString("\n"))
                 } else {
-                    DevWorkspace.listFiles(root)
+                    val (rel0, err) = mapBuiltinPath(target)
+                    if (err != null) return DevToolResult(false, tool, title, detail, err)
+                    val rel = rel0.orEmpty()
+                    val cat = DevCategories.firstOrNull { it.key == target || it.dir == target || it.label == target }
+                    if (cat != null) {
+                        val files = DevWorkspace.listFiles(root, cat.key)
+                        DevToolResult(true, tool, title, detail, if (files.isEmpty()) "（「${cat.label}」目录为空）" else files.joinToString("\n") { "${it.relPath} · ${DevWorkspace.sizeLabel(it.size)}" })
+                    } else {
+                        val dir = if (rel.isBlank()) root else File(root, rel)
+                        if (!dir.exists()) {
+                            DevToolResult(false, tool, title, detail, "目录不存在：$target（工作区根：${root.absolutePath}；当前顶层：${listChildren(root, "").joinToString("、") { it.substringBefore(" ·") }}）")
+                        } else if (dir.isFile) {
+                            DevToolResult(true, tool, title, detail, "${dir.name} · ${DevWorkspace.sizeLabel(dir.length())}")
+                        } else {
+                            val items = listChildren(dir, rel)
+                            DevToolResult(true, tool, title, detail, if (items.isEmpty()) "（目录为空：$rel）" else items.joinToString("\n"))
+                        }
+                    }
                 }
-                DevToolResult(
-                    true, tool, title, detail,
-                    if (files.isEmpty()) "（空）" else files.joinToString("\n") { "${it.relPath} · ${DevWorkspace.sizeLabel(it.size)}" },
-                )
             }
             "mkdir" -> {
                 val target = rest.lastOrNull { !it.startsWith("-") }
                     ?: return DevToolResult(false, tool, title, detail, "mkdir 需要目录路径")
-                val dir = DevWorkspace.mkdir(root, target, project)
+                val (rel0, err) = mapBuiltinPath(target)
+                if (err != null) return DevToolResult(false, tool, title, detail, err)
+                val relArg = rel0.orEmpty().ifBlank { return DevToolResult(false, tool, title, detail, "mkdir 不能直接操作工作区根：$target") }
+                val dir = DevWorkspace.mkdir(root, relArg, project)
                     ?: return DevToolResult(false, tool, title, detail, "目录路径不合法：$target")
                 val rel = DevWorkspace.relPathOf(root, dir)
                 DevToolResult(true, tool, title, detail, "已创建目录 $rel")
             }
             "cat", "type" -> {
                 val target = rest.lastOrNull() ?: return DevToolResult(false, tool, title, detail, "cat 需要文件路径")
-                val file = resolveExisting(root, target, project)
-                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                val (rel0, err) = mapBuiltinPath(target)
+                if (err != null) return DevToolResult(false, tool, title, detail, err)
+                val rel = rel0.orEmpty()
+                if (rel.isBlank()) return DevToolResult(false, tool, title, detail, "cat 需要具体文件路径，不能是目录：$target")
+                val file = File(root, rel).takeIf { it.isFile } ?: resolveExisting(root, target, project)
+                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target（工作区根：${root.absolutePath}；请用 ls 查看现有文件）")
+                if (looksBinaryFile(file)) {
+                    return DevToolResult(false, tool, title, detail, "不能按文本读取二进制文件：$target（${DevWorkspace.sizeLabel(file.length())}）。APK 请用 apk_info/apk_analyze；压缩包清单用 env_call name=lite command=\"unzip -l /root/workspace/$rel\"。")
+                }
                 DevToolResult(true, tool, title, detail, DevWorkspace.readText(file, 6000).ifBlank { "（空文件）" })
             }
             "echo" -> {
@@ -1723,7 +2157,9 @@ object DevSandbox {
                 } else {
                     val text = command.substringAfter("echo").substringBefore('>').trim().trim('"').trim('\'')
                     val target = command.substring(gt + 1).trim().trim('"')
-                    val file = DevWorkspace.writeText(root, target, text + "\n", project)
+                    val (rel0, err) = mapBuiltinPath(target)
+                    if (err != null) return DevToolResult(false, tool, title, detail, err)
+                    val file = DevWorkspace.writeText(root, rel0.orEmpty().ifBlank { target }, text + "\n", project)
                         ?: return DevToolResult(false, tool, title, detail, "目标路径不合法：$target")
                     val rel = DevWorkspace.relPathOf(root, file)
                     DevToolResult(true, tool, title, detail, "已写入 $rel", files = listOf(rel))
@@ -1731,17 +2167,21 @@ object DevSandbox {
             }
             "rm", "del" -> {
                 val target = rest.lastOrNull { !it.startsWith("-") } ?: return DevToolResult(false, tool, title, detail, "rm 需要文件路径")
-                val file = resolveExisting(root, target, project)
-                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
-                val rel = DevWorkspace.relPathOf(root, file)
+                val (rel0, err) = mapBuiltinPath(target)
+                if (err != null) return DevToolResult(false, tool, title, detail, err)
+                val rel = rel0.orEmpty()
+                if (rel.isBlank()) return DevToolResult(false, tool, title, detail, "rm 不能删除工作区根：$target")
+                val file = File(root, rel).takeIf { it.exists() } ?: resolveExisting(root, target, project)
+                    ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target（可先用 ls 查看；要删除整个文件请用 delete_file 或指定完整相对路径）")
+                val relOut = DevWorkspace.relPathOf(root, file)
                 val ok = DevWorkspace.delete(root, file)
-                DevToolResult(ok, tool, title, detail, if (ok) "已删除 $rel" else "删除失败：$rel")
+                DevToolResult(ok, tool, title, detail, if (ok) "已删除 $relOut" else "删除失败（不能删除目录或越界路径）：$relOut")
             }
             else -> DevToolResult(
                 ok = false, tool = tool, title = title, detail = detail,
-                output = "沙盒内置运行器仅支持：mkdir / cat / echo / ls / pwd / rm 与 HTML/JS/CSS 的 WebView 预览运行；" +
-                    "当前命令「$head」无法在手机端执行。要在 Alpine 容器内执行 apk/shell 命令，请先 env_install env=<环境>，再用 " +
-                    "env_call name=<环境> command=\"...\"；不要调用 shell_exec。",
+                output = "内置运行器（run）仅支持单条基础命令：pwd / ls / cat / echo（> 写入）/ mkdir / rm 与 HTML/JS/CSS 预览；当前命令「$head」不支持。\n" +
+                    "请在真实 Alpine 容器内执行：env_call name=lite command=\"$cmdOne\"（lite 默认就绪，支持管道/重定向/多命令）；" +
+                    "需要 java/node/python/gradle 等请用 env_call name=compile/quick/android 等对应环境。",
             )
         }
     }

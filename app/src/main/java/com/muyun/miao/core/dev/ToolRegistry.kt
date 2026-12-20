@@ -32,6 +32,7 @@ object ToolRegistry {
         "edit_file" to "编辑文件",
         "search_files" to "搜索文件",
         "system_info" to "系统信息",
+        "apk_build" to "编译打包 APK",
         "apk_info" to "APK 信息",
         "apk_analyze" to "APK 深度分析",
         "apk_verify" to "APK 签名校验",
@@ -83,6 +84,11 @@ object ToolRegistry {
         "grep" to "search_files", "search_code" to "search_files", "find_in_files" to "search_files",
         "搜索文件" to "search_files", "搜索" to "search_files",
         "sys_info" to "system_info", "device_info" to "system_info", "系统信息" to "system_info",
+        // v0.1.80：一次性开发 APP 并编译交付 APK
+        "build_apk" to "apk_build", "apk_compile" to "apk_build", "compile_apk" to "apk_build",
+        "apk_package" to "apk_build", "package_apk" to "apk_build", "build_app" to "apk_build",
+        "apk_builder" to "apk_build", "打包apk" to "apk_build", "编译apk" to "apk_build",
+        "编成apk" to "apk_build", "编译成apk" to "apk_build", "构建apk" to "apk_build",
         "apk_analysis" to "apk_analyze", "analyze_apk" to "apk_analyze", "一键分析" to "apk_analyze",
         "apk_verify_v2" to "apk_verify", "apk_verify_v1" to "apk_verify", "apk_sign_verify" to "apk_verify",
         "verify_apk" to "apk_verify", "apk_sign" to "apk_verify",
@@ -137,7 +143,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_build / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
         }
     }
 

@@ -135,6 +135,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -2076,7 +2077,7 @@ private fun MessageBubble(
                         }
                     }
                 } else {
-                    // 助手消息：长按在 ChatScreen 根部弹出统一操作弹层（复制 / 引用 / 再次回答 / 补充内容）
+                    // 助手消息（v0.1.80）：正文内长按可自由拖选任意段落复制；消息级操作（复制全文/引用/重新回答/补充）改为长按右下时间
                     AssistantCard(
                         message = message,
                         showReasoning = showReasoning,
@@ -2084,12 +2085,6 @@ private fun MessageBubble(
                         onTranslate = onTranslate,
                         onOpenFile = onOpenFile,
                         onRetry = { onRetry(message) },
-                        modifier = Modifier.combinedClickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                            onLongClick = { onLongPress(message) },
-                        ),
                     )
                 }
                 Spacer(Modifier.height(3.dp))
@@ -2097,7 +2092,20 @@ private fun MessageBubble(
                     text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts)),
                     color = palette.textFaint,
                     fontSize = 9.5.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = if (isUser) {
+                        Modifier.padding(horizontal = 4.dp)
+                    } else {
+                        // 长按时间打开消息操作弹层（正文长按留给文字选择复制）
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .combinedClickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                                onLongClick = { onLongPress(message) },
+                            )
+                            .padding(horizontal = 4.dp)
+                    },
                 )
             }
         }
@@ -2797,16 +2805,19 @@ private fun AssistantCard(
                     )
                 }
                 bodyText.isNotBlank() -> {
-                    // 正常输出结果始终完整展示（只有上方思考链可收缩），不再截断为「展开全文」预览
+                    // 正常输出结果始终完整展示（只有上方思考链可收缩），不再截断为「展开全文」预览；
+                    // v0.1.80：包裹 SelectionContainer，长按正文可自由拖选任意段落/句子复制（系统复制工具条）
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        AssistantMarkdownText(
-                            text = bodyText,
-                            // 当正文本身就是纯报错（如「请求失败：…」）时才整段标红；正文 + 报错提示时正文保持黑色
-                            error = message.error && errorText.isBlank(),
-                            fontSize = 14.sp,
-                            lineHeight = 21.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        SelectionContainer {
+                            AssistantMarkdownText(
+                                text = bodyText,
+                                // 当正文本身就是纯报错（如「请求失败：…」）时才整段标红；正文 + 报错提示时正文保持黑色
+                                error = message.error && errorText.isBlank(),
+                                fontSize = 14.sp,
+                                lineHeight = 21.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
                 errorText.isNotBlank() -> Unit

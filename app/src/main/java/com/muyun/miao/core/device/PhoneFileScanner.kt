@@ -49,6 +49,8 @@ data class PhoneScanResult(
     val totalFiles: Int = 0,
     val totalDirs: Int = 0,
     val totalBytes: Long = 0L,
+    /** v0.1.80：本次扫描完成时间戳，供知识库按新到旧去重应用（P1-3 一致性）。 */
+    val scannedAt: Long = 0L,
     val truncated: Boolean = false,
     val elapsedMs: Long = 0L,
     /** 文件分类统计（压缩包 / 安装包 / 文档 / 图片 / 视频 / 音频 / 代码 / 其他）。 */
@@ -112,6 +114,7 @@ object PhoneFileScanner {
     private var changeListener: (() -> Unit)? = null
 
     private var observer: ContentObserver? = null
+    private val scanLock = Any()
 
     private fun indexDir(context: Context) = File(context.filesDir, INDEX_DIR)
     private fun indexFile(context: Context) = File(indexDir(context), INDEX_FILE)
@@ -189,8 +192,13 @@ object PhoneFileScanner {
     /**
      * 扫描整机外置共享存储（/storage/emulated/0），生成压缩索引、分类统计与知识库摘要。
      * onProgress 在后台线程调用：(进度 0..1, 已发现文件数, 当前扫描项名称)。
+     * v0.1.80（自检报告 P1-2/P1-3）：串行化扫描，避免并发扫描互相覆盖索引/元数据造成
+     * 「stats 有统计却 indexExists=false」「知识库与 stats 时间数字对不上」。
      */
-    fun scan(context: Context, onProgress: ((Float, Int, String) -> Unit)? = null): PhoneScanResult {
+    fun scan(context: Context, onProgress: ((Float, Int, String) -> Unit)? = null): PhoneScanResult =
+        synchronized(scanLock) { scanOnce(context, onProgress) }
+
+    private fun scanOnce(context: Context, onProgress: ((Float, Int, String) -> Unit)?): PhoneScanResult {
         val start = System.currentTimeMillis()
         if (!hasPermission(context)) {
             return PhoneScanResult.fail("缺少「所有文件访问权限」，无法扫描手机文件。请到 扫描文件页 点击「去授权」，授权后重试。")
@@ -283,10 +291,17 @@ object PhoneFileScanner {
             runCatching { tmp.delete() }
             return PhoneScanResult.fail("扫描失败：${e.message ?: "读取存储异常"}")
         }
-        runCatching {
-            if (indexFile(context).exists()) indexFile(context).delete()
-            tmp.renameTo(indexFile(context))
-        }
+        val indexOk = runCatching {
+            if (tmp.length() <= 0L) return@runCatching false
+            val target = indexFile(context)
+            if (target.exists()) target.delete()
+            if (tmp.renameTo(target)) true else {
+                tmp.copyTo(target, overwrite = true)
+                runCatching { tmp.delete() }
+                target.isFile
+            }
+        }.getOrDefault(false)
+        if (!indexOk) return PhoneScanResult.fail("扫描索引写入失败（磁盘空间或权限不足），请重试扫描")
         val elapsed = System.currentTimeMillis() - start
         val now = System.currentTimeMillis()
         val topSorted = topDirs.entries.sortedByDescending { it.value[1] }
@@ -306,7 +321,7 @@ object PhoneFileScanner {
             categories = categories,
             archives = archives,
         )
-        runCatching {
+        val metaWrote = runCatching {
             val o = JSONObject()
                 .put("scannedAt", meta.scannedAt)
                 .put("versionCode", meta.versionCode)
@@ -334,8 +349,18 @@ object PhoneFileScanner {
                         put(JSONObject().put("path", a.path).put("size", a.size))
                     }
                 })
-            metaFile(context).writeText(o.toString(), Charsets.UTF_8)
-        }
+            // 原子替换元数据，避免写入中断留下旧时间戳/旧统计（P1-2/P1-3）
+            val mf = metaFile(context)
+            val mt = File(mf.parentFile, "$META_FILE.tmp")
+            mt.writeText(o.toString(), Charsets.UTF_8)
+            if (mf.exists()) mf.delete()
+            if (!mt.renameTo(mf)) {
+                mt.copyTo(mf, overwrite = true)
+                runCatching { mt.delete() }
+            }
+            mf.isFile
+        }.getOrDefault(false)
+        if (!metaWrote) return PhoneScanResult.fail("扫描元数据写入失败，已保留索引文件，请重试扫描")
         val summary = buildKnowledgeSummary(meta, topSorted)
         return PhoneScanResult(
             ok = true,
@@ -343,6 +368,7 @@ object PhoneFileScanner {
             totalFiles = totalFiles,
             totalDirs = totalDirs,
             totalBytes = totalBytes,
+            scannedAt = meta.scannedAt,
             truncated = truncated,
             elapsedMs = elapsed,
             categories = categories,
@@ -382,7 +408,8 @@ object PhoneFileScanner {
         val meta = loadMeta(context) ?: return "尚未扫描手机文件。请让用户到「设置 → 扫描文件」点击扫描并授予所有文件访问权限。"
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(meta.scannedAt))
         val sb = StringBuilder()
-        sb.appendLine("手机文件扫描索引：${indexExists(context)}")
+        val hasIndex = indexExists(context)
+        sb.appendLine("手机文件扫描索引：${if (hasIndex) "正常（可搜索）" else "索引文件缺失（以下统计来自上次扫描元数据，搜索暂不可用，请重新扫描）"}")
         sb.appendLine("最近扫描：$time · 应用版本 ${meta.versionCode}")
         sb.appendLine("文件 ${meta.totalFiles} 个 · 目录 ${meta.totalDirs} 个 · 占用 ${sizeLabel(meta.totalBytes)}" + if (meta.truncated) "（已截断）" else "")
         if (meta.categories.isNotEmpty()) {

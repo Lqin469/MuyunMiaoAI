@@ -4,8 +4,9 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.79 修复体检测试报告 B1–B7（AI 调用工具慢 / 老是环境报错）：LinuxEnv 超时/取消回收 PRoot 整棵后代进程树（TERM 宽限+/proc children 递归 SIGKILL）、env_call 支持 timeout_sec（30~1800）与省时提示（/tmp、apktool d -s、勿原样重试）、quick-* 兜底在环境就绪/安装中不再创建且成功自动清理、长会话旧工具结果折叠（仅最近 4 条完整）、流式落盘节流 2.5s、流式空闲 180s/readTimeout 210s、重复说明 2 次提前停止自动续跑；**离线 compileDebugKotlin / testDebugUnitTest 9/9 / assembleDebug 通过，APK 49,466,093 字节；未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.79 测试版 Release（旧 v0.1.78 Release 清理）；待实机验收 v0.1.79 及历史版本项
+- **阶段**：v0.1.80 修复自检报告工具层缺陷（read_file 二进制拦截、run 路径映射/管道提示、/data/app APK 自动中转删除、phone_files 索引一致性、失败次数文案/quick-quick/遗留 quick 清理）+ AI 输出长按自由选择复制 + 去除会话文件夹 + 新增 `apk_build` 一次对话开发 APP 并离线编译签名交付 APK + 输出截断自动续写/空正文续跑；**离线 compileDebugKotlin / testDebugUnitTest 9/9 / assembleDebug 通过，APK 49,439,025 字节；构建脚本 dash -n 与本机 SDK 冒烟通过；未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.80 测试版 Release（旧 v0.1.79 Release 清理）；待实机验收 v0.1.80 及历史版本项
+- **v0.1.79（已发布）**：工具慢/环境报错 B1–B7 修复（PRoot 进程树回收、timeout_sec、前沿省时提示、兜底收紧、上下文折叠、2.5s 落盘、180s 空闲、重复说明提前停）；APK 49,466,093 字节
 - **v0.1.78（已发布）**：修复 Android 环境 env_call 语法错误/编译 APK、后台回收保留思考正文、审计问题清零、中文路径单测修复；APK 49,453,213 字节
 - **v0.1.77（已发布）**：工具实时输出、状态条精简、待发送条三按钮、引导配置 API 步；APK 49,446,213 字节
 - **v0.1.75（已发布）**：内置环境多选导出/导入、AI 开发输出规范融合两份规范；APK 49,438,865 字节
@@ -14,15 +15,18 @@
 - **v0.1.72（已发布）**：顶栏恢复上一版、工作台底部扫描入口、递归文件夹分布、24 步聚光灯初版；APK 49,369,213 字节
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
-- **待实机验收（历史）**：v0.1.79（超时/取消无孤儿进程、长任务 timeout_sec 与省时命令、quick-* 兜底不再误导并自动清理、长会话上下文折叠提速、流式 180s 空闲超时、重复说明提前停止续跑）、v0.1.78（Android 环境 env_call 不再 syntax error 并编译 APK、后台杀进程恢复思考/正文/重新对话）、v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
-- **GitHub**：业务提交 `4563b29` 已推送 main；已发布 Release v0.1.79（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.79 ，单 APK 资产 `MuyunMiaoAI-v0.1.79-test.apk`，49,466,093 字节，sha256 `704dbb14…a2c82`，Pre-release 标题「沐云杪AI v0.1.79（测试版）」）；旧 v0.1.78 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；PRoot 下 jadx/apktool 仍较原生慢（已给 /tmp 与 timeout_sec 省时路径，未改容器架构）；流式落盘节流 2.5s 可能丢最后 <2.5s 片段；历史项仍待真机逐项验证
+- **待实机验收（历史）**：v0.1.80（长按 AI 回复自由选择复制、抽屉无会话文件夹、`apk_build` 真机生成可安装 APK、read_file 拒读 APK、run 路径/管道提示、phone_files 索引恢复、/data/app APK 自动中转、截断自动续写）、v0.1.79（超时/取消无孤儿进程、长任务 timeout_sec 与省时命令、quick-* 兜底不再误导并自动清理、长会话上下文折叠提速、流式 180s 空闲超时、重复说明提前停止续跑）、v0.1.78（Android 环境 env_call 不再 syntax error 并编译 APK、后台杀进程恢复思考/正文/重新对话）、v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
+- **GitHub**：业务提交待填已推送 main；已发布 Release v0.1.80（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.80 ，单 APK 资产 `MuyunMiaoAI-v0.1.80-test.apk`，49,439,025 字节，sha256 `cf0efc05…f10d42`，Pre-release 标题「沐云杪AI v0.1.80（测试版）」）；旧 v0.1.79 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；`apk_build` 在 arm64 真机依赖容器 build-tools 二进制兼容（失败会提示重试 env_install env=android 补齐 ARM 工具）；流式落盘节流 2.5s 可能丢最后 <2.5s 片段；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.79（最新）：`LinuxEnv.killProcessTree` 重写（TERM 宽限 250ms + `/proc/<pid>/task/<tid>/children` 递归 SIGKILL 整棵 PRoot 后代树 + `processPidOf`）；`DevEnvironment.call(timeoutSec)` + `timeoutAdvice`（android 1800/reverse 1200/compile·quick 900/lite 1200，脚本 120→600）；`ensureQuickFallbackTool` 环境就绪/安装中不创建且补 PATH/JAVA_HOME/ANDROID_HOME，`autoRepair` 不再误导，成功调用 `removeQuickFallback`，`env_list` 弃用区展示 quick-*；`DevSandbox` env_call 解析 `timeout_sec/timeoutSeconds/timeout`；`MiaoViewModel.buildTurns` 旧工具输出折叠（最近 4 条完整）、`persistStreamingSoon` 2.5s、`repeatedAutoCount` 连续复述 2 次提前停续跑、系统提示更新；`CloudChatService` 空闲 180s/readTimeout 210s；版本 0.1.79/code 80；APK 49,466,093 字节 sha256 `704dbb14ee0a9cd30992c2fed93bfefe6ec9771b934e99c16b745abbe48a2c82`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.79-20261220测试版.apk`（旧 v0.1.78 本地包已删）；未实机
+  - v0.1.80（最新）：`DevSandbox.looksBinaryFile`（read_file 拒读二进制）；`runInSandbox`（路径映射/子目录列表/管道提示/去 shell_exec）；`stagePrivateAppFile`（/data/app APK Shizuku 中转 + 用完删）；`phone_files` 区分索引缺失；`env_check` PRoot df 提示；`env_list` purgeLegacyQuickFallbacks；**`apk_build`**（merge 分类项目文件、WebView/原生/最小示例、离线 aapt2+javac+d8+zipalign+apksigner、输出 `应用/<项目>/app-debug.apk` 并交付）；`PhoneFileScanner` scanLock+原子写+scannedAt；`MiaoViewModel` applyPhoneScanResult 新旧保护 + 截断自动续写 + 空正文续跑 + 提示词（一次性 APP/分段落盘/df/版本标签）；`ChatScreen` AssistantCard SelectionContainer + 时间戳长按操作；`MainActivity`/`MiaoViewModel` 去除会话文件夹（抽屉扁平、删除文件夹弹窗/移动/多选移动与 VM 文件夹方法、开发仅绑定项目目录）；`ToolRegistry`/`ToolPolicy` 注册 apk_build；`ManualCatalog`/`SpotlightTour` 文案；版本 0.1.80/code 81；APK 49,439,025 字节 sha256 `cf0efc057c04dcb1d626765a05604c7ac48af79a289af4ac30deda9660f10d42`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.80-20261221测试版.apk`（旧 v0.1.79 本地包已删）；未实机
+  - v0.1.79：`LinuxEnv.killProcessTree` 重写（TERM 宽限 250ms + `/proc/<pid>/task/<tid>/children` 递归 SIGKILL 整棵 PRoot 后代树 + `processPidOf`）；`DevEnvironment.call(timeoutSec)` + `timeoutAdvice`（android 1800/reverse 1200/compile·quick 900/lite 1200，脚本 120→600）；`ensureQuickFallbackTool` 环境就绪/安装中不创建且补 PATH/JAVA_HOME/ANDROID_HOME，`autoRepair` 不再误导，成功调用 `removeQuickFallback`，`env_list` 弃用区展示 quick-*；`DevSandbox` env_call 解析 `timeout_sec/timeoutSeconds/timeout`；`MiaoViewModel.buildTurns` 旧工具输出折叠（最近 4 条完整）、`persistStreamingSoon` 2.5s、`repeatedAutoCount` 连续复述 2 次提前停续跑、系统提示更新；`CloudChatService` 空闲 180s/readTimeout 210s；版本 0.1.79/code 80；APK 49,466,093 字节 sha256 `704dbb14ee0a9cd30992c2fed93bfefe6ec9771b934e99c16b745abbe48a2c82`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.79-20261220测试版.apk`（旧 v0.1.78 本地包已删）；未实机
   - v0.1.78：`DevEnvironment.joinPrelude` 修复 prelude 与命令拼接（`fi` 后无换行→`/bin/sh: syntax error: unexpected word`，Android 环境所有 env_call 失败、无法编译 APK），android 超时 1800s；`MiaoStore` 落盘 pending + `MiaoViewModel` 0.7s 流式节流落盘 / `onPause` flush / 启动 `recoverInterruptedConversations` 恢复中断态（保留思考/正文/工具行 + 「重新对话」）；`turnImages` 每新回合重置、`QueuedSend.images`、队列弹出 `steer=false`；去重 `pendingPreview` 与 Toast；`WebBrowser` 手动逐跳重定向校验 + 仅 http(s)；`WebcatManager` 校验 sha256/包名/版本 + 外链 scheme + 弹窗去重；`gradle.properties` 去 daemon UTF-8 修复中文路径单测；版本 0.1.78/code 79；APK 49,453,213 字节 sha256 `f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.78-20261220测试版.apk`（旧 v0.1.77 本地包已删）；未实机
   - v0.1.77：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 实机验收 v0.1.80：长按 AI 回复正文可拖选任意段落复制、长按时间仍可复制全文/引用/重新回答；会话抽屉扁平无文件夹/无移动入口；发「开发一个 XX APP 并编译 APK」一次对话内调用 `apk_build` 产出真实可安装 app-debug.apk（失败看 build 日志）；read_file 读 APK 被拒并给分析工具；run ls /root/workspace 有输出、管道提示改用 lite；phone_files 索引缺失提示重扫并能恢复；/data/app APK 自动中转后可分析
 
 1. 实机验收 v0.1.79（体检测试报告 B1–B7）：env_call 超时/取消后无残留 PRoot 子进程；长任务用 timeout_sec 与 /tmp 写法能成功；环境已就绪不再生成/展示 quick-* 误导兜底（并清理历史残留）；长会话响应加快；流式长思考 180s 内不断流；重复说明提前停止续跑
 
@@ -44,6 +48,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-21 00:50 — v0.1.80：自检报告修复 / AI 输出自由选择复制 / 去会话文件夹 / 一次对话开发 APP 并编译交付 APK（versionCode 81）
+- 需求：读取《自检问题汇总与会话中断记录（合并版）》分析修复；长按 AI 输出可自由选择复制段落；去除会话文件夹；一次对话直接开发出 APP 并自动编译 APK 交付。
+- 实现：`DevSandbox` read_file 二进制拦截、run 路径映射/管道提示/去 shell_exec、`stagePrivateAppFile` /data APK 中转用完删、phone_files 索引缺失提示、env_check df 说明、env_list 清理 quick-*、**`runApkBuildTool`（apk_build：web/native/scaffold + 离线 aapt2+javac+d8+zipalign+apksigner）**；`PhoneFileScanner` scanLock/原子写/scannedAt；`MiaoViewModel` 扫描防旧覆盖 + 截断自动续写 + 空正文续跑 + 一次性 APP/分段落盘提示 + 去掉文件夹方法与自动建文件夹；`ChatScreen` AssistantCard 包 `SelectionContainer`、时间戳长按操作菜单；`MainActivity` 去掉文件夹分组/弹窗/移动/多选移动，抽屉扁平；`ToolRegistry`/`ToolPolicy` 注册 apk_build。
+- 验证与发布：离线 compileDebugKotlin / testDebugUnitTest 9/9 / assembleDebug 通过；APK 49,439,025 字节 sha256 `cf0efc057c04dcb1d626765a05604c7ac48af79a289af4ac30deda9660f10d42`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.80-20261221测试版.apk`（旧 v0.1.79 本地包已删）；构建脚本 dash -n 与本机 SDK 冒烟通过；业务提交待填已推送 main；发布 Pre-release v0.1.80（单资产 `MuyunMiaoAI-v0.1.80-test.apk`），旧 v0.1.79 Release 已清理；未实机。
 
 ### 2026-12-20 22:45 — v0.1.79：修复 AI 调用工具慢/老是环境报错（体检报告 B1–B7）（versionCode 80）
 - 需求：读取 v0.1.78 体检测试报告并修复「AI 调用工具慢」「老是环境报错」，参考 Aiqyll 同款 PRoot 开发环境与工具调用方式。

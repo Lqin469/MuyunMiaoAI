@@ -129,7 +129,7 @@ object SpotlightTour {
         TourStep(
             id = "menu",
             title = "菜单键与会话抽屉",
-            desc = "左上角菜单键可拉出会话抽屉（主页任意位置向右滑也能拉出）。抽屉里可以新建对话、搜索与筛选会话、置顶、多选、移动到文件夹或绑定目录；长按会话可导出 Markdown、复制全文、重命名或删除。",
+            desc = "左上角菜单键可拉出会话抽屉（主页任意位置向右滑也能拉出）。抽屉里可以新建对话、搜索与筛选会话、置顶、多选或绑定目录；长按会话可导出 Markdown、复制全文、重命名或删除。",
             screen = Screen.Chat,
             anchor = "topbar.menu",
             target = TourTarget(0.02f, 0.04f, 0.22f, 0.12f),

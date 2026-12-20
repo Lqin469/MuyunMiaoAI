@@ -24,7 +24,7 @@ object ManualCatalog {
             entries = listOf(
                 ManualEntry("quick-start", "快速上手", "第一次 开始 配置 模型 入口 三步"),
                 ManualEntry("overview", "功能总览", "索引 更多功能 地图 能力"),
-                ManualEntry("chat", "聊天与输入", "输入框 附件 引用 余额 桌面宠物 消息 气泡 对话 项目 开发主项目 会话文件夹 skills 技能"),
+                ManualEntry("chat", "聊天与输入", "输入框 附件 引用 余额 桌面宠物 消息 气泡 对话 项目 开发主项目 长按选择复制 一次性开发APP 编译APK skills 技能"),
                 ManualEntry("thinking-delivery", "思考过程与交付文件", "思考链 折叠 默认 收起 交付 文件 位置 回复下方 翻译"),
                 ManualEntry("export-source", "导出项目源码", "导出 源码 zip 打包 项目 备份"),
             ),

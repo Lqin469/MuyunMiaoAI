@@ -326,6 +326,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** v0.1.70：全盘文件扫描索引变化防抖任务（文件更新/移动后自动重扫并刷新知识库）。 */
     private var phoneIndexJob: Job? = null
+    /** v0.1.80（自检报告 P1-3）：最近一次应用到知识库的扫描时间，防止并发/迟到的旧扫描结果覆盖新摘要。 */
+    @Volatile
+    private var lastAppliedPhoneScanAt = 0L
     /** v0.1.63：本轮工具/环境失败累计；同 key 或总失败达到 4 次（3-6 次区间）自动补齐缺失环境/创建快捷脚本工具。 */
     private val TURN_FAILURE_REPAIR_THRESHOLD = 4
     private val TURN_AUTO_REPAIR_MAX = 3
@@ -336,9 +339,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
     /** 会落盘/修改项目的工具：无项目时首次调用自动创建项目文件夹。 */
-    private val DEV_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir")
+    private val DEV_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir", "apk_build")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
-    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "edit_file", "search_files", "make_dir", "delete_file", "run", "preview", "read_file", "list_files")
+    private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "edit_file", "search_files", "make_dir", "delete_file", "run", "preview", "read_file", "list_files", "apk_build")
     /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
     private val DEV_MAX_CALLS = 120
 
@@ -783,6 +786,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         turnFailureCounts.clear()
         turnFailureTotal.set(0)
         val failures = if (keyCount >= TURN_FAILURE_REPAIR_THRESHOLD) keyCount else total
+        // v0.1.80（自检报告 P2-3）：区分单个工具失败次数与「本轮各工具累计失败次数」，不再把 device_shell 仅失败 1 次误报成 4 次
+        val failureText = if (keyCount >= TURN_FAILURE_REPAIR_THRESHOLD) {
+            "「$key」本轮失败 $keyCount 次"
+        } else {
+            "本轮工具累计失败 $total 次（其中「$key」$keyCount 次）"
+        }
         val app = getApplication<Application>()
         val workspaceRoot = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull() ?: return ""
         // 使用 runDevIoBlocking：用户停止/插话打断时立即取消正在进行的自动补齐下载
@@ -802,9 +811,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return buildString {
             append("【系统自动环境策略】")
             if (repair.ok) {
-                append("检测到「$key」本轮失败 $failures 次，已自动下载/补齐缺失环境。\n")
+                append("检测到$failureText，已自动下载/补齐缺失环境。\n")
             } else {
-                append("检测到「$key」本轮失败 $failures 次，自动补齐未完全成功，已启用快捷脚本工具兜底。\n")
+                append("检测到$failureText，自动补齐未完全成功（或对应环境已就绪无需兜底，详见下方说明）。\n")
             }
             append(repair.message.take(1400))
             if (repair.ok) {
@@ -1543,7 +1552,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.70：把全盘扫描结果写入/更新知识库（置顶，AI 可立即识别；索引由 phone_files 工具细查）。 */
     fun applyPhoneScanResult(result: PhoneScanResult) {
         if (!result.ok || result.knowledgeSummary.isBlank()) return
+        // v0.1.80（P1-3）：只应用不比已入库更旧的结果，保证知识库摘要与 phone_files stats 元数据同一份最新扫描
+        if (result.scannedAt > 0L && result.scannedAt < lastAppliedPhoneScanAt) return
         val now = System.currentTimeMillis()
+        if (result.scannedAt > 0L) lastAppliedPhoneScanAt = result.scannedAt
         val list = _ui.value.knowledge
         val existing = list.firstOrNull { it.title == PhoneFileScanner.KNOWLEDGE_TITLE }
         val note = existing?.copy(
@@ -1571,7 +1583,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         phoneIndexJob = viewModelScope.launch {
             delay(4_000L)
             val app = getApplication<Application>()
-            if (!PhoneFileScanner.hasPermission(app) || !PhoneFileScanner.indexExists(app)) return@launch
+            // v0.1.80（P1-2）：索引缺失时也允许重扫恢复（原实现 indexExists=false 直接 return，搜索永久不可用）
+            if (!PhoneFileScanner.hasPermission(app)) return@launch
             val res = withContext(Dispatchers.IO) { runCatching { PhoneFileScanner.scan(app) }.getOrNull() } ?: return@launch
             if (res.ok) applyPhoneScanResult(res)
         }
@@ -2667,20 +2680,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 开始新对话（若当前已是空对话则直接复用）。 */
-    // ---------------- 会话文件夹 / 多选 / 绑定目录（参考 Aiqyll 抽屉会话管理） ----------------
+    // ---------------- 会话项目 / 多选 / 绑定目录（v0.1.80：已去除会话文件夹，保留项目/目录绑定） ----------------
 
-    private fun persistFolders() {
-        val snapshot = _ui.value.folders
-        persist { store.saveChatFolders(snapshot) }
-    }
-
-    /** 当前会话实际生效的开发项目：优先会话绑定，其次所属文件夹绑定的项目。 */
-    private fun projectOf(conv: Conversation?, folders: List<ChatFolder>): String {
-        val direct = conv?.boundDirName?.trim().orEmpty()
-        if (direct.isNotBlank()) return direct
-        val folder = folders.firstOrNull { it.id == conv?.folderId }
-        return folder?.boundProject?.trim().orEmpty()
-    }
+    /** 当前会话实际生效的开发项目：会话绑定的项目/目录名（不再使用会话文件夹）。 */
+    private fun projectOf(conv: Conversation?, folders: List<ChatFolder>): String =
+        conv?.boundDirName?.trim().orEmpty().ifBlank { conv?.boundDir?.trim().orEmpty().takeIf { !it.startsWith("content://") }.orEmpty() }
 
     private val DEV_TASK_KEYWORDS = listOf(
         "开发", "做一", "做一个", "网页", "页面", "应用", "网站", "小工具", "脚本", "代码", "程序",
@@ -2723,14 +2727,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         var name = base
         var n = 2
-        while (folders.any { it.name.equals(name, true) || it.boundProject.equals(name, true) }) {
+        while (folders.any { it.name.equals(name, true) || it.boundProject.equals(name, true) } ||
+            _ui.value.conversations.any { it.boundDirName.equals(name, true) || it.boundDir.equals(name, true) }) {
             name = "${base}_$n"
             n++
         }
         return name
     }
 
-    /** 确保会话有开发项目文件夹（首次 write_file 等开发动作兜底自动创建并绑定文件夹）。 */
+    /** 确保会话有开发项目目录（首次 write_file 等开发动作兜底自动创建并绑定项目；v0.1.80 不再创建会话文件夹）。 */
     private fun ensureDevProject(convId: Long): String {
         val st = _ui.value
         val conv = st.conversations.firstOrNull { it.id == convId } ?: return ""
@@ -2738,15 +2743,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (existing.isNotBlank()) return existing
         val hint = conv.messages.lastOrNull { it.role == "user" }?.content.orEmpty().ifBlank { conv.title }
         val name = deriveProjectName(hint, st.folders)
-        var folders = st.folders
-        val folder = ChatFolder(id = nextId(), name = name, createdAt = System.currentTimeMillis(), boundProject = name)
-        folders = folders + folder
         val updated = st.conversations.map {
-            if (it.id == convId) it.copy(boundDir = name, boundDirName = name, folderId = folder.id) else it
+            if (it.id == convId) it.copy(boundDir = name, boundDirName = name, folderId = 0L) else it
         }
-        _ui.update { it.copy(conversations = updated, folders = folders) }
+        _ui.update { it.copy(conversations = updated) }
         persistConversations()
-        persistFolders()
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.createProject(DevWorkspace.resolveRoot(app).first, name) }
@@ -2754,112 +2755,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return name
     }
 
-    /** 新建会话文件夹（可自定义名称；为空时默认用绑定项目名/自动标题）。 */
-    fun createChatFolder(rawName: String, boundProject: String = ""): Long {
-        val project = boundProject.trim().take(24)
-        val auto = project.ifBlank { "会话分组_${_ui.value.folders.size + 1}" }
-        val name = rawName.trim().take(20).ifBlank { auto }.take(20)
-        val st = _ui.value
-        if (st.folders.any { it.name.equals(name, ignoreCase = true) }) {
-            toast("已有同名文件夹")
-            return 0L
-        }
-        val folder = ChatFolder(id = nextId(), name = name, boundProject = project)
-        val list = st.folders + folder
-        val convs = if (project.isNotBlank()) {
-            st.conversations.map { if (it.folderId == folder.id) it.copy(boundDir = project, boundDirName = project) else it }
-        } else st.conversations
-        _ui.update { it.copy(folders = list, conversations = convs) }
-        persistFolders()
-        persistConversations()
-        toast("已新建文件夹「$name」" + if (project.isNotBlank()) "并绑定项目「$project」" else "")
-        return folder.id
-    }
-
-    /** 修改文件夹名称与绑定项目（boundProject 非空时其中会话默认继续开发该项目）。 */
-    fun updateChatFolder(folderId: Long, rawName: String, boundProject: String) {
-        val st = _ui.value
-        val old = st.folders.firstOrNull { it.id == folderId } ?: return
-        val project = boundProject.trim().take(24)
-        val name = rawName.trim().take(20).ifBlank { project.ifBlank { old.name } }.take(20)
-        if (name.isBlank()) return
-        if (st.folders.any { it.id != folderId && it.name.equals(name, ignoreCase = true) }) {
-            toast("已有同名文件夹")
-            return
-        }
-        val folder = old.copy(name = name, boundProject = project)
-        val folders = st.folders.map { if (it.id == folderId) folder else it }
-        val convs = st.conversations.map { c ->
-            if (c.folderId != folderId) c
-            else if (project.isNotBlank()) c.copy(boundDir = project, boundDirName = project)
-            else if (old.boundProject.isNotBlank() && c.boundDirName.equals(old.boundProject, true)) {
-                c.copy(boundDir = "", boundDirName = "")
-            } else c
-        }
-        _ui.update { it.copy(folders = folders, conversations = convs) }
-        persistFolders()
-        persistConversations()
-        toast("已更新文件夹「$name」" + if (project.isNotBlank()) "（绑定项目「$project」）" else "")
-    }
-
-    /** 删除会话文件夹（其中会话移出文件夹，不删除会话）。 */
-    fun deleteChatFolder(folderId: Long) {
-        val st = _ui.value
-        val folder = st.folders.firstOrNull { it.id == folderId } ?: return
-        val folders = st.folders.filterNot { it.id == folderId }
-        val convs = st.conversations.map { c ->
-            if (c.folderId != folderId) c
-            else if (folder.boundProject.isNotBlank() && c.boundDirName.equals(folder.boundProject, true)) {
-                c.copy(folderId = 0L, boundDir = "", boundDirName = "")
-            } else c.copy(folderId = 0L)
-        }
-        _ui.update { it.copy(folders = folders, conversations = convs) }
-        persistFolders()
-        persistConversations()
-        toast("已删除文件夹「${folder.name}」")
-    }
-
-    /** 把一批会话移动到指定文件夹（folderId = 0 表示移出文件夹）。 */
-    fun moveConversations(ids: Set<Long>, folderId: Long) {
-        if (ids.isEmpty()) return
-        val st = _ui.value
-        if (folderId != 0L && st.folders.none { it.id == folderId }) {
-            toast("目标文件夹不存在")
-            return
-        }
-        val target = st.folders.firstOrNull { it.id == folderId }
-        val boundProject = target?.boundProject?.trim().orEmpty()
-        val updated = st.conversations.map { c ->
-            if (c.id !in ids) c
-            else if (boundProject.isNotBlank()) c.copy(folderId = folderId, boundDir = boundProject, boundDirName = boundProject)
-            else c.copy(folderId = folderId)
-        }
-        _ui.update { it.copy(conversations = updated) }
-        persistConversations()
-        val folderName = st.folders.firstOrNull { it.id == folderId }?.name
-        toast(if (folderName == null) "已移出文件夹" else "已移动到「$folderName」")
-    }
-
-    /**
-     * 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。
-     * v0.1.26：绑定后自动在侧边栏创建/复用同名会话文件夹，并把该会话（以及所有绑定到同名目录的会话）
-     * 收纳进这个文件夹；解除绑定时若文件夹是自动归入的同名文件夹则一并移出。
-     */
+    /** 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。v0.1.80：不再嵌套会话文件夹。 */
     fun bindConversationDir(id: Long, uri: String, displayName: String) {
         val st = _ui.value
         val target = st.conversations.firstOrNull { it.id == id } ?: return
         val cleanUri = uri.trim()
         if (cleanUri.isBlank()) {
-            val oldName = target.boundDirName.trim()
-            val oldFolder = st.folders.firstOrNull { it.name.equals(oldName, ignoreCase = true) }
             val updated = st.conversations.map {
-                if (it.id == id) {
-                    it.copy(
-                        boundDir = "",
-                        boundDirName = "",
-                        folderId = if (oldFolder != null && it.folderId == oldFolder.id) 0L else it.folderId,
-                    )
-                } else it
+                if (it.id == id) it.copy(boundDir = "", boundDirName = "", folderId = 0L) else it
             }
             _ui.update { it.copy(conversations = updated) }
             persistConversations()
@@ -2868,25 +2771,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val folderName = displayName.trim().ifBlank { target.title }.take(20)
         if (folderName.isBlank()) return
-        var folders = st.folders
-        val folder = folders.firstOrNull { it.name.equals(folderName, ignoreCase = true) }
-            ?: ChatFolder(id = nextId(), name = folderName).also { folders = folders + it }
         val updated = st.conversations.map { conv ->
-            val isTarget = conv.id == id
-            val sameBound = conv.boundDirName.equals(folderName, ignoreCase = true)
-            if (isTarget) {
-                conv.copy(boundDir = cleanUri, boundDirName = folderName, folderId = folder.id)
-            } else if (sameBound && conv.boundDir.isNotBlank()) {
-                conv.copy(folderId = folder.id)
-            } else conv
+            if (conv.id == id) conv.copy(boundDir = cleanUri, boundDirName = folderName, folderId = 0L) else conv
         }
-        _ui.update { it.copy(conversations = updated, folders = folders) }
+        _ui.update { it.copy(conversations = updated) }
         persistConversations()
-        persistFolders()
-        toast("已绑定目录「$folderName」，会话归入「${folder.name}」文件夹")
+        toast("已绑定目录「$folderName」")
     }
 
-    /** 绑定开发主项目：设置会话项目目录并把会话归入侧边栏同名会话文件夹（不存在则自动创建）。 */
+    /** 绑定开发主项目：设置会话项目目录名（v0.1.80：不再创建/归入会话文件夹）。 */
     fun bindConversationProject(id: Long, projectKey: String, displayName: String) {
         val key = projectKey.trim()
         val name = displayName.trim().ifBlank { key }.take(20)
@@ -2900,27 +2793,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             messages = emptyList(),
             updatedAt = now,
         )
-        var folders = st.folders
-        val folder = folders.firstOrNull { it.name.equals(name, ignoreCase = true) }
-            ?: ChatFolder(id = nextId(), name = name, boundProject = name).also { folders = folders + it }
-        if (folder.boundProject.isBlank()) {
-            folders = folders.map { if (it.id == folder.id) it.copy(boundProject = name) else it }
-        }
-        val bound = conv.copy(boundDir = key, boundDirName = name, folderId = folder.id)
-        val baseConvs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
-        // 同名项目/目录的已绑定会话一并收纳进该文件夹
-        val convs = baseConvs.map { c ->
-            if (c.id != bound.id && c.boundDirName.equals(name, ignoreCase = true) && c.boundDir.isNotBlank()) {
-                c.copy(folderId = folder.id)
-            } else c
-        }
-        _ui.update { it.copy(conversations = convs, folders = folders, currentConversationId = bound.id) }
+        val bound = conv.copy(boundDir = key, boundDirName = name, folderId = 0L)
+        val convs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
+        _ui.update { it.copy(conversations = convs, currentConversationId = bound.id) }
         persistConversations()
-        persistFolders()
-        toast("已绑定开发主项目「$name」，会话归入「${folder.name}」文件夹")
+        toast("已绑定开发主项目「$name」")
     }
 
-    /** 解除开发主项目绑定并移出会话文件夹。 */
+    /** 解除开发主项目绑定。 */
     fun unbindConversationProject(id: Long) {
         val st = _ui.value
         if (st.conversations.none { it.id == id }) return
@@ -2929,7 +2809,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
-        toast("已解除项目绑定并移出会话文件夹")
+        toast("已解除项目绑定")
     }
 
     /** 批量删除会话（多选删除）；当前会话被删则切到剩余第一条。 */
@@ -3165,7 +3045,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 只有 <<<DEV_CALL>>> 标记块会被执行；严格按 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>> 原样书写（不要写成 <<</DEV_CALL>>>、</DEV_CALL>>> 等变体，否则调用可能无法执行）；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。")
         sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
         sb.append("\n- 想调用工具时必须立即输出调用标记块；只写「我将调用 xxx」「继续用 xxx 检索」而不输出标记块不会被执行。任务未完成（成品未交付、分析未完成、工具未成功）时持续调用工具推进，不要停下等待用户说「继续」，直到真正完成才输出最终总结。")
-        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、phone_files、system_info、app_send_message、device_ui、device_shell、js_run、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、phone_files、system_info、app_send_message、device_ui、device_shell、js_run、apk_build、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
         // ---------- 工具说明 ----------
         sb.append("\n\n## 工具说明")
         sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
@@ -3196,11 +3076,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n\n## 工作流程与完成标准")
         sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
         sb.append("\n- 开发任务直接落盘完整产物：逐个 write_file 写入/覆盖，较大文件分段写入后 read_file 校验；HTML/Java 等界面可 run preview 预览。不要把整份源码贴在回复正文里。")
+        sb.append("\n- 长内容分段落盘（防中断丢失，v0.1.80）：报告/长代码/大文件必须先用 write_file 写入带章节骨架的开头，再用 append_file 分批追加（每批约 ≤300 行），每检查完一批就把结果落盘；不要等全部想完再一次性输出（单次输出被长度上限截断会丢失未写出的内容）。")
+        sb.append("\n- 一次性开发 APP 并交付 APK（v0.1.80，apk_build）：用户说「开发一个…APP / 做一个…应用并编译成 APK / 给我 APK」时，不要反问确认、不要只给方案或源码，一次对话直接做完：①用 write_file 把应用写入当前项目（最简单可靠：写单文件 index.html，HTML+CSS+JS 全内联，界面完整可直接使用；需要原生时再写 AndroidManifest.xml + src/<包路径>/MainActivity.java + res/…）；②调用 apk_build（project=当前项目名，可带 app_name=应用名、package=包名）；工具会用 android 环境 aapt2+javac+d8+zipalign+apksigner 离线生成已签名 app-debug.apk 并作为交付文件返回（无需 Gradle 下载依赖，快且稳定）；③失败按报错修正文件后再次调用 apk_build；成功后简短说明 APK 路径与安装方式。禁止把流程拖成多轮询问或只输出代码不构建。")
         sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
         sb.append("\n- 交付前必须完成成品校验（系统会在结束前自动校验，不通过会自动让你继续补齐）：写入/编辑的文件不能有省略占位、未闭合括号，HTML 必须包含完整 <html>…</html> 并用 run preview 校验；用户要求安卓应用/APK 时必须真实构建并交付 .apk 成品（构建日志出现 BUILD SUCCESSFUL / 产出 .apk）；要求网页/页面时必须交付完整 .html 文件；任何一项未达成前不得输出「已完成 / 全部完成 / 任务完成」等完成结论。")
         sb.append("\n- 环境内执行 Android/Gradle 构建：android 环境默认会在后台自动安装（首次较久；若尚未就绪可稍等或 env_install env=android 续装），就绪后 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"（android 默认超时 1800s，可传 timeout_sec）。失败时读取报错日志修正后重试，构建成功后交付 APK。")
         sb.append("\n- 超时与省时（v0.1.79）：env_call 支持可选 timeout_sec（30~1800 秒；默认 android 1800 / reverse 1200 / compile·quick 900 / lite 1200）。PRoot 下 JVM/反编译很慢：jadx/apktool 先把输出写到容器 /tmp（如 jadx -d /tmp/out <apk> 再 cp -r /tmp/out /root/workspace/…），大 APK 优先 apktool d -s 或分批；超时后不要原样重复同一命令，按报错里的省时建议调整或调大 timeout_sec，必要时拆成多条短命令。")
+        sb.append("\n- 工具版本探测与 PRoot 限制（v0.1.80）：reverse 探测请带标签：env_call name=reverse command=\"echo -n 'apktool: '; apktool --version; echo -n 'jadx: '; jadx --version\"；PRoot 下 df /root/workspace 报 can't find mount point 属正常，挂载与读写请用 env_check 检测。")
         sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制）。同一工具或环境本轮失败累计达 4 次时系统会补齐缺失环境或创建离线快捷脚本工具，但对应环境已就绪/安装中时不再创建兜底（会直接提示按报错修正后在该环境重试）；若网络/软件源不稳定反复下载失败，不要卡在联网安装上——立即改用默认就绪的 lite 环境（env_call name=lite command=\"...\" 执行 sh/awk/sed/grep，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具自行完成开发，将可复用逻辑写成工作区脚本并登记为快捷脚本工具；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
         // ---------- 开发输出规范（Qyguifan + 沐云交接，两份规范融合） ----------
         sb.append("\n\n## 开发输出规范（Qyguifan + 沐云交接）")
@@ -3388,14 +3271,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             convs = listOf(active) + convs
             convId = active.id
         }
-        // v0.1.32：开发类内容自动生成对应的项目文件夹并绑定（会话归入同名项目文件夹，产物写入项目目录）
-        var autoFolders = state.folders
+        // v0.1.32 起开发类内容自动生成对应项目目录并绑定；v0.1.80 去除会话文件夹后仅绑定会话项目目录（不再创建分组）
         var working = active
-        if (projectOf(active, autoFolders).isBlank() && isDevTaskRequest(text)) {
-            val projectName = deriveProjectName(text, autoFolders)
-            val folder = ChatFolder(id = nextId(), name = projectName, createdAt = now, boundProject = projectName)
-            autoFolders = autoFolders + folder
-            working = active.copy(boundDir = projectName, boundDirName = projectName, folderId = folder.id)
+        if (projectOf(active, state.folders).isBlank() && isDevTaskRequest(text)) {
+            val projectName = deriveProjectName(text, state.folders)
+            working = active.copy(boundDir = projectName, boundDirName = projectName, folderId = 0L)
             val app = getApplication<Application>()
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { DevWorkspace.createProject(DevWorkspace.resolveRoot(app).first, projectName) }
@@ -3421,7 +3301,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update {
             it.copy(
                 conversations = updatedConvs,
-                folders = autoFolders,
                 currentConversationId = convId,
                 streaming = true,
                 taskStartedAt = now,
@@ -3430,7 +3309,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistConversations()
-        if (autoFolders.size != state.folders.size) persistFolders()
 
         // 悬浮窗助手（Aiqyll 移植）：任务开始上报 + 条件满足时拉起悬浮窗服务
         val overlayFeed = MiaoServices.overlayFeed
@@ -3669,7 +3547,46 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     // v0.1.50：输出完整性判定——只有收到正常结束标记且未被截断才算完整；未完整时保留内容但不判定完成
                     lastRoundComplete = roundDone && !isIncompleteDoneReason(roundDoneReason)
                     outputIncomplete = !lastRoundComplete
-                    if (!lastRoundComplete) {
+                    // v0.1.80（自检报告第一部分·输出截断中断）：单次输出被长度上限截断时自动续写，
+                    // 保留已输出的部分内容并让模型用 write_file/append_file 分段继续，避免思考到一半断掉、产物为空
+                    val whyRaw = roundDoneReason?.trim()?.lowercase().orEmpty()
+                    val truncationLike = outputIncomplete &&
+                        whyRaw in setOf("length", "max_tokens", "max_output_tokens", "model_length", "incomplete", "incomplete_details")
+                    var continuedByTruncation = false
+                    if (truncationLike && !localMode && autoContinues < AUTO_CONTINUE_MAX) {
+                        autoContinues++
+                        continuedByTruncation = true
+                        updateMessage(currentAiId) { msg ->
+                            msg.copy(
+                                content = msg.content.trimEnd().ifBlank { "（上一条回复被输出长度上限截断，正在自动续写…）" },
+                                pending = false,
+                                error = false,
+                            )
+                        }
+                        skippedTurnIds += currentAiId
+                        autoNudge = "（系统续写 $autoContinues/$AUTO_CONTINUE_MAX）上一条回复因单次输出长度上限被截断（原因 $whyRaw）。\n" +
+                            "请从中断处直接继续完成任务：写长文件/长报告时先用 write_file 写章节骨架，再用 append_file 分批追加（每批约 ≤300 行），不要重复已写内容；需要工具就输出工具调用块；全部完成并落盘后再给简短总结。"
+                        currentAiId = nextId()
+                        appendMessage(
+                            convId,
+                            ChatMessage(
+                                id = currentAiId,
+                                role = "assistant",
+                                content = "",
+                                ts = System.currentTimeMillis() + 1,
+                                pending = true,
+                            ),
+                        )
+                        liveStage = "think"
+                        publishLive(
+                            "$liveCompleted/$liveTotal",
+                            "输出被截断，自动续写",
+                            phase = "续写中",
+                            detail = "续写 $autoContinues/$AUTO_CONTINUE_MAX",
+                        )
+                        flushOverlay(force = true)
+                    }
+                    if (!lastRoundComplete && !continuedByTruncation) {
                         val why = when {
                             roundDoneReason.isNullOrBlank() -> "未收到结束标记"
                             else -> "结束原因 $roundDoneReason"
@@ -3694,6 +3611,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     roundSettled = true
+                    if (continuedByTruncation) continue
                     if (outputIncomplete) break
 
                     var handled = false
@@ -4084,7 +4002,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val usedTools = devRounds > 0 || rounds > 0
                     val devTurnNow = usedTools || turnFiles.isNotEmpty()
                     val taskLike = usedTools || isDevTaskRequest(text) || looksLikeActionRequest(text)
-                    val pendingStop = needsAutoContinue(bodyNow, usedTools, taskLike)
+                    val pendingStop = needsAutoContinue(bodyNow, usedTools, taskLike) ||
+                        (bodyNow.isBlank() && usedTools && !isExplicitlyDone(bodyNow))
                     val deliveryIssues = deliveryProblems(text, turnFiles, turnWarnings, turnApkBuilt, devTurnNow)
                     val blockedByUser = listOf("请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "请您", "需要确认", "缺少参数").any { bodyNow.contains(it) }
                     val deliveryBlocked = deliveryIssues.isNotEmpty() && !(blockedByUser && turnWarnings.isEmpty())
@@ -4109,11 +4028,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     "全部通过后再给出完成总结，不要提前声称已完成。"
                             }
                             else -> {
-                                "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只写了说明文字「$bodySnippet」，没有真正调用工具，任务没有推进。" +
-                                    "只写文字不算调用！现在必须立即输出一个真实工具调用标记块（严格原样，不能加斜杠）：\n" +
+                                val lead = if (bodySnippet.isBlank()) {
+                                    "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只输出了思考或空回复，没有输出正文也没有调用工具，任务没有推进。"
+                                } else {
+                                    "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只写了说明文字「$bodySnippet」，没有真正调用工具，任务没有推进。"
+                                }
+                                lead +
+                                    "现在必须立即输出一个真实工具调用标记块（严格原样，不能加斜杠）：\n" +
                                     "<<<DEV_CALL>>>\n{\"tool\":\"<工具名>\",\"参数名\":\"参数值\"}\n<<<END_DEV_CALL>>>\n" +
                                     "按用户任务「${text.replace("\n", " ").take(100)}」选择合适工具（分析 APK 用 apk_info/apk_analyze/axml_dump/dex_info/dex_search；" +
-                                    "文件用 read_file/write_file/edit_file/search_files/list_files；命令用 run/env_call；设备用 device_ui；网页用 write_file + run preview）。" +
+                                    "文件用 read_file/write_file/edit_file/search_files/list_files；命令用 run/env_call；设备用 device_ui；网页用 write_file + run preview；开发 APP 并编译 APK 用 write_file 写 index.html 后调 apk_build）。" +
                                     "不要重复上面的说明文字，直接发起工具调用，直到任务真正完成并交付再输出最终总结。"
                             }
                         }
@@ -4367,7 +4291,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (_ui.value.planMode && toolName in setOf(
                 "write_file", "append_file", "edit_file", "make_dir", "delete_file", "run", "preview",
                 "env_install", "env_remove", "env_call", "device_shell", "device_ui", "app_send_message",
-                "js_run", "subagent",
+                "js_run", "subagent", "apk_build",
             )
         ) {
             return DevToolResult(
@@ -4423,7 +4347,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 toolName == "subagent" -> runSubAgentTask(cfg, args, convId)
                 else -> {
-                    // v0.1.32：每次开发内容都归入对应项目文件夹（无项目时首次写入自动建项目+会话文件夹）
+                    // 开发任务自动绑定会话项目目录（无项目时首次写入建项目目录；v0.1.80 不再创建会话文件夹）
                     val projectName = when {
                         devCall.tool in DEV_PROJECT_TOOLS -> ensureDevProject(convId)
                         devCall.tool in DEV_USE_PROJECT_TOOLS -> _ui.value.conversations
