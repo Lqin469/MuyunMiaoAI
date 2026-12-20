@@ -246,3 +246,11 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改手机文件索引恢复/一致性 | `core/device/PhoneFileScanner.kt` `isIndexHealthy`/`snapshotFromMeta`/原子 rename；`DevSandbox` `phone_files`；`MiaoViewModel` 启动同步 | v0.1.81；索引缺失自动重扫，知识库摘要与 meta 一致 |
 | 改 run 写文件路径 / list_files / search_files | `DevWorkspace.resolveTarget`/`listFilesInDir`/`listFiles`；`DevSandbox.kt` `list_files`/`search_files` | v0.1.81；显式分类保留、任意目录/深层、未知分类报错、排序稳定 |
 | 跑单测 | `app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt`、`core/dev/DevSandboxTest.kt` | v0.1.81；共 19 项通过 |
+
+## v0.1.82 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改交付文件展示形态/APK 安装 | `core/ai/TaskDeliveryPolicy.kt` `deliveryDisplayFiles`、`MiaoViewModel.kt` turnFiles 收尾过滤与补扫、`ui/ChatScreen.kt` `DeliveredFilesCard`/`installDeliveredFile` | v0.1.82；APP 只显示 APK、网页只显示 HTML、APK 点击安装 |
+| 改 search_files 稳定/APK 版本提醒/临时副本清理 | `DevSandbox.kt` `searchFilesImpl`/apk-* 分支、`DevWorkspace.cleanupStaleStaging`、`MiaoViewModel` 启动清理 | v0.1.82；第四轮报告 P3-N1/P3-B/P3-7 |
+| 跑单测 | `TaskDeliveryPolicyTest`（10 项）、`DevSandboxTest`（10 项） | v0.1.82；共 23 项通过 |

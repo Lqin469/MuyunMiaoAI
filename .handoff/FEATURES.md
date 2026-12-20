@@ -627,3 +627,10 @@
 | 自由选择复制改为快速双击 + 长按菜单五项 | ui | done | `ChatScreen.kt` `selectingMessageId`/`SelectionModeHint`/`MessageAction.SELECT`、`MessageBubble` `onDoubleClick`、`AssistantCard` 条件 `SelectionContainer` | v0.1.81（未实机）；长按显示复制全文/引用/重新回答/补充内容/选择复制 |
 | 第三轮自检报告修复（索引原子/自动重扫/路径分类/列表/搜索） | data, dev, vm | done | `PhoneFileScanner.isIndexHealthy/snapshotFromMeta`、`DevWorkspace.resolveTarget/listFilesInDir`、`DevSandbox` `list_files`/`search_files`/`phone_files`、`MiaoViewModel` 启动重扫同步 | v0.1.81（未实机）；P1-A/P1-3/P2-A/P2-B/P3-A |
 | 工具循环重复失败纠偏与完成铁律提示 | ai | done | `MiaoViewModel.kt` `repeatedToolFailures`/`lastToolFailure`、`buildSystemPrompt` | v0.1.81（未实机）；同调用连续失败≥2 提示换参/换工具 |
+
+## v0.1.82 追加（2026-12-21，versionCode 83）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 交付文件严格按成果形态展示（APP 仅可安装 APK / 网页仅 HTML / APK 一键安装） | ai, ui, vm | done | `TaskDeliveryPolicy.deliveryDisplayFiles`、`MiaoViewModel` turnFiles 含 `apk_build` + 补扫 APK + 过滤挂载、`ChatScreen.DeliveredFilesCard`/`installDeliveredFile` | v0.1.82（未实机）；不再把 Java/XML/HTML 源码当应用交付 |
+| 第四轮自检修复：search_files 总命中稳定 / 旧版本 APK 提醒 / 临时副本清理 | dev, ai | done | `DevSandbox.searchFilesImpl`（全量 totalHits，limit 仅控展示）、apk/dex 分支版本提醒、`DevWorkspace.cleanupStaleStaging`、`MiaoViewModel` 启动清理与提示词 | v0.1.82（未实机）；P3-N1/P3-B/P3-7 应用侧 |
