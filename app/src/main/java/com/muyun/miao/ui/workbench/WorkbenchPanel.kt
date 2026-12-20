@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
@@ -324,6 +325,7 @@ fun WorkbenchPanel(
     onOpenManual: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenModelSheet: () -> Unit,
+    onOpenScan: () -> Unit = {},
     fullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -410,7 +412,88 @@ fun WorkbenchPanel(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
+            // v0.1.72：工作台底部「使用手册」与右侧「扫描文件」入口
+            WorkbenchBottomLinks(
+                onOpenManual = onOpenManual,
+                onOpenScan = onOpenScan,
+            )
         }
+    }
+}
+
+/** 工作台底部快捷入口：使用手册 + 右侧扫描文件（进入文件扫描页）。 */
+@Composable
+private fun WorkbenchBottomLinks(
+    onOpenManual: () -> Unit,
+    onOpenScan: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(top = 4.dp, bottom = 8.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WorkbenchBottomChip(
+                icon = Icons.Rounded.List,
+                text = "使用手册",
+                onClick = onOpenManual,
+            )
+            WorkbenchBottomChip(
+                icon = MiaoIcons.Folder,
+                text = "扫描文件",
+                onClick = onOpenScan,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "全盘索引 · 分类统计",
+                color = palette.textFaint,
+                fontSize = 9.5.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkbenchBottomChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .height(30.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.08f))
+            .border(1.dp, palette.primary.copy(alpha = 0.20f), shape)
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.primary,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = text,
+            color = palette.primary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

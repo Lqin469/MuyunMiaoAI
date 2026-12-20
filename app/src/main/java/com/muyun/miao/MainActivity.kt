@@ -196,6 +196,8 @@ import com.muyun.miao.ui.settings.FileScanScreen
 import com.muyun.miao.core.net.WebcatManager
 import com.muyun.miao.ui.WebcatDialogHost
 import com.muyun.miao.ui.workbench.WorkbenchPanel
+import com.muyun.miao.ui.manual.SpotlightTour
+import com.muyun.miao.ui.manual.SpotlightTourOverlay
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -511,6 +513,36 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         mutableStateListOf<Screen>().apply { addAll(buildInitialStack(state)) }
     }
     val current = stack.last()
+    // v0.1.72：功能教学引导（聚光灯 + 操作封锁 + 跳过）状态与返回栈备份
+    val tourStep by SpotlightTour.step.collectAsState()
+    var tourStackBackup by remember { mutableStateOf<List<Screen>?>(null) }
+    LaunchedEffect(tourStep) {
+        val idx = tourStep
+        if (idx == null) {
+            val backup = tourStackBackup
+            if (backup != null) {
+                stack.clear()
+                stack.addAll(backup)
+                tourStackBackup = null
+            }
+            return@LaunchedEffect
+        }
+        if (tourStackBackup == null) tourStackBackup = stack.toList()
+        val target = SpotlightTour.steps.getOrNull(idx)?.screen ?: return@LaunchedEffect
+        val nextStack = when (target) {
+            Screen.Home, Screen.Chat, Screen.Manual, Screen.Settings -> listOf(target)
+            is Screen.Browser -> listOf(target)
+            Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+            Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
+            Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout,
+            Screen.SettingsBackup, Screen.FileScan, Screen.SettingsEnv,
+            Screen.SettingsPhoneControl, Screen.SettingsNotifications,
+            Screen.SettingsAntiBurn, Screen.SettingsOverlay -> listOf(Screen.Settings, target)
+            else -> listOf(Screen.Chat, target)
+        }
+        stack.clear()
+        stack.addAll(nextStack)
+    }
     var drawerOpen by remember { mutableStateOf(false) }
     var workbenchOpen by remember { mutableStateOf(false) }
     var workbenchFullscreen by remember { mutableStateOf(false) }
@@ -619,6 +651,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             Toast.makeText(promptContext, "再按一次返回桌面", Toast.LENGTH_SHORT).show()
         }
     }
+    // v0.1.72：聚光灯引导期间封锁返回键（操作封锁；只能点「跳过」或走完引导）
+    BackHandler(enabled = tourStep != null) { }
 
     // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
     LaunchedEffect(current) {
@@ -637,7 +671,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 // v0.1.69：主页任意位置左右横滑拉出侧栏（左→右：抽屉；右→左：开发工作台）
                 // 阈值 48dp；纵向滚动 / 横向滚动等子组件消费事件后自动取消，不影响点击与输入
                 .then(
-                    if (!drawerOpen && !workbenchOpen) {
+                    if (!drawerOpen && !workbenchOpen && tourStep == null) {
                         Modifier.pointerInput(Unit) {
                             var total = 0f
                             var fired = false
@@ -1268,6 +1302,11 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     workbenchOpen = false
                     push(Screen.Manual)
                 },
+                onOpenScan = {
+                    workbenchOpen = false
+                    workbenchFullscreen = false
+                    push(Screen.FileScan)
+                },
                 onOpenPermissions = {
                     workbenchOpen = false
                     push(Screen.SettingsPhoneControl)
@@ -1282,6 +1321,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     .fillMaxHeight()
                     .fillMaxWidth(if (workbenchFullscreen) 1f else 0.88f)
                     .widthIn(max = 390.dp),
+            )
+        }
+
+        // v0.1.72：功能教学聚光灯引导覆盖层（遮罩消费触摸 = 操作封锁，右上角跳过）
+        tourStep?.let { idx ->
+            SpotlightTourOverlay(
+                stepIndex = idx,
+                onNext = { SpotlightTour.next() },
+                onPrev = { SpotlightTour.prev() },
+                onSkip = { SpotlightTour.finish() },
             )
         }
 
@@ -1341,8 +1390,7 @@ private fun AppTopBar(
     onAiConfig: () -> Unit,
     onToggleEngine: () -> Unit,
 ) {
-    val palette = MiaoColors.current
-    // v0.1.71：左侧显示当前会话名称（替代原常规/AI 切换），右侧为「常规 / AI」切换并与云端胶囊融合、中间细线分隔
+    // v0.1.72：顶部栏恢复上一个版本样式（菜单 + [常规 | AI] + 弹性空白 + 云端/本地胶囊），仍去除开发工作台展开按钮
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1357,63 +1405,154 @@ private fun AppTopBar(
             size = 42.dp,
         )
         Spacer(Modifier.width(12.dp))
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.streaming) {
-                val transition = rememberInfiniteTransition(label = "topStreamDot")
-                val dotAlpha by transition.animateFloat(
-                    initialValue = 0.35f,
-                    targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(700),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "topStreamDotAlpha",
-                )
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(palette.primary.copy(alpha = dotAlpha)),
-                )
-                Spacer(Modifier.width(7.dp))
-            }
-            Text(
-                text = state.currentConversation?.title?.takeIf { it.isNotBlank() } ?: "新对话",
-                color = palette.text,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        TopRightCluster(
+        ModeSwitch(
             isAi = isAi,
+            state = state,
+            onSelect = onSelectMode,
+        )
+        Spacer(Modifier.weight(1f))
+        CloudLocalSwitch(
             engineMode = state.engineMode,
-            onSelectMode = onSelectMode,
             onOpenConfig = onAiConfig,
-            onLongPressEngine = onToggleEngine,
+            onLongPress = onToggleEngine,
         )
     }
 }
 
-/** 右上角融合胶囊：[常规 | AI] ┃ [● 云端/本地]，中间一条细线区分。 */
 @Composable
-private fun TopRightCluster(
+private fun ModeSwitch(
     isAi: Boolean,
-    engineMode: EngineMode,
-    onSelectMode: (Screen) -> Unit,
-    onOpenConfig: () -> Unit,
-    onLongPressEngine: () -> Unit,
+    state: MiaoUiState,
+    onSelect: (Screen) -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
+    // v0.1.65：AI 旁改为对话进行中显示已使用小时数（累计使用时长 + 当前任务实时时长）
+    // v0.1.66：对话结束后保留 3 秒再收缩回「AI」，宽度平滑过渡
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showHours by remember { mutableStateOf(state.streaming) }
+    var shownHours by remember { mutableStateOf(0.0) }
+    LaunchedEffect(state.streaming) {
+        if (state.streaming) {
+            showHours = true
+            val started = state.taskStartedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                val usedMs = state.appUsage.values.sum() + (nowMs - started).coerceAtLeast(0L)
+                shownHours = usedMs / 3_600_000.0
+                delay(1000L)
+            }
+        } else if (showHours) {
+            delay(3000L)
+            showHours = false
+        }
+    }
+    val aiLabel = if (showHours) "AI·%.1fh".format(java.util.Locale.US, shownHours) else "AI"
     Row(
         modifier = Modifier
             .height(42.dp)
+            .animateContentSize(
+                animationSpec = tween(durationMillis = MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            )
+            .shadow(
+                elevation = 6.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = palette.primary.copy(alpha = 0.16f),
+                spotColor = palette.primary.copy(alpha = 0.10f),
+            )
+            .clip(shape)
+            .background(palette.glass)
+            .border(1.dp, palette.hairline, shape)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ModeSegment(
+            text = "常规",
+            selected = !isAi,
+            onClick = { onSelect(Screen.Home) },
+        )
+        Spacer(Modifier.width(2.dp))
+        ModeSegment(
+            text = aiLabel,
+            selected = isAi,
+            onClick = { onSelect(Screen.Chat) },
+        )
+    }
+}
+
+@Composable
+private fun ModeSegment(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    val fg by animateColorAsState(
+        targetValue = if (selected) Color.White else palette.textSub,
+        animationSpec = tween(MiaoMotion.QUICK_MS),
+        label = "modeFg",
+    )
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .then(
+                if (selected) {
+                    Modifier
+                        .shadow(
+                            elevation = 5.dp,
+                            shape = shape,
+                            clip = false,
+                            ambientColor = palette.primary.copy(alpha = 0.35f),
+                            spotColor = palette.primary.copy(alpha = 0.25f),
+                        )
+                        .background(palette.primaryBrush(), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 右上角引擎状态胶囊：单个白玻璃胶囊「● 云端 / ● 本地」。
+ * 圆点颜色区分引擎（云端=主色，本地=成功绿）；点击进入 AI 设置配置界面，长按在云端 / 本地之间切换。
+ */
+@Composable
+private fun CloudLocalSwitch(
+    engineMode: EngineMode,
+    onOpenConfig: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    val cloud = engineMode == EngineMode.CLOUD
+    val dotColor by animateColorAsState(
+        targetValue = if (cloud) palette.primary else palette.success,
+        animationSpec = tween(MiaoMotion.QUICK_MS),
+        label = "engineDot",
+    )
+    Row(
+        modifier = Modifier
+            .height(42.dp)
+            .pointerInput(engineMode) {
+                detectTapGestures(
+                    onTap = { onOpenConfig() },
+                    onLongPress = { onLongPress() },
+                )
+            }
             .shadow(
                 elevation = 6.dp,
                 shape = shape,
@@ -1424,101 +1563,7 @@ private fun TopRightCluster(
             .clip(shape)
             .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TopModeSegment(text = "常规", selected = !isAi, onClick = { onSelectMode(Screen.Home) })
-        Spacer(Modifier.width(2.dp))
-        TopModeSegment(text = "AI", selected = isAi, onClick = { onSelectMode(Screen.Chat) })
-        // 细线分隔切换按钮与云端状态
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 7.dp)
-                .width(1.dp)
-                .height(16.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(palette.hairline),
-        )
-        CloudLocalInline(
-            engineMode = engineMode,
-            onOpenConfig = onOpenConfig,
-            onLongPress = onLongPressEngine,
-        )
-    }
-}
-
-@Composable
-private fun TopModeSegment(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else palette.textSub,
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "topModeFg",
-    )
-    Box(
-        modifier = Modifier
-            .height(30.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .then(
-                if (selected) {
-                    Modifier
-                        .shadow(
-                            elevation = 3.dp,
-                            shape = shape,
-                            clip = false,
-                            ambientColor = palette.primary.copy(alpha = 0.32f),
-                            spotColor = palette.primary.copy(alpha = 0.22f),
-                        )
-                        .background(palette.primaryBrush(), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = fg,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * 右上角引擎状态（融合在 TopRightCluster 内，无独立背景/描边）：
- * 圆点颜色区分引擎（云端=主色，本地=成功绿）；点击进入 AI 设置配置界面，长按在云端 / 本地之间切换。
- */
-@Composable
-private fun CloudLocalInline(
-    engineMode: EngineMode,
-    onOpenConfig: () -> Unit,
-    onLongPress: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val cloud = engineMode == EngineMode.CLOUD
-    val dotColor by animateColorAsState(
-        targetValue = if (cloud) palette.primary else palette.success,
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "engineDot",
-    )
-    Row(
-        modifier = Modifier
-            .height(30.dp)
-            .pointerInput(engineMode) {
-                detectTapGestures(
-                    onTap = { onOpenConfig() },
-                    onLongPress = { onLongPress() },
-                )
-            }
-            .padding(start = 7.dp, end = 6.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -1527,11 +1572,11 @@ private fun CloudLocalInline(
                 .clip(CircleShape)
                 .background(dotColor),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(7.dp))
         Text(
             text = if (cloud) "云端" else "本地",
             color = palette.text,
-            fontSize = 13.sp,
+            fontSize = 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )

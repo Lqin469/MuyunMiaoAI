@@ -36,6 +36,13 @@ data class PhoneArchiveSample(
     val size: Long,
 )
 
+/** 顶层文件夹统计（该文件夹及其所有子文件夹内文件数量与占用）。 */
+data class PhoneTopDir(
+    val name: String,
+    val files: Int,
+    val bytes: Long,
+)
+
 data class PhoneScanResult(
     val ok: Boolean,
     val message: String,
@@ -48,6 +55,8 @@ data class PhoneScanResult(
     val categories: List<PhoneCategoryStat> = emptyList(),
     /** 压缩包样本（按体积排序的前 40 个）。 */
     val archives: List<PhoneArchiveSample> = emptyList(),
+    /** 顶层文件夹分布（递归统计其内全部文件）。 */
+    val topDirs: List<PhoneTopDir> = emptyList(),
     /** 知识库摘要（含目录分布与调用方式提示）。 */
     val knowledgeSummary: String = "",
 ) {
@@ -65,10 +74,11 @@ data class PhoneScanMeta(
     val truncated: Boolean = false,
     val categories: List<PhoneCategoryStat> = emptyList(),
     val archives: List<PhoneArchiveSample> = emptyList(),
+    val topDirs: List<PhoneTopDir> = emptyList(),
 )
 
 /**
- * v0.1.71 全盘文件扫描：
+ * v0.1.72 全盘文件扫描：
  * - 需要「所有文件访问权限」（Android 11+）/ 读取存储权限（低版本），缺少权限直接拒绝扫描；
  * - 扫描 /storage/emulated/0 写入压缩索引（应用私有 filesDir/phone_index/files.tsv.gz），
  *   同时生成分类统计（含压缩包）与摘要写回知识库（由 MiaoViewModel.applyPhoneScanResult 调用持久化）；
@@ -151,6 +161,13 @@ object PhoneFileScanner {
                 archives += PhoneArchiveSample(item.optString("path"), item.optLong("size", 0L))
             }
         }
+        val topDirs = ArrayList<PhoneTopDir>()
+        o.optJSONArray("topDirs")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                topDirs += PhoneTopDir(item.optString("name"), item.optInt("files", 0), item.optLong("bytes", 0L))
+            }
+        }
         PhoneScanMeta(
             scannedAt = o.optLong("scannedAt", 0L),
             versionCode = o.optInt("versionCode", 0),
@@ -160,6 +177,7 @@ object PhoneFileScanner {
             truncated = o.optBoolean("truncated", false),
             categories = cats,
             archives = archives,
+            topDirs = topDirs,
         )
     }.getOrNull()
 
@@ -192,11 +210,8 @@ object PhoneFileScanner {
         var totalBytes = 0L
         var truncated = false
         val rootPath = root.absolutePath
+        // v0.1.72：不跳过隐藏目录/文件，完整扫描所有文件夹及其内部全部文件（仅跳过受保护的 Android/data 与 Android/obb）
         val topChildren = runCatching { root.listFiles() }.getOrNull().orEmpty()
-            .filter { c ->
-                val n = c.name
-                !n.startsWith(".")
-            }
             .sortedBy { it.name.lowercase() }
         val totalTop = topChildren.size.coerceAtLeast(1)
         onProgress?.invoke(0f, 0, "准备扫描…")
@@ -237,7 +252,6 @@ object PhoneFileScanner {
                     for (child in children) {
                         if (truncated) return
                         val name = child.name
-                        if (name.startsWith(".")) continue
                         val abs = child.absolutePath
                         if (!abs.startsWith(rootPath)) continue
                         val rel = abs.removePrefix(rootPath).removePrefix("/")
@@ -333,6 +347,7 @@ object PhoneFileScanner {
             elapsedMs = elapsed,
             categories = categories,
             archives = archives,
+            topDirs = topSorted.take(24).map { PhoneTopDir(it.key, it.value[0].toInt(), it.value[1]) },
             knowledgeSummary = summary,
         )
     }

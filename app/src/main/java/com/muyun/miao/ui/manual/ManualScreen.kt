@@ -53,6 +53,7 @@ import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.ui.Screen
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +109,26 @@ fun ManualScreen(
                     fontSize = 11.5.sp,
                 )
             }
+            // v0.1.72：功能教学引导入口（聚光灯 + 操作封锁 + 跳过）
+            Spacer(Modifier.width(8.dp))
+            val tourShape = RoundedCornerShape(999.dp)
+            Box(
+                modifier = Modifier
+                    .pressable(onClick = { SpotlightTour.start() }, shape = tourShape, scaleDown = 0.94f)
+                    .clip(tourShape)
+                    .background(palette.primary.copy(alpha = 0.12f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.28f), tourShape)
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "功能引导",
+                    color = palette.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
 
@@ -138,6 +159,39 @@ private fun ManualIndex(
     val palette = MiaoColors.current
     val trimmed = query.trim()
     val results = remember(trimmed) { ManualCatalog.search(trimmed) }
+
+    // v0.1.72：功能教学引导卡片（每个功能逐步聚光灯高亮 + 操作封锁 + 右上角跳过）
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        elevation = 4.dp,
+        contentPadding = PaddingValues(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "功能介绍 · 聚光灯教学引导",
+                    color = palette.text,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "共 ${SpotlightTour.steps.size} 步，逐个高亮常规/AI、对话输入、询问模式、工作台、扫描文件、环境、权限、统计、存储、备份等全部功能；引导期间锁定其他操作，右上角可随时跳过。",
+                    color = palette.textFaint,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            PillChip(
+                text = "开始引导",
+                selected = true,
+                onClick = { SpotlightTour.start() },
+            )
+        }
+    }
+    Spacer(Modifier.height(12.dp))
 
     MiaoInput(
         value = query,

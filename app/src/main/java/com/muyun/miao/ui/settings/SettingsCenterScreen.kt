@@ -132,7 +132,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
             SettingEntry(MiaoIcons.Spark, "后台运行与保活", backgroundSummary, "AI 与扩展", Screen.BackgroundTasks, "后台 运行 保活 完全允许 省电 电池优化 自启动 看门狗 唤醒锁 前台服务"),
             SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
-            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 扫描 扫描文件 全盘 文件索引 文件 压缩包"),
+            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 功能引导 教学 聚光灯"),
             SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "个性化", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、余额消耗、启动次数、使用时长超级详情", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长 启动 超级详情 余额 消耗 统计 刷新"),
@@ -227,31 +227,12 @@ fun SettingsScreen(
                 SettingsGroupLabel(section)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     list.forEach { entry ->
-                        if (entry.title == "使用手册") {
-                            // v0.1.71：扫描文件入口移动到「使用手册」右侧，点击进入文件扫描页
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Box(modifier = Modifier.weight(1f)) {
-                                    SettingsEntryCard(
-                                        icon = entry.icon,
-                                        title = entry.title,
-                                        subtitle = entry.subtitle,
-                                        onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
-                                    )
-                                }
-                                ScanFileSideButton(onClick = { onOpen(Screen.FileScan) })
-                            }
-                        } else {
-                            SettingsEntryCard(
-                                icon = entry.icon,
-                                title = entry.title,
-                                subtitle = entry.subtitle,
-                                onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
-                            )
-                        }
+                        SettingsEntryCard(
+                            icon = entry.icon,
+                            title = entry.title,
+                            subtitle = entry.subtitle,
+                            onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
+                        )
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -288,52 +269,3 @@ private fun fuzzySubsequence(needle: String, haystack: String): Boolean {
     return i == needle.length
 }
 
-
-/** 「使用手册」右侧的「扫描文件」入口卡片（打开文件扫描页：进度条 + 分类统计 + 压缩包列表）。 */
-@Composable
-private fun ScanFileSideButton(onClick: () -> Unit) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier = Modifier
-            .width(84.dp)
-            .height(78.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
-            .clip(shape)
-            .background(palette.primary.copy(alpha = 0.10f))
-            .border(1.dp, palette.primary.copy(alpha = 0.24f), shape)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(palette.primary.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = MiaoIcons.FileDoc,
-                contentDescription = "扫描文件",
-                tint = palette.primary,
-                modifier = Modifier.size(15.dp),
-            )
-        }
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = "扫描文件",
-            color = palette.primary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(1.dp))
-        Text(
-            text = "全盘索引",
-            color = palette.textFaint,
-            fontSize = 9.5.sp,
-            maxLines = 1,
-        )
-    }
-}

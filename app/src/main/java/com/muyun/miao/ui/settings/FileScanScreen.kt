@@ -50,7 +50,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.device.PhoneFileScanner
-import com.muyun.miao.core.device.PhoneScanMeta
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.PillChip
@@ -241,7 +240,7 @@ fun FileScanScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (scanning) "正在扫描手机文件…" else if (status.isNotBlank()) "扫描状态" else "扫描进度",
+                    text = if (scanning) "正在扫描手机文件（含所有子文件夹内文件）…" else if (status.isNotBlank()) "扫描状态" else "扫描进度",
                     color = palette.text,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -363,6 +362,71 @@ fun FileScanScreen(
                                     .background(color.copy(alpha = 0.82f)),
                             )
                         }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // 文件夹分布（递归统计每个文件夹及其所有子文件夹内的文件数量与占用）
+        SettingsGroupLabel("文件夹分布（${meta?.topDirs?.size ?: 0}）")
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            val dirs = meta?.topDirs.orEmpty()
+            if (dirs.isEmpty()) {
+                Text(
+                    text = if (meta == null) "尚未扫描；扫描会递归遍历每个文件夹及其内部所有文件（含隐藏目录）。" else "根目录下暂无可统计文件夹",
+                    color = palette.textFaint,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.padding(vertical = 10.dp),
+                )
+            } else {
+                dirs.take(16).forEachIndexed { index, dir ->
+                    if (index > 0) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(palette.primary.copy(alpha = 0.11f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("夹", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(9.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${dir.name}/",
+                                color = palette.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${dir.files} 个文件（含全部子文件夹）",
+                                color = palette.textFaint,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = PhoneFileScanner.sizeLabel(dir.bytes),
+                            color = palette.textSub,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                 }
             }
