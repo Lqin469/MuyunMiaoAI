@@ -13,7 +13,7 @@
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
 - **待实机验收（历史）**：v0.1.76（待开发.md 清单维护、版本详情裁剪后文档可读性）及 v0.1.75/v0.1.74/v0.1.73…历史项
-- **GitHub**：业务提交已推送 main；已发布 Release v0.1.76（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.76 ，单 APK 资产 `MuyunMiaoAI-v0.1.76-test.apk`，49,438,953 字节，sha256 `959b2eab…22e02d`，Pre-release 标题「沐云杪AI v0.1.76（测试版）」）；旧 v0.1.75 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `558576d` 已推送 main；已发布 Release v0.1.76（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.76 ，单 APK 资产 `MuyunMiaoAI-v0.1.76-test.apk`，49,438,953 字节，sha256 `959b2eab…22e02d`，Pre-release 标题「沐云杪AI v0.1.76（测试版）」）；旧 v0.1.75 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；版本详情裁剪后更早内容仅存 git 历史（符合需求）；待开发.md 需随开发进度维护（完成即移入开发日志）；历史项仍待真机逐项验证
 - **做到哪了**：
   - v0.1.76（最新）：新增 `docs/待开发.md`（待开发/未开发/未决清单，完成移入开发日志）；`docs/开发日志.md`/`docs/功能日志.md`/`docs/开发过程恢复.md` 裁剪为最近 10 版详情 + 一行历史索引（2787→580 行左右）；`MiaoViewModel.buildSystemPrompt` 开发输出规范补充待开发.md 与 10 版滚动裁剪规则；版本 0.1.76/code 77；APK 49,438,953 字节 sha256 `959b2eab63bbd3469fd5b722d5a8ae4dfa1d1b39eb3611391c59ac397122e02d`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.76-20261220测试版.apk`（旧 v0.1.75 本地包已删）；未实机、未跑单测
@@ -38,7 +38,7 @@
 ### 2026-12-20 18:00 — v0.1.76：待开发清单 + 版本详情滚动裁剪（versionCode 77）
 - 需求：开发规范文档新增「未开发/待开发」文档；开发完成后与每满 10 个版本删除旧版本详情，避免上下文/Token 膨胀。
 - 实现：新增 `docs/待开发.md`（待开发/未开发/技术选型未决三张表，完成即移入开发日志）；`docs/开发日志.md`/`docs/功能日志.md` 保留最近 10 版详情、更早版本压缩为一行历史索引；`docs/开发过程恢复.md` 仅保留最近 10 版关键位置表；`buildSystemPrompt` 开发输出规范补充同规则。
-- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,438,953 字节 sha256 `959b2eab63bbd3469fd5b722d5a8ae4dfa1d1b39eb3611391c59ac397122e02d`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.76-20261220测试版.apk`（旧 v0.1.75 本地包已删）；已推送 main；已发布 Pre-release v0.1.76（单资产 `MuyunMiaoAI-v0.1.76-test.apk`），旧 v0.1.75 Release 已清理；未实机、未跑单测。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,438,953 字节 sha256 `959b2eab63bbd3469fd5b722d5a8ae4dfa1d1b39eb3611391c59ac397122e02d`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.76-20261220测试版.apk`（旧 v0.1.75 本地包已删）；业务提交 `558576d` 已推送 main；已发布 Pre-release v0.1.76（单资产 `MuyunMiaoAI-v0.1.76-test.apk`），旧 v0.1.75 Release 已清理；未实机、未跑单测。
 
 
 ### 2026-12-20 17:06 — v0.1.75：内置环境多选导出/导入 + AI 开发输出规范（Qyguifan + 沐云交接）（versionCode 76）
