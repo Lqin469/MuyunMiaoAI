@@ -190,3 +190,11 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改环境多选导出/导入 | `ui/settings/SettingsEnvScreen.kt`（selectMode/selectedKeys/startBatchExport/importArchivesFromDir/SelectCheck） | v0.1.75；批量导出真实包、批量还原安装 |
 | 改 AI 开发输出规范 | `MiaoViewModel.kt` `buildSystemPrompt`「开发输出规范（Qyguifan + 沐云交接）」 | v0.1.75；普通对话不落盘、开发任务建独立文件夹、文档写清多选导出/导入 |
 | 规范来源 | `qyguifan.zip`（Qyguifan 开发产出规范）、`muyun-handoff.zip`（沐云开发交接规范） | 两份规范融合进 AI 开发输出规则 |
+
+
+## v0.1.76 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 维护未开发/待开发事项 | `docs/待开发.md` | 完成即移入开发日志并删除 |
+| 裁剪旧版本详情 | `docs/开发日志.md`/`docs/功能日志.md`/`docs/开发过程恢复.md` | 只保留最近 10 版详情，更早压缩为历史索引 |

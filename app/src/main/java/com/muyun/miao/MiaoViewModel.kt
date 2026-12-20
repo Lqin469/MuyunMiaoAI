@@ -3097,7 +3097,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 文件夹结构遵循 Qyguifan 源码文档规范：项目根放 AGENTS.md（长期事实）；开发文档/ 放 开发日志.md（本次新增/修复）、功能日志.md（功能清单状态）、开发过程恢复.md（状态与恢复指引）、UI设计规范.md（涉及 UI 才建）；测试调试/ 放 测试日志.md 与 开发截图/；参考/ 放参考资料。")
         sb.append("\n- 同时写一层 .handoff/ 交接记忆层（沐云交接规范）：AGENT.md（30 秒入口）、STATE.md + STATE.json（当前任务与状态）、MAP.md（任务→文件路由）、FEATURES.md（功能台账）、CONVENTIONS.md（约束）；每条事实带路径/命令证据，让下一个 AI 能直接接续。")
         sb.append("\n- 开发文档必须写清本次功能的实现与用法说明，包括内置环境的多选导出/多选导入能力：多选导出=在环境页勾选多个环境/工具一次性导出真实环境包到自定义目录（每项一个 环境_*.zip，含 rootfs 文件与安装标记，可再次导入）；多选导入=在导入目录勾选多个 zip 批量还原安装；实现位置 ui/settings/SettingsEnvScreen.kt（多选状态、批量导出/导入）与 core/dev/DevEnvironment.kt（exportRecord(destTreeUri) / importExportedArchive）。")
-        sb.append("\n- 收尾按两份规范核对：开发文档齐全、状态落到 .handoff/、测试未授权不做功能测试（编译可做）、版本与产物归位、备份滚动保留。")
+        sb.append("\n- 开发文档结构新增 待开发.md（未开发 / 待开发 / 技术选型未决清单）：未开工事项集中登记，完成后移入开发日志并从清单删除。")
+        sb.append("\n- 版本详情滚动裁剪：开发日志 / 功能日志 / 开发过程恢复只保留最近 10 个版本的详情；开发完成后与每满 10 个版本，把更早版本压缩为一行历史索引后删除详情，避免上下文与 Token 膨胀（历史详情在 git 里可找回）。")
+        sb.append("\n- 收尾按两份规范核对：开发文档齐全（含待开发.md）、状态落到 .handoff/、测试未授权不做功能测试（编译可做）、版本与产物归位、备份滚动保留。")
 
         // ---------- 统一数据位置 ----------
         sb.append("\n\n## 数据位置")

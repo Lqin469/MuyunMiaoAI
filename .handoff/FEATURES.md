@@ -561,3 +561,12 @@
 | 内置环境多选导出（批量真实包到自定义目录） | ui, dev | done | `ui/settings/SettingsEnvScreen.kt`（selectMode/selectedKeys/startBatchExport/SelectCheck） | v0.1.75（未实机）；全选/清空/导出所选(n)；每项一个 环境_*.zip |
 | 内置环境多选导入（导入目录批量还原安装） | ui, dev | done | `SettingsEnvScreen.kt`（importArchivesFromDir/doImportOne/importSelected） | v0.1.75（未实机）；弹窗勾选多包 + 全选/清空/导入所选(n) |
 | AI 开发输出规范（Qyguifan + 沐云交接融合） | ai, docs | done | `MiaoViewModel.kt` `buildSystemPrompt`「开发输出规范」段 | v0.1.75（未实机）；普通对话不落盘、开发任务建独立文件夹、结构含开发文档/.handoff/、文档写清多选导出/导入 |
+
+
+## v0.1.76 追加（2026-12-20，versionCode 77）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 待开发 / 未开发 / 未决清单文档 | docs | done | `docs/待开发.md` | v0.1.76（未实机）；完成项移入开发日志后删除 |
+| 版本详情滚动裁剪（保留最近 10 版） | docs | done | `docs/开发日志.md`、`docs/功能日志.md`、`docs/开发过程恢复.md` | v0.1.76（未实机）；更早版本压缩为一行历史索引 |
+| AI 开发输出规范补充（待开发.md + 裁剪规则） | ai | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.76（未实机） |

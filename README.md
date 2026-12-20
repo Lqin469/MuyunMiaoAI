@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.1.75（测试版，versionCode 76）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.75 （单 APK 资产 `MuyunMiaoAI-v0.1.75-test.apk`）
+> 当前版本：**v0.1.76（测试版，versionCode 77）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.76 （单 APK 资产 `MuyunMiaoAI-v0.1.76-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
