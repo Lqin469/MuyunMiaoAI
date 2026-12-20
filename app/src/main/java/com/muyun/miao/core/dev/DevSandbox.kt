@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.Environment
 import com.muyun.miao.core.device.PhoneAgent
 import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.PhoneFileScanner
 import com.muyun.miao.core.device.PrivilegedShell
 import org.json.JSONObject
 import java.io.File
@@ -73,6 +74,7 @@ object DevSandbox {
         "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具：name（环境 key / 工具名/ID；默认就绪的 lite 可直接用）+ command（可选命令，在容器内真实执行）",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
+        "phone_files" to "查询全盘文件扫描索引（知识库摘要）：action=search（query 关键词空格分词 / ext 扩展名 / limit）搜索手机文件；action=stats 查看扫描统计与目录分布",
         "app_send_message" to "打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）：app（QQ/微信/包名，默认 QQ）、contact（联系人备注或昵称，或「第一个/列表第一个/第N个」选择会话列表第 N 个）、message（消息内容），可选 send=false 仅输入不发送、index=N 按序号选人",
         "device_ui" to "原生设备界面操作（无障碍）：action=screen/dump/texts/observe/ocr（截图 OCR 识别文字与坐标）/click(text)/long_press(text)/type(text)/tap(x,y)/swipe/scroll（优先滚动节点，失败手势滑动）/find（滚动查找文字）/back/home/recents/notifications/key/open(app)/wait（可传 text+present 等待界面文字出现/消失）/screenshot/apps/app_info/clear/send/send_message/intent/clipboard_get/clipboard_set",
         "edit_file" to "编辑已有文件：path + old_string（要替换的原文本）+ new_string（新文本），可选 replace_all=true；返回 +N 字/-N 字",
@@ -1017,6 +1019,40 @@ object DevSandbox {
                     }
                 }.trim()
                 DevToolResult(true, tool, title, dataRoot.absolutePath, out)
+            }
+            "phone_files" -> {
+                if (context == null) {
+                    return DevToolResult(false, tool, title, "phone_files", "缺少 Context，无法读取手机文件索引")
+                }
+                val action = args.optString("action").ifBlank { args.optString("mode").ifBlank { "search" } }.trim().lowercase()
+                if (action == "stats" || action == "summary" || action == "status") {
+                    return DevToolResult(true, tool, title, "stats", PhoneFileScanner.statsText(context))
+                }
+                if (!PhoneFileScanner.hasPermission(context)) {
+                    return DevToolResult(
+                        false, tool, title, args.optString("query"),
+                        "缺少「所有文件访问权限」，无法扫描/查询手机文件。请让用户到 开发工作台底部点击「扫描手机文件」并授权后再试。",
+                    )
+                }
+                if (!PhoneFileScanner.indexExists(context)) {
+                    return DevToolResult(
+                        false, tool, title, args.optString("query"),
+                        "尚未扫描手机文件：请让用户到 开发工作台底部点击「扫描手机文件」完成一次扫描，知识库会同步写入索引摘要。",
+                    )
+                }
+                val query = args.optString("query").ifBlank { args.optString("q") }.trim()
+                val ext = args.optString("ext").ifBlank { args.optString("extension") }.trim()
+                if (query.isBlank() && ext.isBlank()) {
+                    return DevToolResult(true, tool, title, "stats", PhoneFileScanner.statsText(context) + "\n\n请提供 query 或 ext 进行搜索。")
+                }
+                val limit = args.optInt("limit", 30)
+                val hits = PhoneFileScanner.search(context, query, ext, limit)
+                val text = if (hits.isEmpty()) {
+                    "未找到匹配的文件（query=$query, ext=$ext）。可尝试更短关键词或 action=stats 查看目录分布。"
+                } else {
+                    "找到 ${hits.size} 个匹配文件（最多显示 $limit 条）：\n" + hits.joinToString("\n")
+                }
+                DevToolResult(true, tool, title, listOf(query, ext).filter { it.isNotBlank() }.joinToString(" · "), text)
             }
             "env_list" -> {
                 val installed = DevEnvironment.refreshSizes(context, root)

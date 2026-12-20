@@ -49,7 +49,7 @@ sealed interface Screen {
     data object SettingsUsage : Screen
     data object SettingsData : Screen
     data object SettingsAbout : Screen
-    /** 使用统计（webcat 云控：本机启动次数与使用时长）。 */
-    data object SettingsStats : Screen
+    /** 备份与恢复（DataStore + SharedPreferences 本地备份）。 */
+    data object SettingsBackup : Screen
     data class Editor(val noteId: Long?, val knowledge: Boolean = false) : Screen
 }

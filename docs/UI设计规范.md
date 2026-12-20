@@ -651,3 +651,17 @@
   - 更新动作：`jumpUrl` 系统浏览器打开；`apkDirect` 后台下载到应用外部私有 `Download/`（FileProvider `webcat_downloads`），有 Root 时 `pm install -r` 静默安装，否则拉起系统安装器（`REQUEST_INSTALL_PACKAGES`，未授权时引导开启）。
   - 统计页 `ui/settings/SettingsStatsScreen.kt`（路由 `Screen.SettingsStats`）：设置页顶栏右上角「统计」ghost 小按钮进入；标题「使用统计」，2×2 数据卡（今日启动/累计启动/累计使用分钟向上取整/最近使用日期），服务信息行「统计 ID：… · 版本 v…」+「刷新」小按钮（重拉配置并重新上报，轻提示「已刷新 / 网络不可用」），底部说明不上传个人信息。本地键 `stat_*` 存 `webcat_stats` SharedPreferences；冷启动每进程计一次，前台时长在 `onPause` 结算（秒级累计、余数保留）。
   - 远程脚本 `startupScript` 出于安全考虑不执行网络下发 JS（文档标为可选项）。
+
+
+## 三十九、v0.1.70：统计融合与超级详情 / 备份恢复 / 全盘文件扫描入库 / 搜索增强 / 设置更新与免责声明 / 简洁几何图标
+
+- **统计融合**（`SettingsUsageScreen.kt`，移除 `SettingsStatsScreen` 与设置页顶栏「统计」按钮）：原独立统计页的「启动与本机使用」2×2 数据卡（今日启动/累计启动/累计使用分钟/最近使用日期）+ 刷新按钮并入使用统计页顶部，不再展示 App ID；新增「超级详情 · Token 与余额消耗」卡：当前余额与区间估算消耗对照、总输入/输出/总 Tokens/平均每轮/平均耗时、按模型拆分（轮次/输入/输出/费用/平均耗时）、逐轮明细（最近 12 条时间/模型/Token/费用/耗时）。
+- **防误触返回**（`MainActivity.kt`）：主页/对话页根层级返回需 2 秒内连按两次才退出桌面，首次轻提示「再按一次返回桌面」；抽屉/工作台/弹窗等子状态返回仍先关闭对应层。
+- **环境导出**（`DevEnvironment.exportRecord`、`SettingsEnvScreen.kt`）：内置环境卡（已安装）与已安装/已登记记录展开后新增「导出」按钮，打包到 `Mychangwu/导出/环境_名称_时间.zip`（内置环境含环境信息 JSON + 使用说明；工具含 `环境/` 入口文件与说明）。
+- **会话长按导出**（`MainActivity.kt` 会话操作菜单 + `MiaoViewModel.exportConversation`）：长按菜单新增「导出会话」，导出 Markdown 到 `Mychangwu/文档/`（保留思考摘要与文件列表）。
+- **备份与恢复**（`core/data/BackupManager.kt`、`SettingsBackupScreen.kt`、`Screen.SettingsBackup`）：设置 → 备份与恢复：一键备份 DataStore + SharedPreferences 到 `Mychangwu/备份/muyun_backup_*.zip`，列表支持恢复（覆盖后自动重启应用）、删除，支持从外部 zip 导入；不包含开发环境/模型/附件/产物。
+- **关于页**（`SettingsAboutScreen.kt`）：新增「检测更新」（联网拉 webcat 更新配置，按 versionCode 判断，有新版本弹更新窗，否则提示已是最新/网络不可用）与「免责声明」卡片。
+- **存储空间任意清理**（`SettingsDataScreen.kt`、`MiaoViewModel.clearTodos/clearUserMemory`）：新增待办、用户记忆（清空）与其他应用数据（清理日志）清理项，原有对话/笔记/知识库/自定义插件/MCP/酒馆/子代理/附件/缓存/产物/环境残留逐项清理与二次确认保留。
+- **全盘文件扫描入库**（`core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` 底部 `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`、`DevSandbox.phone_files`）：开发工作台底部新增「扫描手机文件」入口；先检测所有文件访问权限，缺少时弹窗说明并可跳转授权、未授权不扫描；扫描 `/storage/emulated/0` 生成压缩索引（应用私有 `filesDir/phone_index/`），摘要写入知识库置顶条目「手机文件索引（全盘扫描）」；AI 新增 `phone_files` 工具（search/stats）查询索引；注册 MediaStore 文件变化监听并在 4 秒防抖后自动重扫刷新知识库，文件类工具写入后也主动触发；应用升级（versionCode 变化）后自动重扫一次。
+- **设置搜索增强**（`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`）：设置搜索覆盖更多功能入口（终端/产出的文件/内置环境/浏览器/悬浮球/防烧屏/酒馆/子代理/后台任务/导出项目源码/导出对话日志），支持模糊子序列与多关键词匹配，点击直接打开或执行；更多功能页去除「后台运行」（保留在设置中），其自身搜索同样支持模糊匹配。
+- **应用图标再次精简**（`scripts/gen_geometric_icon.py`）：单一亮蓝底 + 纯白极简云朵（底部向下 V 负形）+ 一道亮青几何折浪，去掉切面、圆环、星芒与圆点；重新生成五档方形/圆形 mipmap。

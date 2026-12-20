@@ -156,13 +156,6 @@ fun AllFeaturesScreen(
                     tint = Color(0xFF0F766E), toggle = true, toggleOn = antiBurnMode != AntiBurnInSettingsRepository.MODE_OFF,
                     onClick = { onOpen(Screen.SettingsAntiBurn) },
                 ),
-                FeatureCell(
-                    key = "bg", icon = MiaoIcons.Spark, title = "后台运行",
-                    subtitle = if (features.backgroundRun) "已开启 · 前台保活服务" else "已关闭",
-                    keywords = "后台 运行 保活 前台 服务 常驻",
-                    tint = palette.primaryDeep, toggle = true, toggleOn = features.backgroundRun,
-                    onClick = { vm.updateFeatures { it.copy(backgroundRun = !it.backgroundRun) } },
-                ),
             ),
         ),
         FeatureGroup(
@@ -196,8 +189,12 @@ fun AllFeaturesScreen(
     val allCells = remember(groups, trimmed) {
         if (trimmed.isBlank()) emptyList()
         else groups.flatMap { it.cells }.filter { c ->
-            c.title.contains(trimmed, true) || c.subtitle.contains(trimmed, true) ||
-                c.keywords.contains(trimmed, true) || c.key.contains(trimmed, true)
+            val hay = listOf(c.title, c.subtitle, c.keywords, c.key).joinToString(" ").lowercase()
+            val tokens = trimmed.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+            tokens.all { tok ->
+                val compact = tok.filterNot { it.isWhitespace() || it == '-' || it == '_' }
+                hay.contains(tok) || fuzzyContains(compact, hay.filterNot { it.isWhitespace() || it == '-' || it == '_' })
+            }
         }
     }
 
@@ -416,4 +413,18 @@ private fun FeatureGridCard(cell: FeatureCell) {
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+
+/** 模糊子序列匹配（忽略空格/大小写，记错字序或漏字也能匹配）。 */
+private fun fuzzyContains(needle: String, haystack: String): Boolean {
+    if (needle.isEmpty()) return true
+    var i = 0
+    for (c in haystack) {
+        if (c == needle[i]) {
+            i++
+            if (i == needle.length) return true
+        }
+    }
+    return i == needle.length
 }

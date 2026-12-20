@@ -41,6 +41,8 @@ import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.device.MiaoServices
 import com.muyun.miao.core.device.PhoneAgent
 import com.muyun.miao.core.device.PhoneControl
+import com.muyun.miao.core.device.PhoneFileScanner
+import com.muyun.miao.core.device.PhoneScanResult
 import com.muyun.miao.core.device.antburnin.applyAntiBurnMode
 import com.muyun.miao.core.device.overlay.OverlayPhase
 import com.muyun.miao.core.device.overlay.OverlayPolicy
@@ -315,6 +317,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.59：本轮联网读取次数（限制乱搜索浪费 Token）。 */
     @Volatile
     private var turnBrowseReads: Int = 0
+
+    /** v0.1.70：全盘文件扫描索引变化防抖任务（文件更新/移动后自动重扫并刷新知识库）。 */
+    private var phoneIndexJob: Job? = null
     /** v0.1.63：本轮工具/环境失败累计；同 key 或总失败达到 4 次（3-6 次区间）自动补齐缺失环境/创建快捷脚本工具。 */
     private val TURN_FAILURE_REPAIR_THRESHOLD = 4
     private val TURN_AUTO_REPAIR_MAX = 3
@@ -671,6 +676,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // 启动加载模型元数据目录（APK 内置 → 磁盘缓存 → 后台按镜像刷新，带重试/回退）
             runCatching { ModelMetadataCatalog.ensureLoaded(getApplication()) }
             runCatching { ModelMetadataCatalog.refreshIfStale(getApplication()) }
+        }
+        // v0.1.70：全盘文件索引监听（MediaStore 变化 → 防抖重扫 → 刷新知识库）；应用升级后自动重扫一次
+        runCatching { PhoneFileScanner.registerObserver(getApplication()) { schedulePhoneIndexRefresh() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            if (PhoneFileScanner.hasPermission(app) && PhoneFileScanner.needsRefreshForUpdate(app)) {
+                val res = runCatching { PhoneFileScanner.scan(app) }.getOrNull()
+                if (res != null && res.ok) withContext(Dispatchers.Main) { applyPhoneScanResult(res) }
+            }
         }
     }
 
@@ -1479,6 +1493,93 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** 把当前会话导出为 Markdown 到 Mychangwu/文档/ 下。 */
+    /** v0.1.70：会话长按菜单「导出会话」——把指定会话导出为 Markdown 到 Mychangwu/文档/。 */
+    fun exportConversation(id: Long) {
+        val conv = _ui.value.conversations.firstOrNull { it.id == id }
+        if (conv == null || conv.messages.isEmpty()) {
+            toast("该会话还没有可导出的内容")
+            return
+        }
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    val (root, _) = DevWorkspace.resolveRoot(app)
+                    val name = "对话日志_${conv.title.take(12).ifBlank { "对话" }.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")}_" +
+                        SimpleDateFormat("MMdd_HHmmss", Locale.US).format(Date(conv.updatedAt.takeIf { it > 0 } ?: System.currentTimeMillis())) + ".md"
+                    val sb = StringBuilder("# ${conv.title}\n\n")
+                    conv.messages.forEach { m ->
+                        val who = when (m.role) {
+                            "user" -> "用户"
+                            "assistant" -> "AI"
+                            else -> "工具"
+                        }
+                        sb.append("## $who · ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(m.ts))}\n\n")
+                        if (m.reasoning.isNotBlank()) sb.append("> 思考：").append(m.reasoning.replace("\n", " ").take(300)).append("\n\n")
+                        if (m.files.isNotEmpty()) sb.append("> 文件：").append(m.files.joinToString("、")).append("\n\n")
+                        sb.append(m.content).append("\n\n")
+                    }
+                    val file = DevWorkspace.writeText(root, "文档/$name", sb.toString())
+                    if (file != null && file.exists()) "文档/$name" else ""
+                }.getOrDefault("")
+            }
+            if (saved.isNotBlank()) toast("已导出会话到 Mychangwu/$saved") else toast("导出会话失败")
+        }
+    }
+
+    /** v0.1.70：把全盘扫描结果写入/更新知识库（置顶，AI 可立即识别；索引由 phone_files 工具细查）。 */
+    fun applyPhoneScanResult(result: PhoneScanResult) {
+        if (!result.ok || result.knowledgeSummary.isBlank()) return
+        val now = System.currentTimeMillis()
+        val list = _ui.value.knowledge
+        val existing = list.firstOrNull { it.title == PhoneFileScanner.KNOWLEDGE_TITLE }
+        val note = existing?.copy(
+            body = result.knowledgeSummary,
+            tag = "系统",
+            pinned = true,
+            updatedAt = now,
+        ) ?: Note(
+            id = nextId(),
+            title = PhoneFileScanner.KNOWLEDGE_TITLE,
+            body = result.knowledgeSummary,
+            tag = "系统",
+            pinned = true,
+            updatedAt = now,
+        )
+        val updated = (list.filterNot { it.title == PhoneFileScanner.KNOWLEDGE_TITLE } + note)
+            .sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updatedAt })
+        _ui.update { it.copy(knowledge = updated) }
+        persist { store.saveKnowledge(updated) }
+    }
+
+    /** 文件变化后防抖 4 秒重扫全盘并刷新知识库（缺少权限或尚未扫描过则自动跳过）。 */
+    private fun schedulePhoneIndexRefresh() {
+        phoneIndexJob?.cancel()
+        phoneIndexJob = viewModelScope.launch {
+            delay(4_000L)
+            val app = getApplication<Application>()
+            if (!PhoneFileScanner.hasPermission(app) || !PhoneFileScanner.indexExists(app)) return@launch
+            val res = withContext(Dispatchers.IO) { runCatching { PhoneFileScanner.scan(app) }.getOrNull() } ?: return@launch
+            if (res.ok) applyPhoneScanResult(res)
+        }
+    }
+
+    /** 清空待办（存储空间清理用）。 */
+    fun clearTodos() {
+        if (_ui.value.todos.isEmpty()) return
+        _ui.update { it.copy(todos = emptyList()) }
+        persist { store.saveTodos(emptyList()) }
+        toast("已清空待办")
+    }
+
+    /** 清空用户记忆（存储空间清理用）。 */
+    fun clearUserMemory() {
+        val blank = UserMemory()
+        _ui.update { it.copy(userMemory = blank) }
+        persist { store.saveUserMemory(blank) }
+        toast("已清空用户记忆")
+    }
+
     fun exportCurrentConversationLog() {
         val conv = _ui.value.currentConversation
         if (conv == null || conv.messages.isEmpty()) {
@@ -2853,7 +2954,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 只有 <<<DEV_CALL>>> 标记块会被执行；严格按 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>> 原样书写（不要写成 <<</DEV_CALL>>>、</DEV_CALL>>> 等变体，否则调用可能无法执行）；不要用函数名文本、XML/DSML 标签、JSON 代码块或自然语言描述代替工具调用。")
         sb.append("\n- 同一条回复可以包含多个调用块，系统按顺序执行并回填结果；拿到结果后继续下一步。工具报错时阅读错误信息、修正参数或改用合适工具后重试，不要原样重复同一失败调用。")
         sb.append("\n- 想调用工具时必须立即输出调用标记块；只写「我将调用 xxx」「继续用 xxx 检索」而不输出标记块不会被执行。任务未完成（成品未交付、分析未完成、工具未成功）时持续调用工具推进，不要停下等待用户说「继续」，直到真正完成才输出最终总结。")
-        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、system_info、app_send_message、device_ui、device_shell、js_run、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
+        sb.append("\n- 可用工具名固定为：write_file、append_file、edit_file、read_file、list_files、search_files、make_dir、run、preview、delete_file、browse、subagent、env_list、env_check、env_install、env_call、env_remove、data_list、phone_files、system_info、app_send_message、device_ui、device_shell、js_run、apk_info、apk_analyze、apk_verify、axml_dump、dex_info、dex_strings、dex_search。这些内置工具全部直接调用，不需要 MCP；禁止编造 dev_call / tool_call / mcp_call 等占位名，也不要再输出 <<<MCP_CALL>>> 调用内置能力。")
         // ---------- 工具说明 ----------
         sb.append("\n\n## 工具说明")
         sb.append("\n- write_file：写入/创建文件（覆盖同名文件）。参数 path、content（完整内容，不要省略或用占位符）、project（可选）。按扩展名自动分类：.html/.apk→应用，.md/.txt→文档，.png/.jpg/.svg→图片，.json/.csv→数据，代码/配置→代码。大文件先写前半，再用 append_file 追加。")
@@ -2871,7 +2972,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- env_install：内置环境默认全部在应用启动后自动加载（无需手动安装），也可在缺失时立即调用 env_install env=quick/compile/reverse/android 下载补齐：lite（离线 BusyBox + js_run，即时就绪）、reverse（apktool/jadx 逆向分析）、compile（JDK 17+Kotlin 编译）、quick（Node.js/Python/Git）、android（JDK 17+Android SDK 36/35/34+Gradle 8.11.1，用于编译 APK）。参数 env=quick/compile/reverse/android/all，或 name + url（+sha256）/ name + path 下载登记工具；同一工具/环境本轮失败达到 3-6 次（系统取 4 次）会自动补齐，无需手动反复安装。")
         sb.append("\n- env_call：在 Alpine 容器内执行真实命令，参数 name（环境 key、程序名别名或工具名，如 python3/node/java/javac/gradle/jadx 会自动映射对应环境并在缺失时自动下载补齐）、command（如 node -v、python3 app.py、javac Hello.java、gradle assembleDebug）；默认就绪的 lite 环境可直接用 sh/awk/sed/grep/tar。无法调用已有环境时系统会自动下载所需环境后执行；若下载失败或正在安装，会返回「快捷脚本工具 quick-*」或 lite/js_run 兜底提示。容器内命令都用 env_call。")
         sb.append("\n- 环境自愈与低依赖策略（v0.1.63）：不要因为缺少某个外部软件或预置环境就停下任务。收到「已自动下载并补齐缺失环境」提示后，直接重试原 env_call/命令一次；若仍失败或系统提示已创建「快捷脚本工具（quick-*）」，立即改用 env_call name=lite（sh/awk/sed/grep/文本处理，零下载）与 js_run（内置 Rhino JS 引擎）自行编写可复用脚本完成核心逻辑：用 write_file 把脚本写入工作区（如 tools/xxx.js 或 tools/xxx.sh），需要登记为快捷工具时调用 env_install name=工具名 path=工作区脚本路径；不要反复重复同一失败调用，也不要把失败归因于用户未装软件。")
-        sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。\n- js_run：运行 JavaScript 代码（内置 Rhino 引擎，完全离线、无需 Node）：参数 code（JS 源码，支持 print / console.log 输出与表达式返回值）或 path（工作区 .js 文件），可选 timeout_ms；用于脚本计算、算法验证、数据处理，不联网。")
+        sb.append("\n- env_remove：移除环境标记或删除工具与记录，参数 name。data_list：查看统一数据目录（MuyunData）清单与占用。")
+        sb.append("\n- phone_files：查询全盘文件扫描索引（知识库中「手机文件索引（全盘扫描）」为摘要）：action=search 搜索（query 关键词，可空格分词；ext 过滤扩展名如 apk/md/jpg；limit 默认 30），action=stats 查看统计与目录分布。索引由用户在开发工作台底部「扫描手机文件」授权扫描，文件更新/移动会自动刷新；缺少索引或权限时提示用户授权扫描，不要假装已扫描。")
+        sb.append("\n- js_run：运行 JavaScript 代码（内置 Rhino 引擎，完全离线、无需 Node）：参数 code（JS 源码，支持 print / console.log 输出与表达式返回值）或 path（工作区 .js 文件），可选 timeout_ms；用于脚本计算、算法验证、数据处理，不联网。")
         sb.append("\n- app_send_message：打开应用并按联系人发送消息（原生无障碍自动化，无需 Root）。参数 app（应用名或包名：QQ / 微信 / com.tencent.mobileqq 等，默认 QQ）、contact（联系人备注或昵称，或「第一个 / 列表第一个 / 第N个」直接选择会话列表第 N 个会话，也可传 index=N）、message（消息内容），可选 send=false 仅输入不发送。用户说「打开 QQ 给第一个人发消息 / 列表第一个发消息」时直接调用它并让 contact=「第一个」，不要反问收件人是谁；缺少 message 时只问消息内容。用户只补充上一轮所问的信息时，按上一轮问题理解并沿用已确定的另一项参数（例如上一轮问消息内容，用户回复「love」就是 message，不要把「love」当成联系人）。")
         sb.append("\n- device_ui：原生设备界面操作。参数 action：screen（当前界面，树文本少时自动附截图 OCR）/ observe（同时返回控件树 + 本地 OCR 文字与中心坐标，界面看不懂时优先用）/ dump（界面节点树）/ texts（可见文本）/ ocr（仅截图 OCR）/ click（text 或 desc，控件找不到自动 OCR 定位并坐标点击）/ long_press（text 或 desc）/ type（输入 text，可选 submit=true 直接提交）/ clear / send / tap（x,y 坐标）/ swipe（x1,y1,x2,y2）/ scroll（direction=up/down，可选 amount=1-5；先滚动可滚动节点，无节点/无效再用手机势滑动，并报告内容是否变化）/ find（text=要查找的文字，向下滚动最多 max_scrolls 次查找，不点击，返回中心坐标供 tap 或 click）/ back / home / recents / notifications / key（enter/back/home/recents）/ open（app 或 package）/ apps（列出已安装应用）/ app_info（应用信息）/ wait（传 text + present=true/false 等待界面文字出现/消失，超时 timeout_ms；不传 text 则等待 ms）/ screenshot（保存到工作区截图目录）/ send_message（同 app_send_message）/ intent（kind=alarm/timer/calendar/dial/sms_draft/share/navigate/settings）/ clipboard_get / clipboard_set（text）。找不到界面元素时先用 observe 或 dump/texts 查看当前界面再决定；列表里找不到目标时用 find 滚动查找；页面看似没响应时用 scroll 的「内容是否变化」判断是否已到底。")
         sb.append("\n- device_shell：执行系统 shell 命令，参数 command（如 pm list packages、dumpsys window）、可选 mode（auto/root/shizuku）、timeout_ms。默认 auto：有 Root 先用 Root，没有 Root 用 Shizuku；也遵循设置里的权限模式。未授权时会返回明确提示，请引导用户到「设置 → 设备控制与权限」授权；仅需普通容器命令时用 env_call。")
@@ -3483,6 +3586,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 } else if (result.ok) {
                                     turnFailureCounts.remove(failureKeyOf(canonTool, devCall.args))
+                                    // v0.1.70：文件类工具执行成功后通知全盘索引刷新
+                                    if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "make_dir", "run", "env_install", "env_remove")) {
+                                        runCatching { PhoneFileScanner.notifyLocalChange() }
+                                    }
                                 }
                                 // v0.1.59：只把本轮实际写入/编辑的文件作为交付文件，避免把 preview/read 等无关文件挂成交付导致干扰与误结束
                                 if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file")) {

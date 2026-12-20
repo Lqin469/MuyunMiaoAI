@@ -19,7 +19,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /**
  * 内置真实开发环境 + AI 统一工具目录（v0.1.22）：
@@ -2042,4 +2044,80 @@ java -version 2>&1 | head -n 1
 
     /** 统一环境目录（不含共享 Linux rootfs）总占用。 */
     fun totalBytes(workspaceRoot: File): Long = dirSize(envRoot(workspaceRoot))
+
+    // ---------------- v0.1.70：环境 / 工具导出 ----------------
+
+    /**
+     * 导出一个环境/工具记录到 Mychangwu/导出/环境_<名称>_<时间>.zip：
+     * - 内置环境：导出环境信息 JSON 与说明（共享 rootfs 较大，不打包容器本体）；
+     * - 工具：导出 环境/<entry> 对应文件与记录清单，便于迁移与备份。
+     */
+    fun exportRecord(context: Context?, workspaceRoot: File, record: EnvRecord): EnvOpResult {
+        return runCatching {
+            val outDir = File(workspaceRoot, "导出").apply { mkdirs() }
+            val safe = record.name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").ifBlank { "env" }.take(24)
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+            val zip = File(outDir, "环境_${safe}_${stamp}.zip")
+            val root = envRoot(workspaceRoot)
+            val info = JSONObject().apply {
+                put("id", record.id)
+                put("name", record.name)
+                put("envKey", record.envKey)
+                put("kind", record.kind)
+                put("kindLabel", record.kindLabel)
+                put("version", record.version)
+                put("entry", record.entry)
+                put("source", record.source)
+                put("sizeBytes", record.sizeBytes)
+                put("installedAt", record.installedAt)
+                put("note", record.note)
+                put("sha256", record.sha256)
+                put("exportedAt", System.currentTimeMillis())
+            }
+            var files = 0
+            ZipOutputStream(java.io.FileOutputStream(zip).buffered()).use { zos ->
+                zos.putNextEntry(ZipEntry("环境信息.json"))
+                zos.write(info.toString(2).toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                val readme = buildString {
+                    appendLine("# 环境 / 工具导出 · ${record.name}")
+                    appendLine()
+                    appendLine("- 类型：${record.kindLabel}")
+                    appendLine("- 环境 key：${record.envKey}")
+                    if (record.kind == "environment") {
+                        appendLine("- 内置环境本体位于共享 Alpine Linux rootfs，本导出仅包含环境信息与恢复说明；在新设备可在「设置 → 内置环境」重新安装后使用。")
+                    } else {
+                        appendLine("- 工具入口：环境/${record.entry}")
+                        appendLine("- 解压后可将「环境/」目录合并到 MuyunData/环境/ 并使用 env_call name=${record.name} 调用。")
+                    }
+                    appendLine("- 来源：${record.source}")
+                }
+                zos.putNextEntry(ZipEntry("使用说明.md"))
+                zos.write(readme.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+                if (record.kind != "environment") {
+                    val entryFile = File(root, record.entry)
+                    if (entryFile.exists()) {
+                        val base = root.toPath()
+                        entryFile.walkTopDown().filter { it.isFile }.forEach { f ->
+                            val rel = runCatching { base.relativize(f.toPath()).toString().replace('\\', '/') }
+                                .getOrElse { record.entry }
+                            zos.putNextEntry(ZipEntry("环境/$rel"))
+                            java.io.FileInputStream(f).use { it.copyTo(zos, 64 * 1024) }
+                            zos.closeEntry()
+                            files++
+                        }
+                    }
+                }
+            }
+            val relPath = DevWorkspace.relPathOf(workspaceRoot, zip)
+            EnvOpResult(
+                ok = true,
+                message = "已导出「${record.name}」到 Mychangwu/$relPath（${DevWorkspace.sizeLabel(zip.length())}" + if (record.kind == "environment") "，包含环境信息与说明）" else "，包含 $files 个文件）",
+                record = record,
+            )
+        }.getOrElse { e ->
+            EnvOpResult(false, "导出失败：${e.message ?: "未知错误"}")
+        }
+    }
 }

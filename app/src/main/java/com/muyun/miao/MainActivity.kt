@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -190,7 +191,7 @@ import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
-import com.muyun.miao.ui.settings.SettingsStatsScreen
+import com.muyun.miao.ui.settings.SettingsBackupScreen
 import com.muyun.miao.core.net.WebcatManager
 import com.muyun.miao.ui.WebcatDialogHost
 import com.muyun.miao.ui.workbench.WorkbenchPanel
@@ -398,7 +399,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
     Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
-    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsStats -> 2
+    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsBackup -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
     is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
     is Screen.SettingsModelEdit -> 4
@@ -441,7 +442,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsUsage -> "settings_usage"
     Screen.SettingsData -> "settings_data"
     Screen.SettingsAbout -> "settings_about"
-    Screen.SettingsStats -> "settings_stats"
+    Screen.SettingsBackup -> "settings_backup"
     is Screen.Editor -> "chat"
 }
 
@@ -463,7 +464,7 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_usage" -> Screen.SettingsUsage
     "settings_data" -> Screen.SettingsData
     "settings_about" -> Screen.SettingsAbout
-    "settings_stats" -> Screen.SettingsStats
+    "settings_backup" -> Screen.SettingsBackup
     else -> null
 }
 
@@ -597,6 +598,22 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             workbenchFullscreen = false
         } else {
             workbenchOpen = false
+        }
+    }
+    // v0.1.70：防误触返回手机桌面——主页/对话页根层级返回需在 2 秒内连按两次才退出，首次轻提示
+    var lastBackAt by remember { mutableStateOf(0L) }
+    BackHandler(
+        enabled = stack.size <= 1 && !drawerOpen && !workbenchOpen && !modelSheetOpen &&
+            actionConv == null && renameConv == null && deleteConv == null &&
+            moveIds == null && bindConv == null && batchDeleteIds == null && !selecting,
+    ) {
+        val now = System.currentTimeMillis()
+        if (lastBackAt > 0L && now - lastBackAt <= 2000L) {
+            lastBackAt = 0L
+            (promptContext as? android.app.Activity)?.finish()
+        } else {
+            lastBackAt = now
+            Toast.makeText(promptContext, "再按一次返回桌面", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -828,7 +845,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.Manual -> ManualScreen(onBack = { back() }, onNavigate = { push(it) })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
-                        Screen.SettingsStats -> SettingsStatsScreen(onBack = { back() })
+                        Screen.SettingsBackup -> SettingsBackupScreen(onBack = { back() })
                         is Screen.Editor -> EditorScreen(
                             state = state,
                             vm = vm,
@@ -1039,6 +1056,10 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 },
                 onCopy = {
                     actionConv?.let { vm.copyConversationText(it.id) }
+                    actionConv = null
+                },
+                onExport = {
+                    actionConv?.let { vm.exportConversation(it.id) }
                     actionConv = null
                 },
                 onDelete = {
@@ -2547,6 +2568,7 @@ private fun ConversationActionSheet(
     onTogglePin: () -> Unit,
     onRename: () -> Unit,
     onCopy: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
     onMultiSelect: () -> Unit,
     onMoveFolder: () -> Unit,
@@ -2634,6 +2656,12 @@ private fun ConversationActionSheet(
             title = "复制全文",
             tint = palette.text,
             onClick = onCopy,
+        )
+        SheetActionRow(
+            icon = MiaoIcons.FileDoc,
+            title = "导出会话",
+            tint = palette.text,
+            onClick = onExport,
         )
         SheetActionRow(
             icon = Icons.Rounded.Delete,

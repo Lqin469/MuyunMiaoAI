@@ -1,5 +1,6 @@
 package com.muyun.miao.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -23,13 +24,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muyun.miao.BuildConfig
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.UsageRecord
+import com.muyun.miao.core.net.WebcatManager
+import com.muyun.miao.core.net.WebcatStore
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.PillChip
@@ -49,6 +54,10 @@ fun SettingsUsageScreen(
     onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
+    // v0.1.70：原独立「统计」页融合进使用统计（不展示 App ID / 统计 ID 明文）
+    var localStats by remember { mutableStateOf(WebcatStore.snapshot(context)) }
+    var statsRefreshing by remember { mutableStateOf(false) }
     var range by remember { mutableStateOf("今天") }
     val now = remember { System.currentTimeMillis() }
     val allRecords = remember(state.usageRecords, state.conversations, state.config.model) {
@@ -91,6 +100,24 @@ fun SettingsUsageScreen(
     val aiDurationByDay = remember(daily) {
         daily.map { (day, list) -> day to list.sumOf { it.durationMs.coerceAtLeast(0L) } }.toMap()
     }
+    // v0.1.70：超级详情——按模型汇总与逐轮明细、余额消耗对照
+    val modelRows = remember(records) {
+        records.groupBy { it.model.ifBlank { "默认模型" } }.map { (model, list) ->
+            ModelUsageRow(
+                model = model,
+                calls = list.size,
+                input = list.sumOf { it.inputTokens },
+                output = list.sumOf { it.outputTokens },
+                costText = list.groupBy { it.currency.ifBlank { "CNY" } }
+                    .map { (cur, items) -> CostEstimator.formatCost(items.sumOf { it.cost }, cur) }
+                    .joinToString(" · "),
+                avgDurationMs = if (list.isNotEmpty()) list.sumOf { it.durationMs.coerceAtLeast(0L) } / list.size else 0L,
+            )
+        }.sortedByDescending { it.input + it.output }
+    }
+    val avgTokens = if (records.isNotEmpty()) totalTokens / records.size else 0
+    val avgDurationMs = if (records.isNotEmpty()) totalDurationMs / records.size else 0L
+    val balanceText = state.balance?.let { CostEstimator.formatBalance(it.amount, it.currency) } ?: "未获取"
 
     SettingsPage(
         title = "使用统计",
@@ -112,6 +139,61 @@ fun SettingsUsageScreen(
                     onClick = { range = label },
                 )
             }
+        }
+        Spacer(Modifier.height(12.dp))
+
+        // v0.1.70：启动与本机使用（原独立统计页融合；不再显示 App ID）
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "启动与本机使用", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        text = "本机统计 · 版本 v${BuildConfig.VERSION_NAME} · 不上传任何个人信息",
+                        color = palette.textFaint,
+                        fontSize = 11.5.sp,
+                    )
+                }
+                GhostActionButton(
+                    text = if (statsRefreshing) "刷新中…" else "刷新",
+                    enabled = !statsRefreshing,
+                    onClick = {
+                        if (statsRefreshing) return@GhostActionButton
+                        statsRefreshing = true
+                        WebcatManager.refresh(context) { ok ->
+                            statsRefreshing = false
+                            localStats = WebcatStore.snapshot(context)
+                            Toast.makeText(context, if (ok) "已刷新" else "网络不可用", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageTile(value = localStats.todayLaunches.toString(), label = "今日启动（次）", modifier = Modifier.weight(1f))
+                UsageTile(value = localStats.totalLaunches.toString(), label = "累计启动（次）", modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageTile(value = localStats.totalMinutes.toString(), label = "累计使用（分钟）", modifier = Modifier.weight(1f))
+                UsageTile(
+                    value = localStats.lastUseDate.ifBlank { "0" },
+                    label = "最近使用（日期）",
+                    modifier = Modifier.weight(1f),
+                    valueFontSize = if (localStats.lastUseDate.isBlank()) 16 else 13,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "仅统计本机启动次数与前台使用时长，刷新会重新联网检查云控配置（不涉及账号与设备标识）。",
+                color = palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+            )
         }
         Spacer(Modifier.height(12.dp))
 
@@ -154,6 +236,103 @@ fun SettingsUsageScreen(
                 color = palette.textSub,
                 fontSize = 12.sp,
             )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // v0.1.70：超级详情——Token、余额消耗、按模型与逐轮明细
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Text(text = "超级详情 · Token 与余额消耗", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "当前余额与区间消耗对照 · 按模型拆分 · 逐轮明细（$range）",
+                color = palette.textFaint,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                UsageTile(value = balanceText, label = "当前余额", modifier = Modifier.weight(1f))
+                UsageTile(value = costText, label = "区间估算消耗", modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "总 Tokens ${formatTokens(totalTokens)} · 输入 ${formatTokens(records.sumOf { it.inputTokens })} · 输出 ${formatTokens(records.sumOf { it.outputTokens })}\n" +
+                    "轮次 ${records.size} · 平均每轮 ${formatTokens(avgTokens)} · 平均耗时 ${formatDuration(avgDurationMs)}",
+                color = palette.textSub,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(10.dp))
+            Text(text = "按模型消耗", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            if (modelRows.isEmpty()) {
+                Text("${range}还没有模型消耗记录", color = palette.textFaint, fontSize = 12.sp)
+            } else {
+                modelRows.take(10).forEachIndexed { index, row ->
+                    if (index > 0) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 7.dp).height(1.dp).background(palette.hairline))
+                    }
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = row.model,
+                                color = palette.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(text = row.costText.ifBlank { "¥0.00" }, color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${row.calls} 轮 · 输入 ${formatTokens(row.input)} · 输出 ${formatTokens(row.output)} · 合计 ${formatTokens(row.input + row.output)} · 平均 ${formatDuration(row.avgDurationMs)}",
+                            color = palette.textSub,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+            Spacer(Modifier.height(10.dp))
+            Text(text = "逐轮明细（最近 ${minOf(12, records.size)} 条）", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            if (records.isEmpty()) {
+                Text("${range}还没有逐轮记录", color = palette.textFaint, fontSize = 12.sp)
+            } else {
+                val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
+                records.take(12).forEachIndexed { index, rec ->
+                    if (index > 0) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(palette.hairline))
+                    }
+                    val recCost = CostEstimator.formatCost(rec.cost, rec.currency.ifBlank { "CNY" })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${timeFmt.format(Date(rec.ts))} · ${rec.model.ifBlank { "默认模型" }}",
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = "输入 ${formatTokens(rec.inputTokens)} · 输出 ${formatTokens(rec.outputTokens)} · ${formatDuration(rec.durationMs.coerceAtLeast(0L))}",
+                                color = palette.textFaint,
+                                fontSize = 10.5.sp,
+                            )
+                        }
+                        Text(text = recCost, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -394,6 +573,7 @@ private fun UsageTile(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
+    valueFontSize: Int = 16,
 ) {
     val palette = MiaoColors.current
     Column(
@@ -405,7 +585,7 @@ private fun UsageTile(
         Text(
             text = value,
             color = palette.primary,
-            fontSize = 16.sp,
+            fontSize = valueFontSize.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
         )
@@ -571,3 +751,13 @@ private fun rangeDayKeys(range: String, now: Long): List<String>? {
         else -> null
     }
 }
+
+
+private data class ModelUsageRow(
+    val model: String,
+    val calls: Int,
+    val input: Int,
+    val output: Int,
+    val costText: String,
+    val avgDurationMs: Long,
+)

@@ -123,6 +123,9 @@ fun SettingsDataScreen(
             }
             val noteBytes = state.notes.sumOf { n -> textBytes(n.title) + textBytes(n.body) + 60L }
             val knowledgeBytes = state.knowledge.sumOf { n -> textBytes(n.title) + textBytes(n.body) + 60L }
+            val todoBytes = state.todos.sumOf { t -> textBytes(t.text) + 50L }
+            val logDir = File(context.filesDir, "logs")
+            val logBytes = dirSize(logDir)
             val pluginBytes = state.skills.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.instructions) }
             val mcpBytes = state.mcpServers.sumOf { s ->
                 textBytes(s.name) + textBytes(s.url) + textBytes(s.headers) + s.tools.sumOf { textBytes(it.name) + textBytes(it.description) + textBytes(it.inputSchema) }
@@ -154,17 +157,18 @@ fun SettingsDataScreen(
             listOf(
                 StorageItem("chat", "对话记录", "${state.conversations.size} 个会话 · ${state.conversations.sumOf { it.messages.size }} 条消息", convBytes, palette.primary, if (state.conversations.isNotEmpty()) "清空" else ""),
                 StorageItem("notes", "笔记", "${state.notes.size} 条", noteBytes, Color(0xFF4F6BED), if (state.notes.isNotEmpty()) "清空" else ""),
-                StorageItem("knowledge", "知识库", "${state.knowledge.size} 条", knowledgeBytes, palette.accent, if (state.knowledge.isNotEmpty()) "清空" else ""),
+                StorageItem("knowledge", "知识库", "${state.knowledge.size} 条（含手机文件索引）", knowledgeBytes, palette.accent, if (state.knowledge.isNotEmpty()) "清空" else ""),
+                StorageItem("todos", "待办", "${state.todos.size} 条", todoBytes, Color(0xFF0EA5E9), if (state.todos.isNotEmpty()) "清空" else ""),
                 StorageItem("plugin", "插件 / 技能", "自定义 $customSkillCount 个 · 内置 $builtinSkillCount 个", pluginBytes, Color(0xFF0E8A8A), if (customSkillCount > 0) "清空自定义" else ""),
                 StorageItem("mcp", "MCP 服务", "${state.mcpServers.size} 个服务", mcpBytes, Color(0xFF7C5CE6), if (state.mcpServers.isNotEmpty()) "清空" else ""),
-                StorageItem("usermemory", "用户记忆", "自动生成 / 手动微调", userMemoryBytes, Color(0xFF64748B)),
+                StorageItem("usermemory", "用户记忆", "自动生成 / 手动微调", userMemoryBytes, Color(0xFF64748B), if (!state.userMemory.isBlank) "清空" else ""),
                 StorageItem("tavern", "酒馆角色卡", "${state.tavernCards.size} 张", tavernBytes, Color(0xFFD97706), if (state.tavernCards.isNotEmpty()) "清空" else ""),
                 StorageItem("subagent", "子代理记录", "${state.subAgentRuns.size} 条", subAgentBytes, Color(0xFF7C5CE6), if (state.subAgentRuns.isNotEmpty()) "清空" else ""),
                 StorageItem("attach", "附件（拍照/相册文件）", if (attachBytes > 0) "可清理以释放空间" else "暂无附件", attachBytes, Color(0xFFD97706), if (attachBytes > 0) "清理" else ""),
                 StorageItem("cache", "应用缓存", "临时文件与 WebView 缓存", cacheBytes, Color(0xFF16A36A), if (cacheBytes > 0) "清理" else ""),
                 StorageItem("workspace", "开发产物 Mychangwu", "${wsFiles.size} 个产物文件（仅存放产物）", wsBytes, palette.primaryDeep, if (wsFiles.isNotEmpty()) "清空产物" else ""),
                 StorageItem("env", "开发环境与工具", "${loadedEnv.size} 项环境/工具 + ${loadedDataEntries.size} 项统一数据", envBytes + DataWorkspace.totalBytes(dataRoot), Color(0xFF0E8A8A), if (incompleteBytes > 0) "清理残留" else ""),
-                StorageItem("other", "其他应用数据", "设置、主题、记忆与本地配置", otherDataBytes, Color(0xFF64748B)),
+                StorageItem("other", "其他应用数据", "设置、主题、索引与本地配置（可清理日志）", otherDataBytes, Color(0xFF64748B), if (logBytes > 0) "清理日志" else ""),
             )
         }
         items = computed
@@ -342,6 +346,14 @@ fun SettingsDataScreen(
                                             title = "清空知识库",
                                             message = "将删除 ${state.knowledge.size} 条知识库条目，不影响常规笔记、待办与对话记录。确定继续吗？",
                                         ) { vm.clearKnowledge(); refresh++ }
+                                        "todos" -> pendingClean = PendingClean(
+                                            title = "清空全部待办",
+                                            message = "将删除 ${state.todos.size} 条待办事项，不影响笔记、知识库与对话记录。确定继续吗？",
+                                        ) { vm.clearTodos(); refresh++ }
+                                        "usermemory" -> pendingClean = PendingClean(
+                                            title = "清空用户记忆",
+                                            message = "将清空称呼、身份、偏好、习惯等用户记忆（之后可重新生成或手动填写），不影响对话与知识库。确定继续吗？",
+                                        ) { vm.clearUserMemory(); refresh++ }
                                         "plugin" -> pendingClean = PendingClean(
                                             title = "清空自定义插件 / 技能",
                                             message = "将卸载全部自定义插件与技能（内置技能保留），不影响对话、MCP 与配置。确定继续吗？",
@@ -395,6 +407,16 @@ fun SettingsDataScreen(
                                                     }.getOrDefault(0L)
                                                 }
                                                 vm.notify("已清空开发产物，释放 ${DevWorkspace.sizeLabel(freed)}")
+                                                refresh++
+                                            }
+                                        }
+                                        "other" -> pendingClean = PendingClean(
+                                            title = "清理应用日志",
+                                            message = "将删除应用内部日志文件（files/logs），不影响设置、对话与知识库。确定继续吗？",
+                                        ) {
+                                            scope.launch {
+                                                val freed = withContext(Dispatchers.IO) { clearDirContents(File(context.filesDir, "logs")) }
+                                                vm.notify("已清理日志，释放 ${DevWorkspace.sizeLabel(freed)}")
                                                 refresh++
                                             }
                                         }

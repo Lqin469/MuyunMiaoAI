@@ -523,6 +523,29 @@ fun SettingsEnvScreen(
                     ready = ready && linuxReady,
                     busy = busyKey == env.key || DevEnvironment.isAutoInstalling(env.key),
                     onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
+                    onExport = if (ready && linuxReady) {
+                        {
+                            scope.launch {
+                                val msg = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val root = DevWorkspace.resolveRoot(context).first
+                                        val rec = record ?: EnvRecord(
+                                            id = "env-${env.key}",
+                                            name = env.name,
+                                            envKey = env.key,
+                                            kind = "environment",
+                                            entry = "linux:alpine",
+                                            source = "built-in-linux",
+                                            sizeBytes = 0L,
+                                            note = env.desc,
+                                        )
+                                        DevEnvironment.exportRecord(context, root, rec).message
+                                    }.getOrDefault("导出失败")
+                                }
+                                vm.notify(msg)
+                            }
+                        }
+                    } else null,
                 )
             }
         }
@@ -560,6 +583,17 @@ fun SettingsEnvScreen(
                         record = record,
                         busy = busyKey == record.id,
                         onRun = { callRecord(record) },
+                        onExport = {
+                            scope.launch {
+                                val msg = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val root = DevWorkspace.resolveRoot(context).first
+                                        DevEnvironment.exportRecord(context, root, record).message
+                                    }.getOrDefault("导出失败")
+                                }
+                                vm.notify(msg)
+                            }
+                        },
                         onDelete = { deleteTarget = record },
                     )
                 }
@@ -783,6 +817,7 @@ private fun BuiltinEnvCard(
     ready: Boolean,
     busy: Boolean,
     onInstall: () -> Unit,
+    onExport: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(18.dp)
@@ -861,6 +896,10 @@ private fun BuiltinEnvCard(
                     .padding(horizontal = 2.dp, vertical = 4.dp),
             )
             Spacer(Modifier.weight(1f))
+            if (ready && onExport != null) {
+                PillChip(text = "导出", selected = false, onClick = onExport)
+                Spacer(Modifier.width(6.dp))
+            }
             PillChip(
                 text = when {
                     busy -> "安装中…"
@@ -905,6 +944,7 @@ private fun EnvRecordRow(
     record: EnvRecord,
     busy: Boolean,
     onRun: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -975,6 +1015,7 @@ private fun EnvRecordRow(
                 Spacer(Modifier.height(7.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillChip(text = if (busy) "运行中…" else "调用", selected = true, onClick = onRun)
+                    PillChip(text = "导出", selected = false, onClick = onExport)
                     PillChip(text = "删除", selected = false, onClick = onDelete)
                 }
             }

@@ -2,6 +2,8 @@ package com.muyun.miao.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -180,3 +182,33 @@ internal fun SettingsStatusPill(text: String, active: Boolean) {
 
 /** 浅色强调色块（无主题冲突）。 */
 internal val SettingsTransparent: Color = Color.Transparent
+
+
+/** 次级 ghost 小按钮（细描边、浅底、小字号，用于设置页顶栏/卡片内小操作）。 */
+@Composable
+internal fun GhostActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .pressable(onClick = { if (enabled) onClick() }, shape = shape, scaleDown = 0.94f)
+            .clip(shape)
+            .background(palette.surface.copy(alpha = if (enabled) 0.72f else 0.4f))
+            .border(1.dp, palette.hairline, shape)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) palette.textSub else palette.textFaint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
