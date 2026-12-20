@@ -9,17 +9,24 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +41,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -46,9 +55,11 @@ import com.muyun.miao.ui.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** 聚光灯高亮区域（按屏幕宽高比例 0..1 定义）。 */
+/** 聚光灯高亮区域（按屏幕宽高比例 0..1 定义，仅作为锚点尚未测量时的兜底）。 */
 data class TourTarget(
     val left: Float,
     val top: Float,
@@ -56,190 +67,271 @@ data class TourTarget(
     val bottom: Float,
 )
 
-/** 单个功能教学步骤：可带目标页面（切换页面后在该页面展示聚光灯）。 */
+/**
+ * 单个功能教学步骤：
+ * - anchor：真实控件锚点 id（由界面上的 Modifier.tourAnchor(id) 测量实际布局坐标，聚光灯与按钮完全对齐）；
+ * - target：无 anchor 或锚点未就绪时的比例兜底；两者都为 null 时整屏压暗、居中展示卡片（完成页）。
+ * - openDrawer / openWorkbench：该功能位于抽屉或工作台内时，进入此步自动展开对应面板。
+ */
 data class TourStep(
     val id: String,
     val title: String,
     val desc: String,
     val screen: Screen?,
-    val target: TourTarget,
+    val anchor: String? = null,
+    val target: TourTarget? = null,
+    val openDrawer: Boolean = false,
+    val openWorkbench: Boolean = false,
 )
 
 /**
- * 功能教学引导（v0.1.72）：
- * - 聚光灯（spotlight）高亮各功能区域 + 深色遮罩 + 右上角「跳过」按钮 + 上一步/下一步；
+ * 聚光灯锚点注册表（v0.1.73）：
+ * 页面上真实功能控件通过 Modifier.tourAnchor(id) 上报其在根布局中的矩形；
+ * 覆盖层按当前步骤的 anchor 取真实矩形绘制高亮孔，彻底替代原先写死的屏幕比例（会因机型/字体/状态栏偏移）。
+ */
+object TourAnchors {
+    private val _bounds = androidx.compose.runtime.mutableStateMapOf<String, Rect>()
+    val bounds: Map<String, Rect> get() = _bounds
+
+    fun update(id: String, rect: Rect) {
+        if (rect.width <= 1f || rect.height <= 1f) return
+        val old = _bounds[id]
+        if (old == null ||
+            old.left != rect.left || old.top != rect.top ||
+            old.right != rect.right || old.bottom != rect.bottom
+        ) {
+            _bounds[id] = rect
+        }
+    }
+
+    fun remove(id: String) {
+        _bounds.remove(id)
+    }
+}
+
+/** 在真实控件上注册聚光灯锚点：覆盖层据此把高亮孔精确套在该控件外框上。 */
+fun Modifier.tourAnchor(id: String): Modifier = this.onGloballyPositioned { coords ->
+    if (coords.isAttached) {
+        TourAnchors.update(id, coords.boundsInRoot())
+    }
+}
+
+/**
+ * 功能教学引导（v0.1.73）：
+ * - 每一步对应一个真实功能按钮/区域（anchor 实测坐标），聚光灯位置与控件位置一致；
+ * - 聚光灯（spotlight）高亮 + 深色遮罩 + 右上角「跳过」按钮 + 上一步/下一步；
  * - 操作封锁：遮罩层消费全部触摸事件，引导期间底层页面不可点击/滑动；
- * - 每个功能都有对应步骤，切步骤时自动打开对应页面演示（结束后恢复进入引导前的页面栈）。
+ * - 每个功能单独配置步骤与文案，切步骤时自动打开对应页面（结束后恢复进入引导前的页面栈）。
  */
 object SpotlightTour {
     val steps: List<TourStep> = listOf(
         TourStep(
-            id = "topbar",
-            title = "顶部栏与常规 / AI 切换",
-            desc = "左上角菜单键可拉出会话抽屉；「常规 | AI」在常规首页与 AI 对话之间切换，对话进行中 AI 按钮会显示已用小时数，结束后 3 秒收缩。",
+            id = "menu",
+            title = "菜单键与会话抽屉",
+            desc = "左上角菜单键可拉出会话抽屉（主页任意位置向右滑也能拉出）。抽屉里可以新建对话、搜索与筛选会话、置顶、多选、移动到文件夹或绑定目录；长按会话可导出 Markdown、复制全文、重命名或删除。",
             screen = Screen.Chat,
-            target = TourTarget(0f, 0.0f, 0.72f, 0.10f),
+            anchor = "topbar.menu",
+            target = TourTarget(0.02f, 0.04f, 0.22f, 0.12f),
+        ),
+        TourStep(
+            id = "mode",
+            title = "常规 / AI 切换",
+            desc = "「常规 | AI」在常规首页与 AI 对话之间切换；对话进行中 AI 按钮会显示已用小时数，任务结束后约 3 秒自动收缩回「AI」。",
+            screen = Screen.Chat,
+            anchor = "topbar.mode",
+            target = TourTarget(0.18f, 0.04f, 0.56f, 0.12f),
         ),
         TourStep(
             id = "engine",
             title = "云端 / 本地引擎胶囊",
-            desc = "右上角胶囊显示当前引擎（云端 / 本地）。点击打开当前会话模型与供应商配置；长按在云端与本地之间切换。",
+            desc = "右上角胶囊显示当前引擎（云端 / 本地）。点击打开当前会话的模型与供应商配置；长按在云端与本地引擎之间切换。",
             screen = Screen.Chat,
-            target = TourTarget(0.68f, 0.0f, 1f, 0.10f),
+            anchor = "topbar.engine",
+            target = TourTarget(0.70f, 0.04f, 0.98f, 0.12f),
         ),
         TourStep(
             id = "drawer",
-            title = "侧栏抽屉与会话管理",
-            desc = "主页任意位置向右滑可拉出左侧抽屉：搜索/筛选会话、置顶、多选、移动文件夹、绑定目录；长按会话可导出 Markdown、复制全文、重命名或删除。",
+            title = "会话抽屉：新对话、搜索与更多入口",
+            desc = "抽屉顶部可新建对话、搜索会话，层叠键展开更多入口（知识库、待办、记忆与设置）；下方会话列表支持置顶、多选与长按导出。",
             screen = Screen.Chat,
-            target = TourTarget(0f, 0.08f, 0.55f, 0.78f),
+            anchor = "drawer.header",
+            target = TourTarget(0.02f, 0.08f, 0.74f, 0.34f),
+            openDrawer = true,
         ),
         TourStep(
             id = "composer",
             title = "聊天输入框",
-            desc = "输入框支持文字、图片多模态、技能（Skills）、@ 引用文件与会话、提示词优化、附件；输入满 150 字出现全屏展开；右侧按钮发送/停止。",
+            desc = "输入框支持文字、图片与文件附件、@ 引用文件 / 项目 / 对话和技能（Skills）；输入满 150 字出现全屏展开键；右侧按钮发送，生成中变为停止 / 插话。",
             screen = Screen.Chat,
-            target = TourTarget(0.02f, 0.80f, 0.98f, 0.985f),
+            anchor = "chat.composer",
+            target = TourTarget(0.02f, 0.80f, 0.98f, 0.98f),
         ),
         TourStep(
             id = "askmode",
             title = "左下角询问模式",
-            desc = "「默认 / 询问 / 危险」三档确认策略：默认仅高危工具与外部 MCP 询问；询问为每次调用都确认；危险全部放行。再次点击可切换。",
+            desc = "「默认（绿）/ 询问（淡蓝）/ 危险（红）」三档确认策略：默认仅高危工具与外部确认；询问为每次调用和执行都确认；危险全部放行。点按即可切换，切换后立即影响后续调用。",
             screen = Screen.Chat,
-            target = TourTarget(0f, 0.80f, 0.34f, 0.95f),
+            anchor = "chat.askmode",
+            target = TourTarget(0.03f, 0.86f, 0.20f, 0.94f),
         ),
         TourStep(
             id = "streaming",
             title = "思考状态条与立即读 / 排队读取",
-            desc = "任务执行时输入框上方固定显示思考状态条：「立即读」打断当前生成并读取新内容继续；「排队读取」等当前任务完成后再读取；旁边显示已用时。",
+            desc = "任务执行时输入框正上方固定显示此状态条与已用时。此时再发送内容：「立即读」打断当前生成并带上上下文继续处理；「排队读取」等当前任务完成后再自动读取。",
             screen = Screen.Chat,
-            target = TourTarget(0f, 0.60f, 1f, 0.78f),
+            anchor = "chat.streaming",
+            target = TourTarget(0.03f, 0.73f, 0.97f, 0.82f),
         ),
         TourStep(
             id = "balance",
-            title = "余额与桌宠",
-            desc = "余额气泡只显示符号，点击查看/刷新；环境下载时进度条在左、余额在右同一行；透明桌宠可切换动作，长按拖动。",
+            title = "余额行与环境进度",
+            desc = "输入框上方一行显示余额气泡与桌宠：点击余额可刷新，桌宠可切换动作；环境下载时进度条在左、余额在右并排显示。",
             screen = Screen.Chat,
-            target = TourTarget(0.30f, 0.68f, 1f, 0.82f),
+            anchor = "chat.balance",
+            target = TourTarget(0.02f, 0.75f, 0.98f, 0.82f),
         ),
         TourStep(
             id = "message",
             title = "回复、思考链与交付文件",
-            desc = "思考链默认收起可展开；完成状态粗黑显示，仅报错标红；交付文件单击直接预览、长按分享/用其他应用打开；「重新对话」可重试失败任务。",
+            desc = "思考链默认收起可展开；完成状态加粗显示，仅报错标红并可一键复制报错原因；交付文件单击直接预览、长按分享或用其他应用打开；失败任务可点「重新对话」重试。",
             screen = Screen.Chat,
             target = TourTarget(0.05f, 0.22f, 0.95f, 0.62f),
         ),
         TourStep(
             id = "home",
-            title = "常规首页与笔记 / 待办",
-            desc = "常规页提供新建笔记、问 AI、待办与快捷入口；知识库与笔记独立管理，支持标签分组、置顶与搜索。",
+            title = "常规首页：笔记 / 待办 / 问 AI",
+            desc = "顶部卡片可直接新建笔记或跳到 AI 对话；下方依次是笔记、待办完成统计与快捷入口（待办清单 / 问 AI / 全部笔记），笔记与待办均在首页直接操作。",
             screen = Screen.Home,
-            target = TourTarget(0.05f, 0.14f, 0.95f, 0.72f),
+            anchor = "home.hero",
+            target = TourTarget(0.03f, 0.12f, 0.97f, 0.42f),
         ),
         TourStep(
             id = "workspace",
             title = "开发沙盒 Mychangwu",
-            desc = "AI 写的文件与产物按类型分类存放于 Mychangwu；支持多格式实时预览、交付文件点击预览、存储占用统计与逐项删除。",
+            desc = "AI 写的文件与产物按类型分类存放；点击文件直接预览，右上角可导出项目源码，存储占用统计与逐项删除都在本页。",
             screen = Screen.Workspace,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.62f),
+            anchor = "workspace.header",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "env",
             title = "内置真实开发环境",
-            desc = "基于 Alpine Linux（PRoot）的真实容器环境：可按需安装 Android 开发 / 快速开发 / 逆向 / 编译 APK；每项支持调用、导出 zip 与删除，环境清单同步写入 MuyunData。",
+            desc = "基于 Alpine Linux（PRoot）的真实容器环境：默认开发环境就绪，可按需安装 Android 开发 / 快速开发 / 逆向 / 编译 APK；每项支持调用、导出 zip 与删除。",
             screen = Screen.SettingsEnv,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.60f),
+            anchor = "settings.env",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "workbench",
-            title = "开发工作台与开发直显",
-            desc = "主页任意位置向左滑可拉出右侧开发工作台：信息页显示用时/步骤/上下文/权限/计划模式；直显页实时预览 HTML 并支持点选、涂画与自动刷新，可全屏。底部提供使用手册与扫描文件入口。",
+            title = "开发工作台：信息 / 直显",
+            desc = "主页任意位置向左滑可拉出右侧开发工作台。「信息」显示用时、步骤、上下文占用、工作区、模型、思考深度、权限与计划模式；「直显」实时预览 HTML 并支持点选元素、涂画标注与全屏。",
             screen = Screen.Chat,
-            target = TourTarget(0.55f, 0.12f, 1f, 0.80f),
+            anchor = "workbench.tabs",
+            target = TourTarget(0.30f, 0.08f, 0.98f, 0.22f),
+            openWorkbench = true,
+        ),
+        TourStep(
+            id = "workbenchbar",
+            title = "工作台底部快捷栏",
+            desc = "工作台底部固定四个等宽入口：使用手册、扫描文件、产物、设置，各自独立点击区域；「扫描文件」进入全盘文件索引页。",
+            screen = Screen.Chat,
+            anchor = "workbench.actions",
+            target = TourTarget(0.14f, 0.90f, 0.98f, 0.98f),
+            openWorkbench = true,
         ),
         TourStep(
             id = "filescan",
             title = "扫描文件（全盘索引入知识库）",
-            desc = "点击开发工作台底部「扫描文件」（使用手册右侧）进入：先授权所有文件访问权限，扫描整个手机（含所有子文件夹内的文件），显示进度条、文件分类统计与压缩包列表；结果写入知识库，AI 可用 phone_files 快速搜索，文件变更自动刷新。",
+            desc = "首次使用先授予「所有文件访问权限」；扫描会递归整个手机（含所有子文件夹内的文件），显示进度条、文件分类统计、文件夹分布与压缩包列表；结果写入知识库，AI 可通过 phone_files 快速搜索，文件变化自动刷新。",
             screen = Screen.FileScan,
-            target = TourTarget(0.03f, 0.14f, 0.97f, 0.52f),
+            anchor = "filescan.header",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "manual",
             title = "使用手册与功能引导",
-            desc = "使用手册离线可读、支持搜索与直达功能页；右上角「功能引导」或首页「开始引导」可随时重新播放本聚光灯引导。",
+            desc = "使用手册离线可读、支持搜索与直达功能页；右上角「功能引导」可随时从第一步重新播放本聚光灯引导。",
             screen = Screen.Manual,
-            target = TourTarget(0f, 0.05f, 1f, 0.26f),
+            anchor = "manual.header",
+            target = TourTarget(0.02f, 0.04f, 0.98f, 0.14f),
         ),
         TourStep(
             id = "allfeatures",
-            title = "更多功能",
-            desc = "终端、产出的文件、内置环境、浏览器、悬浮球、防烧屏、酒馆、子代理、后台任务、导出项目源码/对话日志等入口集中在此。",
+            title = "更多功能与搜索",
+            desc = "终端、产出的文件、内置环境、浏览器、悬浮球、防烧屏、酒馆、子代理、后台任务、导出项目源码与对话日志等入口集中在此；顶部搜索框按标题或关键词实时筛选。",
             screen = Screen.AllFeatures,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.78f),
+            anchor = "allfeatures.search",
+            target = TourTarget(0.05f, 0.16f, 0.95f, 0.26f),
         ),
         TourStep(
             id = "terminal",
-            title = "内置终端",
-            desc = "在真实 Linux 沙盒或 Root shell 中执行命令；支持路径通配符与开发环境调用。",
+            title = "内置终端与运行模式",
+            desc = "顶部胶囊可在内置沙箱、Alpine Linux 容器与 Root 模式之间切换，并附快捷命令（help / pwd / ls / uname -a / df / clear）；下方终端区执行命令并显示输出。",
             screen = Screen.Terminal,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.82f),
+            anchor = "terminal.modes",
+            target = TourTarget(0.03f, 0.14f, 0.97f, 0.28f),
         ),
         TourStep(
             id = "permissions",
             title = "设备控制与权限",
-            desc = "检测并授权无障碍 / Shizuku / Root / 通知 / 悬浮窗 / 所有文件访问权限；权限不足时 AI 会明确提示，不会盲目重试。",
+            desc = "检测并授权无障碍 / Shizuku / Root / 通知 / 悬浮窗 / 所有文件访问权限；权限不足时页面明确列出缺少项，AI 会提示去授权而不会盲目重试。",
             screen = Screen.SettingsPhoneControl,
-            target = TourTarget(0.03f, 0.10f, 0.97f, 0.58f),
+            anchor = "settings.permissions",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "notifications",
             title = "通知、灵动岛与实时活动",
-            desc = "配置完成/出错/确认/提问通知与实时活动；执行时顶部灵动岛展示阶段、进度、模型与步骤；Android 16 支持系统提升通知。",
+            desc = "配置完成 / 出错 / 确认 / 提问通知与系统实时活动；执行时顶部灵动岛展示阶段、进度、模型与步骤，Android 16 支持系统提升通知。",
             screen = Screen.SettingsNotifications,
-            target = TourTarget(0.03f, 0.10f, 0.97f, 0.68f),
+            anchor = "settings.notifications",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "usage",
             title = "使用统计与超级详情",
-            desc = "按今天/昨天/本月/上月/全部统计 Token、金额、AI 与应用使用时长；超级详情展示余额消耗对照、按模型拆分与逐轮明细；融合了本机启动与使用统计。",
+            desc = "按今天 / 昨天 / 本月 / 上月 / 全部统计 Token、金额与 AI / 应用使用时长；超级详情展示余额消耗对照、按模型拆分与逐轮明细。",
             screen = Screen.SettingsUsage,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.66f),
+            anchor = "settings.usage",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "storage",
             title = "存储空间与细粒度清理",
             desc = "分别统计对话、笔记、知识库、待办、插件、MCP、记忆、酒馆、子代理、附件、缓存、产物、环境与日志；每一项都可单独清理并二次确认。",
             screen = Screen.SettingsData,
-            target = TourTarget(0.03f, 0.10f, 0.97f, 0.66f),
+            anchor = "settings.data",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "backup",
             title = "备份与恢复",
-            desc = "一键把对话、知识库、待办、设置、技能/MCP、记忆与云控统计打包为 zip 存入 Mychangwu/备份；支持恢复（自动重启）、删除与外部导入。",
+            desc = "一键把对话、知识库、待办、设置、技能 / MCP、记忆与云控统计打包为 zip 存入 Mychangwu/备份；支持恢复（自动重启）、删除与外部导入。",
             screen = Screen.SettingsBackup,
-            target = TourTarget(0.03f, 0.12f, 0.97f, 0.62f),
+            anchor = "settings.backup",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "about",
             title = "关于、检测更新与免责声明",
-            desc = "关于页可查看版本与吉祥物、联网检测新版本、查看许可来源与免责声明。",
+            desc = "关于页展示版本与吉祥物，可联网检测新版本、查看许可来源与免责声明。",
             screen = Screen.SettingsAbout,
-            target = TourTarget(0.03f, 0.10f, 0.97f, 0.58f),
+            anchor = "settings.about",
+            target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
         ),
         TourStep(
             id = "settings",
             title = "设置搜索与个性化",
-            desc = "设置页搜索支持关键词与模糊匹配（含漏字/错序）并直达对应功能；外观主题、壁纸、记忆库、字体配色均可自定义。",
+            desc = "设置页搜索支持关键词与模糊匹配（漏字、错序也能搜到）并直达对应功能；外观主题、壁纸、模型、记忆、存储与备份都在这里。",
             screen = Screen.Settings,
-            target = TourTarget(0.03f, 0.08f, 0.97f, 0.34f),
+            anchor = "settings.search",
+            target = TourTarget(0.05f, 0.14f, 0.95f, 0.24f),
         ),
         TourStep(
             id = "done",
             title = "引导完成",
-            desc = "在开发工作台、使用手册中都可以随时重新打开本引导；按右上角「跳过」或下方「完成」返回。祝你使用愉快！",
+            desc = "在「使用手册」右上角「功能引导」可随时重新播放；按右上角「跳过」或下方「完成」返回。祝你使用愉快！",
             screen = Screen.Chat,
-            target = TourTarget(0.12f, 0.32f, 0.88f, 0.62f),
         ),
     )
 
@@ -268,10 +360,10 @@ object SpotlightTour {
 }
 
 /**
- * 聚光灯覆盖层（v0.1.72）：
- * - 深色遮罩 + 高亮圆角缺口（EvenOdd 挖孔）+ 主色描边；
+ * 聚光灯覆盖层（v0.1.73）：
+ * - 深色遮罩 + 以真实控件坐标为基准的高亮圆角缺口（EvenOdd 挖孔）+ 主色描边；
  * - 遮罩 Canvas 消费全部触摸 → 操作封锁；仅右上角跳过与卡片按钮可用；
- * - 卡片按高亮位置自动放在上方/下方，显示步骤、标题、说明、上一步/下一步。
+ * - 卡片按高亮位置与自身实测高度自动放在上方/下方，始终完整可见且不遮挡被高亮控件。
  */
 @Composable
 fun SpotlightTourOverlay(
@@ -282,13 +374,43 @@ fun SpotlightTourOverlay(
 ) {
     val palette = MiaoColors.current
     val step = SpotlightTour.steps.getOrNull(stepIndex) ?: return
+    val anchors = TourAnchors.bounds
+    val measured = step.anchor?.let { anchors[it] }
+    var cardHeightPx by remember(stepIndex) { mutableFloatStateOf(0f) }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val w = constraints.maxWidth.toFloat()
         val h = constraints.maxHeight.toFloat()
+        val padPx = with(density) { 8.dp.toPx() }
+        val minEdge = with(density) { 4.dp.toPx() }
+        val statusTop = with(density) {
+            WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx()
+        }
+        val navBottom = with(density) {
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
+        }
         val t = step.target
-        val hole = Rect(t.left * w, t.top * h, t.right * w, t.bottom * h)
-        val holeRadius = 18.dp
+        // 优先真实控件坐标；未测量到才退回比例兜底；两者都没有 = 无孔（完成页）
+        val hole: Rect? = when {
+            measured != null -> {
+                val l = (measured.left - padPx).coerceIn(minEdge, w - minEdge)
+                val tp = (measured.top - padPx).coerceIn(minEdge, h - minEdge)
+                val r = (measured.right + padPx).coerceIn(l + 1f, w - minEdge)
+                val b = (measured.bottom + padPx).coerceIn(tp + 1f, h - minEdge)
+                Rect(l, tp, r, b)
+            }
+            t != null -> Rect(
+                (t.left * w).coerceIn(minEdge, w - minEdge),
+                (t.top * h).coerceIn(minEdge, h - minEdge),
+                (t.right * w).coerceIn(minEdge, w - minEdge),
+                (t.bottom * h).coerceIn(minEdge, h - minEdge),
+            )
+            else -> null
+        }
+        val holeRadius = hole?.let {
+            min(with(density) { 18.dp.toPx() }, min(it.width, it.height) / 2f)
+        } ?: 0f
 
         // 遮罩 + 聚光灯描边，同时消费全部触摸（操作封锁）
         Canvas(
@@ -303,76 +425,73 @@ fun SpotlightTourOverlay(
                     }
                 },
         ) {
-            val radiusPx = holeRadius.toPx()
-            val path = Path().apply {
-                fillType = PathFillType.EvenOdd
-                addRect(Rect(0f, 0f, size.width, size.height))
-                addRoundRect(RoundRect(hole, CornerRadius(radiusPx, radiusPx)))
-            }
-            drawPath(path, Color(0xB80A1220))
-            drawRoundRect(
-                color = palette.primary.copy(alpha = 0.22f),
-                topLeft = Offset(hole.left - 4.dp.toPx(), hole.top - 4.dp.toPx()),
-                size = Size(hole.width + 8.dp.toPx(), hole.height + 8.dp.toPx()),
-                cornerRadius = CornerRadius(radiusPx + 4.dp.toPx(), radiusPx + 4.dp.toPx()),
-                style = Stroke(width = 4.dp.toPx()),
-            )
-            drawRoundRect(
-                color = palette.primary,
-                topLeft = Offset(hole.left, hole.top),
-                size = Size(hole.width, hole.height),
-                cornerRadius = CornerRadius(radiusPx, radiusPx),
-                style = Stroke(width = 2.dp.toPx()),
-            )
-        }
-
-        // 右上角「跳过」按钮（始终可见）
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(top = 10.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "${stepIndex + 1}/${SpotlightTour.steps.size}",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            val skipShape = RoundedCornerShape(999.dp)
-            Box(
-                modifier = Modifier
-                    .pressable(onClick = onSkip, shape = skipShape, scaleDown = 0.94f)
-                    .clip(skipShape)
-                    .background(Color(0xCC182233))
-                    .border(1.dp, Color.White.copy(alpha = 0.32f), skipShape)
-                    .padding(horizontal = 13.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("跳过", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            if (hole == null) {
+                drawRect(Color(0xB80A1220))
+            } else {
+                val path = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(Rect(0f, 0f, size.width, size.height))
+                    addRoundRect(RoundRect(hole, CornerRadius(holeRadius, holeRadius)))
+                }
+                drawPath(path, Color(0xB80A1220))
+                val glowPad = 4.dp.toPx()
+                drawRoundRect(
+                    color = palette.primary.copy(alpha = 0.22f),
+                    topLeft = Offset(hole.left - glowPad, hole.top - glowPad),
+                    size = Size(hole.width + glowPad * 2f, hole.height + glowPad * 2f),
+                    cornerRadius = CornerRadius(holeRadius + glowPad, holeRadius + glowPad),
+                    style = Stroke(width = 4.dp.toPx()),
+                )
+                drawRoundRect(
+                    color = palette.primary,
+                    topLeft = Offset(hole.left, hole.top),
+                    size = Size(hole.width, hole.height),
+                    cornerRadius = CornerRadius(holeRadius, holeRadius),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
             }
         }
 
-        // 教学卡片：按高亮区域位置自动放在上方或下方
+        // 卡片位置：按高亮框与卡片实测高度选择上方/下方，保证不遮挡高亮控件
+        val margin = with(density) { 16.dp.toPx() }
+        val gap = with(density) { 12.dp.toPx() }
         val cardWidth = minOf(340.dp, maxWidth - 32.dp)
-        val holeCenterY = (hole.top + hole.bottom) / 2f
-        val placeAbove = holeCenterY > h * 0.56f
-        val cardHeightEstPx = with(density) { 206.dp.toPx() }
-        val xPx = ((w - with(density) { cardWidth.toPx() }) / 2f).coerceAtLeast(with(density) { 16.dp.toPx() })
-        val yPx = if (placeAbove) {
-            (hole.top - cardHeightEstPx - with(density) { 12.dp.toPx() })
-                .coerceAtLeast(with(density) { 62.dp.toPx() })
+        val cardWidthPx = with(density) { cardWidth.toPx() }
+        val estimatedH = with(density) { 212.dp.toPx() }
+        val cardH = if (cardHeightPx > 1f) cardHeightPx else estimatedH
+        val topLimit = statusTop + margin
+        val bottomLimit = h - navBottom - margin
+        val skipAtBottom: Boolean = hole != null &&
+            hole.top < (statusTop + with(density) { 64.dp.toPx() }) &&
+            hole.right > w * 0.62f
+        val skipReserve = with(density) { 52.dp.toPx() }
+        val areaTop = topLimit + if (!skipAtBottom) skipReserve else 0f
+        val areaBottom = bottomLimit - if (skipAtBottom) skipReserve else 0f
+
+        val xPx = ((w - cardWidthPx) / 2f).coerceIn(margin, max(margin, w - cardWidthPx - margin))
+        val yPx = if (hole == null) {
+            ((areaTop + areaBottom - cardH) / 2f).coerceIn(topLimit, max(topLimit, bottomLimit - cardH))
         } else {
-            (hole.bottom + with(density) { 14.dp.toPx() })
-                .coerceAtMost((h - cardHeightEstPx - with(density) { 24.dp.toPx() }).coerceAtLeast(with(density) { 62.dp.toPx() }))
+            val spaceBelow = areaBottom - (hole.bottom + gap)
+            val spaceAbove = (hole.top - gap) - areaTop
+            when {
+                spaceBelow >= cardH -> hole.bottom + gap
+                spaceAbove >= cardH -> hole.top - gap - cardH
+                spaceBelow >= spaceAbove -> (areaBottom - cardH).coerceAtLeast(areaTop)
+                else -> areaTop
+            }.coerceIn(min(topLimit, max(topLimit, areaBottom - cardH)), max(topLimit, areaBottom - cardH))
         }
         val cardShape = RoundedCornerShape(22.dp)
         Column(
             modifier = Modifier
                 .offset { IntOffset(xPx.roundToInt(), yPx.roundToInt()) }
                 .width(cardWidth)
+                .onGloballyPositioned { coords ->
+                    val measuredH = coords.size.height.toFloat()
+                    if (measuredH > 1f && kotlin.math.abs(measuredH - cardHeightPx) > 0.5f) {
+                        cardHeightPx = measuredH
+                    }
+                }
                 .shadow(
                     elevation = 18.dp,
                     shape = cardShape,
@@ -444,6 +563,40 @@ fun SpotlightTourOverlay(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+            }
+        }
+
+        // 「跳过」按钮与进度：始终绘制在最上层，可点；若与右上角高亮区冲突则自动下移到右下角，避免遮挡
+        Row(
+            modifier = Modifier
+                .align(if (skipAtBottom) Alignment.BottomEnd else Alignment.TopEnd)
+                .then(
+                    if (skipAtBottom) {
+                        Modifier.padding(bottom = 14.dp, end = 16.dp)
+                    } else {
+                        Modifier.statusBarsPadding().padding(top = 10.dp, end = 16.dp)
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${stepIndex + 1}/${SpotlightTour.steps.size}",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            val skipShape = RoundedCornerShape(999.dp)
+            Box(
+                modifier = Modifier
+                    .pressable(onClick = onSkip, shape = skipShape, scaleDown = 0.94f)
+                    .clip(skipShape)
+                    .background(Color(0xCC182233))
+                    .border(1.dp, Color.White.copy(alpha = 0.32f), skipShape)
+                    .padding(horizontal = 13.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("跳过", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

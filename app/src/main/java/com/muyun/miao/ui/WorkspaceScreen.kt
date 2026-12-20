@@ -68,6 +68,7 @@ import com.muyun.miao.core.ui.ScreenTitle
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
+import com.muyun.miao.ui.manual.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -141,6 +142,7 @@ fun WorkspaceScreen(
                 title = "开发沙盒",
                 subtitle = "AI 开发产物 · 点击直接预览",
                 onBack = onBack,
+                modifier = Modifier.tourAnchor("workspace.header"),
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         // v0.1.22：打开项目选择弹窗，自定义选择导出哪个项目的源码

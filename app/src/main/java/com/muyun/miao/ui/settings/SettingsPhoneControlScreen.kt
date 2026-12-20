@@ -294,6 +294,7 @@ fun SettingsPhoneControlScreen(
         title = "设备控制与权限",
         subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 内置能力分组（权限满足自动开启）",
         onBack = onBack,
+        tourAnchor = "settings.permissions",
     ) {
         // —— 1. 内置工具直连说明（v0.1.54：不再使用 MCP，AI 通过 DEV_CALL 直接调用） ——
         GlassCard(

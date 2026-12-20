@@ -57,6 +57,7 @@ import com.muyun.miao.core.ui.ScreenTitle
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.ui.Screen
 import com.muyun.miao.ui.manual.ManualCatalog
+import com.muyun.miao.ui.manual.tourAnchor
 
 private data class SettingEntry(
     val icon: ImageVector,
@@ -167,7 +168,7 @@ fun SettingsScreen(
         MiaoInput(
             value = query,
             onValueChange = { if (it.length <= 40) query = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tourAnchor("settings.search"),
             placeholder = "搜索设置",
             singleLine = true,
             minHeight = 46.dp,

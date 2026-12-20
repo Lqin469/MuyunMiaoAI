@@ -58,6 +58,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.manual.tourAnchor
 
 private data class FeatureCell(
     val key: String,
@@ -216,7 +217,7 @@ fun AllFeaturesScreen(
         MiaoInput(
             value = query,
             onValueChange = { if (it.length <= 30) query = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tourAnchor("allfeatures.search"),
             placeholder = "搜索功能",
             singleLine = true,
             minHeight = 44.dp,

@@ -530,3 +530,13 @@
 | 扫描文件入口迁至开发工作台底部使用手册右方 | ui, dev | done | `WorkbenchPanel.kt` `WorkbenchBottomLinks`、`MainActivity.kt` `onOpenScan`、`SettingsCenterScreen.kt` 移除侧键 | v0.1.72（未实机）；全屏直显隐藏 |
 | 扫描递归文件夹内全部文件（含隐藏项）+ 文件夹分布 | dev, ui | done | `PhoneFileScanner.kt`（不跳过隐藏、`topDirs`）、`FileScanScreen.kt` 文件夹分布卡 | v0.1.72（未实机）；跳过 Android/data、Android/obb |
 | 使用手册聚光灯教学引导（24 步、操作封锁、右上角跳过） | ui, tutorial | done | `ui/manual/SpotlightTour.kt`、`ManualScreen.kt` 顶部「功能引导」+ 首页「开始引导」、`MainActivity.kt` `MiaoRoot` | v0.1.72（未实机）；自动切页、高亮 + 教学卡 + 上一步/下一步、返回键拦截、结束恢复页面栈 |
+
+
+## v0.1.73 追加（2026-12-20，versionCode 74）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 工作台底部固定四格功能栏（使用手册 / 扫描文件 / 产物 / 设置） | ui | done | `WorkbenchPanel.kt` `WorkbenchActionBar`/`WorkbenchActionItem`（替代 `WorkbenchBottomLinks`/`WorkbenchBottomChip` 与信息页快捷图标行） | v0.1.73（未实机）；四等分、≥52dp 触控、整格可点；全屏隐藏 |
+| 聚光灯按真实控件坐标对准（TourAnchors + tourAnchor） | ui, tutorial | done | `ui/manual/SpotlightTour.kt` `TourAnchors`/`Modifier.tourAnchor(id)`/`TourStep.anchor/openDrawer/openWorkbench`/`SpotlightTourOverlay` | v0.1.73（未实机）；`boundsInRoot` 实测、扩 8dp 夹安全边、卡片实测高度上下定位、跳过冲突下移、完成页无孔 |
+| 26 步每功能独立引导 + 抽屉/工作台自动展开 | ui, tutorial | done | `SpotlightTour.steps`、`MainActivity.kt` `MiaoRoot`、`ChatScreen.kt`（思考条演示态） | v0.1.73（未实机）；结束恢复页面栈与面板状态 |
+| 各页面锚点接入 | ui | done | `SettingsComponents.kt` `SettingsPage(tourAnchor)`、各设置子页/`FileScanScreen.kt`/`HomeScreen.kt`/`WorkspaceScreen.kt`/`AllFeaturesScreen.kt`/`TerminalScreen.kt`/`ManualScreen.kt`/`SettingsCenterScreen.kt`/`MainActivity.kt`/`ChatScreen.kt` | v0.1.73（未实机） |

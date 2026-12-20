@@ -53,6 +53,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.manual.tourAnchor
 
 /**
  * 常规首页：笔记与待办直接在本页操作（快速添加 / 点按勾选 / 点开编辑），
@@ -364,6 +365,7 @@ private fun HeroCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .tourAnchor("home.hero")
             .shadow(
                 elevation = 14.dp,
                 shape = shape,

@@ -184,6 +184,7 @@ fun SettingsDataScreen(
         title = "存储空间",
         subtitle = "细粒度查看占用并逐项清理",
         onBack = onBack,
+        tourAnchor = "settings.data",
     ) {
         // 总览 + 占比条
         GlassCard(

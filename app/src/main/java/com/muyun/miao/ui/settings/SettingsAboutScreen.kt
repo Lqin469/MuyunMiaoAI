@@ -66,6 +66,7 @@ fun SettingsAboutScreen(
         title = "关于",
         subtitle = "版本信息、检测更新与免责声明",
         onBack = onBack,
+        tourAnchor = "settings.about",
     ) {
         GlassCard(
             modifier = Modifier.fillMaxWidth(),

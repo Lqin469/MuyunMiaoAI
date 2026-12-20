@@ -123,6 +123,7 @@ fun SettingsUsageScreen(
         title = "使用统计",
         subtitle = "Token · 金额 · 每日使用时间（AI 与应用）",
         onBack = onBack,
+        tourAnchor = "settings.usage",
     ) {
         // 时间范围：今天 / 昨天 / 本月 / 上月 / 全部
         Row(

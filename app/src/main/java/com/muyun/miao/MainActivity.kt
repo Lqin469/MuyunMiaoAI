@@ -198,6 +198,7 @@ import com.muyun.miao.ui.WebcatDialogHost
 import com.muyun.miao.ui.workbench.WorkbenchPanel
 import com.muyun.miao.ui.manual.SpotlightTour
 import com.muyun.miao.ui.manual.SpotlightTourOverlay
+import com.muyun.miao.ui.manual.tourAnchor
 import com.muyun.miao.core.model.EngineMode
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -516,9 +517,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     // v0.1.72：功能教学引导（聚光灯 + 操作封锁 + 跳过）状态与返回栈备份
     val tourStep by SpotlightTour.step.collectAsState()
     var tourStackBackup by remember { mutableStateOf<List<Screen>?>(null) }
+    var drawerOpen by remember { mutableStateOf(false) }
+    var workbenchOpen by remember { mutableStateOf(false) }
+    var workbenchFullscreen by remember { mutableStateOf(false) }
     LaunchedEffect(tourStep) {
         val idx = tourStep
         if (idx == null) {
+            // 引导结束：恢复进入引导前的页面栈与面板状态
+            drawerOpen = false
+            workbenchOpen = false
+            workbenchFullscreen = false
             val backup = tourStackBackup
             if (backup != null) {
                 stack.clear()
@@ -528,7 +536,12 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             return@LaunchedEffect
         }
         if (tourStackBackup == null) tourStackBackup = stack.toList()
-        val target = SpotlightTour.steps.getOrNull(idx)?.screen ?: return@LaunchedEffect
+        val step = SpotlightTour.steps.getOrNull(idx) ?: return@LaunchedEffect
+        // 该功能位于抽屉/开发工作台内时自动展开对应面板，下一步自动收起
+        drawerOpen = step.openDrawer
+        workbenchOpen = step.openWorkbench
+        if (!step.openWorkbench) workbenchFullscreen = false
+        val target = step.screen ?: return@LaunchedEffect
         val nextStack = when (target) {
             Screen.Home, Screen.Chat, Screen.Manual, Screen.Settings -> listOf(target)
             is Screen.Browser -> listOf(target)
@@ -543,9 +556,6 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         stack.clear()
         stack.addAll(nextStack)
     }
-    var drawerOpen by remember { mutableStateOf(false) }
-    var workbenchOpen by remember { mutableStateOf(false) }
-    var workbenchFullscreen by remember { mutableStateOf(false) }
     // 会话长按菜单 / 重命名 / 删除确认（参考 Aiqyll 抽屉会话操作）
     var actionConv by remember { mutableStateOf<Conversation?>(null) }
     var lastActionConv by remember { mutableStateOf<Conversation?>(null) }
@@ -1398,12 +1408,14 @@ private fun AppTopBar(
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GlassIconButton(
-            icon = Icons.Rounded.Menu,
-            contentDescription = "打开菜单",
-            onClick = onMenu,
-            size = 42.dp,
-        )
+        Box(modifier = Modifier.tourAnchor("topbar.menu")) {
+            GlassIconButton(
+                icon = Icons.Rounded.Menu,
+                contentDescription = "打开菜单",
+                onClick = onMenu,
+                size = 42.dp,
+            )
+        }
         Spacer(Modifier.width(12.dp))
         ModeSwitch(
             isAi = isAi,
@@ -1464,6 +1476,7 @@ private fun ModeSwitch(
             .clip(shape)
             .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
+            .tourAnchor("topbar.mode")
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1563,6 +1576,7 @@ private fun CloudLocalSwitch(
             .clip(shape)
             .background(palette.glass)
             .border(1.dp, palette.hairline, shape)
+            .tourAnchor("topbar.engine")
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1646,6 +1660,7 @@ private fun DrawerPanel(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .tourAnchor("drawer.header")
                 .padding(start = 16.dp, end = 14.dp, top = 12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

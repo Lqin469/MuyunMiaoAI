@@ -178,6 +178,8 @@ import com.muyun.miao.core.ui.pressableLong
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
+import com.muyun.miao.ui.manual.SpotlightTour
+import com.muyun.miao.ui.manual.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -215,6 +217,8 @@ fun ChatScreen(
     val envProgress by DevEnvironment.progress.collectAsState()
     // v0.1.62：工具调用/执行确认改为在输入框顶部内联展示（原 MainActivity AlertDialog 已移除）
     val pendingApproval by vm.pendingApproval.collectAsState()
+    // v0.1.73：功能教学引导步骤（「思考状态条」一步在未执行任务时显示演示态，便于聚光灯精确对准真实位置）
+    val tourStepId = SpotlightTour.step.collectAsState().value?.let { SpotlightTour.steps.getOrNull(it)?.id }
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
     // v0.1.46：输入状态以 State 对象传入输入框/全屏弹窗，打字只重组输入区本身，不再带动整页消息列表重组
     val inputState = remember { mutableStateOf(vm.chatDraft) }
@@ -650,7 +654,7 @@ fun ChatScreen(
                 onDismissCost = { vm.dismissTurnCost() },
                 onRefreshBalance = { vm.refreshBalance() },
                 envProgress = envProgress.takeIf { it.active },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp).tourAnchor("chat.balance"),
             )
             // v0.1.62：工具调用/执行确认与移动数据安装确认显示在输入框顶部（参考 dsh-Go 审批卡 + Aiqyll 内联权限面板）
             // v0.1.67：确认卡与输入框上方的其他浮层统一放在「思考框」上面，思考框固定紧贴输入框
@@ -682,15 +686,25 @@ fun ChatScreen(
                 )
             }
             // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话；v0.1.67 固定在输入框正上方第一位
-            if (state.streaming) {
-                StreamingStatusPill(
-                    state = state,
-                    queueSendMode = queueSendMode,
-                    onQueueSendModeChange = { queueSendMode = it },
+            // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
+            val showStreamingTourDemo = tourStepId == "streaming" && !state.streaming
+            if (state.streaming || showStreamingTourDemo) {
+                Box(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
-                )
+                ) {
+                    // 锚点放在内层紧贴状态条本体，聚光灯高亮框与状态条等宽等高
+                    Box(modifier = Modifier.fillMaxWidth().tourAnchor("chat.streaming")) {
+                        StreamingStatusPill(
+                            state = state,
+                            queueSendMode = queueSendMode,
+                            onQueueSendModeChange = { queueSendMode = it },
+                            preview = showStreamingTourDemo,
+                        )
+                    }
+                }
             }
             Composer(
                 state = state,
@@ -3280,6 +3294,7 @@ private fun StreamingStatusPill(
     queueSendMode: Boolean,
     onQueueSendModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    preview: Boolean = false,
 ) {
     val palette = MiaoColors.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -3289,10 +3304,11 @@ private fun StreamingStatusPill(
             now = System.currentTimeMillis()
         }
     }
-    val started = state.taskStartedAt.takeIf { it > 0L } ?: now
+    val started = if (preview) now - 12_000L else (state.taskStartedAt.takeIf { it > 0L } ?: now)
     val secs = ((now - started) / 1000L).coerceAtLeast(0L)
     val latest = state.currentConversation?.messages?.lastOrNull()
     val phase = when {
+        preview -> "思考中"
         state.promptOptimizing -> "优化提示词中"
         latest?.content.isNullOrBlank() -> "思考中"
         else -> "生成中"
@@ -3470,6 +3486,7 @@ private fun Composer(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .tourAnchor("chat.composer")
                 // 视频同款 Aiqyll 输入框：圆角 20dp、无可视投影、仅 1dp 细描边，
                 // 无输入时 surface 76% 半透明透出背后内容；输入内容/附件/引用时变不透明，防背后文字干扰
                 .clip(shape)
@@ -3583,7 +3600,7 @@ private fun Composer(
                     AskModeChip(
                         selectedKey = askMode,
                         onSelect = onAskModeChange,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f, fill = false).tourAnchor("chat.askmode"),
                     )
                     if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
                 }

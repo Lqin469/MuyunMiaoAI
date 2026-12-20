@@ -165,6 +165,7 @@ fun FileScanScreen(
         title = "文件扫描",
         subtitle = "全盘文件索引 · 分类统计 · 同步知识库",
         onBack = onBack,
+        tourAnchor = "filescan.header",
     ) {
         // 权限 + 扫描操作
         GlassCard(

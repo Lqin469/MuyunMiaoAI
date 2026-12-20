@@ -56,6 +56,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.ui.Screen
+import com.muyun.miao.ui.manual.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -85,7 +86,7 @@ fun ManualScreen(
     ) {
         Spacer(Modifier.height(6.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().tourAnchor("manual.header"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassIconButton(
@@ -177,7 +178,7 @@ private fun ManualIndex(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "共 ${SpotlightTour.steps.size} 步，逐个高亮常规/AI、对话输入、询问模式、工作台、扫描文件、环境、权限、统计、存储、备份等全部功能；引导期间锁定其他操作，右上角可随时跳过。",
+                    text = "共 ${SpotlightTour.steps.size} 步，每步单独对准一个真实功能位置：顶部菜单、常规/AI、云端/本地、抽屉、输入框、询问模式、状态条、余额、工作台与底部功能栏（使用手册 / 扫描文件 / 产物 / 设置）、扫描文件、环境、权限、统计、存储、备份等；引导期间锁定其他操作，右上角可随时跳过。",
                     color = palette.textFaint,
                     fontSize = 11.5.sp,
                     lineHeight = 17.sp,

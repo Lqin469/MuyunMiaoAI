@@ -103,6 +103,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.manual.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -384,6 +385,7 @@ fun WorkbenchPanel(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(999.dp))
                     .background(palette.text.copy(alpha = 0.05f))
+                    .tourAnchor("workbench.tabs")
                     .padding(3.dp),
             ) {
                 WorkbenchTab("信息", selected = tab == "info", modifier = Modifier.weight(1f)) { tab = "info" }
@@ -396,8 +398,6 @@ fun WorkbenchPanel(
                     vm = vm,
                     onOpenChat = onOpenChat,
                     onOpenFiles = onOpenFiles,
-                    onOpenSettings = onOpenSettings,
-                    onOpenManual = onOpenManual,
                     onOpenPermissions = onOpenPermissions,
                     onOpenModelSheet = onOpenModelSheet,
                     modifier = Modifier.fillMaxWidth().weight(1f),
@@ -412,87 +412,99 @@ fun WorkbenchPanel(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
-            // v0.1.72：工作台底部「使用手册」与右侧「扫描文件」入口
-            WorkbenchBottomLinks(
+            // v0.1.73：原底部悬浮的「使用手册 / 扫描文件」胶囊合并进工作台底部固定功能栏，
+            // 与「产物 / 设置」等宽对齐，避免重复入口与底部遮挡。
+            WorkbenchActionBar(
                 onOpenManual = onOpenManual,
                 onOpenScan = onOpenScan,
+                onOpenFiles = onOpenFiles,
+                onOpenSettings = onOpenSettings,
             )
         }
     }
 }
 
-/** 工作台底部快捷入口：使用手册 + 右侧扫描文件（进入文件扫描页）。 */
+/** 工作台底部固定功能栏（v0.1.73）：使用手册 / 扫描文件 / 产物 / 设置，四等分、整行可点、触控高度 ≥ 48dp。 */
 @Composable
-private fun WorkbenchBottomLinks(
+private fun WorkbenchActionBar(
     onOpenManual: () -> Unit,
     onOpenScan: () -> Unit,
+    onOpenFiles: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val palette = MiaoColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = 4.dp, bottom = 8.dp),
+            .tourAnchor("workbench.actions")
+            .background(palette.surface.copy(alpha = 0.96f))
+            .padding(horizontal = 8.dp)
+            .padding(top = 4.dp, bottom = 4.dp),
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-        Spacer(Modifier.height(8.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            WorkbenchBottomChip(
-                icon = Icons.Rounded.List,
-                text = "使用手册",
+            WorkbenchActionItem(
+                icon = MiaoIcons.FileDoc,
+                label = "使用手册",
                 onClick = onOpenManual,
+                modifier = Modifier.weight(1f),
             )
-            WorkbenchBottomChip(
+            WorkbenchActionItem(
                 icon = MiaoIcons.Folder,
-                text = "扫描文件",
+                label = "扫描文件",
                 onClick = onOpenScan,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "全盘索引 · 分类统计",
-                color = palette.textFaint,
-                fontSize = 9.5.sp,
-                maxLines = 1,
+            WorkbenchActionItem(
+                icon = MiaoIcons.Folder,
+                label = "产物",
+                onClick = onOpenFiles,
+                modifier = Modifier.weight(1f),
+            )
+            WorkbenchActionItem(
+                icon = Icons.Rounded.Settings,
+                label = "设置",
+                onClick = onOpenSettings,
+                modifier = Modifier.weight(1f),
             )
         }
     }
 }
 
 @Composable
-private fun WorkbenchBottomChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    text: String,
+private fun WorkbenchActionItem(
+    icon: ImageVector,
+    label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    Row(
-        modifier = Modifier
-            .height(30.dp)
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .heightIn(min = 52.dp)
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .clip(shape)
-            .background(palette.primary.copy(alpha = 0.08f))
-            .border(1.dp, palette.primary.copy(alpha = 0.20f), shape)
-            .padding(horizontal = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
-            tint = palette.primary,
-            modifier = Modifier.size(13.dp),
+            contentDescription = label,
+            tint = palette.textSub,
+            modifier = Modifier.size(20.dp),
         )
+        Spacer(Modifier.height(3.dp))
         Text(
-            text = text,
-            color = palette.primary,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
+            text = label,
+            color = palette.textSub,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -529,8 +541,6 @@ private fun WorkbenchInfoTab(
     vm: MiaoViewModel,
     onOpenChat: () -> Unit,
     onOpenFiles: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenManual: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenModelSheet: () -> Unit,
     modifier: Modifier = Modifier,
@@ -770,19 +780,6 @@ private fun WorkbenchInfoTab(
             }
         }
         Spacer(Modifier.height(12.dp))
-
-        // 底部快捷图标（使用手册 / 产物 / 设置）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            WorkbenchQuickAction(icon = MiaoIcons.FileDoc, label = "使用手册", onClick = onOpenManual)
-            WorkbenchQuickAction(icon = MiaoIcons.Folder, label = "产物", onClick = onOpenFiles)
-            WorkbenchQuickAction(icon = Icons.Rounded.Settings, label = "设置", onClick = onOpenSettings)
-        }
     }
 
     if (renameOpen && conv != null) {

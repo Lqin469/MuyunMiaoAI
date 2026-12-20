@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T15:16:00+08:00",
+  "updated_at": "2026-12-20T15:55:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,37 +9,43 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.72：顶栏恢复上一版（仍去工作台按钮）；扫描入口迁至工作台底部使用手册右方；递归扫描文件夹全部文件（含隐藏）+文件夹分布；使用手册 24 步聚光灯教学引导（操作封锁、右上角跳过、自动切页、恢复页面栈）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.73：工作台底部功能栏合并（使用手册/扫描文件/产物/设置 固定四格，≥52dp 整格可点）；聚光灯引导改为 TourAnchors 实测控件坐标（26 步每功能一步、抽屉/工作台自动展开、跳过避让、卡片按实测高度定位）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.72 顶栏回退与教学引导：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.71",
-    "started_at": "2026-12-20T15:10:00+08:00",
+    "task": "v0.1.73 工作台底部功能栏与聚光灯引导修复：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.72",
+    "started_at": "2026-12-20T15:42:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/FileScanScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/PhoneFileScanner.kt",
       "app/src/main/java/com/muyun/miao/ui/manual/SpotlightTour.kt",
       "app/src/main/java/com/muyun/miao/ui/manual/ManualScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/HomeScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsComponents.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsNotificationsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsBackupScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/FileScanScreen.kt",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
-      "docs/开发过程恢复.md",
-      ".handoff/STATE.json",
-      ".handoff/STATE.md",
-      ".handoff/FEATURES.md",
-      ".handoff/MAP.md",
-      ".handoff/DECISIONS.md"
+      "docs/开发过程恢复.md"
     ],
-    "note": "0.1.72 / versionCode 73；离线 compileDebugKotlin/assembleDebug 通过；APK 49,369,213 字节 sha256 fb48a631c2fe0280efd83fbf10cf7599876e338f706e4d5b242255f8e61900c8；归档 e开发产物/测试版/a沐云杪AI-v0.1.72-20261220测试版.apk（旧 v0.1.71 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.73 / versionCode 74；离线 compileDebugKotlin/assembleDebug 通过；APK 49,379,789 字节 sha256 904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a；归档 a沐云杪AI-v0.1.73-20261220测试版.apk；未实机、未跑单测"
   },
   "next": [
-    "实机验收 v0.1.72：顶栏恢复、工作台底部使用手册与扫描文件入口、递归文件夹分布/分类/压缩包、使用手册聚光灯引导（高亮/操作封锁/右上角跳过/结束恢复页面栈）",
-    "实机验收 v0.1.71/v0.1.70 功能项",
-    "实机验收 v0.1.69/v0.1.68 及更早历史项",
-    "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
+    "实机验收 v0.1.73：工作台底部四格功能栏对齐/触控与聚光灯 26 步真实控件定位、抽屉/工作台自动展开、跳过避让、操作封锁、结束恢复页面栈",
+    "实机验收 v0.1.72/v0.1.71/v0.1.70（历史项）",
+    "后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
     {
@@ -67,11 +73,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.72",
-    "tag": "v0.1.72",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.72",
-    "asset": "MuyunMiaoAI-v0.1.72-test.apk",
-    "size": 49369213,
-    "sha256": "fb48a631c2fe0280efd83fbf10cf7599876e338f706e4d5b242255f8e61900c8"
+    "version": "0.1.73",
+    "tag": "v0.1.73",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.73",
+    "asset": "MuyunMiaoAI-v0.1.73-test.apk",
+    "size": 49379789,
+    "sha256": "904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a"
   }
 }

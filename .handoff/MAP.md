@@ -160,3 +160,13 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改扫描入口到工作台底部（v0.1.72） | `WorkbenchPanel.kt` `WorkbenchBottomLinks`、`MainActivity.kt` `onOpenScan`、`SettingsCenterScreen.kt` | 使用手册 + 右侧扫描文件 |
 | 改扫描递归与文件夹分布（v0.1.72） | `PhoneFileScanner.kt`、`FileScanScreen.kt` | 含隐藏目录/文件；跳过 Android/data、Android/obb |
 | 加聚光灯教学引导（v0.1.72） | `ui/manual/SpotlightTour.kt`、`ManualScreen.kt`、`MainActivity.kt` `MiaoRoot` | 24 步；遮罩消费触摸 + 禁横滑 + 拦截返回；右上角跳过 |
+
+
+## v0.1.73 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改工作台底部功能栏（使用手册/扫描文件/产物/设置） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchActionBar`/`WorkbenchActionItem` | v0.1.73；原 `WorkbenchBottomLinks`/`WorkbenchBottomChip` 与 `WorkbenchInfoTab` 内快捷图标行已删除 |
+| 改聚光灯高亮/步骤/文案 | `ui/manual/SpotlightTour.kt` `SpotlightTour.steps`/`TourAnchors`/`Modifier.tourAnchor`/`SpotlightTourOverlay` | v0.1.73；每步 `anchor` 实测坐标 + `target` 兜底 + `openDrawer/openWorkbench` |
+| 给新功能/按钮加聚光灯 | 控件 Modifier 加 `.tourAnchor("唯一id")`，`steps` 中登记 | 抽屉/工作台内功能用 `openDrawer/openWorkbench = true` |
+| 引导状态与页面/面板切换 | `MainActivity.kt` `MiaoRoot` `LaunchedEffect(tourStep)` | 自动展开/收起抽屉与工作台，结束恢复栈与面板 |

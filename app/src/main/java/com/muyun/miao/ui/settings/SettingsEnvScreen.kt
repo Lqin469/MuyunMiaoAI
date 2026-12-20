@@ -299,6 +299,7 @@ fun SettingsEnvScreen(
         title = "内置环境",
         subtitle = "Alpine 3.21 · 默认开发环境已就绪 · 其他按需安装",
         onBack = onBack,
+        tourAnchor = "settings.env",
     ) {
         // 真实 Linux 基础环境卡
         GlassCard(

@@ -121,6 +121,7 @@ fun SettingsNotificationsScreen(
         title = "通知",
         subtitle = "完成回复或需要你确认时提醒",
         onBack = onBack,
+        tourAnchor = "settings.notifications",
     ) {
         // 允许通知
         GlassCard(

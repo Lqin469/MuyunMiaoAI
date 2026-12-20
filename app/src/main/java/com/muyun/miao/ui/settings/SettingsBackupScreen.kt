@@ -93,6 +93,7 @@ fun SettingsBackupScreen(onBack: () -> Unit) {
         title = "备份与恢复",
         subtitle = "本地备份对话、知识库、设置与记忆",
         onBack = onBack,
+        tourAnchor = "settings.backup",
     ) {
         GlassCard(
             modifier = Modifier.fillMaxWidth(),

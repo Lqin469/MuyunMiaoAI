@@ -40,13 +40,15 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.ScreenTitle
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.manual.tourAnchor
 
-/** 设置子页统一骨架：大标题 + 返回键 + 可滚动内容。 */
+/** 设置子页统一骨架：大标题 + 返回键 + 可滚动内容；tourAnchor 用于教学引导把聚光灯对准本页页头。 */
 @Composable
 internal fun SettingsPage(
     title: String,
     subtitle: String,
     onBack: () -> Unit,
+    tourAnchor: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -57,7 +59,12 @@ internal fun SettingsPage(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(6.dp))
-        ScreenTitle(title = title, subtitle = subtitle, onBack = onBack)
+        ScreenTitle(
+            title = title,
+            subtitle = subtitle,
+            onBack = onBack,
+            modifier = if (tourAnchor != null) Modifier.tourAnchor(tourAnchor) else Modifier,
+        )
         Spacer(Modifier.height(18.dp))
         content()
         Spacer(Modifier.height(28.dp))
