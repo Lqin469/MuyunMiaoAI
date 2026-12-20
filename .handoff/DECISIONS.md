@@ -236,3 +236,14 @@
   - 顶栏 `ModeSwitch` 移除消息计数「AI·N」，改为对话进行中显示 `AI·x.xh`（累计应用使用时长 + 当前任务实时时长），空闲仅显示「AI」。
 - **代价**：任务运行期间会显示临时前台运行通知（系统要求）；后台运行开关关闭时任务结束通知自动消失；顶栏小时数按应用使用时长估算（含对话与其他前台使用）；完成态判定放宽后个别含糊结尾可能不再自动续跑，可手动继续；报错复制为关键字/末尾行摘录，超长堆栈可能截断（≤4000 字）。
 - **证据**：`MiaoViewModel.kt`、`core/device/MiaoBackgroundServices.kt`、`core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`ui/ChatScreen.kt`、`ui/AssistantMarkdown.kt`、`MainActivity.kt`、`core/model/Models.kt`、`docs/UI设计规范.md` 第三十四节
+
+## D-021 输入框恢复原大小 + 顶栏小时数延迟收缩 + 开发直显精简重排与全屏顶层（v0.1.66）
+
+- **状态**：accepted（用户 2026-12-20 11:18 指令，附 ui-ux-pro-max）
+- **决定**：
+  - 输入框外内边距恢复 9/6dp、输入区 42dp + top 4dp、底排行 36dp 居中、按钮间距恢复 6dp；仅底排按钮保持 30dp 缩小尺寸。
+  - 顶栏 `AI·x.xh` 在 streaming 结束后保留 3 秒再切回「AI」，宽度用 `animateContentSize` 平滑收缩；期间新任务开始立即恢复。
+  - 开发直显移除「转 Python」「转 C」按钮（及对应 `converting`/`scope`/转换器调用）；非全屏顶部合并为单行（项目/页面 + 自动刷新小胶囊 + 刷新图标），多页面才显示文件胶囊；移除第二行操作区。
+  - 「全屏」入口移到工作台顶栏（仅直显页签）；全屏时隐藏工作台标题/关闭/页签与直显顶部工具条，面板取消圆角满屏，预览占满剩余高度，退出全屏改为顶层悬浮按钮叠在右上角；返回键先退全屏再关闭工作台。
+- **代价**：全屏状态下不显示项目名/自动刷新/刷新按钮与页面切换，需退出全屏使用；顶栏小时数结束后 3 秒内仍为展开宽度；直显不再提供 HTML 一键转 Python/C 入口（能力代码 `HtmlUiConverter` 保留未删除）。
+- **证据**：`ChatScreen.kt`、`MainActivity.kt`、`WorkbenchPanel.kt`、`docs/UI设计规范.md` 第三十五节

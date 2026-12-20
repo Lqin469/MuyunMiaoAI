@@ -455,3 +455,12 @@
 | 完成状态文字（结论/任务完成等）粗黑；仅报错显示红色 | chat, ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` `splitAssistantError`/`AssistantCard` | v0.1.65（未实机）；正文与报错段拆分渲染 |
 | 报错日志复制只复制错误信息（最多 4000 字） | chat, ui | done | `ui/ChatScreen.kt` `extractErrorOnly`/`ErrorLogCopyPill` | v0.1.65（未实机）；错误段/关键字行/末 12 行 |
 | 顶部 AI 旁数字改为对话中显示已使用小时数 | ui | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch` | v0.1.65（未实机）；`AI·x.xh` 仅 streaming 显示；空闲仅 AI |
+
+## v0.1.66 追加（2026-12-20，versionCode 67）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 聊天输入框恢复原大小，仅底排按钮保持缩小 | chat, ui | done | `ui/ChatScreen.kt` `Composer` | v0.1.66（未实机）；9/6 内边距、42dp 输入区、36dp 底排行高、6dp 间距 |
+| 顶栏已用小时数对话结束后 3 秒再收缩回「AI」 | ui | done | `MainActivity.kt` `ModeSwitch` | v0.1.66（未实机）；保留末次小时数 3s + `animateContentSize` 平滑收缩 |
+| 开发直显去除「转 Python」「转 C」按钮并重排顶部布局 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab` | v0.1.66（未实机）；单行工具条 + 自动刷新 + 刷新，多页面才显示文件切换 |
+| 开发直显全屏隐藏工作台顶栏/直显顶部信息与操作，满屏预览并用顶层悬浮「退出全屏」 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchFloatingButton`/`WorkbenchMiniButton`、`MainActivity.kt` BackHandler | v0.1.66（未实机）；「全屏」入口移至工作台顶栏，返回键先退全屏 |

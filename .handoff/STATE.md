@@ -4,24 +4,30 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.65 交互与稳定性优化（versionCode 66）：输入框底排按钮收紧至 30dp；任务执行中发送内容即时回显输入框上方；「立即读/排队读取」移入思考状态条与已用时并排；任务期间临时前台保活服务防挂后台中断；开发环境就绪缓存 30s、超时放宽至 600s、超时关闭 PRoot 流；完整结论答复不再续跑 12 次并追加报错，完成状态粗黑、仅报错红；报错复制只复制错误信息；顶部 AI 旁改为对话中显示已使用小时数 `AI·x.xh`；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,659,664 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.65 测试版 Release（旧 v0.1.64 Release 已清理）；待实机验收 v0.1.65 及 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
-- **v0.1.64（已发布）**：询问按钮三色短标签（默认绿/询问淡蓝/危险红）、环境下载 30dp 同宽横条、开发沙盒页精简、存储空间细粒度清理项、环境/工具详情默认折叠、灵动岛阶段/详情/模型/供应商/步数/排队、PRoot stdin `/dev/null` + lite 300s 修复超时、用户可见「开发环境」更名；APK 48,647,072 字节
-- **v0.1.63（已发布）**：询问按钮精简、环境进度卡折叠 158dp、重新对话缩小、交付文件单击预览、XML/Markdown 实时预览；env_call 程序名别名自动下载、quick-* 快捷脚本兜底、失败 4 次自愈；APK 48,636,336 字节
-- **待实机验收（历史）**：v0.1.65（底排按钮尺寸、任务中发送回显、「立即读/排队读取」位置、切后台任务继续执行、开发环境长任务不超时、完成态粗黑且无续跑报错、复制报错仅错误信息、顶栏对话中显示已用小时数）及 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `fb2116a` 已推送 main；已发布 Release v0.1.65（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.65 ，单 APK 资产 `MuyunMiaoAI-v0.1.65-test.apk`，48,659,664 字节，sha256 `0df26f86…15bda9a`，Pre-release 标题「沐云杪AI v0.1.65（测试版）」）；旧 v0.1.64 Release 已清理（清理 tag 时提示远端无 v0.1.64 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.66 交互细节优化（versionCode 67）：聊天输入框恢复 v0.1.64 原尺寸（9/6 内边距、42dp 输入区、36dp 底排行高、6dp 间距），仅底排按钮保持缩小；顶栏已用小时数 `AI·x.xh` 在对话结束后保留 3 秒再平滑收缩回「AI」；开发直显移除「转 Python」「转 C」按钮，顶部重排为单行工具条（项目/页面信息 + 自动刷新 + 刷新，多页面才显示文件切换）；直显全屏隐藏工作台标题/页签与直显顶部信息/操作区，面板无圆角满屏，全屏入口移至工作台顶栏，退出全屏改为顶层悬浮按钮，返回键先退全屏；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,659,808 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.66 测试版 Release（旧 v0.1.65 Release 已清理）；待实机验收 v0.1.66 及历史项
+- **v0.1.65（已发布）**：输入框底排按钮收紧 30dp、任务中消息回显、立即读/排队读取与已用时并排、任务临时前台保活、开发环境缓存 30s 与超时 600s、完成态粗黑且无续跑报错、报错复制仅错误信息、顶栏对话中显示已用小时数；APK 48,659,664 字节
+- **v0.1.64（已发布）**：询问按钮三色短标签、环境下载 30dp 横条、开发沙盒与存储精简、环境/工具详情折叠、灵动岛扩展、开发环境超时修复与更名；APK 48,647,072 字节
+- **待实机验收（历史）**：v0.1.66（输入框整体恢复原大小且仅底排按钮缩小、顶栏小时数结束后 3 秒收缩、直显无转语言按钮且顶部单行重排、全屏隐藏顶部工作台信息/操作、顶层悬浮退出全屏、返回键先退全屏）及 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `f02cb9e` 已推送 main；已发布 Release v0.1.66（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.66 ，单 APK 资产 `MuyunMiaoAI-v0.1.66-test.apk`，48,659,808 字节，sha256 `1fe4ce79…1db34e`，Pre-release 标题「沐云杪AI v0.1.66（测试版）」）；旧 v0.1.65 Release 已清理（清理 tag 时提示远端无 v0.1.65 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；后台保活依赖系统允许的通知与前台服务（Android 14+ 已声明 `FOREGROUND_SERVICE_SPECIAL_USE`）；Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需用户授权；browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
 - **做到哪了**：
-  - v0.1.65（最新）：`Models.kt` 新增 `PendingSend`；`MiaoViewModel` `pendingSends`/`queuedSends(echoId)`/`sendMessage(pendingEchoId)`/`stopGeneration` 清空回显；`looksLikeFinalAnswer` 接入 `needsAutoContinue` 与续跑耗尽分支；`KeepAliveHelper.startTaskService/stopTaskService` + `MiaoKeepAliveService.ACTION_TASK` 临时前台保活，VM init `collectLatest` 延迟 1.5s 停服；`LinuxEnv` 缓存 30s + `killProcessTree` 关闭流，`DevEnvironment.call` lite 600s/其他 300s、校验 300/150s；`ChatScreen` 新增 `PendingSendsStrip`、`StreamingStatusPill(queueSendMode/...)`、`splitAssistantError`/`extractErrorOnly`，Composer 底排 30dp 圆键/18dp 图标/胶囊 7×4，移除输入框内发送方式行；`AssistantMarkdown` 标题/完成状态粗黑；`MainActivity.ModeSwitch` 对话中显示 `AI·x.xh`；版本 0.1.65/code 66；APK 48,659,664 字节 sha256 `0df26f8628906dce4fdb395863b7b2cfb0601882b24c4d5458200b61d15bda9a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.65-20261220测试版.apk`（旧 v0.1.64 本地测试包已删）；未实机、未跑单测
+  - v0.1.66（最新）：`ChatScreen.kt` `Composer` 恢复外内边距 9/6dp、输入区 42dp + top 4dp、底排行 `heightIn(min=36dp)` 居中、按钮间距 6dp（仅按钮保持 30dp）；`MainActivity.kt` `ModeSwitch` 用 `showHours`/`shownHours` 在 streaming 结束后保留 3 秒再收缩 + `animateContentSize`，BackHandler 全屏时先退全屏；`WorkbenchPanel.kt` 去除转 Python/转 C 与 `converting`/`scope`/`HtmlUiConverter`，`WorkbenchLiveTab` 顶部单行工具条（项目/页面 + 自动刷新小胶囊 + 刷新，多页面才显示文件胶囊）；`WorkbenchPanel` 全屏时隐藏顶栏/页签与直显顶部工具条、面板无圆角满屏，顶栏加「全屏」小胶囊（仅直显页签），顶层 `WorkbenchFloatingButton`「退出全屏」叠在右上角；`WorkbenchMiniButton` 增加 `modifier`；版本 0.1.66/code 67；APK 48,659,808 字节 sha256 `1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.66-20261220测试版.apk`（旧 v0.1.65 本地测试包已删）；未实机、未跑单测
+  - v0.1.65：无 - 已发布保留于历史记录
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.65：输入框底排 30dp 按钮/胶囊是否整齐；任务中发送内容立即回显在输入框上方；「立即读/排队读取」在思考状态条与已用时旁可切换；切后台/息屏后任务持续执行；开发环境长命令不再超时；完成答复粗黑且无「已自动续跑 12 次…」报错；复制报错仅错误信息；顶栏对话中显示 `AI·x.xh`
-2. 实机验收 v0.1.64（三色询问按钮、30dp 环境下载横条、沙盒精简、存储清理项、环境/工具详情折叠、灵动岛信息、开发环境超时与更名）
-3. 实机验收 v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项（询问按钮旧版、交付文件预览、多格式实时预览、失败自愈、内联确认卡、图片多模态、终端通配符、Gradle 镜像、高危确认、Key 加密等）
+1. 实机验收 v0.1.66：输入框高度/内边距恢复原大小且底排按钮仍缩小；顶栏对话结束后 3 秒平滑收缩回「AI」；开发直显无转 Python/转 C 按钮、顶部单行工具条与多页面切换；全屏后顶部工作台标题/页签与直显信息隐藏、预览满屏、退出全屏按钮悬浮右上角、返回键先退出全屏
+2. 实机验收 v0.1.65（任务中消息回显、立即读/排队读取位置、后台保活、开发环境长任务、完成态粗黑无续跑报错、复制报错仅错误信息、顶栏对话中小时数）
+3. 实机验收 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 11:25 — v0.1.66：输入框恢复原大小 / 顶栏小时数延迟收缩 / 开发直显去除转语言与全屏顶层布局（versionCode 67）
+- 需求：输入框恢复原大小仅底部按钮缩小；顶部 AI 小时数对话结束后过 3 秒再收缩；开发直显去除转 Python/转 C 按钮并重排布局；全屏后隐藏顶部工作台信息与操作按钮，全屏按钮上移顶层，充分利用空间。
+- 实现：`ChatScreen.kt` `Composer` 恢复 9/6 内边距、42dp 输入区、36dp 底排行高、6dp 间距（按钮保持 30dp）；`MainActivity.kt` `ModeSwitch` 结束后保留 `AI·x.xh` 3 秒再收缩并 `animateContentSize`，BackHandler 全屏先退全屏；`WorkbenchPanel.kt` 移除转 Python/C 与转换逻辑、直显顶部合并单行工具条（自动刷新+刷新，多页面才显示文件胶囊）、全屏隐藏标题/页签及直显工具条、面板满屏无圆角、顶栏「全屏」入口、顶层 `WorkbenchFloatingButton`「退出全屏」。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 48,659,808 字节 sha256 `1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.66-20261220测试版.apk`（旧 v0.1.65 本地包已删）；业务提交 `f02cb9e` 已推送 main；已发布 Pre-release v0.1.66（单资产 `MuyunMiaoAI-v0.1.66-test.apk`），旧 v0.1.65 Release 已删除；未实机、未跑单测。
 
 ### 2026-12-20 10:05 — v0.1.65：输入框底排收紧 / 任务中回显与发送方式上移 / 后台保活 / 完成态排版与报错复制 / 顶栏已用小时（versionCode 66）
 - 需求：1) 缩小输入框底排按钮；2) 任务执行中发送内容即时显示输入框上方，立即读/排队读取移到思考中区域已用时旁；3) 修复挂后台开发调用中断，优化调用速度与超时；4) 任务完成/结论粗黑，仅报错红，完成时不显示自动续跑 12 次报错；5) 复制报错只复制错误信息；6) 顶栏 AI 旁 99 改为已使用小时数且仅对话中显示。
