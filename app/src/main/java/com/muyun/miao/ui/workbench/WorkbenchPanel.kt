@@ -320,7 +320,8 @@ fun WorkbenchPanel(
 ) {
     val palette = MiaoColors.current
     var tab by rememberSaveable { mutableStateOf("info") }
-    // v0.1.66：全屏时隐藏顶部「开发工作台」标题/切换页签等（整块顶栏隐藏），面板改为无圆角满屏，退出全屏按钮浮在顶层右上角
+    // v0.1.66：全屏时隐藏顶部「开发工作台」标题/切换页签等（整块顶栏隐藏），面板改为无圆角满屏
+    // v0.1.67：退出全屏按钮放在直显底部模式行右侧
     val shape = RoundedCornerShape(
         topStart = if (fullscreen) 0.dp else 28.dp,
         bottomStart = if (fullscreen) 0.dp else 28.dp,
@@ -334,23 +335,15 @@ fun WorkbenchPanel(
             .navigationBarsPadding(),
     ) {
         if (fullscreen) {
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                WorkbenchLiveTab(
-                    state = state,
-                    vm = vm,
-                    onBackToChat = onOpenChat,
-                    fullscreen = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // 顶层悬浮退出全屏键：始终位于预览画面之上，不占用内容高度
-                WorkbenchFloatingButton(
-                    text = "退出全屏",
-                    onClick = onToggleFullscreen,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 8.dp),
-                )
-            }
+            // v0.1.67：退出全屏按钮移到直显底部模式行右侧（不再悬浮在预览右上角）
+            WorkbenchLiveTab(
+                state = state,
+                vm = vm,
+                onBackToChat = onOpenChat,
+                fullscreen = true,
+                onToggleFullscreen = onToggleFullscreen,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
         } else {
             Row(
                 modifier = Modifier
@@ -848,6 +841,7 @@ private fun WorkbenchLiveTab(
     vm: MiaoViewModel,
     onBackToChat: () -> Unit,
     fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -1311,7 +1305,15 @@ private fun WorkbenchLiveTab(
                     Spacer(Modifier.width(6.dp))
                 }
                 Spacer(Modifier.weight(1f))
-                if (picks.isNotEmpty() || brush.strokeCount > 0) {
+                if (fullscreen) {
+                    // v0.1.67：全屏退出按钮固定在模式切换行右侧（绿色标注位置）
+                    WorkbenchMiniButton(
+                        text = "退出全屏",
+                        active = true,
+                        enabled = true,
+                        onClick = onToggleFullscreen,
+                    )
+                } else if (picks.isNotEmpty() || brush.strokeCount > 0) {
                     Text(
                         text = listOfNotNull(
                             picks.takeIf { it.isNotEmpty() }?.let { "已选 ${it.size} 项" },
@@ -1626,37 +1628,13 @@ private fun WorkbenchMiniButton(
     ) {
         Text(
             text = text,
-            color = if (!enabled) palette.textFaint.copy(alpha = 0.55f) else palette.textSub,
+            color = when {
+                !enabled -> palette.textFaint.copy(alpha = 0.55f)
+                active -> palette.primary
+                else -> palette.textSub
+            },
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-}
-
-/** v0.1.66：全屏直显顶层悬浮按钮（退出全屏）：实底 + 描边浮在预览之上，不占内容高度。 */
-@Composable
-private fun WorkbenchFloatingButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier = modifier
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .clip(shape)
-            .background(palette.surface.copy(alpha = 0.96f))
-            .border(1.dp, palette.primary.copy(alpha = 0.35f), shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = palette.primary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
     }

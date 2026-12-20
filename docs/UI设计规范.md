@@ -621,3 +621,11 @@
 - **顶栏已用小时数延迟收缩**（`MainActivity.kt` `ModeSwitch`）：对话进行中显示 `AI·x.xh`；streaming 结束后保留同值 3 秒，再切回「AI」，容器使用 `animateContentSize`（SETTLE_MS 标准缓动）平滑收缩；新对话开始立即展开并重新计时。
 - **开发直显精简**（`WorkbenchPanel.kt` `WorkbenchLiveTab`）：移除「转 Python」「转 C」按钮；非全屏顶部合并为单行工具条——左侧项目名 + 「直显：页面」副标题（weight 1 省略），右侧「自动刷新 开/关」小胶囊（`WorkbenchMiniButton`，开启主色浅底）+ 28dp 刷新图标；仅存在多个 HTML 页面时追加一行横向文件胶囊；去掉独立的第二行操作区，预览区获得更多高度。
 - **全屏顶层布局**（`WorkbenchPanel.kt` `WorkbenchPanel`）：非全屏时「全屏」小胶囊放在工作台顶栏（标题与关闭键之间，仅直显页签显示）；进入全屏后隐藏「开发工作台」标题/关闭/页签与直显顶部工具条，面板取消圆角满屏，直显预览从状态栏下方一直延伸到首页底部工具区；「退出全屏」为顶层悬浮胶囊（`WorkbenchFloatingButton`，surface 96% 底 + 主色 35% 描边）叠在预览右上角，不占内容高度；返回键先退出全屏再关闭工作台。
+
+## 三十六、v0.1.67：全屏退出键下移 / 输入框底排对齐与左下按钮小一号 / 发送箭头居中 / 思考框固定贴底 / 环境进度与余额同行
+
+- **全屏退出按钮**（`WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchLiveTab`）：移除预览右上角的顶层悬浮退出键（删除 `WorkbenchFloatingButton`）；全屏时在直显底部模式行（交互/点选/涂画）右侧显示「退出全屏」紧凑胶囊（`WorkbenchMiniButton`，主色 14% 底 + 主色文字），位于原用户标注的绿线位置；返回键仍先退出全屏。
+- **底排对齐与左下按钮缩小**（`ChatScreen.kt` `Composer`/`AskModeChip`/`ComposerProjectChip`）：底排外层 `verticalAlignment = Bottom`；左下区域固定 `heightIn(min = 30.dp)` 垂直居中，与右侧 30dp 发送行对齐。多行输入出现全屏展开键（右侧列高 64dp）时，左下按钮仍与发送行同高对齐，不再悬空。询问胶囊与项目胶囊再缩小一号：内边距 5×3dp、字号 9.5sp/行高 12sp、图标 9dp/10dp、文字间距 2dp；左行间距 5dp。
+- **发送箭头居中**（`MiaoIcons.kt` `ArrowUp`、`ChatScreen.kt` `SendButton`）：箭头路径由 y 6..20 整体上移 1 到 5..19（x 5..19），在 24 视口内水平/垂直居中；`AnimatedContent` 增加 `contentAlignment = Alignment.Center`。
+- **思考框固定贴底**（`ChatScreen.kt` 悬浮输入层顺序）：自下而上为 输入框 → 思考状态条（紧贴输入框固定第一位）→ 任务中发送回显 → 移动数据安装确认 → 工具执行确认卡 → 余额+环境下载同排行（最上）。工具确认卡与下载进度条均在思考框上方。
+- **环境进度与余额同行**（`ChatScreen.kt` `ComposerTopRow`/`EnvProgressInline`）：`ComposerTopRow` 新增 `envProgress` 参数；下载中时同一 40dp 行内 `Row`：左侧 `EnvProgressInline`（weight 0.52，28dp 胶囊：环境名称 ≤56dp + 4dp 进度条 + 百分比）在左，右侧 `WhaleBalanceBar`（weight 0.48，余额气泡+桌宠限右半区）在右；无下载任务时保持原全宽余额行为。删除原独立 30dp `EnvAutoInstallBanner` 行。

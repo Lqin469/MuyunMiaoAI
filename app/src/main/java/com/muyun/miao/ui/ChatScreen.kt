@@ -644,42 +644,16 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
+            // v0.1.67：余额行与环境下载进度合并为同一行（进度条在左、余额在右）
             ComposerTopRow(
                 state = state,
                 onDismissCost = { vm.dismissTurnCost() },
                 onRefreshBalance = { vm.refreshBalance() },
+                envProgress = envProgress.takeIf { it.active },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp),
             )
-            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话；v0.1.65 立即读/排队读取移入此处与已用时并排
-            if (state.streaming) {
-                StreamingStatusPill(
-                    state = state,
-                    queueSendMode = queueSendMode,
-                    onQueueSendModeChange = { queueSendMode = it },
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 4.dp),
-                )
-            }
-            // v0.1.65：任务执行期间发送的新内容即时显示在输入框上方（立即读 / 排队读取）
-            if (state.pendingSends.isNotEmpty()) {
-                PendingSendsStrip(
-                    sends = state.pendingSends,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 5.dp),
-                )
-            }
-            // v0.1.59：后台自动安装内置环境进度条（输入框上方，显示安装哪个环境与进度）
-            if (envProgress.active) {
-                EnvAutoInstallBanner(
-                    progress = envProgress,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 5.dp),
-                )
-            }
             // v0.1.62：工具调用/执行确认与移动数据安装确认显示在输入框顶部（参考 dsh-Go 审批卡 + Aiqyll 内联权限面板）
+            // v0.1.67：确认卡与输入框上方的其他浮层统一放在「思考框」上面，思考框固定紧贴输入框
             InlineToolApprovalHost(
                 request = pendingApproval,
                 onAllow = { id, remember -> vm.resolveApproval(id, true, remember) },
@@ -696,6 +670,26 @@ fun ChatScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 6.dp),
+                )
+            }
+            // v0.1.65：任务执行期间发送的新内容即时显示在输入框上方（立即读 / 排队读取）
+            if (state.pendingSends.isNotEmpty()) {
+                PendingSendsStrip(
+                    sends = state.pendingSends,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 4.dp),
+                )
+            }
+            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话；v0.1.67 固定在输入框正上方第一位
+            if (state.streaming) {
+                StreamingStatusPill(
+                    state = state,
+                    queueSendMode = queueSendMode,
+                    onQueueSendModeChange = { queueSendMode = it },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 4.dp),
                 )
             }
             Composer(
@@ -1324,6 +1318,7 @@ private fun ComposerTopRow(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
     onRefreshBalance: () -> Unit = {},
+    envProgress: com.muyun.miao.core.dev.EnvInstallProgress? = null,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -1331,13 +1326,33 @@ private fun ComposerTopRow(
     Layout(
         modifier = modifier.fillMaxWidth(),
         content = {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                WhaleBalanceBar(
-                    state = state,
-                    onDismissCost = onDismissCost,
-                    onRefreshBalance = onRefreshBalance,
+            // v0.1.67：环境下载进度条与余额同一行——进度条在左、余额（含桌宠）在右；无下载任务时保持原全宽余额行为
+            if (envProgress != null && envProgress.active) {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EnvProgressInline(
+                        progress = envProgress,
+                        modifier = Modifier.weight(0.52f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    WhaleBalanceBar(
+                        state = state,
+                        onDismissCost = onDismissCost,
+                        onRefreshBalance = onRefreshBalance,
+                        modifier = Modifier.weight(0.48f),
+                    )
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    WhaleBalanceBar(
+                        state = state,
+                        onDismissCost = onDismissCost,
+                        onRefreshBalance = onRefreshBalance,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         },
     ) { measurables, constraints ->
@@ -3553,16 +3568,17 @@ private fun Composer(
             )
             // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸
+            // v0.1.67：多行输入（出现全屏展开键）时底排改为底部对齐，左侧 30dp 占位与右侧发送行同高居中，避免左下角按钮悬空错位
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Bottom,
             ) {
                 // v0.1.62：左下角询问模式按钮（切换确认策略，立即影响后续工具调用与执行）
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
                 Row(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     AskModeChip(
                         selectedKey = askMode,
@@ -3678,7 +3694,8 @@ private fun AskModeChip(
                 .background(bg)
                 .border(1.dp, borderColor, shape)
                 .pressable(onClick = { menuOpen = true }, shape = shape, scaleDown = 0.94f)
-                .padding(horizontal = 7.dp, vertical = 4.dp)
+                // v0.1.67：左下角按钮再缩小一号（内边距 5×3dp、字号 9.5sp、图标 9dp）
+                .padding(horizontal = 5.dp, vertical = 3.dp)
                 .semantics { contentDescription = "询问模式：${mode.label}，点击切换" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3686,14 +3703,15 @@ private fun AskModeChip(
                 imageVector = MiaoIcons.Shield,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(10.5.dp),
+                modifier = Modifier.size(9.dp),
             )
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(2.dp))
             Text(
                 // 按当前策略显示短标签：默认 / 询问 / 危险
                 text = mode.label,
                 color = contentColor,
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
@@ -3702,7 +3720,7 @@ private fun AskModeChip(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(10.5.dp),
+                modifier = Modifier.size(9.dp),
             )
         }
         DropdownMenu(
@@ -4093,24 +4111,25 @@ private fun ComposerProjectChip(name: String, onClick: () -> Unit) {
             .clip(shape)
             .background(if (bound) palette.primary.copy(alpha = 0.10f) else palette.text.copy(alpha = 0.03f))
             .border(1.dp, if (bound) palette.primary.copy(alpha = 0.28f) else palette.hairline, shape)
-            .padding(horizontal = 7.dp, vertical = 4.dp),
+            .padding(horizontal = 5.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = MiaoIcons.Folder,
             contentDescription = "选择开发主项目",
             tint = if (bound) palette.primary else palette.textSub,
-            modifier = Modifier.size(12.dp),
+            modifier = Modifier.size(10.dp),
         )
-        Spacer(Modifier.width(3.dp))
+        Spacer(Modifier.width(2.dp))
         Text(
             text = if (bound) name.take(10) else "项目",
             color = if (bound) palette.primary else palette.textSub,
-            fontSize = 10.5.sp,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
             fontWeight = if (bound) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 88.dp),
+            modifier = Modifier.widthIn(max = 80.dp),
         )
     }
 }
@@ -4872,6 +4891,7 @@ private fun SendButton(
     ) {
         AnimatedContent(
             targetState = mode,
+            contentAlignment = Alignment.Center,
             transitionSpec = {
                 (fadeIn(tween(MiaoMotion.QUICK_MS)) + scaleIn(initialScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS))) togetherWith
                     (fadeOut(tween(MiaoMotion.QUICK_MS)) + scaleOut(targetScale = 0.4f, animationSpec = tween(MiaoMotion.QUICK_MS)))
@@ -4909,11 +4929,11 @@ private fun SendButton(
 }
 
 /**
- * v0.1.64：聊天输入框上方的环境下载横条——与输入框同宽、更矮（30dp），
- * 仅显示正在下载的环境名称与下载进度条，不再展示阶段/字节/百分比或折叠交互。
+ * v0.1.67：环境下载进度条（与余额同一行左侧）——紧凑胶囊：环境名称 + 细进度条 + 百分比，
+ * 与右侧 WhaleBalanceBar 底边/中心对齐，不再单独占据输入框上方一行。
  */
 @Composable
-private fun EnvAutoInstallBanner(
+private fun EnvProgressInline(
     progress: com.muyun.miao.core.dev.EnvInstallProgress,
     modifier: Modifier = Modifier,
 ) {
@@ -4921,36 +4941,43 @@ private fun EnvAutoInstallBanner(
     val frac = progress.progress.coerceIn(0f, 1f)
     val pct = (frac * 100f).toInt().coerceIn(0, 100)
     val name = progress.title.ifBlank { progress.envKey.ifBlank { "开发环境" } }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = modifier
-            .fillMaxWidth()
-            .height(30.dp)
+            .height(28.dp)
             .clip(shape)
-            .background(palette.surface.copy(alpha = 0.95f))
+            .background(palette.surface.copy(alpha = 0.94f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 8.dp)
             .semantics { contentDescription = "正在下载环境：$name，进度 $pct%" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = name,
             color = palette.text,
-            fontSize = 10.5.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(0.42f),
+            modifier = Modifier.widthIn(max = 56.dp),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(5.dp))
         LinearProgressIndicator(
             progress = { frac },
             modifier = Modifier
-                .weight(0.58f)
+                .weight(1f)
                 .height(4.dp)
                 .clip(RoundedCornerShape(99.dp)),
             color = palette.primary,
             trackColor = palette.primary.copy(alpha = 0.15f),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "$pct%",
+            color = palette.primary,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
     }
 }

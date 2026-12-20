@@ -115,15 +115,16 @@ object MiaoIcons {
             viewportHeight = 24f,
         ).apply {
             path(fill = SolidColor(Color.Black)) {
-                moveTo(11f, 20f)
+                // v0.1.67：整体上移 1 个单位（y 5..19），让箭头在 24 视口呈水平/垂直双居中
+                moveTo(11f, 19f)
                 horizontalLineTo(13f)
-                verticalLineTo(9.83f)
-                lineTo(17.59f, 14.41f)
-                lineTo(19f, 13f)
-                lineTo(12f, 6f)
-                lineTo(5f, 13f)
-                lineTo(6.41f, 14.41f)
-                lineTo(11f, 9.83f)
+                verticalLineTo(8.83f)
+                lineTo(17.59f, 13.41f)
+                lineTo(19f, 12f)
+                lineTo(12f, 5f)
+                lineTo(5f, 12f)
+                lineTo(6.41f, 13.41f)
+                lineTo(11f, 8.83f)
                 close()
             }
         }.build()
