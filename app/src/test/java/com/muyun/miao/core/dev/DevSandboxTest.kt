@@ -55,4 +55,14 @@ class DevSandboxTest {
         assertEquals("if [ ! -f /tmp/x ]; then :; fi\necho ready", joined)
         assertEquals("echo ready", DevEnvironment.joinPrelude("", "echo ready"))
     }
+
+    @Test
+    fun timeoutAdvice_givesActionableNextSteps() {
+        // v0.1.79 回归（体检测试报告 B2）：超时提示必须带省时写法与 timeout_sec，避免模型原样重试慢命令
+        val reverse = DevEnvironment.timeoutAdvice("reverse", 1200)
+        assertTrue(reverse.contains("1200s"))
+        assertTrue(reverse.contains("/tmp"))
+        assertTrue(reverse.contains("timeout_sec"))
+        assertTrue(DevEnvironment.timeoutAdvice("android", 1800).contains("timeout_sec"))
+    }
 }

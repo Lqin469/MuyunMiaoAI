@@ -1528,6 +1528,13 @@ java -version 2>&1 | head -n 1
     ): EnvRecord? = runCatching {
         val root = envRoot(workspaceRoot)
         val slug = sanitize(hint.ifBlank { "helper" }).lowercase(Locale.ROOT).take(24).ifBlank { "helper" }
+        // v0.1.79（报告 B3）：目标内置环境已就绪或后台安装中时绝不创建 quick-* 兜底——
+        // 之前只要失败累计 4 次就生成误导脚本，模型转而调用它继续失败，轮次与耗时暴涨。
+        val builtinKey = builtinEnvs.firstOrNull { it.key.equals(slug, true) }?.key
+        if (builtinKey != null) {
+            if (isAutoInstalling(builtinKey)) return@runCatching null
+            if (context != null && isBuiltinReady(context, builtinKey)) return@runCatching null
+        }
         val cleanName = "quick-$slug"
         val existing = list(workspaceRoot).firstOrNull {
             it.kind == "tool" && it.source == "quick-generated" && it.name == cleanName
@@ -1543,6 +1550,13 @@ java -version 2>&1 | head -n 1
             appendLine("# 沐云杪AI 自动创建的快捷脚本工具（离线兜底，不依赖未安装软件）")
             if (noteLine.isNotBlank()) appendLine("# $noteLine")
             appendLine("# 用法：env_call name=$cleanName command=\"<基础 sh 命令或工作区脚本；lite 兼容 sh/awk/sed/grep/cat/ls/cp/mv/mkdir/rm>\"")
+            // v0.1.79：按目标环境补齐基础 PATH/HOME 变量，避免兜底脚本不带 prelude 时 jadx/gradle/javac 找不到
+            when (slug) {
+                "android" -> appendLine("export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/opt/gradle/bin:/root/android/sdk/platform-tools:/root/android/sdk/cmdline-tools/latest/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
+                "reverse" -> appendLine("export PATH=\"/opt/jadx/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
+                "compile" -> appendLine("IF_JAVA=\$(command -v java); [ -n \"\$IF_JAVA\" ] && export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \"\$IF_JAVA\"))) && export PATH=\"\$JAVA_HOME/bin:\$PATH\"")
+                "quick" -> appendLine("export PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
+            }
             appendLine("set -u")
             appendLine("if [ -z \"${'$'}{1:-}\" ]; then")
             appendLine("  echo \"快捷脚本工具「$cleanName」已就绪：请在 command 中传入基础 sh 命令或工作区脚本路径。\"")
@@ -1611,6 +1625,23 @@ java -version 2>&1 | head -n 1
                 record = recordOrNull(workspaceRoot, installed.first()),
             )
         }
+        // v0.1.79（报告 B3）：失败来自「命令超时/参数错误」而对应内置环境本就已就绪（或后台安装中）时，
+        // 不要再创建 quick-* 兜底脚本误导模型绕路；应让它按原报错修正命令或在原环境重试。
+        val inferredBuiltin = inferred.filter { key -> builtinEnvs.any { it.key == key } }
+        val readyOrInstalling = inferredBuiltin.filter { isBuiltinReady(context, it) || isAutoInstalling(it) }
+        if (inferredBuiltin.isNotEmpty() && readyOrInstalling.size == inferredBuiltin.size) {
+            val desc = readyOrInstalling.joinToString("、") { key ->
+                val label = builtin(key)?.name ?: key
+                if (isAutoInstalling(key)) "「$label」($key，后台安装中)" else "「$label」($key，已就绪)"
+            }
+            val reason = errorOutput.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(160)
+            return EnvOpResult(
+                ok = false,
+                message = (messages + "无需创建快捷脚本兜底：$desc 已可用，本次失败不是缺少环境。原始报错：$reason\n" +
+                    "请直接在该环境 env_call name=${readyOrInstalling.first()} 修正命令/参数后重试（长任务可传 timeout_sec，上限 1800；不要原样重复同一失败命令）。").joinToString("\n"),
+                record = null,
+            )
+        }
         val hint = inferred.firstOrNull() ?: tool
         val fallback = ensureQuickFallbackTool(
             context = context,
@@ -1631,6 +1662,36 @@ java -version 2>&1 | head -n 1
     }
 
     // ---------------- 调用 ----------------
+
+    /**
+     * v0.1.79（报告 B2）：超时提示附带可执行下一步（省时写法 / timeout_sec / 拆分命令），
+     * 让模型有明确出路而不是原样重试同一慢命令。
+     */
+    internal fun timeoutAdvice(key: String, timeoutSec: Long): String = when (key) {
+        "reverse" ->
+            "（用时超过 ${timeoutSec}s 已终止）省时建议：jadx/apktool 先输出到容器 /tmp（如 jadx -d /tmp/out <apk> 完成后再 cp -r /tmp/out /root/workspace/…），" +
+                "PRoot 下 /tmp 比挂载的 /root/workspace 快很多；大 APK 优先 apktool d -s（只取 smali）或分批反编译；也可 env_call 传 timeout_sec 提高超时（上限 1800）。不要原样重复超时的命令。"
+        "android", "compile" ->
+            "（用时超过 ${timeoutSec}s 已终止）省时建议：Gradle 构建把临时输出放 /tmp、优先增量/离线构建（--offline --no-daemon），" +
+                "避免全量清理重建；可 env_call 传 timeout_sec（上限 1800）或拆分步骤后再继续。不要原样重复超时的命令。"
+        "lite", "quick" ->
+            "（用时超过 ${timeoutSec}s 已终止）省时建议：把长下载/批量脚本拆成小步并断点续传、中间文件放 /tmp；" +
+                "可 env_call 传 timeout_sec（上限 1800）。不要原样重复超时的命令。"
+        else ->
+            "（用时超过 ${timeoutSec}s 已终止）可 env_call 传 timeout_sec（上限 1800）、改用省时写法（中间文件放 /tmp）或拆分命令；不要原样重复超时的命令。"
+    }
+
+    /** v0.1.79（报告 B3）：内置环境调用成功后清理同名 quick-* 兜底脚本，避免残留条目继续误导模型。 */
+    private fun removeQuickFallback(context: Context?, workspaceRoot: File, envKey: String) {
+        val slug = sanitize(envKey.ifBlank { "helper" }).lowercase(Locale.ROOT).take(24)
+        val items = list(workspaceRoot)
+        val hits = items.filter { it.kind == "tool" && it.source == "quick-generated" && it.name == "quick-$slug" }
+        if (hits.isEmpty()) return
+        val root = envRoot(workspaceRoot)
+        hits.forEach { runCatching { File(root, it.entry).delete() } }
+        val hitIds = hits.map { it.id }.toSet()
+        save(context, workspaceRoot, items.filterNot { it.id in hitIds })
+    }
 
     data class CallResult(
         val ok: Boolean,
@@ -1653,6 +1714,8 @@ java -version 2>&1 | head -n 1
         nameOrId: String,
         command: String = "",
         onOutput: (String) -> Unit = {},
+        /** v0.1.79：可选超时覆盖（秒）；未传按环境默认（android 1800 / reverse 1200 / 其他 900~1200），钳制 30..1800。 */
+        timeoutSec: Long = 0L,
     ): CallResult {
         val q = nameOrId.trim().lowercase()
         if (q.isBlank()) {
@@ -1697,19 +1760,29 @@ java -version 2>&1 | head -n 1
             val autoAliasCmd = if (aliasKey != null && command.isBlank()) aliasDefaultCommand(q) else ""
             val cmd = if (command.isBlank()) autoAliasCmd.ifBlank { builtin.defaultCommand } else command
             val fullCmd = joinPrelude(builtin.prelude, cmd)
-            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 30 分钟；开发环境（lite）长任务放宽到 10 分钟；其他环境 5 分钟
-            val timeout = when (builtin.key) {
+            // v0.1.79：PRoot 下 JVM（jadx/apktool/aapt2）逐 syscall 翻译耗时远高于原生（15MB APK 全量 jadx 约 3 分钟+），
+            // 按环境设更贴近真实的默认超时，并允许 env_call 传 timeout_sec 覆盖（30..1800s）
+            val defaultTimeout = when (builtin.key) {
                 "android" -> 1800L
-                LITE_KEY -> 600L
-                else -> 300L
+                "reverse" -> 1200L
+                "compile" -> 900L
+                "quick" -> 900L
+                LITE_KEY -> 1200L
+                else -> 900L
             }
+            val timeout = (timeoutSec.takeIf { it > 0L } ?: defaultTimeout).coerceIn(30L, 1800L)
             val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout, onOutput = onOutput)
             // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销
             val now = System.currentTimeMillis()
             recordOrNull(workspaceRoot, builtin.key)?.let {
                 if (now - it.lastUsedAt > 60_000L) upsert(context, workspaceRoot, it.copy(lastUsedAt = now))
             }
-            return CallResult(res.ok, res.output, recordOrNull(workspaceRoot, builtin.key))
+            // v0.1.79：内置环境调用成功 → 清掉此前失败时生成的误导性 quick-* 兜底脚本（报告 B3）
+            if (res.ok) runCatching { removeQuickFallback(context, workspaceRoot, builtin.key) }
+            val out = if (!res.ok && res.output.contains("命令执行超时")) {
+                res.output + "\n" + timeoutAdvice(builtin.key, timeout)
+            } else res.output
+            return CallResult(res.ok, out, recordOrNull(workspaceRoot, builtin.key))
         }
         // 2) 自定义登记 / 下载的工具
         val items = list(workspaceRoot)
@@ -1756,6 +1829,8 @@ java -version 2>&1 | head -n 1
                 touched,
             )
         }
+        // v0.1.79：脚本类工具默认 600s（原 120s 对 jadx/python 下载过长任务会误超时），支持 timeout_sec 覆盖
+        val scriptTimeout = (timeoutSec.takeIf { it > 0L } ?: 600L).coerceIn(30L, 1800L)
         // 优先在真实 Linux 容器中执行（统一目录绑定到容器 /root/env）
         if (LinuxEnv.isInstalled(context)) {
             val guestRel = runCatching { actualFile.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }
@@ -1763,7 +1838,7 @@ java -version 2>&1 | head -n 1
             val guestPath = "/root/env/$guestRel"
             val runner = when (ext) { "py" -> "python3"; "js" -> "node"; else -> "sh" }
             val cmd = "$runner \"$guestPath\" ${command}"
-            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L, onOutput = onOutput)
+            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = scriptTimeout, onOutput = onOutput)
             return CallResult(res.ok, res.output, touched)
         }
         // 未初始化 Linux 时回退宿主 sh（仅运行脚本本身）：先确保离线 lite 就绪再走容器，避免宿主缺 awk/sed 等能力
@@ -1771,7 +1846,7 @@ java -version 2>&1 | head -n 1
         if (ensured?.ok == true && LinuxEnv.isInstalled(context)) {
             val guestRel = runCatching { actualFile.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }
                 .getOrElse { touched.entry }
-            val res = LinuxEnv.run(context, workspaceRoot, "sh \"/root/env/$guestRel\" $command", timeoutSec = 120L, onOutput = onOutput)
+            val res = LinuxEnv.run(context, workspaceRoot, "sh \"/root/env/$guestRel\" $command", timeoutSec = scriptTimeout, onOutput = onOutput)
             return CallResult(res.ok, res.output, touched)
         }
         val outFile = runCatching { File.createTempFile("env_call_", ".out", root) }.getOrNull()

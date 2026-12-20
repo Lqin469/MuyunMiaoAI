@@ -71,7 +71,7 @@ object DevSandbox {
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
         "env_check" to "检测真实 Linux 沙箱环境：容器系统信息、是否挂载安卓目录（/sdcard 共享存储、/root/workspace 工作区、/root/env 工具目录）以及各目录文件读写测试结果；排查环境/权限/挂载问题时使用",
         "env_install" to "在真实 Alpine Linux 容器内安装可选内置环境（env=quick 快速开发/reverse 逆向/compile 编译 APK/android 应用开发）或下载/登记工具到统一目录并记录：name、url+sha256（仅 https，必须提供校验哈希）或 path、env、note；已存在自动复用不重复下载。开发环境 lite（BusyBox + js_run）默认已自动就绪，无需安装，直接 env_call name=lite 使用",
-        "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具：name（环境 key / 工具名/ID；默认就绪的 lite 可直接用）+ command（可选命令，在容器内真实执行）",
+        "env_call" to "直接在真实 Linux 容器内调用已安装环境/工具：name（环境 key / 工具名/ID；默认就绪的 lite 可直接用）+ command（可选命令，在容器内真实执行）+ 可选 timeout_sec（秒，30~1800；默认 android 1800 / reverse 1200 / compile·quick 900 / lite 1200）。PRoot 下 JVM/反编译较慢：jadx/apktool 输出先写容器 /tmp 再 cp 到工作区，大 APK 优先 apktool d -s；超时不要原样重试，按提示调 timeout_sec 或换省时写法",
         "env_remove" to "移除已安装环境标记或删除工具文件及记录，释放空间：name 或 id",
         "data_list" to "查看统一开发数据目录（MuyunData：环境/软件/数据/模型/配置）清单与占用",
         "phone_files" to "查询全盘文件扫描索引（知识库摘要）：action=search（query 关键词空格分词 / ext 扩展名 / limit）搜索手机文件；action=stats 查看扫描统计与目录分布",
@@ -1071,17 +1071,23 @@ object DevSandbox {
                     val auto = DevEnvironment.isAutoInstalling(env.key)
                     sb.appendLine("- ${env.key}｜${env.name}｜${env.subtitle}｜${if (ready) "已安装（可直接 env_call name=${env.key}）" else if (auto) "后台默认自动安装中，无需手动安装" else "未安装（启动后会自动后台安装）"}｜${env.approxSize}")
                 }
-                sb.appendLine("已安装/登记记录（共 ${installed.size} 项）：")
-                if (installed.isEmpty()) {
+                // v0.1.79（报告 B3）：自动兜底 quick-* 不再混进正式已安装记录，避免模型把它们当可用环境反复调用
+                val normal = installed.filter { it.source != "quick-generated" }
+                val quickLegacy = installed.filter { it.source == "quick-generated" }
+                sb.appendLine("已安装/登记记录（共 ${normal.size} 项）：")
+                if (normal.isEmpty()) {
                     sb.appendLine("（暂无，可先用 env_install 安装内置环境）")
                 } else {
-                    installed.forEach { r ->
+                    normal.forEach { r ->
                         sb.appendLine("- ${r.id}｜${r.name}｜${r.kindLabel}｜envKey=${r.envKey}｜入口=${r.entry}｜来源=${r.source}｜${DevWorkspace.sizeLabel(r.sizeBytes)}")
                     }
                 }
+                if (quickLegacy.isNotEmpty()) {
+                    sb.appendLine("下列自动兜底脚本已弃用（${quickLegacy.joinToString("、") { it.name }}）：请直接调用对应内置环境 env_call name=<环境>，不要调用这些脚本。")
+                }
                 DevToolResult(
                     ok = true, tool = tool, title = title,
-                    detail = "已记录 ${installed.size} 项 · Linux ${if (context != null && LinuxEnv.isInstalled(context)) "就绪" else "未初始化"}",
+                    detail = "已记录 ${normal.size} 项 · Linux ${if (context != null && LinuxEnv.isInstalled(context)) "就绪" else "未初始化"}",
                     output = sb.toString().trimEnd(),
                 )
             }
@@ -1153,10 +1159,15 @@ object DevSandbox {
             "env_call" -> {
                 val target = firstString(args, "name", "tool", "tool_name", "env", "environment", "id")
                 val command = firstString(args, "command", "cmd", "args", "arg", "script")
+                // v0.1.79：支持 AI 显式指定超时（秒），clamp 30..1800；缺省走 DevEnvironment 按环境默认
+                val timeoutSec = args.optLong("timeout_sec", 0L).takeIf { it > 0L }
+                    ?: args.optLong("timeoutSeconds", 0L).takeIf { it > 0L }
+                    ?: args.optLong("timeout", 0L).takeIf { it > 0L }
+                    ?: 0L
                 if (context == null) {
                     DevToolResult(false, tool, title, target, "当前环境无法调用内置 Linux 容器（缺少 context）")
                 } else {
-                    val result = DevEnvironment.call(context, root, target, command, onOutput = onOutput)
+                    val result = DevEnvironment.call(context, root, target, command, onOutput = onOutput, timeoutSec = timeoutSec)
                     DevToolResult(
                         ok = result.ok, tool = tool, title = title,
                         detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,

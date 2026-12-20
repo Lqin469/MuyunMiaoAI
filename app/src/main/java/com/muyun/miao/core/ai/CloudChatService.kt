@@ -40,12 +40,13 @@ object CloudChatService {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
+        // v0.1.79（体检测试报告 B6）：长思考模型/高负载下首字可能超过 90 秒，放宽读超时与空闲判定，避免无谓重发整轮
+        .readTimeout(210, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** 应用层流式空闲超时：即使连接保活/心跳不断，只要超过 90 秒没有新增正文或思考内容就主动中断，避免「一段话后卡住不动」。 */
-    private const val STREAM_IDLE_TIMEOUT_NANOS = 90_000_000_000L
+    /** 应用层流式空闲超时：即使连接保活/心跳不断，只要超过 180 秒没有新增正文或思考内容就主动中断，避免「一段话后卡住不动」。 */
+    private const val STREAM_IDLE_TIMEOUT_NANOS = 180_000_000_000L
 
     /** 鉴权/计费/限流类状态码：多 Key 模式下命中后自动切换下一个 Key 重发。 */
     private val KEY_SWITCH_CODES = setOf(401, 402, 403, 429)
@@ -168,7 +169,7 @@ object CloudChatService {
                         }
                     }
                     if (idleTimedOut) {
-                        emit(ChatChunk.Failure("服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"))
+                        emit(ChatChunk.Failure("服务商超过 180 秒未返回新内容（服务端可能在长时间思考或网络已断流），已中断本次生成；请稍后重试或长按回复点「重新对话」"))
                         return@use
                     }
                     // 参考 Aiqyll / dsh-Go：流结束必须收到 [DONE] 或 finish_reason 才算完整；否则提示中断而非静默伪装完成
@@ -189,7 +190,7 @@ object CloudChatService {
                 throw e
             } catch (e: Exception) {
                 if (idleTimedOut) {
-                    emit(ChatChunk.Failure("服务商超过 90 秒未返回新内容，已中断本次生成；请重试或长按回复点「重新对话」"))
+                    emit(ChatChunk.Failure("服务商超过 180 秒未返回新内容（服务端可能在长时间思考或网络已断流），已中断本次生成；请稍后重试或长按回复点「重新对话」"))
                 } else {
                     emit(ChatChunk.Failure(describeIoError(e)))
                 }

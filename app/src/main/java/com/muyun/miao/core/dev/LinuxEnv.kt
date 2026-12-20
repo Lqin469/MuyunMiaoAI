@@ -297,6 +297,25 @@ object LinuxEnv {
      * @param workspaceRoot Mychangwu 根目录；绑定为容器内 /root/workspace
      * @param timeoutSec 超时时间（秒），超时会强制结束 PRoot 进程
      */
+    /** v0.1.79：读取子进程 pid（兼容各 Android/JDK 组合：优先 Process.pid() 方法，再回退私有 pid 字段）。 */
+    private fun processPidOf(process: Process): Long? {
+        val byMethod = runCatching {
+            val method = process.javaClass.methods.firstOrNull { it.name == "pid" && it.parameterCount == 0 }
+                ?: return@runCatching null
+            when (val v = method.invoke(process)) {
+                is Long -> v
+                is Int -> v.toLong()
+                else -> null
+            }
+        }.getOrNull()
+        if (byMethod != null && byMethod > 0L) return byMethod
+        return runCatching {
+            val field = process.javaClass.getDeclaredField("pid")
+            field.isAccessible = true
+            (field.get(process) as? Number)?.toLong()
+        }.getOrNull()
+    }
+
     fun run(
         context: Context,
         workspaceRoot: File?,
@@ -384,8 +403,45 @@ object LinuxEnv {
             return Result(false, "启动 Linux 环境失败：${e.message ?: "未知错误"}")
         }
         // 实时逐行读取输出（供进度条/日志/取消响应），同时保留头尾避免超大输出占满内存
-        // v0.1.65：超时/取消时递归终止 PRoot 子进程树并关闭输出管道，避免残留进程占资源导致后续调用超时
+        // v0.1.79：超时/取消时回收整棵 PRoot 后代进程树（参考 Aiqyll LinuxContainerEngine.terminateProcessTree）：
+        // 仅 destroyForcibly() proot 主进程时，--kill-on-exit 不会执行，sleep/jadx/java/curl 等子进程变孤儿继续
+        // 抢占 CPU/IO/网络，导致后续 env_call 越来越慢、更容易超时。改为 TERM 宽限 → /proc children 递归 SIGKILL。
+        val descendants = LinkedHashSet<Long>()
+        fun collectTree(pid: Long) {
+            val taskDir = File("/proc/$pid/task")
+            val tids = runCatching { taskDir.list()?.toList() }.getOrNull().orEmpty()
+            for (tid in tids) {
+                val txt = runCatching { File(taskDir, "$tid/children").readText().trim() }.getOrNull().orEmpty()
+                if (txt.isEmpty()) continue
+                txt.split(Regex("\\s+")).forEach { part ->
+                    val child = part.toLongOrNull() ?: return@forEach
+                    if (child > 0 && descendants.add(child)) collectTree(child)
+                }
+            }
+        }
+        fun signalPid(pid: Long, sig: String) {
+            runCatching {
+                val p = ProcessBuilder("/system/bin/kill", sig, pid.toString())
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
+                    .start()
+                if (!p.waitFor(200, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+            }
+        }
         fun killProcessTree() {
+            val rootPid = processPidOf(process)
+            if (rootPid != null) {
+                collectTree(rootPid)
+                // 1) 优雅终止：先让 proot 正常收到 TERM 执行 --kill-on-exit，后代一并 TERM
+                signalPid(rootPid, "-TERM")
+                descendants.toList().asReversed().forEach { signalPid(it, "-TERM") }
+                runCatching { process.destroy() }
+                runCatching { process.waitFor(250, TimeUnit.MILLISECONDS) }
+                // 2) 宽限期后重新收集（期间可能新派生后代），整棵树 SIGKILL，最后强杀 proot 主进程
+                collectTree(rootPid)
+                descendants.toList().asReversed().forEach { signalPid(it, "-KILL") }
+                signalPid(rootPid, "-KILL")
+            }
             runCatching { process.destroyForcibly() }
             runCatching { process.outputStream.close() }
             runCatching { process.errorStream.close() }

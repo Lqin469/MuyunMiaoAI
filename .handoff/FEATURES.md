@@ -594,3 +594,16 @@
 | 云控更新包完整性与弹窗去重 | net | done | `WebcatManager.verifyDownloadedApk`/`openUrl`/`enqueueDialogs`、`WebcatConfig/Client` `sha256` | v0.1.78（未实机）；sha256（如下发）+包名+版本号校验 |
 | 中文路径单测修复（Gradle test） | build, test | done | `gradle.properties`（移除 daemon `-Dfile.encoding=UTF-8`）、`app/build.gradle.kts` `testOptions` | v0.1.78；`:app:testDebugUnitTest` 8/8 通过 |
 | 文档漂移修复 | docs | done | `.handoff/MAP.md` | v0.1.78；移除不存在的清单 `usesCleartextTraffic` 描述 |
+
+
+## v0.1.79 追加（2026-12-20，versionCode 80）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 超时/取消回收 PRoot 后代进程树（B1） | dev | done | `core/dev/LinuxEnv.kt` `killProcessTree`/`processPidOf` | v0.1.79（未实机）；TERM 宽限 250ms + /proc children 递归 SIGKILL |
+| env_call 超时覆盖与省时引导（B2） | dev, ai | done | `DevEnvironment.call(timeoutSec)`/`timeoutAdvice`、`DevSandbox.env_call`、`MiaoViewModel.buildSystemPrompt`、`DevSandboxTest.timeoutAdvice_givesActionableNextSteps` | v0.1.79（未实机）；30~1800s；android 1800/reverse 1200/compile·quick 900/lite 1200 |
+| quick-* 兜底收紧与自动清理（B3） | dev | done | `DevEnvironment.ensureQuickFallbackTool`/`autoRepair`/`removeQuickFallback`、`DevSandbox.env_list` | v0.1.79（未实机）；环境就绪/安装中不创建；脚本带 PATH/JAVA_HOME/ANDROID_HOME |
+| 旧工具输出折叠（B4） | ai | done | `MiaoViewModel.buildTurns`/`foldOldToolContent` | v0.1.79（未实机）；仅最近 4 条完整 |
+| 流式落盘节流 2.5s（B5） | data | done | `MiaoViewModel.persistStreamingSoon` | v0.1.79（未实机）；onPause 仍立即 flush |
+| 流式空闲 180s / read 210s（B6） | ai | done | `core/ai/CloudChatService.kt` | v0.1.79（未实机） |
+| 重复说明提前停止自动续跑（B7） | ai | done | `MiaoViewModel` `lastAutoBody`/`repeatedAutoCount` | v0.1.79（未实机）；连续复述 2 次即停 |

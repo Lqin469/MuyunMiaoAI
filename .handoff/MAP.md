@@ -217,3 +217,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改多模态/排队发送 | `MiaoViewModel.kt` `QueuedSend.images`/`sendMessage` 新回合初始化/`promotePendingSend`/队列弹出 `steer=false`、`ui/ChatScreen.kt` `sendCurrent`/`DevToolMessage` | v0.1.78 |
 | 改内置浏览器 / 云控更新校验 | `core/dev/WebBrowser.kt` `validatePublicUrl`/`fetchText`、`core/net/WebcatManager.kt` `verifyDownloadedApk`/`openUrl`/`enqueueDialogs`、`WebcatConfig.kt`/`WebcatClient.kt` `sha256` | v0.1.78 |
 | 改单测运行（中文路径） | `gradle.properties`（不要设 `-Dfile.encoding=UTF-8`）、`app/build.gradle.kts` `testOptions.unitTests.all` | v0.1.78；`:app:testDebugUnitTest` 直接通过 8/8 |
+
+## v0.1.79 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改 env_call 超时/取消进程回收 | `core/dev/LinuxEnv.kt` `run` 内 `killProcessTree`/`collectTree`/`signalPid`、`processPidOf` | v0.1.79；B1 PRoot 孤儿进程修复 |
+| 改 env_call 超时与省时提示 | `core/dev/DevEnvironment.kt` `call(timeoutSec)`/`timeoutAdvice`、`core/dev/DevSandbox.kt` `env_call` 参数 `timeout_sec` | v0.1.79；B2 |
+| 改自动兜底 quick-* 生成/清理 | `DevEnvironment.ensureQuickFallbackTool`/`autoRepair`/`removeQuickFallback`、`DevSandbox.env_list` | v0.1.79；B3 |
+| 改上下文裁剪/流式落盘/自动续跑 | `MiaoViewModel.kt` `buildTurns`/`foldOldToolContent`、`persistStreamingSoon`（2.5s）、`wantContinue`/`repeatedAutoCount`、`core/ai/CloudChatService.kt` 空闲/读取超时 | v0.1.79；B4/B5/B6/B7 |

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T19:50:00+08:00",
+  "updated_at": "2026-12-20T22:45:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,35 +9,33 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.78：修复 Android 环境 env_call prelude 拼接语法错误（fi+cmd 无换行→/bin/sh syntax error、无法编译 APK）、后台回收保留思考/正文/工具行并可重试、turnImages 串图与排队丢图/steer/重复 Toast、WebBrowser 重定向 SSRF、Webcat 更新包校验/外链/弹窗去重、中文路径单测修复；离线 compileDebugKotlin/testDebugUnitTest 8/8/assembleDebug 通过；未实机",
+  "phase": "v0.1.79：修复体检测试报告 B1–B7（AI 调用工具慢/老是环境报错）——LinuxEnv 超时取消回收整棵 PRoot 进程树、env_call timeout_sec 与省时引导、quick-* 兜底收紧/自动清理、长会话旧工具输出折叠、流式落盘 2.5s、流式空闲 180s/readTimeout 210s、重复说明提前停续跑；离线 compileDebugKotlin/testDebugUnitTest 9/9/assembleDebug 通过；未实机",
   "now": {
-    "task": "v0.1.78 修复 Android 环境调用（编译 APK）+ 后台回收保留思考内容 + 审计问题清零：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.77",
-    "started_at": "2026-12-20T19:31:00+08:00",
+    "task": "v0.1.79 修复 AI 调用工具慢/老是环境报错（体检报告 B1–B7）：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.78",
+    "started_at": "2026-12-20T22:31:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/WebBrowser.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatConfig.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatClient.kt",
-      "app/src/main/java/com/muyun/miao/core/net/WebcatManager.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
       "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
       "app/build.gradle.kts",
-      "gradle.properties",
-      ".handoff/MAP.md",
+      "docs/待开发.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
-      "docs/开发过程恢复.md"
+      "docs/开发过程恢复.md",
+      ".handoff/MAP.md",
+      ".handoff/FEATURES.md",
+      ".handoff/STATE.md",
+      ".handoff/STATE.json"
     ],
-    "note": "0.1.78 / versionCode 79；离线 compileDebugKotlin/testDebugUnitTest 8/8/assembleDebug 通过；APK 49,453,213 字节 sha256 f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496；归档 a沐云杪AI-v0.1.78-20261220测试版.apk；未实机"
+    "note": "0.1.79 / versionCode 80；离线 compileDebugKotlin/testDebugUnitTest 9/9/assembleDebug 通过；APK 49,466,093 字节 sha256 704dbb14ee0a9cd30992c2fed93bfefe6ec9771b934e99c16b745abbe48a2c82；归档 a沐云杪AI-v0.1.79-20261220测试版.apk；未实机"
   },
   "next": [
-    "实机验收 v0.1.78：Android 环境 env_call 不再 syntax error 并能编译 APK；后台杀进程重启保留思考/正文并显示「重新对话」；排队/多模态交互",
-    "实机验收 v0.1.77 及历史版本项；维护 docs/待开发.md 并按清单推进云端 Key 联调",
-    "后续批次：本地 MNN/语音/RAG；MCP OAuth/stdio（见 待开发.md）"
+    "实机验收 v0.1.79（体检报告 B1–B7）：超时/取消后无 PRoot 孤儿进程；timeout_sec 与 /tmp 省时命令成功；环境已就绪不再生成/展示 quick-* 误导兜底；长会话更快；180s 流式空闲不断流；重复说明提前停止续跑",
+    "实机验收 v0.1.78：Android 环境 env_call 正常并编译 APK；后台杀进程恢复思考/正文/重新对话；排队/多模态交互",
+    "维护 docs/待开发.md 并按清单推进云端 Key 联调与后续批次（MNN/语音/RAG、MCP OAuth/stdio）"
   ],
   "blockers": [
     {
@@ -49,15 +47,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.78 :app:testDebugUnitTest 8/8 通过，中文路径 ClassNotFoundException 已修复）",
+    "test": "ok（v0.1.79 :app:testDebugUnitTest 9/9 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T19:43:00+08:00"
+    "last_checked": "2026-12-20T22:38:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（8/8 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（9/9 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -65,11 +63,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.78",
-    "tag": "v0.1.78",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.78",
-    "asset": "MuyunMiaoAI-v0.1.78-test.apk",
-    "size": 49453213,
-    "sha256": "f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496"
+    "version": "0.1.79",
+    "tag": "v0.1.79",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.79",
+    "asset": "MuyunMiaoAI-v0.1.79-test.apk",
+    "size": 49466093,
+    "sha256": "704dbb14ee0a9cd30992c2fed93bfefe6ec9771b934e99c16b745abbe48a2c82"
   }
 }
