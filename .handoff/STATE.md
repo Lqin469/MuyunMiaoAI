@@ -14,7 +14,7 @@
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
 - **待实机验收（历史）**：v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
-- **GitHub**：业务提交已推送 main；已发布 Release v0.1.77（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.77 ，单 APK 资产 `MuyunMiaoAI-v0.1.77-test.apk`，49,446,213 字节，sha256 `4b808a9b…14113`，Pre-release 标题「沐云杪AI v0.1.77（测试版）」）；旧 v0.1.76 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `8ffbc81` 已推送 main；已发布 Release v0.1.77（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.77 ，单 APK 资产 `MuyunMiaoAI-v0.1.77-test.apk`，49,446,213 字节，sha256 `4b808a9b…14113`，Pre-release 标题「沐云杪AI v0.1.77（测试版）」）；旧 v0.1.76 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；实时输出为逐行回调，超快命令可能来不及显示中间行（最终结果完整）；执行中发送默认排队（原立即读默认改为待发送条点选）；历史项仍待真机逐项验证
 - **做到哪了**：
   - v0.1.77（最新）：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
@@ -41,7 +41,7 @@
 ### 2026-12-20 18:20 — v0.1.77：工具实时输出 / 状态条精简 / 待发送条三按钮 / 配置 API 教学（versionCode 78）
 - 需求：工具名改「正在调用工具」；修复长执行无反应并可查看 AI 思考与工具动态；去掉状态条立即读/排队读取；待发送条立即读右移并加重新编辑/取消；引导新增配置 API；继续优化工具调用与输入输出。
 - 实现：`onOutput` 逐行回调穿透 env_call 与 device_shell（LinuxEnv/PhoneControl/ShizukuSupport/PrivilegedShell → ToolRegistry/DevSandbox/DevEnvironment → MiaoViewModel 进度协程实时刷工具行）；工具行执行中动态预览；`StreamingStatusPill` 只留阶段+用时（含执行工具中）；`PendingSendsStrip` 右侧「立即读/重新编辑/取消」（promotePendingSend/cancelPendingSend）；`SpotlightTour` 新增 api 步（26 步）+ SettingsAi 锚点。
-- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；已推送 main；已发布 Pre-release v0.1.77（单资产 `MuyunMiaoAI-v0.1.77-test.apk`），旧 v0.1.76 Release 已清理；未实机、未跑单测。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；业务提交 `8ffbc81` 已推送 main；已发布 Pre-release v0.1.77（单资产 `MuyunMiaoAI-v0.1.77-test.apk`），旧 v0.1.76 Release 已清理；未实机、未跑单测。
 
 
 ### 2026-12-20 18:00 — v0.1.76：待开发清单 + 版本详情滚动裁剪（versionCode 77）
