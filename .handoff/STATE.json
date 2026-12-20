@@ -1,53 +1,45 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T01:35:00+08:00",
+  "updated_at": "2026-12-20T10:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "8bbbdc9",
+    "commit": "fb2116a",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.64：询问按钮三色短标签（默认绿/询问淡蓝/危险红）；环境下载提示改为与输入框同宽 30dp 横条仅名称+进度条；开发沙盒页精简；存储空间图例前 6 并拆分 13 类占用+细粒度清理项；内置环境页精简且环境/工具详情默认折叠；灵动岛/实时活动扩展阶段/详情/模型/供应商/步数/排队；PRoot stdin /dev/null + lite 超时 300s 修复超时；用户可见「简易环境」统一更名「开发环境」；离线 compileDebugKotlin/assembleDebug 通过；未实机",
+  "phase": "v0.1.65：输入框底排按钮收紧 30dp；任务进行中发送内容即时回显输入框上方；「立即读/排队读取」移入思考状态条与已用时并排；任务期间临时前台保活服务防止挂后台中断；LinuxEnv 缓存 30s、超时关闭流，开发环境超时 600s/其他 300s；完整结论答复不再续跑 12 次并追加报错，完成状态粗黑仅报错红；复制报错只复制错误信息；顶栏对话中显示已用小时数 AI·x.xh；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.64 界面与体验优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.63",
-    "started_at": "2026-12-20T01:20:00+08:00",
+    "task": "v0.1.65 交互与稳定性优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.64",
+    "started_at": "2026-12-20T09:54:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/WorkspaceScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDataScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
       "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/JsRuntime.kt",
-      "app/src/main/java/com/muyun/miao/ui/TerminalScreen.kt",
-      "app/src/main/assets/docs/guide/dev-sandbox.md",
+      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoBackgroundServices.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
-      "FUSION/DECISIONS.md",
       ".handoff/STATE.json",
       ".handoff/STATE.md",
       ".handoff/FEATURES.md",
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.64 / versionCode 65；离线 compileDebugKotlin/assembleDebug 通过；APK 48,647,072 字节 sha256 743e262952725ec57f6394e0090f86a7fa40ec8321b808c4f7f31354bc05d94f；归档 e开发产物/测试版/a沐云杪AI-v0.1.64-20261220测试版.apk（旧 v0.1.63 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.65 / versionCode 66；离线 compileDebugKotlin/assembleDebug 通过；APK 48,659,664 字节 sha256 0df26f8628906dce4fdb395863b7b2cfb0601882b24c4d5458200b61d15bda9a；归档 e开发产物/测试版/a沐云杪AI-v0.1.65-20261220测试版.apk（旧 v0.1.64 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.64：询问按钮 默认（绿）/询问（淡蓝）/危险（红）；环境下载 30dp 同宽横条仅名称+进度条；开发沙盒页精简；存储空间新增清理项（笔记/知识库/自定义插件/MCP/酒馆/子代理/开发产物/环境残留）与折叠详情；内置环境/工具详情默认折叠；灵动岛阶段/详情/模型/步数/排队；开发环境（lite）不再超时与「开发环境」文案",
-    "实机验收 v0.1.63：交付文件单击预览/长按分享、md/xml/java/py/c/c++/cs 实时预览刷新、程序名 env_call 自动下载、失败 4 次自动自愈与 quick-* 快捷工具",
-    "实机验收 v0.1.62/v0.1.61/v0.1.60 历史项：内联确认卡、三档询问、图片多模态、产物分享、终端通配符、Gradle 镜像、高危确认闸门、Key 加密、协议修复",
+    "实机验收 v0.1.65：输入框底排 30dp 按钮/胶囊排列；任务中发送内容即时回显输入框上方；立即读/排队读取在思考状态条与已用时旁；切后台/息屏任务继续执行；开发环境长命令不超时；完成状态粗黑且无自动续跑报错；复制报错仅错误信息；顶栏对话中显示 AI·x.xh",
+    "实机验收 v0.1.64：三色询问按钮、30dp 环境下载横条、沙盒精简、存储细粒度清理、环境/工具详情折叠、灵动岛扩展、开发环境超时与更名",
+    "实机验收 v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -62,7 +54,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T01:30:00+08:00"
+    "last_checked": "2026-12-20T10:05:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -76,11 +68,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.64",
-    "tag": "v0.1.64",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.64",
-    "asset": "MuyunMiaoAI-v0.1.64-test.apk",
-    "size": 48647072,
-    "sha256": "743e262952725ec57f6394e0090f86a7fa40ec8321b808c4f7f31354bc05d94f"
+    "version": "0.1.65",
+    "tag": "v0.1.65",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.65",
+    "asset": "MuyunMiaoAI-v0.1.65-test.apk",
+    "size": 48659664,
+    "sha256": "0df26f8628906dce4fdb395863b7b2cfb0601882b24c4d5458200b61d15bda9a"
   }
 }

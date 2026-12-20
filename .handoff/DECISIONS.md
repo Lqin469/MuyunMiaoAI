@@ -222,3 +222,17 @@
   - 用户可见「简易环境/简易开发环境」统一更名「开发环境」；内部 key `lite` 与旧别名匹配保留。
 - **代价**：环境下载横条不再显示阶段/字节/百分比或折叠；存储页项目更多需滚动；详情折叠需多点一次展开；关闭 stdin 后交互式命令不再可用（env_call 本就非交互）；旧版通知 BigText 与进度条可能受厂商 ROM 样式影响。
 - **证据**：`ToolPolicy.kt`、`ChatScreen.kt`、`WorkspaceScreen.kt`、`SettingsDataScreen.kt`、`SettingsEnvScreen.kt`、`MiaoLiveActivity.kt`、`MiaoViewModel.kt`、`LinuxEnv.kt`、`DevEnvironment.kt`、`docs/UI设计规范.md` 第三十三节
+
+## D-020 输入框收紧 + 任务中消息回显/发送方式上移 + 后台保活与调用优化 + 完成态/复制/顶栏小时数（v0.1.65）
+
+- **状态**：accepted（用户 2026-12-20 09:54 指令，附 ui-ux-pro-max、Qyguifan规范）
+- **决定**：
+  - 输入框底排圆键 36→30dp、图标 22→18dp，发送键 30dp，询问/项目胶囊 7×4dp，间距收紧；发送方式行从 Composer 移除，并入 `StreamingStatusPill` 与「已用时」并排，第二档文案改「排队读取」。
+  - `MiaoUiState.pendingSends` 回显任务中发送的文本（立即读/排队读取），写入会话/停止时移除；`queuedSends` 携带回显 id。
+  - 任务期间通过 `KeepAliveHelper.startTaskService` 拉起临时前台保活服务（`ACTION_TASK`，不改用户常驻开关），状态流 `collectLatest` 在任务结束后延迟 1.5s 确认停止；任务开始同时持有 CPU/WiFi 锁。
+  - `LinuxEnv` 就绪缓存 1.5s→30s；超时/取消时强制关闭进程及输入输出流；lite 超时 600s、其他 300s、校验 300/150s。
+  - 新增 `looksLikeFinalAnswer`（≥120 字且含结论/总结/报告等且无未完成词）：`needsAutoContinue` 直接返回 false；续跑耗尽时若正文为完整答复且交付校验通过则正常收尾，不追加报错、不标记 error。
+  - `AssistantMarkdownText` 标题统一 Bold；短状态行「结论/任务完成/总结」等粗黑；`splitAssistantError` 拆分正文与报错段，正文非错误时保持黑色，仅报错段红色；`extractErrorOnly` 仅复制报错段/错误关键字行（≤4000 字符）。
+  - 顶栏 `ModeSwitch` 移除消息计数「AI·N」，改为对话进行中显示 `AI·x.xh`（累计应用使用时长 + 当前任务实时时长），空闲仅显示「AI」。
+- **代价**：任务运行期间会显示临时前台运行通知（系统要求）；后台运行开关关闭时任务结束通知自动消失；顶栏小时数按应用使用时长估算（含对话与其他前台使用）；完成态判定放宽后个别含糊结尾可能不再自动续跑，可手动继续；报错复制为关键字/末尾行摘录，超长堆栈可能截断（≤4000 字）。
+- **证据**：`MiaoViewModel.kt`、`core/device/MiaoBackgroundServices.kt`、`core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`ui/ChatScreen.kt`、`ui/AssistantMarkdown.kt`、`MainActivity.kt`、`core/model/Models.kt`、`docs/UI设计规范.md` 第三十四节

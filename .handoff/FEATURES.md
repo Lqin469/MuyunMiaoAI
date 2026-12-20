@@ -441,3 +441,17 @@
 | 环境与工具使用详情默认折叠、内置环境页精简 | ui | done | `ui/settings/SettingsEnvScreen.kt`、`SettingsDataScreen.kt` | v0.1.64（未实机）；默认仅展示摘要+详情箭头 |
 | 灵动岛/实时活动扩展关键信息 | device, vm | done | `core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt` `publishLive` | v0.1.64（未实机）；阶段/详情/模型/供应商/步数/排队/大文本 |
 | 开发环境（原简易环境）超时修复与统一更名 | dev, ui | done | `core/dev/LinuxEnv.kt`、`DevEnvironment.kt`、`TerminalScreen.kt`、多个页面/手册 | v0.1.64（未实机）；stdin `/dev/null` + lite 300s；用户可见「开发环境」 |
+
+## v0.1.65 追加（2026-12-20，versionCode 66）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 聊天输入框底排按钮整体缩小、布局整齐 | chat, ui | done | `ui/ChatScreen.kt` `Composer`/`ComposerRoundButton`/`ComposerGlyphButton`/`SendButton`/`AskModeChip`/`ComposerProjectChip` | v0.1.65（未实机）；30dp 圆键/18dp 图标/胶囊 7×4 |
+| 任务执行中发送内容即时显示在输入框上方 | chat, ui, vm | done | `core/model/Models.kt` `PendingSend`、`MiaoViewModel.kt` `pendingSends`/`sendMessage`/`stopGeneration`、`ui/ChatScreen.kt` `PendingSendsStrip` | v0.1.65（未实机）；最多 3 条回显 + 剩余提示 |
+| 「立即读」「排队读取」移到思考状态条、已用时旁 | chat, ui | done | `ui/ChatScreen.kt` `StreamingStatusPill`/`SendModeChip(compact)` | v0.1.65（未实机）；原名「排队完成」改为「排队读取」 |
+| 后台保活：任务期间临时前台服务防止挂后台中断 | device, vm | done | `core/device/MiaoBackgroundServices.kt` `ACTION_TASK`/`startTaskService`/`stopTaskService`、`MiaoViewModel.kt` `sendMessage`/init `collectLatest` | v0.1.65（未实机）；不改变用户后台运行开关 |
+| 开发环境调用缓存延长与超时放宽/终止流关闭 | dev | done | `core/dev/LinuxEnv.kt` `CACHE_MS`/`killProcessTree`、`core/dev/DevEnvironment.kt` `call`/`installBuiltin` | v0.1.65（未实机）；lite 600s、其他 300s、校验 300/150s |
+| 任务完成不再追加「已自动续跑 12 次…」报错、不判 error | vm | done | `MiaoViewModel.kt` `looksLikeFinalAnswer`/`needsAutoContinue`/耗尽分支 | v0.1.65（未实机）；含结论/总结/报告的完整答复直接收尾 |
+| 完成状态文字（结论/任务完成等）粗黑；仅报错显示红色 | chat, ui | done | `ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` `splitAssistantError`/`AssistantCard` | v0.1.65（未实机）；正文与报错段拆分渲染 |
+| 报错日志复制只复制错误信息（最多 4000 字） | chat, ui | done | `ui/ChatScreen.kt` `extractErrorOnly`/`ErrorLogCopyPill` | v0.1.65（未实机）；错误段/关键字行/末 12 行 |
+| 顶部 AI 旁数字改为对话中显示已使用小时数 | ui | done | `MainActivity.kt` `AppTopBar`/`ModeSwitch` | v0.1.65（未实机）；`AI·x.xh` 仅 streaming 显示；空闲仅 AI |
