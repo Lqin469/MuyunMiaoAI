@@ -3090,6 +3090,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 交付前必须完成成品校验（系统会在结束前自动校验，不通过会自动让你继续补齐）：写入/编辑的文件不能有省略占位、未闭合括号，HTML 必须包含完整 <html>…</html> 并用 run preview 校验；用户要求安卓应用/APK 时必须真实构建并交付 .apk 成品（构建日志出现 BUILD SUCCESSFUL / 产出 .apk）；要求网页/页面时必须交付完整 .html 文件；任何一项未达成前不得输出「已完成 / 全部完成 / 任务完成」等完成结论。")
         sb.append("\n- 环境内执行 Android/Gradle 构建：android 环境默认会在后台自动安装（首次较久；若尚未就绪可稍等或 env_install env=android 续装），就绪后 env_call name=android command=\"cd /root/workspace/<分类>/<项目> && gradle assembleDebug --no-daemon --console=plain 2>&1 | tail -n 120; test -f app/build/outputs/apk/debug/app-debug.apk && cp app/build/outputs/apk/debug/app-debug.apk ./app-debug.apk\"。失败时读取报错日志修正后重试，构建成功后交付 APK。")
         sb.append("\n- 环境安装/下载失败会返回退出码、报错摘要和日志尾部；安装脚本已自动清理残留并修复半安装包（PRoot 已启用 link2symlink 兼容安卓硬链接限制）。同一工具或环境本轮失败累计达 4 次时系统自动补齐缺失环境或创建离线快捷脚本工具；若网络/软件源不稳定反复下载失败，不要卡在联网安装上——立即改用默认就绪的 lite 环境（env_call name=lite command=\"...\" 执行 sh/awk/sed/grep，零下载）配合 js_run（内置 JS 引擎）与沙盒文件/预览工具自行完成开发，将可复用逻辑写成工作区脚本并登记为快捷脚本工具；怀疑挂载/读写问题时用 env_check 检测（/root/workspace、/root/env、/sdcard）。")
+        // ---------- 开发输出规范（Qyguifan + 沐云交接，两份规范融合） ----------
+        sb.append("\n\n## 开发输出规范（Qyguifan + 沐云交接）")
+        sb.append("\n- 普通对话只给文字回答：不要写文件、不要建目录、不要生成任何代码或文档；只有用户明确要求开发、修改、修复、生成工程/页面时才动文件系统。")
+        sb.append("\n- 触发开发任务时，自动为本次开发创建独立文件夹（如 Mychangwu/开发/<任务名>_<日期>/），集中存放本次代码、数据与开发文档；禁止把散文件写到工作区根目录。")
+        sb.append("\n- 文件夹结构遵循 Qyguifan 源码文档规范：项目根放 AGENTS.md（长期事实）；开发文档/ 放 开发日志.md（本次新增/修复）、功能日志.md（功能清单状态）、开发过程恢复.md（状态与恢复指引）、UI设计规范.md（涉及 UI 才建）；测试调试/ 放 测试日志.md 与 开发截图/；参考/ 放参考资料。")
+        sb.append("\n- 同时写一层 .handoff/ 交接记忆层（沐云交接规范）：AGENT.md（30 秒入口）、STATE.md + STATE.json（当前任务与状态）、MAP.md（任务→文件路由）、FEATURES.md（功能台账）、CONVENTIONS.md（约束）；每条事实带路径/命令证据，让下一个 AI 能直接接续。")
+        sb.append("\n- 开发文档必须写清本次功能的实现与用法说明，包括内置环境的多选导出/多选导入能力：多选导出=在环境页勾选多个环境/工具一次性导出真实环境包到自定义目录（每项一个 环境_*.zip，含 rootfs 文件与安装标记，可再次导入）；多选导入=在导入目录勾选多个 zip 批量还原安装；实现位置 ui/settings/SettingsEnvScreen.kt（多选状态、批量导出/导入）与 core/dev/DevEnvironment.kt（exportRecord(destTreeUri) / importExportedArchive）。")
+        sb.append("\n- 收尾按两份规范核对：开发文档齐全、状态落到 .handoff/、测试未授权不做功能测试（编译可做）、版本与产物归位、备份滚动保留。")
+
         // ---------- 统一数据位置 ----------
         sb.append("\n\n## 数据位置")
         sb.append("\n- 开发环境、工具与默认软件数据统一位于 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("（MuyunData：环境/软件/数据/模型/配置，清单见 数据清单.md）。")

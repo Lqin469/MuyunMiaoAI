@@ -181,3 +181,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改输入框项目绑定 | `ui/ChatScreen.kt`（已移除；@ 引用项目仅引用） | v0.1.74 |
 | 改记忆/知识直连 AI | `MiaoViewModel.kt` `buildSystemPrompt`/`selectKnowledgeForPrompt`/`autoCaptureMemory`/`distillMemoryFromConversations` | v0.1.74 |
 | 改环境导出/导入与目录 | `core/dev/DevEnvironment.kt` `exportRecord`/`importExportedArchive`、`ui/settings/SettingsEnvScreen.kt` | v0.1.74；真实 rootfs v2 包 |
+
+
+## v0.1.75 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改环境多选导出/导入 | `ui/settings/SettingsEnvScreen.kt`（selectMode/selectedKeys/startBatchExport/importArchivesFromDir/SelectCheck） | v0.1.75；批量导出真实包、批量还原安装 |
+| 改 AI 开发输出规范 | `MiaoViewModel.kt` `buildSystemPrompt`「开发输出规范（Qyguifan + 沐云交接）」 | v0.1.75；普通对话不落盘、开发任务建独立文件夹、文档写清多选导出/导入 |
+| 规范来源 | `qyguifan.zip`（Qyguifan 开发产出规范）、`muyun-handoff.zip`（沐云开发交接规范） | 两份规范融合进 AI 开发输出规则 |

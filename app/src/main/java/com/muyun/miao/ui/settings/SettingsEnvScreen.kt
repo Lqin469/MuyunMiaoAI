@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -104,26 +107,51 @@ fun SettingsEnvScreen(
     var importTreeUri by remember { mutableStateOf<Uri?>(null) }
     var importDirName by remember { mutableStateOf("") }
     var importArchives by remember { mutableStateOf<List<ImportArchive>>(emptyList()) }
+    // v0.1.75：多选导出 / 多选导入
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingExportList by remember { mutableStateOf<List<EnvRecord>>(emptyList()) }
+    var importSelected by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     val exportDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val rec = pendingExport
+        val batch = pendingExportList
         pendingExport = null
+        pendingExportList = emptyList()
         if (uri == null) {
-            if (rec != null) vm.notify("已取消导出")
+            if (rec != null || batch.isNotEmpty()) vm.notify("已取消导出")
             return@rememberLauncherForActivityResult
         }
-        if (rec == null) return@rememberLauncherForActivityResult
+        if (rec == null && batch.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            vm.notify("正在导出真实环境「${rec.name}」…")
-            val res = withContext(Dispatchers.IO) {
-                runCatching {
-                    val ws = DevWorkspace.resolveRoot(context).first
-                    DevEnvironment.exportRecord(context, ws, rec, uri)
-                }.getOrElse { com.muyun.miao.core.dev.EnvOpResult(false, "导出失败：${it.message ?: "未知错误"}") }
+            if (batch.isNotEmpty()) {
+                vm.notify("正在批量导出 ${batch.size} 个环境/工具…")
+                val msgs = withContext(Dispatchers.IO) {
+                    batch.map { item ->
+                        val res = runCatching {
+                            val ws = DevWorkspace.resolveRoot(context).first
+                            DevEnvironment.exportRecord(context, ws, item, uri)
+                        }.getOrElse { com.muyun.miao.core.dev.EnvOpResult(false, "导出失败：${it.message ?: "未知错误"}") }
+                        FileLogger.i("Env", "多选导出 ${item.name}: ${res.message}")
+                        res.message
+                    }
+                }
+                val ok = msgs.count { it.startsWith("已导出") }
+                lastOutput = msgs.joinToString("\n")
+                vm.notify("多选导出完成：$ok/${batch.size} 个成功，详见运行日志")
+            } else {
+                val item = rec!!
+                vm.notify("正在导出真实环境「${item.name}」…")
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val ws = DevWorkspace.resolveRoot(context).first
+                        DevEnvironment.exportRecord(context, ws, item, uri)
+                    }.getOrElse { com.muyun.miao.core.dev.EnvOpResult(false, "导出失败：${it.message ?: "未知错误"}") }
+                }
+                lastOutput = res.message
+                FileLogger.i("Env", "导出 ${item.name}: ${res.message}")
+                vm.notify(res.message.take(160))
             }
-            lastOutput = res.message
-            FileLogger.i("Env", "导出 ${rec.name}: ${res.message}")
-            vm.notify(res.message.take(160))
             refresh++
         }
     }
@@ -225,54 +253,109 @@ fun SettingsEnvScreen(
         }
     }
 
-    fun importArchiveFromDir(candidate: ImportArchive) {
+    suspend fun doImportOne(tree: Uri, candidate: ImportArchive): String {
+        return withContext(Dispatchers.IO) {
+            val result = runCatching {
+                val tmp = copyImportDocToCache(context, tree, candidate) ?: error("无法读取所选文件")
+                try {
+                    val ws = DevWorkspace.resolveRoot(context).first
+                    if (DevEnvironment.isMuyunEnvArchive(tmp)) {
+                        DevEnvironment.importExportedArchive(context, ws, tmp, candidate.name)
+                    } else {
+                        DevEnvironment.installFromLocalFile(
+                            context = context,
+                            workspaceRoot = ws,
+                            name = candidate.name.substringBeforeLast('.').ifBlank { candidate.name },
+                            sourceFile = tmp,
+                            envKey = "local",
+                            asEnvironment = true,
+                            extractArchive = true,
+                        )
+                    }
+                } finally {
+                    runCatching { tmp.delete() }
+                }
+            }.getOrNull()
+            result?.message ?: "从导入目录安装失败：${candidate.name}"
+        }
+    }
+
+    /** 多选/单选导入：顺序还原安装每个环境包（v0.1.75 支持批量）。 */
+    fun importArchivesFromDir(candidates: List<ImportArchive>) {
         val tree = importTreeUri ?: return
+        if (candidates.isEmpty()) return
         if (localImporting || busyKey != null || linuxBusy || envProgress.active) {
             vm.notify("已有环境任务进行中，请等待完成或先取消")
             return
         }
         localImporting = true
         busyKey = "__import__"
-        busyLabel = "正在从「$importDirName」导入环境包…"
         lastOutput = ""
         importArchives = emptyList()
+        importSelected = emptySet()
         scope.launch {
-            var msg = "从导入目录安装失败"
+            val msgs = mutableListOf<String>()
             try {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val tmp = copyImportDocToCache(context, tree, candidate) ?: error("无法读取所选文件")
-                        try {
-                            val ws = DevWorkspace.resolveRoot(context).first
-                            if (DevEnvironment.isMuyunEnvArchive(tmp)) {
-                                DevEnvironment.importExportedArchive(context, ws, tmp, candidate.name)
-                            } else {
-                                DevEnvironment.installFromLocalFile(
-                                    context = context,
-                                    workspaceRoot = ws,
-                                    name = candidate.name.substringBeforeLast('.').ifBlank { candidate.name },
-                                    sourceFile = tmp,
-                                    envKey = "local",
-                                    asEnvironment = true,
-                                    extractArchive = true,
-                                )
-                            }
-                        } finally {
-                            runCatching { tmp.delete() }
-                        }
-                    }.getOrNull()
+                candidates.forEachIndexed { index, candidate ->
+                    busyLabel = "正在导入 ${index + 1}/${candidates.size}：${candidate.name}"
+                    val msg = doImportOne(tree, candidate)
+                    msgs += msg
+                    FileLogger.i("Env", "导入目录 ${candidate.name}: $msg")
                 }
-                msg = result?.message ?: "从导入目录安装失败"
-                lastOutput = msg
+                lastOutput = msgs.joinToString("\n")
             } finally {
                 localImporting = false
                 busyKey = null
                 busyLabel = ""
-                FileLogger.i("Env", "从导入目录 ${candidate.name}: $msg")
-                vm.notify(msg.lineSequence().firstOrNull()?.take(140) ?: "从导入目录安装失败")
+                val ok = msgs.count { it.startsWith("已") }
+                vm.notify(if (candidates.size == 1) msgs.firstOrNull()?.lineSequence()?.firstOrNull()?.take(140) ?: "导入完成" else "多选导入完成：$ok/${candidates.size} 个成功")
                 refresh++
             }
         }
+    }
+
+    fun toggleSelect(key: String) {
+        selectedKeys = if (key in selectedKeys) selectedKeys - key else selectedKeys + key
+    }
+
+    fun allSelectableKeys(): Set<String> {
+        val builtinKeys = DevEnvironment.builtinEnvs
+            .filter { LinuxEnv.isEnvInstalled(context, it.key) && linuxReady }
+            .map { "env-${it.key}" }
+        val recordKeys = items.filterNot { it.kind == "environment" && DevEnvironment.isLiteKey(it.envKey) }.map { it.id }
+        return (builtinKeys + recordKeys).toSet()
+    }
+
+    fun startBatchExport() {
+        if (selectedKeys.isEmpty()) {
+            vm.notify("请先勾选要导出的环境 / 工具")
+            return
+        }
+        val records = selectedKeys.mapNotNull { key ->
+            if (key.startsWith("env-")) {
+                val envKey = key.removePrefix("env-")
+                val env = DevEnvironment.builtin(envKey) ?: return@mapNotNull null
+                items.firstOrNull { it.kind == "environment" && it.envKey == envKey } ?: EnvRecord(
+                    id = key,
+                    name = env.name,
+                    envKey = envKey,
+                    kind = "environment",
+                    entry = "linux:alpine",
+                    source = "built-in-linux",
+                    sizeBytes = 0L,
+                    note = env.desc,
+                )
+            } else {
+                items.firstOrNull { it.id == key }
+            }
+        }
+        if (records.isEmpty()) {
+            vm.notify("所选环境/工具不可导出")
+            return
+        }
+        pendingExportList = records
+        runCatching { exportDirLauncher.launch(null) }
+            .onFailure { pendingExportList = emptyList(); vm.notify("无法打开导出目录选择器") }
     }
 
     LaunchedEffect(refresh) {
@@ -630,6 +713,46 @@ fun SettingsEnvScreen(
         }
         Spacer(Modifier.height(18.dp))
 
+        // v0.1.75：多选导出工具条
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PillChip(
+                text = if (selectMode) "退出多选" else "多选导出",
+                selected = selectMode,
+                onClick = {
+                    selectMode = !selectMode
+                    if (!selectMode) selectedKeys = emptySet()
+                },
+            )
+            if (selectMode) {
+                PillChip(text = "全选", selected = false, onClick = {
+                    selectedKeys = allSelectableKeys()
+                })
+                PillChip(text = "清空", selected = false, onClick = { selectedKeys = emptySet() })
+                PillChip(
+                    text = if (localImporting || busyKey != null) "导出中…" else "导出所选(${selectedKeys.size})",
+                    selected = selectedKeys.isNotEmpty(),
+                    onClick = {
+                        if (!localImporting && busyKey == null && !taskBusyGuard()) startBatchExport()
+                    },
+                )
+            }
+        }
+        if (selectMode) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "勾选多个内置环境 / 已安装条目后点「导出所选」，一次性导出真实环境包到自定义目录（每项一个 zip，可再次导入安装）。",
+                color = palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
         SettingsGroupLabel("可选内置环境（真实 Alpine Linux 内按需安装）")
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DevEnvironment.builtinEnvs.forEach { env ->
@@ -640,6 +763,8 @@ fun SettingsEnvScreen(
                     record = record,
                     ready = ready && linuxReady,
                     busy = busyKey == env.key || DevEnvironment.isAutoInstalling(env.key),
+                    selected = selectMode && ("env-${env.key}" in selectedKeys),
+                    onToggleSelect = if (selectMode) ({ toggleSelect("env-${env.key}") }) else null,
                     onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
                     onExport = if (ready && linuxReady) {
                         {
@@ -693,6 +818,8 @@ fun SettingsEnvScreen(
                     EnvRecordRow(
                         record = record,
                         busy = busyKey == record.id,
+                        selected = selectMode && (record.id in selectedKeys),
+                        onToggleSelect = if (selectMode) ({ toggleSelect(record.id) }) else null,
                         onRun = { callRecord(record) },
                         onExport = {
                             pendingExport = record
@@ -787,40 +914,68 @@ fun SettingsEnvScreen(
 
     if (importArchives.isNotEmpty()) {
         AlertDialog(
-            onDismissRequest = { importArchives = emptyList() },
+            onDismissRequest = {
+                importArchives = emptyList()
+                importSelected = emptySet()
+            },
             containerColor = palette.surface,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("从「$importDirName」选择导入包", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("从「$importDirName」多选导入", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "选择要导入安装的环境包：真实环境导出包会还原安装（内置环境直接恢复 rootfs 并写入安装标记）；普通 zip 按本地环境解压登记。",
+                        text = "勾选要导入安装的环境包（可多选）：真实环境导出包会还原安装（内置环境恢复 rootfs 并写入安装标记）；普通 zip 按本地环境解压登记。",
                         color = palette.textSub,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillChip(text = "全选", selected = false, onClick = {
+                            importSelected = importArchives.map { it.docId }.toSet()
+                        })
+                        PillChip(text = "清空", selected = false, onClick = { importSelected = emptySet() })
+                    }
                     importArchives.forEach { item ->
                         val rowShape = RoundedCornerShape(12.dp)
+                        val on = item.docId in importSelected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(rowShape)
-                                .clickable { importArchiveFromDir(item) }
-                                .padding(horizontal = 6.dp, vertical = 9.dp),
+                                .clickable {
+                                    importSelected = if (on) importSelected - item.docId else importSelected + item.docId
+                                }
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            SelectCheck(selected = on, onClick = {
+                                importSelected = if (on) importSelected - item.docId else importSelected + item.docId
+                            })
+                            Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(item.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(DevWorkspace.sizeLabel(item.size), color = palette.textFaint, fontSize = 10.5.sp)
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Text("导入安装", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { importArchives = emptyList() }) {
+                TextButton(
+                    enabled = importSelected.isNotEmpty(),
+                    onClick = {
+                        val chosen = importArchives.filter { it.docId in importSelected }
+                        importArchivesFromDir(chosen)
+                    },
+                ) {
+                    Text("导入所选(${importSelected.size})", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    importArchives = emptyList()
+                    importSelected = emptySet()
+                }) {
                     Text("取消", color = palette.textSub)
                 }
             },
@@ -963,6 +1118,8 @@ private fun BuiltinEnvCard(
     record: EnvRecord?,
     ready: Boolean,
     busy: Boolean,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
     onInstall: () -> Unit,
     onExport: (() -> Unit)? = null,
 ) {
@@ -979,6 +1136,10 @@ private fun BuiltinEnvCard(
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onToggleSelect != null) {
+                SelectCheck(selected = selected, onClick = onToggleSelect)
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 modifier = Modifier
                     .size(34.dp)
@@ -1090,6 +1251,8 @@ private fun BuiltinEnvCard(
 private fun EnvRecordRow(
     record: EnvRecord,
     busy: Boolean,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
     onRun: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
@@ -1104,10 +1267,16 @@ private fun EnvRecordRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { expanded = !expanded }
+                .clickable {
+                    if (onToggleSelect != null) onToggleSelect() else expanded = !expanded
+                }
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onToggleSelect != null) {
+                SelectCheck(selected = selected, onClick = onToggleSelect)
+                Spacer(Modifier.width(8.dp))
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1227,3 +1396,24 @@ private fun copyImportDocToCache(context: Context, treeUri: Uri, item: ImportArc
     } ?: error("无法读取所选文件")
     tmp
 }.getOrNull()
+
+
+/** 多选勾选框（v0.1.75 内置环境多选导出/导入）。 */
+@Composable
+private fun SelectCheck(selected: Boolean, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(shape)
+            .background(if (selected) palette.primary else palette.text.copy(alpha = 0.05f))
+            .border(1.dp, if (selected) palette.primary else palette.hairline, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Text("✓", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}

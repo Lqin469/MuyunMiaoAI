@@ -4,19 +4,22 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.74 运行日志 / 聚光灯闪退修复 / 输入框项目绑定移除 / 记忆知识直连 / 真实环境导出导入（versionCode 75）：FileLogger 升级为运行日志（内存环形缓冲+崩溃落盘+可复制），新增 RunLogScreen；修复聚光灯第 12 步点击下一步闪退（滑入动画期间屏幕外锚点生成非法矩形）并删除第 9 步无用引导；输入框移除项目绑定入口；知识库按置顶+相关度注入最多 12 条全文、自动提炼对话记忆；内置环境导出真实 rootfs 可再导入安装、导出/导入可自定义目录；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,419,349 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.74 测试版 Release（旧 v0.1.73 Release 清理）；待实机验收 v0.1.74 及历史版本项
+- **阶段**：v0.1.75 内置环境多选导出/导入 + AI 开发输出规范（Qyguifan + 沐云交接）（versionCode 76）：环境页多选导出（全选/清空/导出所选批量真实包到自定义目录）与多选导入（导入目录勾选多包批量还原安装）；buildSystemPrompt 新增开发输出规范——普通对话只回文字不落盘、开发任务自动建独立文件夹（代码/数据/开发文档），结构遵循 Qyguifan（AGENTS.md/开发文档/测试调试/参考/）与 muyun-handoff（.handoff/），文档写清多选导出/导入实现与说明；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,438,865 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.75 测试版 Release（旧 v0.1.74 Release 清理）；待实机验收 v0.1.75 及历史版本项
+- **v0.1.74（已发布）**：运行日志、聚光灯第 12 步闪退修复、移除项目绑定、记忆知识直连、真实环境导出/导入；APK 49,419,349 字节
 - **v0.1.73（已发布）**：工作台底部四格功能栏、聚光灯真实控件坐标测量与 26 步每功能一步；APK 49,379,789 字节
 - **v0.1.72（已发布）**：顶栏恢复上一版、工作台底部扫描入口、递归文件夹分布、24 步聚光灯初版；APK 49,369,213 字节
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
-- **待实机验收（历史）**：v0.1.74（运行日志实时/复制、聚光灯第 12 步不闪退且第 9 步已移除、输入框无项目绑定、记忆自动记录与知识直连、环境真实导出/导入与自定义目录）及 v0.1.73/v0.1.72/v0.1.71/v0.1.70…历史项
-- **GitHub**：业务提交 `205d2da` 已推送 main；已发布 Release v0.1.74（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.74 ，单 APK 资产 `MuyunMiaoAI-v0.1.74-test.apk`，49,419,349 字节，sha256 `6c0f870c…d3c7e`，Pre-release 标题「沐云杪AI v0.1.74（测试版）」）；旧 v0.1.73 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；环境导出 rootfs 压缩耗时取决于体量（内置环境共享 rootfs 可能数百 MB~GB 级）；导入符号链接恢复依赖应用私有目录允许 symlink（正常）；记忆自动记录规则为启发式（关键词触发），需真机验证不会误记；历史项仍待真机逐项验证
+- **待实机验收（历史）**：v0.1.75（环境多选导出/导入、AI 开发输出规范行为）及 v0.1.74/v0.1.73/v0.1.72/v0.1.71…历史项
+- **GitHub**：业务提交已推送 main；已发布 Release v0.1.75（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.75 ，单 APK 资产 `MuyunMiaoAI-v0.1.75-test.apk`，49,438,865 字节，sha256 `7991af67…deaa45a`，Pre-release 标题「沐云杪AI v0.1.75（测试版）」）；旧 v0.1.74 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；多选导出顺序打包耗时与单项一致（rootfs 大时需时间）；AI 开发输出规范中「普通对话不落盘」依赖模型遵守，需真机验证；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.74（最新）：`core/util/FileLogger.kt` 重写为运行日志数据源（recent 600 条含堆栈、`version` StateFlow、CrashLoggingHandler 落盘崩溃）+ `ui/settings/RunLogScreen.kt`；`SpotlightTour.kt` 修复第 12 步闪退（安全夹取+屏幕外锚点回退）并删除第 9 步；`ChatScreen.kt` 移除输入框项目绑定；`MiaoViewModel.kt` 知识 12 条全文相关注入、`autoCaptureMemory`/`distillMemoryFromConversations`；`DevEnvironment.kt` v2 真实环境导出导入（rootfs+符号链接+标记）、`SettingsEnvScreen.kt` 自定义导出/导入目录；版本 0.1.74/code 75；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；未实机、未跑单测
+  - v0.1.75（最新）：`SettingsEnvScreen.kt` 多选导出（selectMode/selectedKeys/startBatchExport/SelectCheck 批量导出真实包）与多选导入（importArchivesFromDir/doImportOne 批量还原）；`MiaoViewModel.buildSystemPrompt` 新增「开发输出规范（Qyguifan + 沐云交接）」（普通对话不落盘、开发任务建独立文件夹、结构含 AGENTS.md/开发文档/测试调试/参考/ 与 .handoff/、文档写清多选导出/导入）；版本 0.1.75/code 76；APK 49,438,865 字节 sha256 `7991af670d5ffb6161de5b5701897d4fbbd13c00e84cbb6afc31ce5dcdeaa45a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.75-20261220测试版.apk`（旧 v0.1.74 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 实机验收 v0.1.75：内置环境多选导出（勾选多个→导出所选到自定义目录）与多选导入（导入目录勾选多包批量安装）；AI 开发输出规范行为（普通对话不生成文件、开发任务自动建独立文件夹并写开发文档）
 
 1. 实机验收 v0.1.74：运行日志实时刷新与「复制全部」、聚光灯引导第 12 步点下一步不闪退、引导步骤列表无第 9 步、输入框无项目绑定、记忆自动记录/提炼与知识整段注入、内置环境真实导出到自定义目录并可从自定义目录导入安装
 
@@ -28,6 +31,12 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 17:06 — v0.1.75：内置环境多选导出/导入 + AI 开发输出规范（Qyguifan + 沐云交接）（versionCode 76）
+- 需求：内置环境多选导出/导入；两份开发规范（qyguifan.zip / muyun-handoff.zip）纳入 AI 开发输出规则；普通对话不生成文件，开发任务自动建独立文件夹存代码/数据/开发文档；结构与内容遵循两份规范并写清多选导出/导入实现与说明。
+- 实现：`SettingsEnvScreen.kt` 多选导出模式（全选/清空/导出所选，环境卡与记录行勾选框 `SelectCheck`，`startBatchExport` 批量导出真实包到自定义目录）与多选导入（导入目录弹窗勾选多包 + 全选/清空/导入所选，`importArchivesFromDir`/`doImportOne` 批量还原）；`MiaoViewModel.buildSystemPrompt` 新增「开发输出规范（Qyguifan + 沐云交接）」（普通对话只回文字不落盘、开发任务建独立文件夹、Qyguifan 结构 + muyun-handoff `.handoff/` 层、文档写清多选导出/导入实现与用法、收尾核对）。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,438,865 字节 sha256 `7991af670d5ffb6161de5b5701897d4fbbd13c00e84cbb6afc31ce5dcdeaa45a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.75-20261220测试版.apk`（旧 v0.1.74 本地包已删）；业务提交已推送 main；已发布 Pre-release v0.1.75（单资产 `MuyunMiaoAI-v0.1.75-test.apk`），旧 v0.1.74 Release 已清理；未实机、未跑单测。
+
 
 ### 2026-12-20 16:35 — v0.1.74：运行日志 / 聚光灯第 12 步闪退修复 / 移除输入框项目绑定 / 记忆知识直连 / 真实环境导出导入（versionCode 75）
 - 需求：运行日志可实时记录报错/崩溃并随时复制定位；聚光灯第 12 步点下一步闪退修复；去除无用第 9 步引导；输入框去掉项目绑定；记忆库/知识库直连 AI 并加强记录；内置环境真实导出环境、可再次导入安装且导出/导入目录可自定义。

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T16:35:00+08:00",
+  "updated_at": "2026-12-20T17:06:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,26 +9,13 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.74：运行日志（实时/崩溃落盘/可复制）；聚光灯第 12 步闪退修复并删除第 9 步；输入框移除项目绑定；记忆/知识直连 AI（相关知识 12 条全文注入、自动提炼）；内置环境真实导出/导入（rootfs 包可再安装、自定义导出/导入目录）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.75：内置环境多选导出/导入（批量真实包）；AI 开发输出规范融合 Qyguifan + muyun-handoff（普通对话不落盘、开发任务建独立文件夹、结构含开发文档/.handoff/、文档写清多选导出/导入）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.74 运行日志/聚光灯闪退/项目绑定移除/记忆知识直连/环境真实导出导入：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.73",
-    "started_at": "2026-12-20T16:02:00+08:00",
+    "task": "v0.1.75 环境多选导出/导入 + AI 开发输出规范：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.74",
+    "started_at": "2026-12-20T16:52:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/util/FileLogger.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/RunLogScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/SpotlightTour.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/NotesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/EditorScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
@@ -36,11 +23,11 @@
       "docs/功能日志.md",
       "docs/开发过程恢复.md"
     ],
-    "note": "0.1.74 / versionCode 75；离线 compileDebugKotlin/assembleDebug 通过；APK 49,419,349 字节 sha256 6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e；归档 a沐云杪AI-v0.1.74-20261220测试版.apk；未实机、未跑单测"
+    "note": "0.1.75 / versionCode 76；离线 compileDebugKotlin/assembleDebug 通过；APK 49,438,865 字节 sha256 7991af670d5ffb6161de5b5701897d4fbbd13c00e84cbb6afc31ce5dcdeaa45a；归档 a沐云杪AI-v0.1.75-20261220测试版.apk；未实机、未跑单测"
   },
   "next": [
-    "实机验收 v0.1.74：运行日志、聚光灯第 12 步不闪退、无第 9 步、输入框无项目绑定、记忆/知识直连、环境真实导出/导入与自定义目录",
-    "实机验收 v0.1.73/v0.1.72/v0.1.71/v0.1.70（历史项）",
+    "实机验收 v0.1.75：内置环境多选导出/导入批量结果、AI 开发输出规范落盘行为（普通对话不生成文件、开发任务建独立文件夹）",
+    "实机验收 v0.1.74/v0.1.73/v0.1.72（历史项）",
     "后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -69,11 +56,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.74",
-    "tag": "v0.1.74",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.74",
-    "asset": "MuyunMiaoAI-v0.1.74-test.apk",
-    "size": 49419349,
-    "sha256": "6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e"
+    "version": "0.1.75",
+    "tag": "v0.1.75",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.75",
+    "asset": "MuyunMiaoAI-v0.1.75-test.apk",
+    "size": 49438865,
+    "sha256": "7991af670d5ffb6161de5b5701897d4fbbd13c00e84cbb6afc31ce5dcdeaa45a"
   }
 }

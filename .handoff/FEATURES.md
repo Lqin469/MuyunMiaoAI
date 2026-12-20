@@ -552,3 +552,12 @@
 | 移除聊天输入框项目绑定 | ui | done | `ui/ChatScreen.kt`（删 `ComposerProjectChip`/`ProjectPickerSheet`/`projectSheetOpen`） | v0.1.74（未实机）；@ 引用项目仅引用不绑定 |
 | 记忆库/知识库直连 AI（相关知识整段注入 + 自动提炼） | ai, data | done | `MiaoViewModel.kt` `selectKnowledgeForPrompt`/`autoCaptureMemory`/`distillMemoryFromConversations`、`ui/MemoryScreen.kt`/`NotesScreen.kt`/`EditorScreen.kt` | v0.1.74（未实机）；知识取 12 条 900 字全文，记忆自动记录 + 「从最近对话提炼」 |
 | 内置环境真实导出/导入（可再次安装、自定义目录） | dev, ui | done | `core/dev/DevEnvironment.kt` `exportRecord(destTreeUri)`/`isMuyunEnvArchive`/`importExportedArchive`、`core/dev/LinuxEnv.kt` `markBaseInstalled`、`ui/settings/SettingsEnvScreen.kt` | v0.1.74（未实机）；rootfs+符号链接+标记 v2 包；SAF 自定义导出/导入目录 |
+
+
+## v0.1.75 追加（2026-12-20，versionCode 76）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 内置环境多选导出（批量真实包到自定义目录） | ui, dev | done | `ui/settings/SettingsEnvScreen.kt`（selectMode/selectedKeys/startBatchExport/SelectCheck） | v0.1.75（未实机）；全选/清空/导出所选(n)；每项一个 环境_*.zip |
+| 内置环境多选导入（导入目录批量还原安装） | ui, dev | done | `SettingsEnvScreen.kt`（importArchivesFromDir/doImportOne/importSelected） | v0.1.75（未实机）；弹窗勾选多包 + 全选/清空/导入所选(n) |
+| AI 开发输出规范（Qyguifan + 沐云交接融合） | ai, docs | done | `MiaoViewModel.kt` `buildSystemPrompt`「开发输出规范」段 | v0.1.75（未实机）；普通对话不落盘、开发任务建独立文件夹、结构含开发文档/.handoff/、文档写清多选导出/导入 |

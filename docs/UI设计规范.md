@@ -698,3 +698,10 @@
 - **聚光灯安全夹取**（`SpotlightTourOverlay`）：锚点与屏幕外矩形先判定可视交集再夹取（`safeLeftMax/safeTopMax` 等最小间距 4dp），防止 `coerceIn(min,max)` 空区间崩溃；面板滑入动画期间回退兜底比例框，动画结束后再吸附真实控件；删除「回复、思考链与交付文件」步骤（无真实按钮可指）。
 - **记忆/知识直连**（`MiaoViewModel.buildSystemPrompt` + `MemoryScreen`）：知识条目按置顶 + 当前问题关键词命中 + 更新时间取 12 条整段注入（每条 ≤900 字，含标签/置顶），明确「直接引用并应用、无关不硬扯、不编造」；记忆字段整段注入并要求遵守称呼/身份/偏好/习惯/备注；记忆页使用习惯卡下新增「从最近对话提炼记忆」行（主色淡底 12dp 圆角、整行可点）。
 - **真实环境导出/导入**（`DevEnvironment.exportRecord/importExportedArchive`、`SettingsEnvScreen`）：内置环境导出打包真实 rootfs 文件（跳过 tmp/proc/sys/dev/run 与 apk 缓存，符号链接清单记入 环境信息.json），导出目录可经 SAF 自定义或默认 Mychangwu/导出；导入支持「选择导入目录」下拉列表（zip 名称+体积，整行可点「导入安装」）或本地文件；真实包导入还原 rootfs+符号链接+安装标记并校验，普通包走原有本地环境导入；进度条与运行日志留痕。
+
+
+## 四十四、v0.1.75：内置环境多选导出/导入 + AI 开发输出规范（Qyguifan + 沐云交接）
+
+- **多选工具条**（`SettingsEnvScreen`）：内置环境区顶部胶囊行「多选导出 / 退出多选」，进入多选后追加「全选 / 清空 / 导出所选(n)」；勾选框 `SelectCheck`（22dp 方框，选中主色底白勾）出现在每张环境卡与已安装条目左侧，整行可点切换（多选模式下不再展开详情）。
+- **多选导入弹窗**：导入目录列表每行带勾选框 + 名称/体积，顶部「全选 / 清空」，右下「导入所选(n)」（未勾选禁用）；批量顺序导入并显示 1/n 进度，完成后汇总成功数。
+- **AI 开发输出规范**（`MiaoViewModel.buildSystemPrompt`）：普通对话只回文字、不落盘；开发任务自动建独立文件夹（Mychangwu/开发/<任务名>_<日期>/）；结构遵循 Qyguifan（AGENTS.md、开发文档/、测试调试/、参考/）与 muyun-handoff（.handoff/ AGENT/STATE/MAP/FEATURES/CONVENTIONS）；开发文档写清多选导出/导入实现与说明；收尾按两份规范核对（文档齐全、状态落账、测试未授权不做功能测试、版本与产物归位）。
