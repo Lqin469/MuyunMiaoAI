@@ -3461,7 +3461,7 @@ private fun Composer(
                 .background(palette.surface.copy(alpha = composerBgAlpha))
                 .border(1.dp, palette.hairline, shape)
                 .padding(horizontal = 16.dp)
-                .padding(top = 7.dp, bottom = 5.dp)
+                .padding(top = 9.dp, bottom = 6.dp)
                 // 多行输入/展开键出现时高度平滑过渡（沿用 dsh-Go 动效时长与曲线令牌）
                 .animateContentSize(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
@@ -3536,8 +3536,8 @@ private fun Composer(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 36.dp)
-                            .padding(top = 2.dp),
+                            .heightIn(min = 42.dp)
+                            .padding(top = 4.dp),
                     ) {
                         if (input.isEmpty()) {
                             Text(
@@ -3552,15 +3552,16 @@ private fun Composer(
                 },
             )
             // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
+            // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // v0.1.62：左下角询问模式按钮（切换确认策略，立即影响后续工具调用与执行）
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
                 Row(
                     modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     AskModeChip(
@@ -3585,7 +3586,7 @@ private fun Composer(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 2.dp else 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 4.dp else 6.dp),
                     ) {
                         // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
                         ComposerGlyphButton(

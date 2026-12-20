@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -577,9 +578,15 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
     }
     BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
     BackHandler(enabled = actionConv != null) { actionConv = null }
-    // 最后注册优先：模型弹层/开发工作台打开时返回键先收起，不退出页面
+    // 最后注册优先：模型弹层/开发工作台打开时返回键先收起，不退出页面；开发直显全屏时先退出全屏
     BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
-    BackHandler(enabled = workbenchOpen) { workbenchOpen = false }
+    BackHandler(enabled = workbenchOpen) {
+        if (workbenchFullscreen) {
+            workbenchFullscreen = false
+        } else {
+            workbenchOpen = false
+        }
+    }
 
     // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
     LaunchedEffect(current) {
@@ -1313,24 +1320,32 @@ private fun ModeSwitch(
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
     // v0.1.65：AI 旁不再显示消息数量「99」，改为对话进行中显示已使用小时数（累计使用时长 + 当前任务实时时长）
+    // v0.1.66：对话结束后保留 3 秒再收缩回「AI」，宽度平滑过渡
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var showHours by remember { mutableStateOf(state.streaming) }
+    var shownHours by remember { mutableStateOf(0.0) }
     LaunchedEffect(state.streaming) {
-        nowMs = System.currentTimeMillis()
         if (state.streaming) {
+            showHours = true
+            val started = state.taskStartedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
             while (true) {
-                delay(1000L)
                 nowMs = System.currentTimeMillis()
+                val usedMs = state.appUsage.values.sum() + (nowMs - started).coerceAtLeast(0L)
+                shownHours = usedMs / 3_600_000.0
+                delay(1000L)
             }
+        } else if (showHours) {
+            delay(3000L)
+            showHours = false
         }
     }
-    val usedMs = state.appUsage.values.sum().coerceAtLeast(0L) +
-        if (state.streaming) {
-            (nowMs - (state.taskStartedAt.takeIf { it > 0L } ?: nowMs)).coerceAtLeast(0L)
-        } else 0L
-    val aiLabel = if (state.streaming) "AI·%.1fh".format(java.util.Locale.US, usedMs / 3_600_000.0) else "AI"
+    val aiLabel = if (showHours) "AI·%.1fh".format(java.util.Locale.US, shownHours) else "AI"
     Row(
         modifier = Modifier
             .height(42.dp)
+            .animateContentSize(
+                animationSpec = tween(durationMillis = MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+            )
             .shadow(
                 elevation = 6.dp,
                 shape = shape,

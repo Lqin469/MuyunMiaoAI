@@ -614,3 +614,10 @@
 - **报错复制收敛**（`ChatScreen.kt` `extractErrorOnly`）：只复制系统报错段与含 error/exception/失败/超时/权限等关键字的行，最多 4000 字，避免把整段正文复制进剪贴板。
 - **顶栏已用小时**（`MainActivity.kt` `ModeSwitch`）：去除消息计数「AI·N」（上限 99）；对话进行中（streaming）显示 `AI·x.xh` =（历史应用使用时长 + 当前任务实时时长）/ 3,600,000，每秒刷新；非进行中仅显示「AI」。
 - **后台保活与调用优化**（`MiaoBackgroundServices.kt` `ACTION_TASK` / `startTaskService`、`LinuxEnv.kt`、`DevEnvironment.kt`）：任务期间临时前台服务持有 CPU/WiFi 锁，结束 1.5s 后确认停止；环境就绪缓存 30s，超时关闭 PRoot 输出流；开发环境超时 600s、其他 300s、校验 300/150s。
+
+## 三十五、v0.1.66：输入框恢复原尺寸 / 顶栏小时数延迟收缩 / 开发直显精简重排与全屏顶层布局
+
+- **输入框恢复原大小**（`ChatScreen.kt` `Composer`）：外内边距恢复 9/6dp，输入区恢复 `heightIn(min = 42dp)` + top 4dp，底排行 `heightIn(min = 36dp)` 垂直居中，按钮间距恢复 6dp（任务中且有输入 4dp）；仅底排按键保持 30dp 圆键 / 18dp 图标 / 胶囊 7×4dp 的缩小尺寸，输入框整体高度与 v0.1.64 一致。
+- **顶栏已用小时数延迟收缩**（`MainActivity.kt` `ModeSwitch`）：对话进行中显示 `AI·x.xh`；streaming 结束后保留同值 3 秒，再切回「AI」，容器使用 `animateContentSize`（SETTLE_MS 标准缓动）平滑收缩；新对话开始立即展开并重新计时。
+- **开发直显精简**（`WorkbenchPanel.kt` `WorkbenchLiveTab`）：移除「转 Python」「转 C」按钮；非全屏顶部合并为单行工具条——左侧项目名 + 「直显：页面」副标题（weight 1 省略），右侧「自动刷新 开/关」小胶囊（`WorkbenchMiniButton`，开启主色浅底）+ 28dp 刷新图标；仅存在多个 HTML 页面时追加一行横向文件胶囊；去掉独立的第二行操作区，预览区获得更多高度。
+- **全屏顶层布局**（`WorkbenchPanel.kt` `WorkbenchPanel`）：非全屏时「全屏」小胶囊放在工作台顶栏（标题与关闭键之间，仅直显页签显示）；进入全屏后隐藏「开发工作台」标题/关闭/页签与直显顶部工具条，面板取消圆角满屏，直显预览从状态栏下方一直延伸到首页底部工具区；「退出全屏」为顶层悬浮胶囊（`WorkbenchFloatingButton`，surface 96% 底 + 主色 35% 描边）叠在预览右上角，不占内容高度；返回键先退出全屏再关闭工作台。

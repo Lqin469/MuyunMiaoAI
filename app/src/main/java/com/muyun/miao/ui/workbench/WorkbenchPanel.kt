@@ -58,7 +58,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -82,7 +81,6 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.dev.BuiltinPermissions
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevWorkspace
-import com.muyun.miao.core.dev.HtmlUiConverter
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.model.ReasoningEffortOptions
 import com.muyun.miao.core.model.reasoningEffortLabel
@@ -322,7 +320,11 @@ fun WorkbenchPanel(
 ) {
     val palette = MiaoColors.current
     var tab by rememberSaveable { mutableStateOf("info") }
-    val shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+    // v0.1.66：全屏时隐藏顶部「开发工作台」标题/切换页签等（整块顶栏隐藏），面板改为无圆角满屏，退出全屏按钮浮在顶层右上角
+    val shape = RoundedCornerShape(
+        topStart = if (fullscreen) 0.dp else 28.dp,
+        bottomStart = if (fullscreen) 0.dp else 28.dp,
+    )
     Column(
         modifier = modifier
             .clip(shape)
@@ -331,60 +333,88 @@ fun WorkbenchPanel(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "开发工作台",
-                color = palette.text,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f),
-            )
-            GlassIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = "关闭开发工作台",
-                onClick = onClose,
-                size = 32.dp,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(999.dp))
-                .background(palette.text.copy(alpha = 0.05f))
-                .padding(3.dp),
-        ) {
-            WorkbenchTab("信息", selected = tab == "info", modifier = Modifier.weight(1f)) { tab = "info" }
-            WorkbenchTab("直显", selected = tab == "live", modifier = Modifier.weight(1f)) { tab = "live" }
-        }
-        Spacer(Modifier.height(8.dp))
-        if (tab == "info") {
-            WorkbenchInfoTab(
-                state = state,
-                vm = vm,
-                onOpenChat = onOpenChat,
-                onOpenFiles = onOpenFiles,
-                onOpenSettings = onOpenSettings,
-                onOpenManual = onOpenManual,
-                onOpenPermissions = onOpenPermissions,
-                onOpenModelSheet = onOpenModelSheet,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+        if (fullscreen) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                WorkbenchLiveTab(
+                    state = state,
+                    vm = vm,
+                    onBackToChat = onOpenChat,
+                    fullscreen = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 顶层悬浮退出全屏键：始终位于预览画面之上，不占用内容高度
+                WorkbenchFloatingButton(
+                    text = "退出全屏",
+                    onClick = onToggleFullscreen,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp),
+                )
+            }
         } else {
-            WorkbenchLiveTab(
-                state = state,
-                vm = vm,
-                onBackToChat = onOpenChat,
-                fullscreen = fullscreen,
-                onToggleFullscreen = onToggleFullscreen,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 10.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "开发工作台",
+                    color = palette.text,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (tab == "live") {
+                    WorkbenchMiniButton(
+                        text = "全屏",
+                        active = false,
+                        enabled = true,
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
+                }
+                GlassIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "关闭开发工作台",
+                    onClick = onClose,
+                    size = 32.dp,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(palette.text.copy(alpha = 0.05f))
+                    .padding(3.dp),
+            ) {
+                WorkbenchTab("信息", selected = tab == "info", modifier = Modifier.weight(1f)) { tab = "info" }
+                WorkbenchTab("直显", selected = tab == "live", modifier = Modifier.weight(1f)) { tab = "live" }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (tab == "info") {
+                WorkbenchInfoTab(
+                    state = state,
+                    vm = vm,
+                    onOpenChat = onOpenChat,
+                    onOpenFiles = onOpenFiles,
+                    onOpenSettings = onOpenSettings,
+                    onOpenManual = onOpenManual,
+                    onOpenPermissions = onOpenPermissions,
+                    onOpenModelSheet = onOpenModelSheet,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            } else {
+                WorkbenchLiveTab(
+                    state = state,
+                    vm = vm,
+                    onBackToChat = onOpenChat,
+                    fullscreen = false,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
         }
     }
 }
@@ -818,15 +848,12 @@ private fun WorkbenchLiveTab(
     vm: MiaoViewModel,
     onBackToChat: () -> Unit,
     fullscreen: Boolean = false,
-    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     var previewWebView by remember { mutableStateOf<WebView?>(null) }
-    var converting by remember { mutableStateOf(false) }
 
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -1056,157 +1083,87 @@ private fun WorkbenchLiveTab(
         }
     }
 
-    Column(modifier = modifier.padding(horizontal = 12.dp)) {
-        // 顶部：项目与操作
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.currentConversation?.boundDirName?.ifBlank { null } ?: "workspace",
-                    color = palette.text,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = when {
-                        loading -> "正在扫描 HTML 页面…"
-                        selectedFile != null -> "直显：${selectedFile.relPath}"
-                        else -> "暂无 HTML 页面"
-                    },
-                    color = palette.textFaint,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            PillChip(
-                text = if (autoReload) "自动刷新 开" else "自动刷新 关",
-                selected = autoReload,
-                onClick = { autoReload = !autoReload },
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .pressable(
-                        onClick = {
-                            refreshNonce++
-                            reloadKey++
+    Column(modifier = modifier.padding(horizontal = if (fullscreen) 8.dp else 12.dp)) {
+        if (!fullscreen) {
+            // v0.1.66：直显页重新排列——顶部单行精简工具条（项目/页面 + 自动刷新 + 刷新），去除转 Python / 转 C 按钮
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.currentConversation?.boundDirName?.ifBlank { null } ?: "workspace",
+                        color = palette.text,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when {
+                            loading -> "正在扫描 HTML 页面…"
+                            selectedFile != null -> "直显：${selectedFile.relPath}"
+                            else -> "暂无 HTML 页面"
                         },
-                        shape = CircleShape,
-                        scaleDown = 0.88f,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "刷新页面", tint = palette.textSub, modifier = Modifier.size(17.dp))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PillChip(
-                text = if (fullscreen) "退出全屏" else "全屏查看",
-                selected = fullscreen,
-                onClick = onToggleFullscreen,
-            )
-            PillChip(
-                text = if (converting) "转换中…" else "转 Python",
-                selected = false,
-                onClick = {
-                    if (!converting && htmlFile != null) {
-                        val html = runCatching { htmlFile.readText(Charsets.UTF_8) }.getOrNull()
-                        if (html.isNullOrBlank()) {
-                            vm.notify("读取页面 HTML 失败")
-                        } else {
-                            converting = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val base = selectedFile?.name?.substringBeforeLast('.').orEmpty().ifBlank { "ui" }
-                                        val code = HtmlUiConverter.toPython(html, base)
-                                        val (root, _) = DevWorkspace.resolveRoot(context)
-                                        val file = DevWorkspace.writeText(root, "代码/转译/$base.py", code)
-                                            ?: error("写入工作区失败")
-                                        DevWorkspace.relPathOf(root, file) to code.length
-                                    }
-                                }
-                                converting = false
-                                res.onSuccess { (rel, len) ->
-                                    vm.notify("已转换并生成 Python：$rel（$len 字符，1:1 对应 HTML 结构/样式/动效）")
-                                }.onFailure { e ->
-                                    vm.notify("转换 Python 失败：${e.message ?: "未知错误"}")
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-            PillChip(
-                text = "转 C",
-                selected = false,
-                onClick = {
-                    if (!converting && htmlFile != null) {
-                        val html = runCatching { htmlFile.readText(Charsets.UTF_8) }.getOrNull()
-                        if (html.isNullOrBlank()) {
-                            vm.notify("读取页面 HTML 失败")
-                        } else {
-                            converting = true
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val base = selectedFile?.name?.substringBeforeLast('.').orEmpty().ifBlank { "ui" }
-                                        val code = HtmlUiConverter.toC(html, base)
-                                        val (root, _) = DevWorkspace.resolveRoot(context)
-                                        val file = DevWorkspace.writeText(root, "代码/转译/$base.c", code)
-                                            ?: error("写入工作区失败")
-                                        DevWorkspace.relPathOf(root, file) to code.length
-                                    }
-                                }
-                                converting = false
-                                res.onSuccess { (rel, len) ->
-                                    vm.notify("已转换并生成 C（GTK3）：$rel（$len 字符，1:1 对应 HTML 结构/样式/动效）")
-                                }.onFailure { e ->
-                                    vm.notify("转换 C 失败：${e.message ?: "未知错误"}")
-                                }
-                            }
-                        }
-                    }
-                },
-            )
-        }
-        if (files.size > 1) {
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                files.forEach { f ->
-                    PillChip(
-                        text = f.relPath,
-                        selected = f.relPath == selectedRel,
-                        onClick = {
-                            if (selectedRel != f.relPath) {
-                                selectedRel = f.relPath
-                                picks = emptyList()
-                                activePickId = 0
-                                requestText = ""
-                                brush.clear()
-                                pageError = ""
-                                mode = LiveMode.INTERACT
-                            }
-                        },
+                        color = palette.textFaint,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                WorkbenchMiniButton(
+                    text = if (autoReload) "自动刷新 开" else "自动刷新 关",
+                    active = autoReload,
+                    enabled = true,
+                    onClick = { autoReload = !autoReload },
+                )
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .pressable(
+                            onClick = {
+                                refreshNonce++
+                                reloadKey++
+                            },
+                            shape = CircleShape,
+                            scaleDown = 0.88f,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新页面", tint = palette.textSub, modifier = Modifier.size(16.dp))
+                }
             }
+            if (files.size > 1) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    files.forEach { f ->
+                        PillChip(
+                            text = f.relPath,
+                            selected = f.relPath == selectedRel,
+                            onClick = {
+                                if (selectedRel != f.relPath) {
+                                    selectedRel = f.relPath
+                                    picks = emptyList()
+                                    activePickId = 0
+                                    requestText = ""
+                                    brush.clear()
+                                    pageError = ""
+                                    mode = LiveMode.INTERACT
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        } else {
+            // 全屏：隐藏顶部工作台信息与操作区，仅保留外层顶层悬浮「退出全屏」按钮，预览吃满剩余高度
+            Spacer(Modifier.height(4.dp))
         }
-        Spacer(Modifier.height(8.dp))
 
         if (!hasPage) {
             GlassCard(
@@ -1650,11 +1607,12 @@ private fun WorkbenchMiniButton(
     active: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(8.dp)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .pressable(
                 onClick = { if (enabled) onClick() },
                 shape = shape,
@@ -1671,6 +1629,34 @@ private fun WorkbenchMiniButton(
             color = if (!enabled) palette.textFaint.copy(alpha = 0.55f) else palette.textSub,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+/** v0.1.66：全屏直显顶层悬浮按钮（退出全屏）：实底 + 描边浮在预览之上，不占内容高度。 */
+@Composable
+private fun WorkbenchFloatingButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = modifier
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
+            .clip(shape)
+            .background(palette.surface.copy(alpha = 0.96f))
+            .border(1.dp, palette.primary.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = palette.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
     }
