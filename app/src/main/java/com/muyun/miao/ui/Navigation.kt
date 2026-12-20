@@ -51,5 +51,7 @@ sealed interface Screen {
     data object SettingsAbout : Screen
     /** 备份与恢复（DataStore + SharedPreferences 本地备份）。 */
     data object SettingsBackup : Screen
+    /** 文件扫描（全盘文件索引、分类统计与压缩包列表）。 */
+    data object FileScan : Screen
     data class Editor(val noteId: Long?, val knowledge: Boolean = false) : Screen
 }

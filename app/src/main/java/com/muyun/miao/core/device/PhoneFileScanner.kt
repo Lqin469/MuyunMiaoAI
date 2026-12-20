@@ -25,6 +25,17 @@ import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
+data class PhoneCategoryStat(
+    val name: String,
+    val files: Int,
+    val bytes: Long,
+)
+
+data class PhoneArchiveSample(
+    val path: String,
+    val size: Long,
+)
+
 data class PhoneScanResult(
     val ok: Boolean,
     val message: String,
@@ -33,6 +44,10 @@ data class PhoneScanResult(
     val totalBytes: Long = 0L,
     val truncated: Boolean = false,
     val elapsedMs: Long = 0L,
+    /** 文件分类统计（压缩包 / 安装包 / 文档 / 图片 / 视频 / 音频 / 代码 / 其他）。 */
+    val categories: List<PhoneCategoryStat> = emptyList(),
+    /** 压缩包样本（按体积排序的前 40 个）。 */
+    val archives: List<PhoneArchiveSample> = emptyList(),
     /** 知识库摘要（含目录分布与调用方式提示）。 */
     val knowledgeSummary: String = "",
 ) {
@@ -48,13 +63,16 @@ data class PhoneScanMeta(
     val totalDirs: Int = 0,
     val totalBytes: Long = 0L,
     val truncated: Boolean = false,
+    val categories: List<PhoneCategoryStat> = emptyList(),
+    val archives: List<PhoneArchiveSample> = emptyList(),
 )
 
 /**
- * v0.1.70 全盘文件扫描：
+ * v0.1.71 全盘文件扫描：
  * - 需要「所有文件访问权限」（Android 11+）/ 读取存储权限（低版本），缺少权限直接拒绝扫描；
  * - 扫描 /storage/emulated/0 写入压缩索引（应用私有 filesDir/phone_index/files.tsv.gz），
- *   同时生成摘要写回知识库（由 MiaoViewModel.applyPhoneScanResult 调用持久化）；
+ *   同时生成分类统计（含压缩包）与摘要写回知识库（由 MiaoViewModel.applyPhoneScanResult 调用持久化）；
+ * - 扫描过程通过 onProgress(进度 0..1, 已发现文件数, 当前扫描项) 回调，供扫描页进度条展示；
  * - AI 可通过 phone_files 工具快速搜索 / 统计索引，识别文件位置；
  * - 注册 MediaStore 文件变化监听（由 MiaoViewModel 防抖后重扫），并支持应用升级后自动刷新。
  */
@@ -65,6 +83,20 @@ object PhoneFileScanner {
     private const val META_FILE = "meta.json"
     private const val MAX_FILES = 120_000
     private const val MAX_DEPTH = 14
+    private const val MAX_ARCHIVE_SAMPLES = 40
+
+    val CATEGORY_ORDER = listOf("压缩包", "安装包", "文档", "图片", "视频", "音频", "代码", "其他")
+
+    private val ARCHIVE_EXT = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "jar", "iso", "lz4")
+    private val APP_EXT = setOf("apk", "apks", "xapk", "aab", "apkm")
+    private val DOC_EXT = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "rtf", "epub", "mobi")
+    private val IMAGE_EXT = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "svg", "tif", "tiff", "raw", "dng")
+    private val VIDEO_EXT = setOf("mp4", "mkv", "mov", "avi", "wmv", "flv", "3gp", "webm", "m4v", "ts", "rmvb")
+    private val AUDIO_EXT = setOf("mp3", "wav", "flac", "aac", "ogg", "m4a", "amr", "wma", "ape", "opus")
+    private val CODE_EXT = setOf(
+        "java", "kt", "kts", "py", "js", "ts", "tsx", "jsx", "c", "h", "cpp", "cc", "cxx", "hpp", "cs",
+        "html", "htm", "css", "scss", "json", "xml", "yml", "yaml", "sh", "bat", "smali", "go", "rs", "php", "rb", "swift", "sql",
+    )
 
     @Volatile
     private var changeListener: (() -> Unit)? = null
@@ -86,10 +118,39 @@ object PhoneFileScanner {
         }
     }
 
+    private fun classify(ext: String): String = when (ext) {
+        in ARCHIVE_EXT -> "压缩包"
+        in APP_EXT -> "安装包"
+        in DOC_EXT -> "文档"
+        in IMAGE_EXT -> "图片"
+        in VIDEO_EXT -> "视频"
+        in AUDIO_EXT -> "音频"
+        in CODE_EXT -> "代码"
+        else -> "其他"
+    }
+
     fun loadMeta(context: Context): PhoneScanMeta? = runCatching {
         val f = metaFile(context)
         if (!f.isFile) return null
         val o = JSONObject(f.readText(Charsets.UTF_8))
+        val cats = ArrayList<PhoneCategoryStat>()
+        o.optJSONArray("categories")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                cats += PhoneCategoryStat(
+                    name = item.optString("name"),
+                    files = item.optInt("files", 0),
+                    bytes = item.optLong("bytes", 0L),
+                )
+            }
+        }
+        val archives = ArrayList<PhoneArchiveSample>()
+        o.optJSONArray("archives")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                archives += PhoneArchiveSample(item.optString("path"), item.optLong("size", 0L))
+            }
+        }
         PhoneScanMeta(
             scannedAt = o.optLong("scannedAt", 0L),
             versionCode = o.optInt("versionCode", 0),
@@ -97,6 +158,8 @@ object PhoneFileScanner {
             totalDirs = o.optInt("totalDirs", 0),
             totalBytes = o.optLong("totalBytes", 0L),
             truncated = o.optBoolean("truncated", false),
+            categories = cats,
+            archives = archives,
         )
     }.getOrNull()
 
@@ -105,11 +168,14 @@ object PhoneFileScanner {
         return meta.versionCode != BuildConfig.VERSION_CODE
     }
 
-    /** 扫描整机外置共享存储（/storage/emulated/0），生成压缩索引与知识库摘要。 */
-    fun scan(context: Context): PhoneScanResult {
+    /**
+     * 扫描整机外置共享存储（/storage/emulated/0），生成压缩索引、分类统计与知识库摘要。
+     * onProgress 在后台线程调用：(进度 0..1, 已发现文件数, 当前扫描项名称)。
+     */
+    fun scan(context: Context, onProgress: ((Float, Int, String) -> Unit)? = null): PhoneScanResult {
         val start = System.currentTimeMillis()
         if (!hasPermission(context)) {
-            return PhoneScanResult.fail("缺少「所有文件访问权限」，无法扫描手机文件。请到 开发工作台底部 → 扫描手机文件 → 去授权，授权后重试。")
+            return PhoneScanResult.fail("缺少「所有文件访问权限」，无法扫描手机文件。请到 扫描文件页 点击「去授权」，授权后重试。")
         }
         val root = Environment.getExternalStorageDirectory()
         if (root == null || !root.exists() || !root.canRead()) {
@@ -118,56 +184,86 @@ object PhoneFileScanner {
         val dir = indexDir(context)
         dir.mkdirs()
         val tmp = File(dir, "$INDEX_FILE.tmp")
-        val topDirs = LinkedHashMap<String, LongArray>() // name -> [files, bytes]
+        val topDirs = LinkedHashMap<String, LongArray>()
+        val catMap = LinkedHashMap<String, LongArray>()
+        val archivesRaw = ArrayList<Pair<String, Long>>()
         var totalFiles = 0
         var totalDirs = 0
         var totalBytes = 0L
         var truncated = false
         val rootPath = root.absolutePath
+        val topChildren = runCatching { root.listFiles() }.getOrNull().orEmpty()
+            .filter { c ->
+                val n = c.name
+                !n.startsWith(".")
+            }
+            .sortedBy { it.name.lowercase() }
+        val totalTop = topChildren.size.coerceAtLeast(1)
+        onProgress?.invoke(0f, 0, "准备扫描…")
         runCatching {
             GZIPOutputStream(FileOutputStream(tmp).buffered(256 * 1024)).buffered().use { gz ->
-                val queue = ArrayDeque<Triple<File, Int, String>>()
-                queue.add(Triple(root, 0, "(根目录)"))
                 val buf = StringBuilder(256)
-                while (queue.isNotEmpty()) {
-                    val (cur, depth, top) = queue.removeFirst()
-                    if (depth > MAX_DEPTH) continue
-                    val children = runCatching { cur.listFiles() }.getOrNull() ?: continue
+
+                fun processFile(file: File, topName: String) {
+                    if (truncated) return
+                    if (totalFiles >= MAX_FILES) {
+                        truncated = true
+                        return
+                    }
+                    val size = runCatching { file.length() }.getOrDefault(0L)
+                    val mtime = runCatching { file.lastModified() }.getOrDefault(0L)
+                    totalFiles++
+                    totalBytes += size
+                    val topAcc = topDirs.getOrPut(topName) { LongArray(2) }
+                    topAcc[0] += 1
+                    topAcc[1] += size
+                    val ext = file.extension.lowercase(Locale.US)
+                    val catName = classify(ext)
+                    val catAcc = catMap.getOrPut(catName) { LongArray(2) }
+                    catAcc[0] += 1
+                    catAcc[1] += size
+                    if (ext in ARCHIVE_EXT && archivesRaw.size < 400) {
+                        archivesRaw += file.absolutePath to size
+                    }
+                    buf.setLength(0)
+                    buf.append(file.absolutePath).append('\t').append(size).append('\t').append(mtime).append('\n')
+                    gz.write(buf.toString().toByteArray(Charsets.UTF_8))
+                    if (totalFiles % 2000 == 0) runCatching { gz.flush() }
+                }
+
+                fun scanDir(dirFile: File, depth: Int, topName: String) {
+                    if (depth > MAX_DEPTH || truncated) return
+                    val children = runCatching { dirFile.listFiles() }.getOrNull() ?: return
                     for (child in children) {
+                        if (truncated) return
                         val name = child.name
                         if (name.startsWith(".")) continue
                         val abs = child.absolutePath
                         if (!abs.startsWith(rootPath)) continue
                         val rel = abs.removePrefix(rootPath).removePrefix("/")
-                        // 跳过受保护的 Android/data、Android/obb
                         if (rel == "Android/data" || rel == "Android/obb" || rel.startsWith("Android/data/") || rel.startsWith("Android/obb/")) continue
                         if (child.isDirectory) {
                             totalDirs++
-                            // 顶层目录：路径第一段；更深层不再单独归类
-                            val topName = if (depth == 0) name else top
-                            val acc = topDirs.getOrPut(topName) { LongArray(2) }
-                            queue.addLast(Triple(child, depth + 1, topName))
+                            scanDir(child, depth + 1, topName)
                         } else if (child.isFile) {
-                            if (totalFiles >= MAX_FILES) {
-                                truncated = true
-                                break
-                            }
-                            val size = runCatching { child.length() }.getOrDefault(0L)
-                            val mtime = runCatching { child.lastModified() }.getOrDefault(0L)
-                            totalFiles++
-                            totalBytes += size
-                            val topName = if (depth == 0) "(根目录)" else top
-                            val acc = topDirs.getOrPut(topName) { LongArray(2) }
-                            acc[0] += 1
-                            acc[1] += size
-                            buf.setLength(0)
-                            buf.append(abs).append('\t').append(size).append('\t').append(mtime).append('\n')
-                            gz.write(buf.toString().toByteArray(Charsets.UTF_8))
-                            if (totalFiles % 2000 == 0) runCatching { gz.flush() }
+                            processFile(child, topName)
                         }
                     }
-                    if (truncated) break
                 }
+
+                for ((index, topChild) in topChildren.withIndex()) {
+                    if (truncated) break
+                    onProgress?.invoke(index.toFloat() / totalTop, totalFiles, topChild.name)
+                    if (topChild.isDirectory) {
+                        totalDirs++
+                        topDirs.getOrPut(topChild.name) { LongArray(2) }
+                        scanDir(topChild, 1, topChild.name)
+                    } else if (topChild.isFile) {
+                        processFile(topChild, "(根目录)")
+                    }
+                    onProgress?.invoke((index + 1).toFloat() / totalTop, totalFiles, topChild.name)
+                }
+                onProgress?.invoke(1f, totalFiles, "写入索引…")
             }
         }.onFailure { e ->
             runCatching { tmp.delete() }
@@ -180,6 +276,12 @@ object PhoneFileScanner {
         val elapsed = System.currentTimeMillis() - start
         val now = System.currentTimeMillis()
         val topSorted = topDirs.entries.sortedByDescending { it.value[1] }
+        val categories = CATEGORY_ORDER.map { name ->
+            val acc = catMap[name]
+            PhoneCategoryStat(name, acc?.get(0)?.toInt() ?: 0, acc?.get(1) ?: 0L)
+        }
+        val archives = archivesRaw.sortedByDescending { it.second }.take(MAX_ARCHIVE_SAMPLES)
+            .map { PhoneArchiveSample(it.first, it.second) }
         val meta = PhoneScanMeta(
             scannedAt = now,
             versionCode = BuildConfig.VERSION_CODE,
@@ -187,6 +289,8 @@ object PhoneFileScanner {
             totalDirs = totalDirs,
             totalBytes = totalBytes,
             truncated = truncated,
+            categories = categories,
+            archives = archives,
         )
         runCatching {
             val o = JSONObject()
@@ -206,6 +310,16 @@ object PhoneFileScanner {
                         )
                     }
                 })
+                .put("categories", JSONArray().apply {
+                    categories.forEach { c ->
+                        put(JSONObject().put("name", c.name).put("files", c.files).put("bytes", c.bytes))
+                    }
+                })
+                .put("archives", JSONArray().apply {
+                    archives.forEach { a ->
+                        put(JSONObject().put("path", a.path).put("size", a.size))
+                    }
+                })
             metaFile(context).writeText(o.toString(), Charsets.UTF_8)
         }
         val summary = buildKnowledgeSummary(meta, topSorted)
@@ -217,6 +331,8 @@ object PhoneFileScanner {
             totalBytes = totalBytes,
             truncated = truncated,
             elapsedMs = elapsed,
+            categories = categories,
+            archives = archives,
             knowledgeSummary = summary,
         )
     }
@@ -229,26 +345,37 @@ object PhoneFileScanner {
         sb.appendLine("共享存储根目录：${Environment.getExternalStorageDirectory().absolutePath}")
         sb.appendLine("文件总数：${meta.totalFiles} · 目录总数：${meta.totalDirs} · 总占用：${sizeLabel(meta.totalBytes)}" + if (meta.truncated) " · 超出 12 万条上限，已截断" else "")
         sb.appendLine()
+        val catLine = meta.categories.filter { it.files > 0 }.joinToString(" · ") { "${it.name} ${it.files} 个(${sizeLabel(it.bytes)})" }
+        if (catLine.isNotBlank()) {
+            sb.appendLine("文件分类：$catLine")
+            sb.appendLine()
+        }
         sb.appendLine("目录分布（按占用排序，前 ${minOf(16, topDirs.size)} 项）：")
         topDirs.take(16).forEach { e ->
             sb.appendLine("- ${e.key}/：${e.value[0]} 个文件 · ${sizeLabel(e.value[1])}")
         }
         sb.appendLine()
         sb.appendLine("AI 快速调用：")
-        sb.appendLine("- 搜索文件：phone_files action=search query=关键词 [ext=apk|jpg|md] [limit=20]")
+        sb.appendLine("- 搜索文件：phone_files action=search query=关键词 [ext=apk|jpg|md|zip] [limit=20]")
         sb.appendLine("- 查看统计：phone_files action=stats")
-        sb.appendLine("- 索引会在文件更新/移动/应用升级后自动刷新；也可在开发工作台底部手动「扫描手机文件」。")
+        sb.appendLine("- 索引会在文件更新/移动/应用升级后自动刷新；也可在「设置 → 扫描文件」手动扫描。")
         return sb.toString().trim()
     }
 
     /** 读取元数据摘要文本（AI phone_files stats 用）。 */
     fun statsText(context: Context): String {
-        val meta = loadMeta(context) ?: return "尚未扫描手机文件。请让用户在开发工作台底部点击「扫描手机文件」并授予所有文件访问权限。"
+        val meta = loadMeta(context) ?: return "尚未扫描手机文件。请让用户到「设置 → 扫描文件」点击扫描并授予所有文件访问权限。"
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date(meta.scannedAt))
         val sb = StringBuilder()
         sb.appendLine("手机文件扫描索引：${indexExists(context)}")
         sb.appendLine("最近扫描：$time · 应用版本 ${meta.versionCode}")
         sb.appendLine("文件 ${meta.totalFiles} 个 · 目录 ${meta.totalDirs} 个 · 占用 ${sizeLabel(meta.totalBytes)}" + if (meta.truncated) "（已截断）" else "")
+        if (meta.categories.isNotEmpty()) {
+            sb.appendLine("文件分类：")
+            meta.categories.forEach { c ->
+                sb.appendLine("- ${c.name}：${c.files} 个 · ${sizeLabel(c.bytes)}")
+            }
+        }
         runCatching {
             val o = JSONObject(metaFile(context).readText(Charsets.UTF_8))
             val arr = o.optJSONArray("topDirs")

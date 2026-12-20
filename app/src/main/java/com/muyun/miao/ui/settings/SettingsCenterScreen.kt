@@ -1,13 +1,18 @@
 package com.muyun.miao.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +38,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -125,25 +132,13 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
             SettingEntry(MiaoIcons.Spark, "后台运行与保活", backgroundSummary, "AI 与扩展", Screen.BackgroundTasks, "后台 运行 保活 完全允许 省电 电池优化 自启动 看门狗 唤醒锁 前台服务"),
             SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
-            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual"),
+            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 扫描 扫描文件 全盘 文件索引 文件 压缩包"),
             SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "个性化", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),
             SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、余额消耗、启动次数、使用时长超级详情", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长 启动 超级详情 余额 消耗 统计 刷新"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 待办 记忆 日志 内置环境 linux"),
             SettingEntry(MiaoIcons.FileDoc, "备份与恢复", "本地备份对话、知识库、设置与记忆，可恢复或导入", "数据", Screen.SettingsBackup, "备份 恢复 还原 导入 导出 backup restore zip 迁移"),
             SettingEntry(Icons.Rounded.Info, "关于", "版本 ${com.muyun.miao.BuildConfig.VERSION_NAME} · 检测更新 · 免责声明", "数据", Screen.SettingsAbout, "版本 关于 许可 开源 更新 检查更新 免责声明"),
-            // v0.1.70：更多功能里的入口同样可在设置搜索到（含模糊匹配），点击直接打开/执行
-            SettingEntry(Icons.Rounded.PlayArrow, "终端", "真实 Linux 环境与沙盒 shell", "更多功能快捷入口", Screen.Terminal, "终端 命令行 shell linux 命令 开发 terminal"),
-            SettingEntry(MiaoIcons.Folder, "产出的文件", "Mychangwu 产物浏览、预览、删除", "更多功能快捷入口", Screen.Workspace, "文件 产物 workspace 沙盒 预览 应用 代码 开发沙盒"),
-            SettingEntry(MiaoIcons.Layers, "内置环境", "真实 Alpine Linux · Android / 快速开发 / 逆向 / 编译", "更多功能快捷入口", Screen.SettingsEnv, "内置环境 android 开发 逆向 编译 apk 工具 统一目录 linux 下载 ai 环境 导出"),
-            SettingEntry(MiaoIcons.Layers, "浏览器", "内置浏览器，AI 可直接调用", "更多功能快捷入口", Screen.Browser(""), "浏览器 网页 搜索 网址 browse"),
-            SettingEntry(MiaoIcons.CircleOutline, "悬浮球", "悬浮窗助手与小鲸鱼状态气泡", "更多功能快捷入口", Screen.SettingsOverlay, "悬浮球 悬浮窗 小鲸鱼 气泡 桌面 助手 状态"),
-            SettingEntry(Icons.Rounded.Refresh, "防烧屏", "扫描线 / 任务运行时黑屏", "更多功能快捷入口", Screen.SettingsAntiBurn, "防烧屏 扫描线 黑屏 烧屏 amoled 屏幕保护"),
-            SettingEntry(Icons.Rounded.Favorite, "酒馆", "角色卡扮演对话", "更多功能快捷入口", Screen.Tavern, "酒馆 角色卡 扮演 角色"),
-            SettingEntry(MiaoIcons.Grid, "子代理", "谱系与状态，点开接着聊", "更多功能快捷入口", Screen.SubAgent, "子代理 任务 调研 编码 审查 写作"),
-            SettingEntry(Icons.Rounded.List, "后台任务", "查看输出、子代理与停止", "更多功能快捷入口", Screen.BackgroundTasks, "后台 任务 子代理 输出 停止"),
-            SettingEntry(MiaoIcons.FileDoc, "导出项目源码", "打包项目源码为 zip 到 Mychangwu/导出", "更多功能快捷入口", Screen.AllFeatures, "导出 源码 zip 项目 打包 下载 备份", action = { vm.exportProjectSource() }),
-            SettingEntry(Icons.Rounded.Edit, "导出对话日志", "保存当前会话为 Markdown 到 Mychangwu", "更多功能快捷入口", Screen.AllFeatures, "导出 对话 日志 markdown 记录", action = { vm.exportCurrentConversationLog() }),
         )
     }
 
@@ -232,12 +227,31 @@ fun SettingsScreen(
                 SettingsGroupLabel(section)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     list.forEach { entry ->
-                        SettingsEntryCard(
-                            icon = entry.icon,
-                            title = entry.title,
-                            subtitle = entry.subtitle,
-                            onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
-                        )
+                        if (entry.title == "使用手册") {
+                            // v0.1.71：扫描文件入口移动到「使用手册」右侧，点击进入文件扫描页
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    SettingsEntryCard(
+                                        icon = entry.icon,
+                                        title = entry.title,
+                                        subtitle = entry.subtitle,
+                                        onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
+                                    )
+                                }
+                                ScanFileSideButton(onClick = { onOpen(Screen.FileScan) })
+                            }
+                        } else {
+                            SettingsEntryCard(
+                                icon = entry.icon,
+                                title = entry.title,
+                                subtitle = entry.subtitle,
+                                onClick = { entry.action?.invoke() ?: onOpen(entry.screen) },
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(18.dp))
@@ -272,4 +286,54 @@ private fun fuzzySubsequence(needle: String, haystack: String): Boolean {
         }
     }
     return i == needle.length
+}
+
+
+/** 「使用手册」右侧的「扫描文件」入口卡片（打开文件扫描页：进度条 + 分类统计 + 压缩包列表）。 */
+@Composable
+private fun ScanFileSideButton(onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = Modifier
+            .width(84.dp)
+            .height(78.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.10f))
+            .border(1.dp, palette.primary.copy(alpha = 0.24f), shape)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = MiaoIcons.FileDoc,
+                contentDescription = "扫描文件",
+                tint = palette.primary,
+                modifier = Modifier.size(15.dp),
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = "扫描文件",
+            color = palette.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = "全盘索引",
+            color = palette.textFaint,
+            fontSize = 9.5.sp,
+            maxLines = 1,
+        )
+    }
 }

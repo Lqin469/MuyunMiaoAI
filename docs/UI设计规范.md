@@ -665,3 +665,12 @@
 - **全盘文件扫描入库**（`core/device/PhoneFileScanner.kt`、`WorkbenchPanel.kt` 底部 `WorkbenchScanBar`、`MiaoViewModel.applyPhoneScanResult`、`DevSandbox.phone_files`）：开发工作台底部新增「扫描手机文件」入口；先检测所有文件访问权限，缺少时弹窗说明并可跳转授权、未授权不扫描；扫描 `/storage/emulated/0` 生成压缩索引（应用私有 `filesDir/phone_index/`），摘要写入知识库置顶条目「手机文件索引（全盘扫描）」；AI 新增 `phone_files` 工具（search/stats）查询索引；注册 MediaStore 文件变化监听并在 4 秒防抖后自动重扫刷新知识库，文件类工具写入后也主动触发；应用升级（versionCode 变化）后自动重扫一次。
 - **设置搜索增强**（`SettingsCenterScreen.kt`、`AllFeaturesScreen.kt`）：设置搜索覆盖更多功能入口（终端/产出的文件/内置环境/浏览器/悬浮球/防烧屏/酒馆/子代理/后台任务/导出项目源码/导出对话日志），支持模糊子序列与多关键词匹配，点击直接打开或执行；更多功能页去除「后台运行」（保留在设置中），其自身搜索同样支持模糊匹配。
 - **应用图标再次精简**（`scripts/gen_geometric_icon.py`）：单一亮蓝底 + 纯白极简云朵（底部向下 V 负形）+ 一道亮青几何折浪，去掉切面、圆环、星芒与圆点；重新生成五档方形/圆形 mipmap。
+
+
+## 四十、v0.1.71：顶栏重构（会话名 + 常规/AI 与云端融合胶囊）/ 设置快捷入口清理 / 文件扫描独立页
+
+- **顶栏重构**（`MainActivity.kt` `AppTopBar`/`TopRightCluster`/`TopModeSegment`/`CloudLocalInline`）：左侧菜单键后改为显示当前会话名称（`state.currentConversation.title`，16sp SemiBold 单行省略；对话进行中标题前显示呼吸主色小圆点），不再显示原「常规 | AI」切换；右上角原开发工作台展开按钮移除，改为与云端状态融合的单一玻璃胶囊——左侧「常规 / AI」分段（30dp 高、12.5sp、选中主色渐变底白字），中间 1×16dp 细线分隔，右侧「● 云端/本地」内联状态（点击打开模型/AI 配置，长按切换引擎，无独立背景描边）；整体圆角 999、42dp 高、单层阴影与描边，保持轻盈干净。开发工作台仍可通过任意位置左滑或抽屉进入。
+- **设置搜索快捷入口清理**（`SettingsCenterScreen.kt`）：移除 v0.1.70 在设置搜索中新增的「更多功能快捷入口」分区（终端/产出的文件/内置环境/浏览器/悬浮球/防烧屏/酒馆/子代理/后台任务/导出项目/导出对话），设置页只保留设置自身功能；模糊搜索保留；使用手册关键词补充「扫描/文件索引/压缩包」。
+- **扫描文件入口迁移**（`SettingsCenterScreen.kt` `ScanFileSideButton`、`WorkbenchPanel.kt` 移除 `WorkbenchScanBar`）：开发工作台底部扫描条移除，改为设置页「使用手册」卡片右侧的 84×78dp 紧凑胶囊卡片（主色 10% 底 + 24% 描边、文件图标、文字「扫描文件 / 全盘索引」），点击进入独立 `FileScanScreen`。
+- **文件扫描页**（`ui/settings/FileScanScreen.kt`、`Screen.FileScan`、`PhoneFileScanner.kt`）：顶部权限卡显示所有文件访问权限状态（缺权限只给「去授权」，无法扫描）；进度卡含「开始扫描/重新扫描」、「正在扫描…」标题、百分比、8dp 主色进度条（按顶层目录推进）、已发现文件数与当前扫描项、完成状态文案，以及文件/目录/占用三格统计；「文件分类统计」卡列出压缩包/安装包/文档/图片/视频/音频/代码/其他 8 类（数量、体积、占比条、分类色点）；「压缩包」卡按体积列出前 40 个压缩包（文件名、完整路径、体积）；底部说明扫描摘要写入知识库置顶条目与 `phone_files` 工具调用方式。
+- **扫描器增强**（`PhoneFileScanner.kt`）：`scan(context, onProgress)` 支持进度回调（进度 0..1、已发现文件数、当前扫描项）；meta 新增 `categories`（8 类数量/体积）与 `archives`（压缩包样本）；知识库摘要与 `phone_files stats` 同步显示分类统计。
