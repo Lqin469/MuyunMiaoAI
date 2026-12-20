@@ -139,3 +139,6 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改完成态判定 / 字体 / 报错复制 / 顶栏小时数（v0.1.65） | `MiaoViewModel.kt` `looksLikeFinalAnswer`/`needsAutoContinue`/耗尽分支、`ui/AssistantMarkdown.kt`、`ui/ChatScreen.kt` `splitAssistantError`/`extractErrorOnly`/`AssistantCard`、`MainActivity.kt` `ModeSwitch` | 完整结论直接收尾无报错；完成状态粗黑、报错红；复制仅错误；对话中显示 `AI·x.xh` |
 | 改输入框原大小 / 顶栏小时数延迟收缩（v0.1.66） | `ui/ChatScreen.kt` `Composer`、`MainActivity.kt` `ModeSwitch` | 只缩小底排按钮，输入区恢复 42dp/9-6dp；小时数结束后 3s 收缩 |
 | 改开发直显布局 / 去除转语言 / 全屏顶层（v0.1.66） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchLiveTab`/`WorkbenchFloatingButton`/`WorkbenchMiniButton`、`MainActivity.kt` BackHandler | 顶部单行工具条；全屏隐藏顶栏与信息区，退出全屏悬浮右上角 |
+| 改全屏退出键位置 / 直显模式行右侧（v0.1.67） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchLiveTab`/`WorkbenchMiniButton` | 移除 `WorkbenchFloatingButton` 悬浮右上角 |
+| 改底排对齐 / 左下按钮尺寸 / 发送箭头居中（v0.1.67） | `ui/ChatScreen.kt` `Composer`/`AskModeChip`/`ComposerProjectChip`/`SendButton`、`core/ui/MiaoIcons.kt` `ArrowUp` | 底部对齐+30dp 行；5×3dp/9.5sp；箭头 y5..19 |
+| 改浮层顺序 / 环境进度与余额同行（v0.1.67） | `ui/ChatScreen.kt` 悬浮输入层、`ComposerTopRow`/`EnvProgressInline` | 思考条固定贴输入框；进度左余额右同一 40dp 行 |

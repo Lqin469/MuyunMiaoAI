@@ -4,24 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.66 交互细节优化（versionCode 67）：聊天输入框恢复 v0.1.64 原尺寸（9/6 内边距、42dp 输入区、36dp 底排行高、6dp 间距），仅底排按钮保持缩小；顶栏已用小时数 `AI·x.xh` 在对话结束后保留 3 秒再平滑收缩回「AI」；开发直显移除「转 Python」「转 C」按钮，顶部重排为单行工具条（项目/页面信息 + 自动刷新 + 刷新，多页面才显示文件切换）；直显全屏隐藏工作台标题/页签与直显顶部信息/操作区，面板无圆角满屏，全屏入口移至工作台顶栏，退出全屏改为顶层悬浮按钮，返回键先退全屏；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,659,808 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.66 测试版 Release（旧 v0.1.65 Release 已清理）；待实机验收 v0.1.66 及历史项
-- **v0.1.65（已发布）**：输入框底排按钮收紧 30dp、任务中消息回显、立即读/排队读取与已用时并排、任务临时前台保活、开发环境缓存 30s 与超时 600s、完成态粗黑且无续跑报错、报错复制仅错误信息、顶栏对话中显示已用小时数；APK 48,659,664 字节
-- **v0.1.64（已发布）**：询问按钮三色短标签、环境下载 30dp 横条、开发沙盒与存储精简、环境/工具详情折叠、灵动岛扩展、开发环境超时修复与更名；APK 48,647,072 字节
-- **待实机验收（历史）**：v0.1.66（输入框整体恢复原大小且仅底排按钮缩小、顶栏小时数结束后 3 秒收缩、直显无转语言按钮且顶部单行重排、全屏隐藏顶部工作台信息/操作、顶层悬浮退出全屏、返回键先退全屏）及 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `f02cb9e` 已推送 main；已发布 Release v0.1.66（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.66 ，单 APK 资产 `MuyunMiaoAI-v0.1.66-test.apk`，48,659,808 字节，sha256 `1fe4ce79…1db34e`，Pre-release 标题「沐云杪AI v0.1.66（测试版）」）；旧 v0.1.65 Release 已清理（清理 tag 时提示远端无 v0.1.65 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **阶段**：v0.1.67 交互细节修复（versionCode 68）：全屏退出按钮从预览右上角移到直显底部模式行右侧；多行输入时底排改底部对齐、左下按钮与右侧对齐且再缩小一号（5×3dp/9.5sp/9dp 图标）；发送箭头路径上移 1 单位居中 + AnimatedContent 居中；思考状态条固定在输入框正上方第一位，工具确认卡/流量确认/发送回显在其上方；环境下载进度条并入余额同一行（左进度胶囊 + 右余额/桌宠）；**离线 compileDebugKotlin / assembleDebug 通过，APK 48,658,812 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.67 测试版 Release（旧 v0.1.66 Release 已清理）；待实机验收 v0.1.67 及历史项
+- **v0.1.66（已发布）**：聊天输入框恢复原大小仅底排按钮缩小；顶栏已用小时数结束后 3 秒平滑收缩；开发直显去除转 Python/转 C，重排顶部单行工具条；全屏隐藏工作台顶栏/直显信息，满屏预览 + 顶层退出键；APK 48,659,808 字节
+- **v0.1.65（已发布）**：输入框底排按钮收紧、任务中消息回显、立即读/排队读取与已用时并排、任务临时前台保活、开发环境缓存与超时、完成态粗黑无续跑报错、报错复制仅错误信息、顶栏对话中小时数；APK 48,659,664 字节
+- **待实机验收（历史）**：v0.1.67（全屏退出键在模式行右侧；多行输入底排对齐；左下按钮更小；发送箭头居中；思考条紧贴输入框且确认卡在上；环境进度与余额同行左进度右余额）及 v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `c6c9f6b` 已推送 main；已发布 Release v0.1.67（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.67 ，单 APK 资产 `MuyunMiaoAI-v0.1.67-test.apk`，48,658,812 字节，sha256 `cfe47664…7e23fb`，Pre-release 标题「沐云杪AI v0.1.67（测试版）」）；旧 v0.1.66 Release 已清理（清理 tag 时提示远端无 v0.1.66 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；后台保活依赖系统允许的通知与前台服务（Android 14+ 已声明 `FOREGROUND_SERVICE_SPECIAL_USE`）；Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需用户授权；browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
 - **做到哪了**：
-  - v0.1.66（最新）：`ChatScreen.kt` `Composer` 恢复外内边距 9/6dp、输入区 42dp + top 4dp、底排行 `heightIn(min=36dp)` 居中、按钮间距 6dp（仅按钮保持 30dp）；`MainActivity.kt` `ModeSwitch` 用 `showHours`/`shownHours` 在 streaming 结束后保留 3 秒再收缩 + `animateContentSize`，BackHandler 全屏时先退全屏；`WorkbenchPanel.kt` 去除转 Python/转 C 与 `converting`/`scope`/`HtmlUiConverter`，`WorkbenchLiveTab` 顶部单行工具条（项目/页面 + 自动刷新小胶囊 + 刷新，多页面才显示文件胶囊）；`WorkbenchPanel` 全屏时隐藏顶栏/页签与直显顶部工具条、面板无圆角满屏，顶栏加「全屏」小胶囊（仅直显页签），顶层 `WorkbenchFloatingButton`「退出全屏」叠在右上角；`WorkbenchMiniButton` 增加 `modifier`；版本 0.1.66/code 67；APK 48,659,808 字节 sha256 `1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.66-20261220测试版.apk`（旧 v0.1.65 本地测试包已删）；未实机、未跑单测
+  - v0.1.67（最新）：`WorkbenchPanel.kt` 删除 `WorkbenchFloatingButton`，`WorkbenchLiveTab` 新增 `onToggleFullscreen` 并在全屏时于底部模式行右侧显示「退出全屏」`WorkbenchMiniButton`（active 文字主色）；`ChatScreen.kt` `Composer` 底排外层 Bottom、左行 `heightIn(min=30)` 居中，`AskModeChip`/`ComposerProjectChip` 缩至 5×3dp/9.5sp/9–10dp；`MiaoIcons.ArrowUp` 路径 y5..19，`SendButton` AnimatedContent 居中；悬浮层顺序：余额+进度行→确认卡→流量确认→发送回显→思考条→输入框；`ComposerTopRow` 接收 `envProgress`，下载中左 `EnvProgressInline`（weight .52）右 `WhaleBalanceBar`（weight .48），删除 `EnvAutoInstallBanner`；版本 0.1.67/code 68；APK 48,658,812 字节 sha256 `cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.67-20261220测试版.apk`（旧 v0.1.66 本地测试包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.66：输入框高度/内边距恢复原大小且底排按钮仍缩小；顶栏对话结束后 3 秒平滑收缩回「AI」；开发直显无转 Python/转 C 按钮、顶部单行工具条与多页面切换；全屏后顶部工作台标题/页签与直显信息隐藏、预览满屏、退出全屏按钮悬浮右上角、返回键先退出全屏
-2. 实机验收 v0.1.65（任务中消息回显、立即读/排队读取位置、后台保活、开发环境长任务、完成态粗黑无续跑报错、复制报错仅错误信息、顶栏对话中小时数）
-3. 实机验收 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
+1. 实机验收 v0.1.67：全屏退出键在直显模式行右侧；多行输入时左下询问/项目按钮与右侧按钮底对齐且更小；发送箭头居中；思考状态条固定紧贴输入框，确认卡在其上方；环境下载进度条与余额同一行（左进度、右余额/桌宠）
+2. 实机验收 v0.1.66（输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、直显无转语言按钮与单行顶部工具条、全屏隐藏顶栏/信息、满屏预览）
+3. 实机验收 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 12:20 — v0.1.67：全屏退出键下移 / 底排对齐与左下按钮缩小 / 发送箭头居中 / 思考框贴底 / 进度条与余额同行（versionCode 68）
+- 需求：退出全屏按钮放到绿线位置（模式行右侧）；多行输入时左下询问按钮与右侧按钮对齐并再缩小一号；发送箭头居中；思考框固定在输入框正上方第一位，其他确认卡与下载进度在其上；下载进度条与余额同一行（左进度右余额）。
+- 实现：`WorkbenchPanel.kt` 移除右上角悬浮退出键，全屏时在模式行右侧显示「退出全屏」；`ChatScreen.kt` 底排 Bottom 对齐 + 左行 30dp 占位对齐，左下胶囊 5×3dp/9.5sp/9–10dp；`MiaoIcons.ArrowUp` y5..19 + SendButton 居中；悬浮层重排（思考条紧贴输入框）；`ComposerTopRow` 接入 `EnvProgressInline` 与余额同排（0.52/0.48），删除 `EnvAutoInstallBanner`。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 48,658,812 字节 sha256 `cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.67-20261220测试版.apk`（旧 v0.1.66 本地包已删）；业务提交 `c6c9f6b` 已推送 main；已发布 Pre-release v0.1.67（单资产 `MuyunMiaoAI-v0.1.67-test.apk`），旧 v0.1.66 Release 已删除；未实机、未跑单测。
 
 ### 2026-12-20 11:25 — v0.1.66：输入框恢复原大小 / 顶栏小时数延迟收缩 / 开发直显去除转语言与全屏顶层布局（versionCode 67）
 - 需求：输入框恢复原大小仅底部按钮缩小；顶部 AI 小时数对话结束后过 3 秒再收缩；开发直显去除转 Python/转 C 按钮并重排布局；全屏后隐藏顶部工作台信息与操作按钮，全屏按钮上移顶层，充分利用空间。

@@ -1,22 +1,22 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T11:25:00+08:00",
+  "updated_at": "2026-12-20T12:20:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "f02cb9e",
+    "commit": "c6c9f6b",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.66：聊天输入框恢复原大小仅底排按钮保持缩小；顶栏小时数对话结束后保留 3 秒再收缩；开发直显去除转 Python/转 C 按钮并重排单行工具条；全屏隐藏工作台顶栏/页签与直显顶部信息/操作，面板满屏预览，全屏入口移至工作台顶栏、退出全屏悬浮右上角、返回键先退全屏；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.67：全屏退出键移至直显模式行右侧；多行输入底排底部对齐且左下按钮再缩小一号；发送箭头居中；思考状态条固定紧贴输入框、确认卡在其上；环境下载进度条与余额同一行（左进度右余额）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.66 交互细节优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.65",
-    "started_at": "2026-12-20T11:18:00+08:00",
+    "task": "v0.1.67 交互细节修复：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.66",
+    "started_at": "2026-12-20T12:14:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/MiaoIcons.kt",
       "app/build.gradle.kts",
       "README.md",
       "docs/UI设计规范.md",
@@ -29,12 +29,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.66 / versionCode 67；离线 compileDebugKotlin/assembleDebug 通过；APK 48,659,808 字节 sha256 1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e；归档 e开发产物/测试版/a沐云杪AI-v0.1.66-20261220测试版.apk（旧 v0.1.65 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.67 / versionCode 68；离线 compileDebugKotlin/assembleDebug 通过；APK 48,658,812 字节 sha256 cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb；归档 e开发产物/测试版/a沐云杪AI-v0.1.67-20261220测试版.apk（旧 v0.1.66 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.66：输入框恢复原大小仅底排按钮缩小；顶栏小时数结束后 3 秒平滑收缩；直显无转语言按钮且顶部单行重排；全屏隐藏顶部工作台信息/操作、预览满屏、退出全屏悬浮右上角、返回键先退全屏",
-    "实机验收 v0.1.65：任务中消息回显、立即读/排队读取位置、后台保活、开发环境长任务、完成态粗黑无续跑报错、复制报错仅错误信息、顶栏对话中小时数",
-    "实机验收 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
+    "实机验收 v0.1.67：全屏退出键位于模式行右侧；多行输入底排对齐且左下按钮更小；发送箭头居中；思考条紧贴输入框且确认卡在上；环境下载进度与余额同行（左进度右余额）",
+    "实机验收 v0.1.66：输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、直显去除转语言并按单行顶部工具条、全屏隐藏顶栏/信息、满屏预览",
+    "实机验收 v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -49,7 +49,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T11:21:00+08:00"
+    "last_checked": "2026-12-20T12:18:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -63,11 +63,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.66",
-    "tag": "v0.1.66",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.66",
-    "asset": "MuyunMiaoAI-v0.1.66-test.apk",
-    "size": 48659808,
-    "sha256": "1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e"
+    "version": "0.1.67",
+    "tag": "v0.1.67",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.67",
+    "asset": "MuyunMiaoAI-v0.1.67-test.apk",
+    "size": 48658812,
+    "sha256": "cfe476643b0c607ef47d588938f08a56dbf604c5aab3e2599c02d6dea17e23fb"
   }
 }

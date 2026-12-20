@@ -464,3 +464,13 @@
 | 顶栏已用小时数对话结束后 3 秒再收缩回「AI」 | ui | done | `MainActivity.kt` `ModeSwitch` | v0.1.66（未实机）；保留末次小时数 3s + `animateContentSize` 平滑收缩 |
 | 开发直显去除「转 Python」「转 C」按钮并重排顶部布局 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab` | v0.1.66（未实机）；单行工具条 + 自动刷新 + 刷新，多页面才显示文件切换 |
 | 开发直显全屏隐藏工作台顶栏/直显顶部信息与操作，满屏预览并用顶层悬浮「退出全屏」 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchPanel`/`WorkbenchFloatingButton`/`WorkbenchMiniButton`、`MainActivity.kt` BackHandler | v0.1.66（未实机）；「全屏」入口移至工作台顶栏，返回键先退全屏 |
+
+## v0.1.67 追加（2026-12-20，versionCode 68）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 全屏退出按钮放到直显底部模式行右侧 | dev, ui | done | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab`/`WorkbenchMiniButton` | v0.1.67（未实机）；移除预览右上角悬浮键 |
+| 多行输入时左下按钮与右侧按钮对齐，左下按钮再缩小一号 | chat, ui | done | `ui/ChatScreen.kt` `Composer`/`AskModeChip`/`ComposerProjectChip` | v0.1.67（未实机）；底部对齐 + 30dp 占位；5×3dp/9.5sp/9dp 图标 |
+| 发送按钮箭头视觉居中 | chat, ui | done | `core/ui/MiaoIcons.kt` `ArrowUp`、`ui/ChatScreen.kt` `SendButton` | v0.1.67（未实机）；路径上移 1 单位 + AnimatedContent 居中 |
+| 思考状态条固定在输入框正上方第一位，其他确认卡/回显在其上 | chat, ui | done | `ui/ChatScreen.kt` 悬浮输入层顺序 | v0.1.67（未实机）；顺序：余额行→确认卡→流量提示→发送回显→思考条→输入框 |
+| 环境下载进度条与余额同一行（进度左、余额右） | dev, ui | done | `ui/ChatScreen.kt` `ComposerTopRow`/`EnvProgressInline` | v0.1.67（未实机）；有下载时左进度 weight0.52 / 右余额 weight0.48，删除独立进度条行 |

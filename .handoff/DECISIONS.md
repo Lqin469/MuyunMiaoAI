@@ -247,3 +247,15 @@
   - 「全屏」入口移到工作台顶栏（仅直显页签）；全屏时隐藏工作台标题/关闭/页签与直显顶部工具条，面板取消圆角满屏，预览占满剩余高度，退出全屏改为顶层悬浮按钮叠在右上角；返回键先退全屏再关闭工作台。
 - **代价**：全屏状态下不显示项目名/自动刷新/刷新按钮与页面切换，需退出全屏使用；顶栏小时数结束后 3 秒内仍为展开宽度；直显不再提供 HTML 一键转 Python/C 入口（能力代码 `HtmlUiConverter` 保留未删除）。
 - **证据**：`ChatScreen.kt`、`MainActivity.kt`、`WorkbenchPanel.kt`、`docs/UI设计规范.md` 第三十五节
+
+## D-022 全屏退出键下移 + 底排对齐与左下按钮缩小 + 发送箭头居中 + 思考框固定贴底 + 进度条与余额同行（v0.1.67）
+
+- **状态**：accepted（用户 2026-12-20 12:14 指令，附 ui-ux-pro-max）
+- **决定**：
+  - 全屏退出按钮从预览右上角悬浮改为直显底部模式行右侧（交互/点选/涂画同一行末端），删除 `WorkbenchFloatingButton`；返回键仍先退全屏。
+  - Composer 底排外层改为 `Alignment.Bottom`，左下按钮行 `heightIn(min=30dp)` 垂直居中与右侧发送行对齐，解决多行输入出现全屏展开键时左下按钮悬空/不齐；询问与项目胶囊再缩小一号（5×3dp、9.5sp、9–10dp 图标）。
+  - `MiaoIcons.ArrowUp` 路径整体上移 1 个逻辑单位至 y 5..19 居中；`SendButton` `AnimatedContent` 设 `contentAlignment = Center`。
+  - 悬浮输入层顺序：最上余额+环境进度行 → 工具确认卡 → 移动数据确认 → 任务中发送回显 → 思考状态条（紧贴输入框固定第一位）→ Composer。
+  - `ComposerTopRow` 接收 `envProgress`；下载中同一 40dp 行左侧 `EnvProgressInline`（0.52 权重，28dp 胶囊：名称+进度条+百分比）、右侧 `WhaleBalanceBar`（0.48 权重，桌宠/余额限右半区）；无下载时保持原全宽余额行为；移除独立 `EnvAutoInstallBanner` 行。
+- **代价**：下载时桌宠活动范围限制在右半区；进度条名称/百分比字号较小（9–9.5sp）；模式行右侧有退出全屏时不再显示已选数量统计（全屏中）；
+- **证据**：`WorkbenchPanel.kt`、`ChatScreen.kt`、`MiaoIcons.kt`、`docs/UI设计规范.md` 第三十六节
