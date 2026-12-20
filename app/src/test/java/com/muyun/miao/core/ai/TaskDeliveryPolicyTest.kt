@@ -1,6 +1,7 @@
 package com.muyun.miao.core.ai
 
 import com.muyun.miao.core.dev.DevToolResult
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -112,5 +113,47 @@ class TaskDeliveryPolicyTest {
         assertTrue(TaskDeliveryPolicy.isApkProductOutput("apk_build", res))
         assertTrue(TaskDeliveryPolicy.isApkProductOutput("run", res.copy(files = emptyList(), output = "BUILD SUCCESSFUL")))
         assertFalse(TaskDeliveryPolicy.isApkProductOutput("write_file", res.copy(files = emptyList(), output = "ok")))
+    }
+
+    @Test
+    fun deliveryDisplayFiles_showsOnlyApkForAppRequest() {
+        // v0.1.82：用户要开发 APP 时交付卡片只能展示可安装 APK，不能把源码/说明当成果
+        val files = linkedSetOf(
+            "应用/记事本/index.html",
+            "代码/记事本/src/com/muyun/webapp/MainActivity.java",
+            "代码/记事本/AndroidManifest.xml",
+            "应用/记事本/app-debug.apk",
+        )
+        val shown = TaskDeliveryPolicy.deliveryDisplayFiles("帮我开发一个记事本APP", files, apkBuilt = true, devTurn = true)
+        assertEquals(listOf("应用/记事本/app-debug.apk"), shown)
+
+        // 应用请求但未产出 APK：不展示任何文件（同时交付校验会拦截为未完成）
+        val noApk = TaskDeliveryPolicy.deliveryDisplayFiles(
+            "帮我开发一个记事本APP",
+            setOf("应用/记事本/index.html", "代码/记事本/MainActivity.java"),
+            apkBuilt = false,
+            devTurn = true,
+        )
+        assertTrue(noApk.isEmpty())
+    }
+
+    @Test
+    fun deliveryDisplayFiles_showsHtmlForWebRequestAndAllForGeneric() {
+        val web = linkedSetOf(
+            "应用/官网/style.css",
+            "应用/官网/about.html",
+            "应用/官网/index.html",
+            "文档/说明.md",
+        )
+        assertEquals(
+            listOf("应用/官网/index.html", "应用/官网/about.html"),
+            TaskDeliveryPolicy.deliveryDisplayFiles("帮我开发一个官网网页", web, apkBuilt = false, devTurn = true),
+        )
+        // 非 APP/网页类任务保持交付全部文件
+        val generic = linkedSetOf("文档/报告.md", "图片/图表.png")
+        assertEquals(
+            generic.toList(),
+            TaskDeliveryPolicy.deliveryDisplayFiles("帮我整理一份资料", generic, apkBuilt = false, devTurn = true),
+        )
     }
 }

@@ -610,6 +610,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { PhoneFileScanner.registerObserver(getApplication()) { schedulePhoneIndexRefresh() } }
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
+            // v0.1.82：启动清理过期的自动中转分析副本（其他/临时分析/auto_*，>24h），释放旧 APK 占用
+            runCatching { DevWorkspace.cleanupStaleStaging(DevWorkspace.resolveRoot(app).first) }
             // v0.1.81（P1-A/P1-3）：应用升级或索引缺失（meta 在但 files.tsv.gz 丢失/损坏）都会自动重扫恢复；
             // 索引正常时按当前 meta 快照同步知识库摘要，保证知识库与 phone_files stats 数字一致。
             if (PhoneFileScanner.hasPermission(app) && (PhoneFileScanner.needsRefreshForUpdate(app) || !PhoneFileScanner.indexExists(app))) {
@@ -3021,6 +3023,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n\n## 数据位置")
         sb.append("\n- 开发环境、工具与默认软件数据统一位于 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("（MuyunData：环境/软件/数据/模型/配置，清单见 数据清单.md）。")
         sb.append("\n- 开发沙盒工作区为 /storage/emulated/0/Mychangwu，产物按类型自动归类；成品可在「开发沙盒」页和对话交付卡片中预览。")
+        sb.append("\n- 交付形态与工作区整洁（v0.1.82）：交付文件严格按用户要求的成果形态呈现——用户要开发 APP/应用时必须调用 apk_build 产出可安装 .apk（交付卡片只展示 APK，不把 Java/XML/HTML 源码当成果），要网页时必须交付完整 .html。自检/验证用的临时副本（/data/app 复制的 APK、探针脚本、空目录、.gradle 缓存）请统一放 其他/自检产物/ 并在用完后 delete_file 清理（delete_file 支持递归删除目录）；工作区遗留几十 MB 旧 APK 副本会误导后续逆向分析，发现旧版本副本应提醒用户并可删除。")
         sb.append("\n- 容器内路径映射：/root/workspace ← 开发沙盒工作区，/root/env ← MuyunData/环境，/sdcard ← 安卓共享存储（需授予所有文件访问权限才能读写其他目录）。")
         // ---------- 权限要求 ----------
         sb.append("\n\n## 设备能力与权限")
@@ -3695,14 +3698,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     repeatedToolFailures.clear()
                                     turnFailureCounts.remove(failureKeyOf(canonTool, devCall.args))
                                     // v0.1.70：文件类工具执行成功后通知全盘索引刷新
-                                    if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "make_dir", "run", "env_install", "env_remove")) {
+                                    if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "make_dir", "run", "env_install", "env_remove", "apk_build")) {
                                         runCatching { PhoneFileScanner.notifyLocalChange() }
                                     }
                                 } else if (policyBlocked) {
                                     lastToolFailure = null
                                 }
                                 // v0.1.59：只把本轮实际写入/编辑的文件作为交付文件，避免把 preview/read 等无关文件挂成交付导致干扰与误结束
-                                if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file")) {
+                                if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build")) {
+                                    // v0.1.82：apk_build 产出的可安装 APK 必须进入交付文件（此前漏加导致应用请求只展示源码）
                                     turnFiles.addAll(result.files)
                                 }
                                 turnScreenshots.addAll(result.screenshots)
@@ -4121,9 +4125,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         flushOverlay(force = true)
                     }
-                    if (willComplete && turnFiles.isNotEmpty()) {
+                    // v0.1.82：通过 env_call/gradle 等其他方式构建出 APK 时，补扫本轮新生成的 .apk 加入交付集合
+                    if (willComplete && turnApkBuilt && turnFiles.none { it.endsWith(".apk", ignoreCase = true) }) {
+                        runCatching {
+                            val wsRoot = DevWorkspace.resolveRoot(getApplication()).first
+                            DevWorkspace.listFiles(wsRoot, null)
+                                .filter { it.name.endsWith(".apk", ignoreCase = true) && it.lastModified >= turnStartMs - 5_000L }
+                                .maxByOrNull { it.lastModified }
+                                ?.let { turnFiles.add(it.relPath) }
+                        }
+                    }
+                    // v0.1.82：交付文件严格按用户要求的成果形态展示：要 APP 只展示可安装 APK，要网页只展示 HTML 成品
+                    val deliveredFiles = if (willComplete) {
+                        TaskDeliveryPolicy.deliveryDisplayFiles(text, turnFiles, turnApkBuilt, devTurn)
+                    } else {
+                        emptyList()
+                    }
+                    if (willComplete && deliveredFiles.isNotEmpty()) {
                         updateMessage(currentAiId) { msg ->
-                            if (msg.role == "assistant") msg.copy(files = (msg.files + turnFiles).distinct()) else msg
+                            if (msg.role == "assistant") msg.copy(files = (msg.files + deliveredFiles).distinct()) else msg
                         }
                     }
                     val persisted = finishAssistant(currentAiId, interrupted = steerCut, outputComplete = willComplete)

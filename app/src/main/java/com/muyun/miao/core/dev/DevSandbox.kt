@@ -3,6 +3,7 @@ package com.muyun.miao.core.dev
 import android.content.Context
 import android.os.Build
 import android.os.Environment
+import com.muyun.miao.BuildConfig
 import com.muyun.miao.core.device.PhoneAgent
 import com.muyun.miao.core.device.PhoneControl
 import com.muyun.miao.core.device.PhoneFileScanner
@@ -66,7 +67,7 @@ object DevSandbox {
         "make_dir" to "在沙盒中创建目录",
         "run" to "运行沙盒能力：command 执行 mkdir/ls/cat/echo/pwd 等基础命令，或 path 运行/预览已有 HTML 应用",
         "preview" to "标记一个 HTML/图片文件为可预览产物",
-        "delete_file" to "删除沙盒中的文件",
+        "delete_file" to "删除沙盒中的文件或目录（目录会递归删除，谨慎使用）",
         "browse" to "内置浏览器：action=open 在应用内浏览器打开网址/搜索；action=read 读取网页正文",
         "subagent" to "子代理：role（researcher/coder/reviewer/writer）+ task，独立完成后交回结果",
         "env_list" to "列出真实内置 Linux 开发环境（Alpine PRoot）与已安装的环境/工具记录（统一目录 MuyunData/环境，manifest.json + 工具清单.md）",
@@ -1336,7 +1337,25 @@ object DevSandbox {
                         else -> ""
                     }
                     val detailText = if (stagedCopy != null) "$rawPath（已自动复制分析）" else displayPath(root, file)
-                    DevToolResult(true, tool, title, detailText, out)
+                    // v0.1.82（第四轮 P3-B/P3-7）：分析到本应用旧版本副本时明确提醒，避免用旧包得出过时结论并提示清理
+                    var outWithNotice = out
+                    if (ctx != null && (tool.startsWith("apk_") || tool.startsWith("dex_") || tool == "axml_dump")) {
+                        val archive = runCatching { ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
+                        if (archive != null && archive.packageName == ctx.packageName) {
+                            val archiveCode = if (Build.VERSION.SDK_INT >= 28) {
+                                archive.longVersionCode
+                            } else {
+                                @Suppress("DEPRECATION")
+                                archive.versionCode.toLong()
+                            }
+                            if (archiveCode != BuildConfig.VERSION_CODE.toLong()) {
+                                outWithNotice = out + "\n\n【版本提醒】被分析的 APK 是本应用旧版本副本 ${archive.versionName}（versionCode $archiveCode），" +
+                                    "当前运行版本为 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}），分析结论不代表当前版本。" +
+                                    "如需分析当前版本请从 /data/app 重新中转当前安装包；确认无用后可 delete_file path=$detailText 删除旧副本释放空间（约 ${DevWorkspace.sizeLabel(file.length())}）。"
+                            }
+                        }
+                    }
+                    DevToolResult(true, tool, title, detailText, outWithNotice)
                 } finally {
                     // 临时中转副本用完即删，避免 47MB 副本长期占用工作区（自检报告 P3-7）
                     runCatching { stagedCopy?.delete() }
@@ -1977,21 +1996,30 @@ public class MainActivity extends Activity {
         if (baseDir.isFile) { if (isTextFile(baseDir)) files += baseDir } else walk(baseDir, 0)
         files.sortBy { displayPath(root, it) }
         val hits = ArrayList<String>()
+        var totalHits = 0
         var scanned = 0
+        // v0.1.82（第四轮 P3-N1）：始终遍历全部候选文件并统计总命中数（limit 只控制展示条数），
+        // 同一次搜索无论 limit 多少/第几次调用，总命中数与扫描文件数完全一致，不再出现 5 处 vs 41 处的漂移。
         for (f in files) {
-            if (hits.size >= max) break
             scanned++
             val lines = runCatching { f.readLines() }.getOrNull() ?: continue
             lines.forEachIndexed { idx, line ->
-                if (hits.size < max && line.contains(query, ignoreCase = true)) {
-                    hits += "${displayPath(root, f)}:${idx + 1}: ${line.trim().take(180)}"
+                if (line.contains(query, ignoreCase = true)) {
+                    totalHits++
+                    if (hits.size < max) {
+                        hits += "${displayPath(root, f)}:${idx + 1}: ${line.trim().take(180)}"
+                    }
                 }
             }
         }
-        return if (hits.isEmpty()) {
-            DevToolResult(true, tool, title, query, "未找到包含「$query」的文本（已扫描 $scanned 个文本文件，共 ${files.size} 个候选）")
+        return if (totalHits == 0) {
+            DevToolResult(true, tool, title, query, "未找到包含「$query」的文本（共命中 0 处；扫描 $scanned 个文本文件，共 ${files.size} 个候选）")
         } else {
-            DevToolResult(true, tool, title, query, "搜索「$query」命中 ${hits.size} 处（扫描 $scanned 个文件，共 ${files.size} 个候选文本文件）：\n" + hits.joinToString("\n"))
+            DevToolResult(
+                true, tool, title, query,
+                "搜索「$query」共命中 $totalHits 处（显示前 ${hits.size} 条，limit=$max；扫描 $scanned 个文本文件，共 ${files.size} 个候选）：\n" +
+                    hits.joinToString("\n"),
+            )
         }
     }
 

@@ -121,4 +121,35 @@ object TaskDeliveryPolicy {
         }
         return issues
     }
+
+    /**
+     * v0.1.82：交付文件展示必须严格按用户要求的成果形态呈现——
+     * - 用户要开发应用/APP/APK：只展示可安装的 .apk（不把 Java/XML/HTML 源码片段当成交付成果）；
+     * - 用户要网页：只展示 .html/.htm 入口页面（index.html 优先），不混入源码/说明文件；
+     * - 其他开发任务：保留本轮写入的全部交付文件。
+     * 若要求的成品形态尚未产生（如应用请求没有 apk）返回空列表，由调用方校验拦截为未完成。
+     */
+    fun deliveryDisplayFiles(
+        userText: String,
+        files: Set<String>,
+        apkBuilt: Boolean,
+        devTurn: Boolean,
+    ): List<String> {
+        if (!devTurn) return files.toList()
+        if (requiresApkProduct(userText)) {
+            val apks = files.filter { it.endsWith(".apk", ignoreCase = true) }
+            return apks.sortedWith(
+                compareBy<String> { !it.substringAfterLast('/').startsWith("app-") }
+                    .thenBy { it },
+            )
+        }
+        if (requiresWebProduct(userText)) {
+            val pages = files.filter { it.endsWith(".html", ignoreCase = true) || it.endsWith(".htm", ignoreCase = true) }
+            return pages.sortedWith(
+                compareBy<String> { !it.substringAfterLast('/').equals("index.html", ignoreCase = true) }
+                    .thenBy { it },
+            )
+        }
+        return files.toList()
+    }
 }

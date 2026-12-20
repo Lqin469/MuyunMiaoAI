@@ -105,4 +105,37 @@ class DevSandboxTest {
         assertTrue(!unknown.ok)
         assertTrue(unknown.output.contains("未知分类或目录"))
     }
+
+    @Test
+    fun searchFiles_totalHitsStableRegardlessOfLimit() {
+        // v0.1.82（第四轮 P3-N1）：limit 只控制展示条数，总命中数与扫描文件数不随 limit 变化
+        val root = tmp.newFolder("ws3")
+        File(root, "文档/a.md").apply { parentFile!!.mkdirs(); writeText("自检 needle one\n自检 needle two") }
+        File(root, "文档/b.md").apply { writeText("自检 needle three") }
+        val lowLimit = DevSandbox.execute(root, DevCall("search_files", JSONObject().put("query", "自检").put("limit", 1)))
+        val highLimit = DevSandbox.execute(root, DevCall("search_files", JSONObject().put("query", "自检").put("limit", 40)))
+        assertTrue(lowLimit.ok && highLimit.ok)
+        assertTrue(lowLimit.output.contains("共命中 3 处"))
+        assertTrue(highLimit.output.contains("共命中 3 处"))
+        assertTrue(lowLimit.output.contains("扫描 2 个文本文件"))
+        assertTrue(highLimit.output.contains("扫描 2 个文本文件"))
+        // 展示条数受 limit 限制：lowLimit 只展示 1 条
+        assertTrue(lowLimit.output.contains("显示前 1 条"))
+        assertTrue(highLimit.output.contains("显示前 3 条"))
+    }
+
+    @Test
+    fun cleanupStaleStaging_removesOnlyOldAutoCopies() {
+        // v0.1.82（第四轮 P3-N2）：只清理应用自动中转的过期 auto_* 副本，不碰用户文件与新鲜副本
+        val root = tmp.newFolder("ws4")
+        val dir = File(root, "其他/临时分析").apply { mkdirs() }
+        val oldAuto = File(dir, "auto_old_app.apk").apply { writeText("old"); setLastModified(System.currentTimeMillis() - 48L * 3600 * 1000) }
+        val freshAuto = File(dir, "auto_new_app.apk").apply { writeText("new") }
+        val userFile = File(dir, "user.apk").apply { writeText("user"); setLastModified(System.currentTimeMillis() - 48L * 3600 * 1000) }
+        assertEquals(1, DevWorkspace.cleanupStaleStaging(root))
+        assertTrue(!oldAuto.exists())
+        assertTrue(freshAuto.exists())
+        assertTrue(userFile.exists())
+        assertTrue(DevWorkspace.cleanupStaleStaging(root) == 0)
+    }
 }

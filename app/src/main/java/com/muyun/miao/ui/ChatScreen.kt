@@ -2546,8 +2546,14 @@ private fun DeliveredFilesCard(
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(6.dp))
+            val allApk = files.isNotEmpty() && files.all { it.endsWith(".apk", ignoreCase = true) }
             Text(
-                text = if (files.size == 1) "交付了 1 个文件" else "交付了 ${files.size} 个文件",
+                text = when {
+                    allApk && files.size == 1 -> "已交付可安装 APK"
+                    allApk -> "已交付 ${files.size} 个可安装 APK"
+                    files.size == 1 -> "交付了 1 个文件"
+                    else -> "交付了 ${files.size} 个文件"
+                },
                 color = palette.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2565,7 +2571,15 @@ private fun DeliveredFilesCard(
                     .fillMaxWidth()
                     // v0.1.63：修复点击预览被后置 combinedClickable 的空 onClick 吞掉——单击直接预览，长按仍弹出分享/打开菜单
                     .pressableLong(
-                        onClick = { onOpenFile(rel) },
+                        onClick = {
+                            val target = root?.let { r -> File(r, rel) }
+                            // v0.1.82：APK 交付行点击直接唤起系统安装器；其他文件打开预览
+                            if (name.endsWith(".apk", ignoreCase = true) && target != null && target.isFile) {
+                                installDeliveredFile(context, target)
+                            } else {
+                                onOpenFile(rel)
+                            }
+                        },
                         onLongClick = { actionTarget = rel },
                         shape = RoundedCornerShape(10.dp),
                         scaleDown = 0.985f,
@@ -2596,7 +2610,7 @@ private fun DeliveredFilesCard(
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "预览 ›",
+                    text = if (name.endsWith(".apk", ignoreCase = true)) "安装 ›" else "预览 ›",
                     color = palette.primary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2671,6 +2685,23 @@ private fun shareDeliveredFile(context: Context, file: File) {
     }
     runCatching {
         context.startActivity(android.content.Intent.createChooser(intent, "分享文件").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+/** v0.1.82：点击交付 APK 直接唤起系统安装器（FileProvider + application/vnd.android.package-archive）。 */
+private fun installDeliveredFile(context: Context, file: File) {
+    val uri = deliveredFileUri(context, file)
+    if (uri == null) {
+        android.widget.Toast.makeText(context, "无法读取 APK 文件（文件可能已删除）", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, deliveredMime(file.name))
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    if (!opened) {
+        android.widget.Toast.makeText(context, "无法启动安装器：请在系统设置中允许安装未知应用后重试", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 

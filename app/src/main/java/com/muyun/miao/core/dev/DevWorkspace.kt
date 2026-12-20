@@ -124,6 +124,26 @@ object DevWorkspace {
         categoriesReadyFor = key
     }
 
+    /**
+     * v0.1.82（第四轮 P3-N2）：清理应用自身产生的过期临时分析副本（其他/临时分析 下超过 24 小时的自动中转 APK），
+     * 避免异常退出遗留几十 MB 旧包占用工作区；不触碰用户项目文件。
+     */
+    fun cleanupStaleStaging(root: File, maxAgeMs: Long = 24L * 60 * 60 * 1000): Int {
+        val dir = File(root, "其他/临时分析")
+        if (!dir.isDirectory) return 0
+        val cutoff = System.currentTimeMillis() - maxAgeMs.coerceAtLeast(0L)
+        var removed = 0
+        runCatching {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && f.name.startsWith("auto_") && f.lastModified() < cutoff) {
+                    if (f.delete()) removed++
+                }
+            }
+            if ((dir.listFiles()?.isEmpty() == true)) dir.delete()
+        }
+        return removed
+    }
+
     /** 按文件名 / 扩展名判定分类。 */
     fun categoryKeyFor(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
