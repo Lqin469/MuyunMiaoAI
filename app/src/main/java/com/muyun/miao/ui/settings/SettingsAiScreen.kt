@@ -44,6 +44,7 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.ui.manual.tourAnchor
 import com.muyun.miao.core.ui.pressable
 
 /**
@@ -96,10 +97,12 @@ fun SettingsAiScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .tourAnchor("settings.ai")
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 28.dp),
         ) {
             Spacer(Modifier.height(6.dp))
+            // v0.1.77：聚光灯「配置 API」教学步锚点（覆盖供应商列表与添加入口区域）
             Text(
                 text = if (active != null) {
                     "当前使用：${active.name} · ${active.model}"

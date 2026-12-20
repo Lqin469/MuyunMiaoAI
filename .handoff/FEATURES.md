@@ -570,3 +570,14 @@
 | 待开发 / 未开发 / 未决清单文档 | docs | done | `docs/待开发.md` | v0.1.76（未实机）；完成项移入开发日志后删除 |
 | 版本详情滚动裁剪（保留最近 10 版） | docs | done | `docs/开发日志.md`、`docs/功能日志.md`、`docs/开发过程恢复.md` | v0.1.76（未实机）；更早版本压缩为一行历史索引 |
 | AI 开发输出规范补充（待开发.md + 裁剪规则） | ai | done | `MiaoViewModel.kt` `buildSystemPrompt` | v0.1.76（未实机） |
+
+
+## v0.1.77 追加（2026-12-20，versionCode 78）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 工具实时输出（长执行可见动态） | dev, ui | done | `DevEnvironment/DevSandbox/ToolRegistry` + `PhoneControl/ShizukuSupport/PrivilegedShell` `onOutput`、`MiaoViewModel` 进度协程 | v0.1.77（未实机）；env_call/device_shell 逐行回传 |
+| 工具行「正在调用工具」+ 执行中动态 | ui | done | `ui/ChatScreen.kt` `DevToolMessage` | v0.1.77（未实机） |
+| 状态条去立即读/排队读取 | ui | done | `StreamingStatusPill`（只留阶段+用时） | v0.1.77（未实机） |
+| 待发送条右侧立即读/重新编辑/取消 | ui | done | `PendingSendsStrip`/`PendingActionButton`、`MiaoViewModel.promotePendingSend/cancelPendingSend` | v0.1.77（未实机） |
+| 引导新增配置 API 教学步 | tutorial | done | `SpotlightTour` `api` 步、`SettingsAiScreen` `settings.ai` 锚点 | v0.1.77（未实机）；共 26 步 |

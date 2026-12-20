@@ -151,6 +151,14 @@ object SpotlightTour {
             target = TourTarget(0.70f, 0.04f, 0.98f, 0.12f),
         ),
         TourStep(
+            id = "api",
+            title = "配置 API（添加供应商）",
+            desc = "AI 设置里点右上角「＋」添加供应商（DeepSeek / OpenAI / Anthropic / Gemini 等），填入 API 地址、API Key 后拉取模型即可使用；可随时编辑模型、停用或删除供应商。云端胶囊点击也可直达当前会话的模型配置。",
+            screen = Screen.SettingsAi,
+            anchor = "settings.ai",
+            target = TourTarget(0.03f, 0.10f, 0.97f, 0.62f),
+        ),
+        TourStep(
             id = "drawer",
             title = "会话抽屉：新对话、搜索与更多入口",
             desc = "抽屉顶部可新建对话、搜索会话，层叠键展开更多入口（知识库、待办、记忆与设置）；下方会话列表支持置顶、多选与长按导出。",

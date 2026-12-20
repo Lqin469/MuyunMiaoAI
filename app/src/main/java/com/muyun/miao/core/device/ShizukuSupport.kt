@@ -49,7 +49,7 @@ object ShizukuSupport {
     }
 
     /** 通过 Shizuku 服务端执行 shell 命令（ADB shell / root 身份，取决于 Shizuku 启动方式）。 */
-    fun runShell(command: String, timeoutMs: Long = 20_000L): PhoneControl.ShellResult {
+    fun runShell(command: String, timeoutMs: Long = 20_000L, onOutput: (String) -> Unit = {}): PhoneControl.ShellResult {
         if (!hasPermission()) {
             return PhoneControl.ShellResult(false, "未获取 Shizuku 权限：请在「设备控制与权限 → Shizuku」点「授权」并在弹窗中允许")
         }
@@ -65,6 +65,7 @@ object ShizukuSupport {
                     ParcelFileDescriptor.AutoCloseInputStream(proc.inputStream).use { stream ->
                         stream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
                             synchronized(out) { out.appendLine(line) }
+                            runCatching { onOutput(line) }
                         }
                     }
                 }

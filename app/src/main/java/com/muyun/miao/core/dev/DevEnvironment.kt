@@ -1639,7 +1639,13 @@ java -version 2>&1 | head -n 1
     )
 
     /** 直接调用已安装的内置环境（真实 Linux 容器）或已登记工具；v0.1.63：缺失环境自动下载补齐，失败则给快捷脚本工具兜底。 */
-    fun call(context: Context, workspaceRoot: File, nameOrId: String, command: String = ""): CallResult {
+    fun call(
+        context: Context,
+        workspaceRoot: File,
+        nameOrId: String,
+        command: String = "",
+        onOutput: (String) -> Unit = {},
+    ): CallResult {
         val q = nameOrId.trim().lowercase()
         if (q.isBlank()) {
             val avail = (defaultEnvs + builtinEnvs).filter { isBuiltinReady(context, it.key) }.joinToString("、") { it.name } +
@@ -1689,7 +1695,7 @@ java -version 2>&1 | head -n 1
                 LITE_KEY -> 600L
                 else -> 300L
             }
-            val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout)
+            val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout, onOutput = onOutput)
             // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销
             val now = System.currentTimeMillis()
             recordOrNull(workspaceRoot, builtin.key)?.let {
@@ -1749,7 +1755,7 @@ java -version 2>&1 | head -n 1
             val guestPath = "/root/env/$guestRel"
             val runner = when (ext) { "py" -> "python3"; "js" -> "node"; else -> "sh" }
             val cmd = "$runner \"$guestPath\" ${command}"
-            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L)
+            val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 120L, onOutput = onOutput)
             return CallResult(res.ok, res.output, touched)
         }
         // 未初始化 Linux 时回退宿主 sh（仅运行脚本本身）：先确保离线 lite 就绪再走容器，避免宿主缺 awk/sed 等能力
@@ -1757,7 +1763,7 @@ java -version 2>&1 | head -n 1
         if (ensured?.ok == true && LinuxEnv.isInstalled(context)) {
             val guestRel = runCatching { actualFile.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }
                 .getOrElse { touched.entry }
-            val res = LinuxEnv.run(context, workspaceRoot, "sh \"/root/env/$guestRel\" $command", timeoutSec = 120L)
+            val res = LinuxEnv.run(context, workspaceRoot, "sh \"/root/env/$guestRel\" $command", timeoutSec = 120L, onOutput = onOutput)
             return CallResult(res.ok, res.output, touched)
         }
         val outFile = runCatching { File.createTempFile("env_call_", ".out", root) }.getOrNull()

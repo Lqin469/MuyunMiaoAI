@@ -198,3 +198,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 |---|---|---|
 | 维护未开发/待开发事项 | `docs/待开发.md` | 完成即移入开发日志并删除 |
 | 裁剪旧版本详情 | `docs/开发日志.md`/`docs/功能日志.md`/`docs/开发过程恢复.md` | 只保留最近 10 版详情，更早压缩为历史索引 |
+
+
+## v0.1.77 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改工具实时输出 | `core/dev/DevEnvironment.kt`/`DevSandbox.kt`/`ToolRegistry.kt`、`core/device/PhoneControl.kt`/`ShizukuSupport.kt`/`PrivilegedShell.kt`（onOutput 链）、`MiaoViewModel.kt` 进度协程 | v0.1.77 |
+| 改状态条/待发送条交互 | `ui/ChatScreen.kt` `StreamingStatusPill`/`PendingSendsStrip`/`PendingActionButton` | v0.1.77；右侧三按钮 |
+| 改引导步骤 | `ui/manual/SpotlightTour.kt` `steps` | v0.1.77；api 步 |

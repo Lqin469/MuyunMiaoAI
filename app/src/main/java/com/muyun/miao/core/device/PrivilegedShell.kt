@@ -16,6 +16,7 @@ object PrivilegedShell {
         command: String,
         mode: String = "auto",
         timeoutMs: Long = 30_000L,
+        onOutput: (String) -> Unit = {},
     ): Result {
         val cmd = command.trim()
         if (cmd.isBlank()) return Result(false, "缺少 command 参数（要执行的 shell 命令）", "none")
@@ -30,7 +31,7 @@ object PrivilegedShell {
             if (!rootReady) {
                 return Result(false, "未获得 Root 权限：设备未 root 或 su 未授权。请到 设置 → 设备控制与权限 检测并授权 Root，或改用 Shizuku。", "root")
             }
-            val r = PhoneControl.runRootShell(cmd, timeoutMs)
+            val r = PhoneControl.runRootShell(cmd, timeoutMs, onOutput)
             return Result(r.ok, r.output, "root")
         }
         if (m == "shizuku" || m == "auto") {
@@ -42,7 +43,7 @@ object PrivilegedShell {
                 }
                 return Result(false, why, "shizuku")
             }
-            val r = ShizukuSupport.runShell(cmd, timeoutMs)
+            val r = ShizukuSupport.runShell(cmd, timeoutMs, onOutput)
             return Result(r.ok, r.output, "shizuku")
         }
         return Result(false, "不支持的权限模式：$m（可用 auto / root / shizuku / accessibility）", "none")

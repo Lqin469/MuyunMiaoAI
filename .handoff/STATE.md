@@ -4,21 +4,24 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.76 开发文档新增待开发清单 + 版本详情滚动裁剪（versionCode 77）：新增 `docs/待开发.md`（待开发/未开发/技术选型未决）；开发日志/功能日志/开发过程恢复只保留最近 10 个版本详情，更早版本压缩为一行历史索引，避免上下文与 Token 膨胀；buildSystemPrompt 开发输出规范同步该规则；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,438,953 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.76 测试版 Release（旧 v0.1.75 Release 清理）；待实机验收 v0.1.76 及历史版本项
+- **阶段**：v0.1.77 工具实时输出与执行中交互（versionCode 78）：env_call/device_shell 逐行输出回传工具行（解决长执行无反馈）、工具行改名「正在调用工具」、状态条去掉立即读/排队读取按钮、待发送条右侧「立即读/重新编辑/取消」、聚光灯新增配置 API 教学步（26 步）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,446,213 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.77 测试版 Release（旧 v0.1.76 Release 清理）；待实机验收 v0.1.77 及历史版本项
+- **v0.1.76（已发布）**：待开发清单 + 版本详情滚动裁剪；APK 49,438,953 字节
 - **v0.1.75（已发布）**：内置环境多选导出/导入、AI 开发输出规范融合两份规范；APK 49,438,865 字节
 - **v0.1.74（已发布）**：运行日志、聚光灯第 12 步闪退修复、移除项目绑定、记忆知识直连、真实环境导出/导入；APK 49,419,349 字节
 - **v0.1.73（已发布）**：工作台底部四格功能栏、聚光灯真实控件坐标测量与 26 步每功能一步；APK 49,379,789 字节
 - **v0.1.72（已发布）**：顶栏恢复上一版、工作台底部扫描入口、递归文件夹分布、24 步聚光灯初版；APK 49,369,213 字节
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
-- **待实机验收（历史）**：v0.1.76（待开发.md 清单维护、版本详情裁剪后文档可读性）及 v0.1.75/v0.1.74/v0.1.73…历史项
-- **GitHub**：业务提交 `558576d` 已推送 main；已发布 Release v0.1.76（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.76 ，单 APK 资产 `MuyunMiaoAI-v0.1.76-test.apk`，49,438,953 字节，sha256 `959b2eab…22e02d`，Pre-release 标题「沐云杪AI v0.1.76（测试版）」）；旧 v0.1.75 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；版本详情裁剪后更早内容仅存 git 历史（符合需求）；待开发.md 需随开发进度维护（完成即移入开发日志）；历史项仍待真机逐项验证
+- **待实机验收（历史）**：v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
+- **GitHub**：业务提交已推送 main；已发布 Release v0.1.77（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.77 ，单 APK 资产 `MuyunMiaoAI-v0.1.77-test.apk`，49,446,213 字节，sha256 `4b808a9b…14113`，Pre-release 标题「沐云杪AI v0.1.77（测试版）」）；旧 v0.1.76 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；实时输出为逐行回调，超快命令可能来不及显示中间行（最终结果完整）；执行中发送默认排队（原立即读默认改为待发送条点选）；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.76（最新）：新增 `docs/待开发.md`（待开发/未开发/未决清单，完成移入开发日志）；`docs/开发日志.md`/`docs/功能日志.md`/`docs/开发过程恢复.md` 裁剪为最近 10 版详情 + 一行历史索引（2787→580 行左右）；`MiaoViewModel.buildSystemPrompt` 开发输出规范补充待开发.md 与 10 版滚动裁剪规则；版本 0.1.76/code 77；APK 49,438,953 字节 sha256 `959b2eab63bbd3469fd5b722d5a8ae4dfa1d1b39eb3611391c59ac397122e02d`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.76-20261220测试版.apk`（旧 v0.1.75 本地包已删）；未实机、未跑单测
+  - v0.1.77（最新）：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 实机验收 v0.1.77：长命令（env_call/device_shell）执行中工具行实时输出、状态条无立即读/排队读取、待发送条右侧立即读/重新编辑/取消、引导「配置 API」步高亮
 
 1. 实机验收 v0.1.76：待开发.md 清单维护流程、版本详情裁剪后开发文档可读性；并按 `docs/待开发.md` 推进真机验收与云端 Key 联调
 
@@ -34,6 +37,12 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 18:20 — v0.1.77：工具实时输出 / 状态条精简 / 待发送条三按钮 / 配置 API 教学（versionCode 78）
+- 需求：工具名改「正在调用工具」；修复长执行无反应并可查看 AI 思考与工具动态；去掉状态条立即读/排队读取；待发送条立即读右移并加重新编辑/取消；引导新增配置 API；继续优化工具调用与输入输出。
+- 实现：`onOutput` 逐行回调穿透 env_call 与 device_shell（LinuxEnv/PhoneControl/ShizukuSupport/PrivilegedShell → ToolRegistry/DevSandbox/DevEnvironment → MiaoViewModel 进度协程实时刷工具行）；工具行执行中动态预览；`StreamingStatusPill` 只留阶段+用时（含执行工具中）；`PendingSendsStrip` 右侧「立即读/重新编辑/取消」（promotePendingSend/cancelPendingSend）；`SpotlightTour` 新增 api 步（26 步）+ SettingsAi 锚点。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；已推送 main；已发布 Pre-release v0.1.77（单资产 `MuyunMiaoAI-v0.1.77-test.apk`），旧 v0.1.76 Release 已清理；未实机、未跑单测。
+
 
 ### 2026-12-20 18:00 — v0.1.76：待开发清单 + 版本详情滚动裁剪（versionCode 77）
 - 需求：开发规范文档新增「未开发/待开发」文档；开发完成后与每满 10 个版本删除旧版本详情，避免上下文/Token 膨胀。

@@ -74,7 +74,7 @@ object PhoneControl {
 
     fun accessibilityEnabled(context: Context): Boolean = MiaoAccessibilityService.isEnabled(context)
 
-    private fun runProcess(cmd: List<String>, timeoutMs: Long): ShellResult {
+    private fun runProcess(cmd: List<String>, timeoutMs: Long, onOutput: (String) -> Unit = {}): ShellResult {
         return runCatching {
             val process = ProcessBuilder(cmd).redirectErrorStream(true).start()
             val out = StringBuilder()
@@ -84,6 +84,7 @@ object PhoneControl {
                         while (true) {
                             val line = br.readLine() ?: break
                             synchronized(out) { out.appendLine(line) }
+                            runCatching { onOutput(line) }
                         }
                     }
                 }
@@ -101,11 +102,11 @@ object PhoneControl {
     }
 
     /** 以 Root 身份执行 shell 命令（不可用则返回失败说明；复用缓存的 Root 探测结果，不再每次先跑一次 su id）。 */
-    fun runRootShell(command: String, timeoutMs: Long = 20_000L): ShellResult {
+    fun runRootShell(command: String, timeoutMs: Long = 20_000L, onOutput: (String) -> Unit = {}): ShellResult {
         if (!hasRoot()) {
             return ShellResult(false, "未获取 Root 权限（su 不可用或未授权）")
         }
-        val r = runProcess(listOf("su", "-c", command), timeoutMs)
+        val r = runProcess(listOf("su", "-c", command), timeoutMs, onOutput)
         if (!r.ok && (r.output.contains("not found") || r.output.contains("denied") || r.output.contains("拒绝") || r.output.contains("未授权"))) {
             invalidateRootCache()
         }

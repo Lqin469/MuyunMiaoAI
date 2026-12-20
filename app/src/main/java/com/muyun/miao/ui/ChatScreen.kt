@@ -245,8 +245,6 @@ fun ChatScreen(
     var refProjects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
     // 长按消息引用草稿
     var quoted by remember { mutableStateOf<QuotedMessage?>(null) }
-    // 任务进行中发送新内容的策略：false=立即插话读取（默认），true=排队等当前任务完成后再读取
-    var queueSendMode by rememberSaveable { mutableStateOf(false) }
     // 提示词优化：记录优化前原文与优化后文本；优化完成后按钮变「撤回原内容」，输入新内容才恢复「优化提示词」
     var promptOriginal by remember { mutableStateOf<String?>(null) }
     var optimizedInput by remember { mutableStateOf<String?>(null) }
@@ -506,7 +504,8 @@ fun ChatScreen(
         }
         val chosenSkill = activeSkill?.name
         val wasStreaming = state.streaming
-        val queueNow = wasStreaming && queueSendMode
+        // v0.1.77：执行中发送的内容先进排队（右侧可立即读 / 重新编辑 / 取消），不再有状态条开关
+        val queueNow = wasStreaming
         input = ""
         promptOriginal = null
         optimizedInput = null
@@ -657,6 +656,12 @@ fun ChatScreen(
             if (state.pendingSends.isNotEmpty()) {
                 PendingSendsStrip(
                     sends = state.pendingSends,
+                    onReadNow = { item -> vm.promotePendingSend(item.id) },
+                    onReedit = { item ->
+                        input = item.text
+                        vm.cancelPendingSend(item.id)
+                    },
+                    onCancel = { item -> vm.cancelPendingSend(item.id) },
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
@@ -676,8 +681,6 @@ fun ChatScreen(
                     Box(modifier = Modifier.fillMaxWidth().tourAnchor("chat.streaming")) {
                         StreamingStatusPill(
                             state = state,
-                            queueSendMode = queueSendMode,
-                            onQueueSendModeChange = { queueSendMode = it },
                             preview = showStreamingTourDemo,
                         )
                     }
@@ -2182,7 +2185,7 @@ private fun DevToolMessage(
         "env_list" -> "环境与工具清单"
         "env_check" -> "沙箱读写检测"
         "env_install" -> "安装环境/工具"
-        "env_call" -> "调用环境工具"
+        "env_call" -> "正在调用工具"
         "env_remove" -> "移除环境/工具"
         "data_list" -> "统一数据清单"
         "app_send_message" -> "应用发消息"
@@ -2220,6 +2223,10 @@ private fun DevToolMessage(
     val isFileTool = tool in setOf("write_file", "append_file", "edit_file", "delete_file")
     val errorPreview = if (message.error) {
         output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" ").take(160)
+    } else ""
+    // v0.1.77：执行中折叠行也显示工具最新动态（AI 正在调用什么、输出到哪了），避免长时间执行看似无反应
+    val pendingPreview = if (message.pending && !message.error) {
+        output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().takeLast(2).joinToString(" · ").take(160)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2294,6 +2301,28 @@ private fun DevToolMessage(
                 Text(
                     text = errorPreview,
                     color = palette.danger,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
+                )
+            }
+            if (!open && pendingPreview.isNotBlank()) {
+                Text(
+                    text = pendingPreview,
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
+                )
+            }
+            if (!open && pendingPreview.isNotBlank()) {
+                Text(
+                    text = pendingPreview,
+                    color = palette.textSub,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,
@@ -3202,12 +3231,10 @@ private fun TypingDots() {
     }
 }
 
-/** 流式生成状态条（参考视频底部悬浮条）：阶段 + 用时 + 立即读/排队读取切换（v0.1.65 从输入框内移入此处）。 */
+/** 流式生成状态条（v0.1.77：只显示阶段 + 用时；立即读/排队读取按钮移到待发送条右侧）。 */
 @Composable
 private fun StreamingStatusPill(
     state: MiaoUiState,
-    queueSendMode: Boolean,
-    onQueueSendModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     preview: Boolean = false,
 ) {
@@ -3225,6 +3252,7 @@ private fun StreamingStatusPill(
     val phase = when {
         preview -> "思考中"
         state.promptOptimizing -> "优化提示词中"
+        latest?.role == "tool" && latest.pending -> "执行工具中"
         latest?.content.isNullOrBlank() -> "思考中"
         else -> "生成中"
     }
@@ -3279,27 +3307,19 @@ private fun StreamingStatusPill(
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
         )
-        Spacer(Modifier.width(5.dp))
-        SendModeChip(
-            label = "立即读",
-            selected = !queueSendMode,
-            onClick = { onQueueSendModeChange(false) },
-            compact = true,
-        )
-        Spacer(Modifier.width(3.dp))
-        SendModeChip(
-            label = "排队读取",
-            selected = queueSendMode,
-            onClick = { onQueueSendModeChange(true) },
-            compact = true,
-        )
     }
 }
 
-/** v0.1.65：任务进行中刚发送的内容回显（位于输入框上方，区分立即读 / 排队读取）。 */
+/**
+ * v0.1.65：任务进行中刚发送的内容回显（位于输入框上方）。
+ * v0.1.77：左侧只留状态短签 + 正文；操作按钮统一放右侧——立即读（排队项立刻插话）、重新编辑（放回输入框）、取消（丢弃）。
+ */
 @Composable
 private fun PendingSendsStrip(
     sends: List<PendingSend>,
+    onReadNow: (PendingSend) -> Unit,
+    onReedit: (PendingSend) -> Unit,
+    onCancel: (PendingSend) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -3315,28 +3335,37 @@ private fun PendingSendsStrip(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         shown.forEach { item ->
-            Row(verticalAlignment = Alignment.Top) {
-                Text(
-                    text = if (item.queued) "排队读取" else "立即读",
-                    color = if (item.queued) palette.textSub else palette.primary,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (item.queued) palette.text.copy(alpha = 0.06f) else palette.primary.copy(alpha = 0.12f))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (item.queued) "排队读取" else "立即读",
+                        color = if (item.queued) palette.textSub else palette.primary,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (item.queued) palette.text.copy(alpha = 0.06f) else palette.primary.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = item.text,
+                        color = palette.text,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    text = item.text,
-                    color = palette.text,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                if (item.queued) {
+                    PendingActionButton(text = "立即读", tint = palette.primary, onClick = { onReadNow(item) })
+                    Spacer(Modifier.width(4.dp))
+                }
+                PendingActionButton(text = "重新编辑", tint = palette.textSub, onClick = { onReedit(item) })
+                Spacer(Modifier.width(4.dp))
+                PendingActionButton(text = "取消", tint = palette.danger, onClick = { onCancel(item) })
             }
         }
         if (sends.size > shown.size) {
@@ -3346,6 +3375,24 @@ private fun PendingSendsStrip(
                 fontSize = 9.5.sp,
             )
         }
+    }
+}
+
+/** 待发送条右侧小操作按钮（28dp 高触控、语义色文字 + 细描边，参考 ui-ux-pro-max 触控规范）。 */
+@Composable
+private fun PendingActionButton(text: String, tint: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .height(28.dp)
+            .pressable(onClick = onClick, shape = shape, scaleDown = 0.93f)
+            .clip(shape)
+            .background(tint.copy(alpha = 0.10f))
+            .border(1.dp, tint.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = text, color = tint, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -4003,29 +4050,6 @@ private fun ConfirmActionButton(
     }
 }
 
-/** 任务中发送方式小胶囊（立即插话 / 排队完成，参考 dsh-Go SendMode 三态精简为两态）。 */
-@Composable
-private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit, compact: Boolean = false) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    Box(
-        modifier = Modifier
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .clip(shape)
-            .background(if (selected) palette.primary.copy(alpha = 0.14f) else palette.text.copy(alpha = 0.04f))
-            .border(1.dp, if (selected) palette.primary.copy(alpha = 0.35f) else palette.hairline, shape)
-            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (selected) palette.primary else palette.textSub,
-            fontSize = if (compact) 9.5.sp else 10.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
-}
 
 /** 已主动引用的技能标签（显示在输入区上方，可移除）。 */
 @Composable

@@ -3011,6 +3011,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 对话发送 ----------------
 
+    /** v0.1.77：待发送条「取消」——丢弃排队/待处理内容（不再读取）。 */
+    fun cancelPendingSend(id: Long) {
+        synchronized(queuedSendLock) { queuedSends.removeAll { it.echoId == id } }
+        _ui.update {
+            it.copy(pendingSends = it.pendingSends.filterNot { s -> s.id == id }, pendingQueueCount = queuedCount())
+        }
+    }
+
+    /** v0.1.77：待发送条「立即读」——把排队内容立刻插话发送（打断当前生成并带上上下文继续）。 */
+    fun promotePendingSend(id: Long) {
+        val item = _ui.value.pendingSends.firstOrNull { it.id == id } ?: return
+        val skill = synchronized(queuedSendLock) {
+            val q = queuedSends.firstOrNull { it.echoId == id }
+            queuedSends.removeAll { it.echoId == id }
+            q?.skill
+        }
+        _ui.update {
+            it.copy(pendingSends = it.pendingSends.filterNot { s -> s.id == id }, pendingQueueCount = queuedCount())
+        }
+        sendMessage(item.text, skill, queue = false)
+    }
+
+
     /** 按置顶、与当前用户问题的关键词重合度、最近更新时间挑选要注入提示词的知识条目。 */
     private fun selectKnowledgeForPrompt(list: List<Note>, query: String, limit: Int): List<Note> {
         val tokens = query.lowercase()
@@ -3634,6 +3657,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         pending = true,
                                     ),
                                 )
+                                // v0.1.77：实时输出尾巴 —— 工具执行时把最新输出行回传到工具行，解决长时间执行看似无反应
+                                val liveTail = java.lang.StringBuilder()
+                                fun appendLive(line: String) {
+                                    val t = line.trim()
+                                    if (t.isEmpty()) return
+                                    synchronized(liveTail) {
+                                        if (liveTail.isNotEmpty()) liveTail.append('\n')
+                                        liveTail.append(t)
+                                        if (liveTail.length > 900) liveTail.delete(0, liveTail.length - 900)
+                                    }
+                                }
                                 // 计时/进度协程：长时间环境安装或命令执行时持续刷新工具行（进度条/字节/阶段/已用时），不再让界面看似卡死
                                 val progressJob = launch {
                                     var ticks = 0
@@ -3664,9 +3698,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                                         toolOutput = out,
                                                     )
                                                 }
-                                            } else if (ticks % 4 == 0) {
+                                            } else if (ticks % 2 == 0) {
                                                 val secs = ticks / 2
-                                                val out = "正在执行…（已用时 ${secs}s）"
+                                                val tail = synchronized(liveTail) { liveTail.toString() }
+                                                val head = "正在执行…（已用时 ${secs}s）"
+                                                val out = if (tail.isBlank()) head else "$head\n$tail"
                                                 updateMessage(toolMsgId) {
                                                     it.copy(
                                                         content = "$prefix${initialDetail.ifBlank { "执行中" }}\n$out",
@@ -3682,7 +3718,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 // v0.1.57：移除「同参数失败缓存跳过」——OCR 初始化/环境首次就绪等瞬时失败后模型重试会直接执行，
                                 // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
                                 var result: DevToolResult = try {
-                                    executeDevCall(cfg, devCall, convId)
+                                    executeDevCall(cfg, devCall, convId, onOutput = ::appendLive)
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
                                     updateMessage(toolMsgId) {
@@ -4208,7 +4244,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * - subagent：子代理独立调用云端模型完成任务并记录；
      * - 其余（含 app_send_message / device_ui / device_shell / env_* 等直连内置工具）：统一走 ToolRegistry → DevSandbox。
      */
-    private suspend fun executeDevCall(cfg: AiConfig, devCall: DevCall, convId: Long): DevToolResult {
+    private suspend fun executeDevCall(
+        cfg: AiConfig,
+        devCall: DevCall,
+        convId: Long,
+        onOutput: (String) -> Unit = {},
+    ): DevToolResult {
         val args = devCall.args
         val toolName = ToolRegistry.canonical(devCall.tool).ifBlank { devCall.tool }
         // 计划模式：只允许只读/规划类工具，阻止直接改文件或执行（v0.1.60：补齐漏掉的写改/发消息/设备操作/脚本类工具）
@@ -4291,7 +4332,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
                         // 统一工具入口：别名归一 → 环境缺失前置检测 → 执行 → 异常降级
-                        ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication())
+                        ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication(), onOutput)
                     }
                 }
             }

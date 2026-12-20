@@ -837,7 +837,7 @@ object DevSandbox {
         execute(root, DevCall("run", JSONObject().put("command", command)))
 
     /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。 */
-    fun execute(root: File, call: DevCall, context: Context? = null): DevToolResult {
+    fun execute(root: File, call: DevCall, context: Context? = null, onOutput: (String) -> Unit = {}): DevToolResult {
         // v0.1.55：统一展开嵌套 arguments 并归一字段别名（recipient→contact、content→message 等）
         val args = LegacyMcpBridge.normalizeArgs(call.args)
         val tool = normalizeTool(call.tool)
@@ -1156,7 +1156,7 @@ object DevSandbox {
                 if (context == null) {
                     DevToolResult(false, tool, title, target, "当前环境无法调用内置 Linux 容器（缺少 context）")
                 } else {
-                    val result = DevEnvironment.call(context, root, target, command)
+                    val result = DevEnvironment.call(context, root, target, command, onOutput = onOutput)
                     DevToolResult(
                         ok = result.ok, tool = tool, title = title,
                         detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,
@@ -1195,7 +1195,7 @@ object DevSandbox {
                 val ctx = context ?: return DevToolResult(false, tool, title, command.take(60), "device_shell 需要 Android Context")
                 val mode = args.optString("mode").trim().ifBlank { "auto" }
                 val timeout = args.optLong("timeout_ms", 25_000L).coerceIn(1_000L, 120_000L)
-                val r = PrivilegedShell.run(ctx, command, mode, timeout)
+                val r = PrivilegedShell.run(ctx, command, mode, timeout, onOutput)
                 val out = r.output.ifBlank { if (r.ok) "（无输出）" else "命令执行失败（无输出）" }
                 val outClipped = if (out.length <= 8_000) out else out.take(2_000) + "\n…（中间省略）…\n" + out.takeLast(5_000)
                 DevToolResult(
