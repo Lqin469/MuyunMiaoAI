@@ -581,3 +581,16 @@
 | 状态条去立即读/排队读取 | ui | done | `StreamingStatusPill`（只留阶段+用时） | v0.1.77（未实机） |
 | 待发送条右侧立即读/重新编辑/取消 | ui | done | `PendingSendsStrip`/`PendingActionButton`、`MiaoViewModel.promotePendingSend/cancelPendingSend` | v0.1.77（未实机） |
 | 引导新增配置 API 教学步 | tutorial | done | `SpotlightTour` `api` 步、`SettingsAiScreen` `settings.ai` 锚点 | v0.1.77（未实机）；共 26 步 |
+
+
+## v0.1.78 追加（2026-12-20，versionCode 79）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 修复 Android 环境 env_call 语法错误（无法编译 APK） | dev | done | `core/dev/DevEnvironment.kt` `joinPrelude`、`call`；`DevSandboxTest.joinPrelude_separatesIfBlockFromCommandWithNewline` | v0.1.78（未实机）；prelude `fi` 后强制换行；android 超时 1800s |
+| 后台回收保留思考/正文/工具行并可重试 | vm, data | done | `MiaoStore` `encode/decodeMessages(pending)`、`MiaoViewModel` `persistStreamingSoon`/`flushStreamingConversations`/`recoverInterruptedConversations`、`MainActivity.onPause` | v0.1.78（未实机）；0.7s 节流 + 退后台立即落盘 + 启动恢复中断态 |
+| 多模态/排队交互修复 | vm, ui | done | `MiaoViewModel` `QueuedSend.images`/`sendMessage`/`promotePendingSend`/队列弹出 `steer=false`；`ChatScreen` 去重预览与 Toast | v0.1.78（未实机）；`turnImages` 每新回合重置 |
+| 内置浏览器重定向 SSRF 防护 | dev | done | `core/dev/WebBrowser.kt` `validatePublicUrl`、手动最多 5 跳重定向、仅 http(s) | v0.1.78（未实机） |
+| 云控更新包完整性与弹窗去重 | net | done | `WebcatManager.verifyDownloadedApk`/`openUrl`/`enqueueDialogs`、`WebcatConfig/Client` `sha256` | v0.1.78（未实机）；sha256（如下发）+包名+版本号校验 |
+| 中文路径单测修复（Gradle test） | build, test | done | `gradle.properties`（移除 daemon `-Dfile.encoding=UTF-8`）、`app/build.gradle.kts` `testOptions` | v0.1.78；`:app:testDebugUnitTest` 8/8 通过 |
+| 文档漂移修复 | docs | done | `.handoff/MAP.md` | v0.1.78；移除不存在的清单 `usesCleartextTraffic` 描述 |

@@ -46,4 +46,13 @@ class DevSandboxTest {
         assertNull(DevSandbox.resolveExisting(root, "..\\outside.txt", ""))
         assertNull(DevSandbox.resolveExisting(root, "/etc/passwd", ""))
     }
+
+    @Test
+    fun joinPrelude_separatesIfBlockFromCommandWithNewline() {
+        // v0.1.78 回归：android prelude 以 fi 结尾，直接拼命令会变成 `fi echo ...` → sh 语法错误
+        val prelude = "if [ ! -f /tmp/x ]; then :; fi "
+        val joined = DevEnvironment.joinPrelude(prelude, "echo ready")
+        assertEquals("if [ ! -f /tmp/x ]; then :; fi\necho ready", joined)
+        assertEquals("echo ready", DevEnvironment.joinPrelude("", "echo ready"))
+    }
 }

@@ -4,22 +4,25 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.77 工具实时输出与执行中交互（versionCode 78）：env_call/device_shell 逐行输出回传工具行（解决长执行无反馈）、工具行改名「正在调用工具」、状态条去掉立即读/排队读取按钮、待发送条右侧「立即读/重新编辑/取消」、聚光灯新增配置 API 教学步（26 步）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,446,213 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.77 测试版 Release（旧 v0.1.76 Release 清理）；待实机验收 v0.1.77 及历史版本项
-- **v0.1.76（已发布）**：待开发清单 + 版本详情滚动裁剪；APK 49,438,953 字节
+- **阶段**：v0.1.78 修复 Android 环境 env_call 语法错误（因 prelude 拼 `fi echo` 导致无法编译 APK）+ 后台回收保留思考/正文与重试恢复 + 审计问题清零（工具行重复渲染、turnImages 串图、队列 steer/重复 Toast、WebBrowser 重定向 SSRF、Webcat 安装包校验/外链/弹窗去重、文档漂移、中文路径单测）；**离线 compileDebugKotlin / testDebugUnitTest 8/8 / assembleDebug 通过，APK 49,453,213 字节；未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.78 测试版 Release（旧 v0.1.77 Release 清理）；待实机验收 v0.1.78 及历史版本项
+- **v0.1.77（已发布）**：工具实时输出、状态条精简、待发送条三按钮、引导配置 API 步；APK 49,446,213 字节
 - **v0.1.75（已发布）**：内置环境多选导出/导入、AI 开发输出规范融合两份规范；APK 49,438,865 字节
 - **v0.1.74（已发布）**：运行日志、聚光灯第 12 步闪退修复、移除项目绑定、记忆知识直连、真实环境导出/导入；APK 49,419,349 字节
 - **v0.1.73（已发布）**：工作台底部四格功能栏、聚光灯真实控件坐标测量与 26 步每功能一步；APK 49,379,789 字节
 - **v0.1.72（已发布）**：顶栏恢复上一版、工作台底部扫描入口、递归文件夹分布、24 步聚光灯初版；APK 49,369,213 字节
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
-- **待实机验收（历史）**：v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
-- **GitHub**：业务提交 `8ffbc81` 已推送 main；已发布 Release v0.1.77（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.77 ，单 APK 资产 `MuyunMiaoAI-v0.1.77-test.apk`，49,446,213 字节，sha256 `4b808a9b…14113`，Pre-release 标题「沐云杪AI v0.1.77（测试版）」）；旧 v0.1.76 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；实时输出为逐行回调，超快命令可能来不及显示中间行（最终结果完整）；执行中发送默认排队（原立即读默认改为待发送条点选）；历史项仍待真机逐项验证
+- **待实机验收（历史）**：v0.1.78（Android 环境 env_call 不再 syntax error 并编译 APK、后台杀进程恢复思考/正文/重新对话）、v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
+- **GitHub**：业务提交待填已推送 main；已发布 Release v0.1.78（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.78 ，单 APK 资产 `MuyunMiaoAI-v0.1.78-test.apk`，49,453,213 字节，sha256 `f39dfe82…d496`，Pre-release 标题「沐云杪AI v0.1.78（测试版）」）；旧 v0.1.77 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；Android 环境实际编译 APK 需真机复核（arm64 aapt2/build-tools 是否满足）；流式节流落盘 0.7s 可能丢最后 <0.7s 片段；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.77（最新）：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
+  - v0.1.78（最新）：`DevEnvironment.joinPrelude` 修复 prelude 与命令拼接（`fi` 后无换行→`/bin/sh: syntax error: unexpected word`，Android 环境所有 env_call 失败、无法编译 APK），android 超时 1800s；`MiaoStore` 落盘 pending + `MiaoViewModel` 0.7s 流式节流落盘 / `onPause` flush / 启动 `recoverInterruptedConversations` 恢复中断态（保留思考/正文/工具行 + 「重新对话」）；`turnImages` 每新回合重置、`QueuedSend.images`、队列弹出 `steer=false`；去重 `pendingPreview` 与 Toast；`WebBrowser` 手动逐跳重定向校验 + 仅 http(s)；`WebcatManager` 校验 sha256/包名/版本 + 外链 scheme + 弹窗去重；`gradle.properties` 去 daemon UTF-8 修复中文路径单测；版本 0.1.78/code 79；APK 49,453,213 字节 sha256 `f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.78-20261220测试版.apk`（旧 v0.1.77 本地包已删）；未实机
+  - v0.1.77：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 实机验收 v0.1.78：Android 应用开发环境 env_call 不再报 `syntax error: unexpected word` 并能执行 gradle 编译 APK；对话执行中切后台/杀进程重启后思考与正文保留并显示「重新对话」；排队消息重新编辑/立即读/取消、多模态发图后续纯文本不串图
 
 1. 实机验收 v0.1.77：长命令（env_call/device_shell）执行中工具行实时输出、状态条无立即读/排队读取、待发送条右侧立即读/重新编辑/取消、引导「配置 API」步高亮
 
@@ -37,6 +40,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 19:45 — v0.1.78：fix Android 环境调用/编译 APK + 后台回收保留思考正文 + 审计清零（versionCode 79）
+- 需求：修复聊天截图里 Android 环境 env_call 全部 `/bin/sh: syntax error: unexpected word`、无法编译 APK（「编译成apk」无回复）；对话未完成时应用后台被回收导致思考/正文丢失；修复上轮审计全部问题。
+- 根因与实现：android prelude 以 `fi` 结尾，`prelude + cmd` 拼成 `fi echo ...`（dash/ash 语法错）→ `joinPrelude` 必插换行；`MiaoStore` 落盘 pending、`MiaoViewModel` 0.7s 节流落盘 + `onPause` flush + 启动恢复中断态；`turnImages` 每回合重置 / `QueuedSend.images` / 队列弹出 `steer=false`；去重 ChatScreen 重复预览与 Toast；WebBrowser 手动逐跳校验重定向；Webcat 更新包 sha256/包名/版本校验 + 外链 scheme + 弹窗去重；gradle.properties 移除 daemon UTF-8 修复中文路径单测 ClassNotFoundException。
+- 验证：离线 `compileDebugKotlin`、`testDebugUnitTest`（8/8）、`assembleDebug` 通过；APK 49,453,213 字节 sha256 `f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.78-20261220测试版.apk`（旧 v0.1.77 本地包已删）；已推送 main 并发布 Pre-release v0.1.78（单资产 `MuyunMiaoAI-v0.1.78-test.apk`），旧 v0.1.77 Release 已清理；未实机。
 
 ### 2026-12-20 18:20 — v0.1.77：工具实时输出 / 状态条精简 / 待发送条三按钮 / 配置 API 教学（versionCode 78）
 - 需求：工具名改「正在调用工具」；修复长执行无反应并可查看 AI 思考与工具动态；去掉状态条立即读/排队读取；待发送条立即读右移并加重新编辑/取消；引导新增配置 API；继续优化工具调用与输入输出。

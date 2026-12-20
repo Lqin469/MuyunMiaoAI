@@ -49,6 +49,8 @@ data class WebcatUpdate(
     val url: String = "",
     val content: String = "",
     val force: Boolean = false,
+    /** v0.1.78：可选 SHA-256（服务端下发时校验安装包完整性，留空则仅校验包名与版本号）。 */
+    val sha256: String = "",
 )
 
 data class WebcatAnnounce(

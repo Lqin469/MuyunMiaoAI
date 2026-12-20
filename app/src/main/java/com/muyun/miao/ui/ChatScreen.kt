@@ -515,9 +515,7 @@ fun ChatScreen(
         activeSkill = null
         quoted = null
         vm.sendMessage(finalText, chosenSkill, queue = queueNow, images = turnImages)
-        if (wasStreaming) {
-            vm.notify(if (queueNow) "已排队，当前任务完成后会自动读取并继续开发" else "已插话，将带上当前任务上下文继续处理")
-        }
+        // v0.1.78：排队提示统一由 sendMessage 弹一次，这里不再重复 notify（原实现会弹两次相同 Toast）
     }
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
@@ -2301,17 +2299,6 @@ private fun DevToolMessage(
                 Text(
                     text = errorPreview,
                     color = palette.danger,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
-                )
-            }
-            if (!open && pendingPreview.isNotBlank()) {
-                Text(
-                    text = pendingPreview,
-                    color = palette.textSub,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
                     maxLines = 2,

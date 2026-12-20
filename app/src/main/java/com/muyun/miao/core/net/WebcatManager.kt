@@ -31,6 +31,7 @@ sealed interface WebcatDialog {
         val url: String,
         val content: String,
         val force: Boolean,
+        val sha256: String = "",
     ) : WebcatDialog
 
     data class Announce(val title: String, val content: String, val url: String) : WebcatDialog
@@ -131,6 +132,7 @@ object WebcatManager {
                 url = up.url,
                 content = up.content,
                 force = up.force,
+                sha256 = up.sha256,
             )
         }
 
@@ -161,6 +163,9 @@ object WebcatManager {
 
         if (pending.isEmpty()) return
         synchronized(queue) {
+            // v0.1.78：去重——弹窗未关闭时重复刷新（如统计页刷新/冷启动叠加）不再把同一条公告/通知重复入队
+            pending.removeAll { it == _dialog.value || it in queue }
+            if (pending.isEmpty()) return
             if (_dialog.value == null) {
                 _dialog.value = pending.removeAt(0)
             }
@@ -168,11 +173,13 @@ object WebcatManager {
         }
     }
 
-    /** 用系统浏览器打开外链；失败返回 false。 */
+    /** 用系统浏览器打开外链；仅允许 http/https（v0.1.78：不再接受服务端下发的任意 scheme）。失败返回 false。 */
     fun openUrl(context: Context, url: String): Boolean {
         if (url.isBlank()) return false
+        val scheme = runCatching { Uri.parse(url.trim()).scheme?.lowercase() }.getOrNull()
+        if (scheme != "http" && scheme != "https") return false
         return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.applicationContext.startActivity(intent)
@@ -197,13 +204,46 @@ object WebcatManager {
                     if (!ok) {
                         toast(app, "下载失败，请稍后重试")
                     } else {
-                        runCatching { installApk(app, file) }.onFailure { toast(app, "无法启动安装：${it.message.orEmpty()}") }
+                        // v0.1.78：安装前校验下载包（可选 sha256 + 包名 + 版本号），防止明文 HTTP 链路被替换
+                        val problem = verifyDownloadedApk(app, file, update)
+                        if (problem != null) {
+                            runCatching { file.delete() }
+                            toast(app, problem)
+                        } else {
+                            runCatching { installApk(app, file) }.onFailure { toast(app, "无法启动安装：${it.message.orEmpty()}") }
+                        }
                     }
                 }
             }
             return null
         }
         return if (openUrl(app, update.url)) null else "无法打开更新链接"
+    }
+
+    /** v0.1.78：校验下载的更新包——文件非空、sha256（若下发）、包名一致、版本号与远端声明一致；返回错误提示或 null 表示通过。 */
+    private fun verifyDownloadedApk(app: Context, file: File, update: WebcatDialog.Update): String? {
+        if (!file.isFile || file.length() <= 0L) return "安装包下载失败（文件为空）"
+        val expected = update.sha256.trim().lowercase()
+        if (expected.isNotBlank()) {
+            val actual = runCatching {
+                val digest = java.security.MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+                digest.joinToString("") { "%02x".format(it) }
+            }.getOrNull().orEmpty()
+            if (!actual.equals(expected, ignoreCase = true)) {
+                return "安装包 SHA-256 校验失败，已停止安装"
+            }
+        }
+        val info = runCatching {
+            @Suppress("DEPRECATION")
+            app.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+        }.getOrNull() ?: return "下载的文件不是有效 APK，已停止安装"
+        if (info.packageName != app.packageName) {
+            return "安装包签名包名不匹配（${info.packageName}），已停止安装"
+        }
+        if (update.versionCode > 0 && info.longVersionCode != update.versionCode.toLong()) {
+            return "安装包版本与公告不一致（包内 ${info.longVersionCode}，公告 ${update.versionCode}），已停止安装"
+        }
+        return null
     }
 
     private fun installApk(app: Context, file: File) {

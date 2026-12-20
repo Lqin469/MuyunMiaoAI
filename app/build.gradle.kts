@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 78
-        versionName = "0.1.77"
+        versionCode = 79
+        versionName = "0.1.78"
     }
 
     buildTypes {
@@ -42,6 +42,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // v0.1.78：单测 worker 显式指定 UTF-8（中文路径下 ClassNotFoundException 的根因是 gradle.properties 里
+    // daemon 的 -Dfile.encoding=UTF-8 与 java 启动器读取 @argfile 的本地编码不一致，已在 gradle.properties 修正）
+    testOptions {
+        unitTests.all { test ->
+            test.jvmArgs("-Dfile.encoding=UTF-8")
+        }
     }
 
     kotlinOptions {

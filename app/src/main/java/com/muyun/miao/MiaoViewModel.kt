@@ -302,9 +302,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     @Volatile
     private var steerAbortPending: Boolean = false
 
-    /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能）；当前任务正常结束后按序自动读取并继续开发。 */
+    /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能 + 图片）；当前任务正常结束后按序自动读取并继续开发。 */
     /** v0.1.65：排队发送的消息同时携带输入框上方回显 id，读取后移除回显。 */
-    private data class QueuedSend(val echoId: Long, val text: String, val skill: String?)
+    /** v0.1.78：排队消息一并保存本轮图片 data URL，弹出时不再丢图（也不在入队时覆盖正在执行回合的 turnImages）。 */
+    private data class QueuedSend(
+        val echoId: Long,
+        val text: String,
+        val skill: String?,
+        val images: List<String> = emptyList(),
+    )
     private val queuedSends = ArrayDeque<QueuedSend>()
     private val queuedSendLock = Any()
     /** 插话打断时上一段生成已消耗的 token，带入下一次 sendMessage 合并计费。 */
@@ -545,6 +551,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     init {
         persist {
             val stored = store.load()
+            // v0.1.78：启动时恢复「上次被系统回收时仍在进行中」的回复——转为可重试的中断态，
+            // 保留已落盘的思考/正文/工具行，而不是重启后只剩一条没有下文的用户消息
+            val (recoveredConversations, hadInterrupted) = recoverInterruptedConversations(stored.conversations)
+            if (hadInterrupted) {
+                runCatching { store.saveConversations(recoveredConversations, stored.currentConversationId) }
+                    .onFailure { FileLogger.w("MiaoStore", "中断恢复落盘失败：${it.message}") }
+            }
             val now = System.currentTimeMillis()
             val firstUse = if (stored.firstUseAt <= 0L) {
                 store.saveFirstUse(now)
@@ -557,7 +570,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(stored.notes.map { it.id })
                 addAll(stored.knowledge.map { it.id })
                 addAll(stored.todos.map { it.id })
-                stored.conversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
+                recoveredConversations.forEach { c -> add(c.id); addAll(c.messages.map { it.id }) }
                 addAll(stored.folders.map { it.id })
                 addAll(stored.usageRecords.map { it.id })
                 addAll(stored.tavernCards.map { it.id })
@@ -569,7 +582,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 notes = stored.notes,
                 knowledge = stored.knowledge,
                 todos = stored.todos,
-                conversations = stored.conversations,
+                conversations = recoveredConversations,
                 folders = stored.folders,
                 currentConversationId = stored.currentConversationId,
                 providers = stored.providers,
@@ -2578,6 +2591,80 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         persist { store.saveConversations(snapshot, active) }
     }
 
+    /** v0.1.78：流式生成期间最近一次节流落盘时间戳（避免每个 token 分片都写 DataStore）。 */
+    @Volatile
+    private var lastStreamPersistAt = 0L
+
+    /**
+     * v0.1.78：任务进行中约每 0.7 秒把会话（含思考、正文、工具行与其 pending 标记）落盘一次。
+     * 应用被切到后台遭系统回收/杀进程后，重启可恢复已生成内容并显示「重新对话」重试入口。
+     */
+    private fun persistStreamingSoon() {
+        if (!_ui.value.streaming) return
+        val now = System.currentTimeMillis()
+        if (now - lastStreamPersistAt < 700L) return
+        lastStreamPersistAt = now
+        viewModelScope.launch(Dispatchers.IO) {
+            val st = _ui.value
+            if (!st.streaming) return@launch
+            runCatching { store.saveConversations(st.conversations, st.currentConversationId) }
+                .onFailure { FileLogger.w("MiaoStore", "流式会话落盘失败：${it.message}") }
+        }
+    }
+
+    /** v0.1.78：应用退到后台时立即落盘进行中的会话（不节流），配合流式节流保存避免后台回收丢内容。 */
+    fun flushStreamingConversations() {
+        val st = _ui.value
+        if (!st.streaming) return
+        lastStreamPersistAt = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { store.saveConversations(st.conversations, st.currentConversationId) }
+        }
+    }
+
+    /**
+     * v0.1.78：把上次进程被回收时遗留的 pending 消息（正在生成/执行中的回复与工具行）恢复为中断态：
+     * - 助手消息：保留已落盘的思考与正文，追加「本轮回复未完整生成」说明并置 error（显示「重新对话」按钮）；
+     * - 工具行：保留已落盘输出，补充被中断说明并置 error；
+     * - 无任何可保留内容的助手占位：写入明确的中断说明，避免重启后整轮回复凭空消失。
+     */
+    private fun recoverInterruptedConversations(conversations: List<Conversation>): Pair<List<Conversation>, Boolean> {
+        var changed = false
+        val out = conversations.map { c ->
+            if (c.messages.none { it.pending }) return@map c
+            changed = true
+            c.copy(messages = c.messages.map { m -> recoverInterruptedMessage(m) })
+        }
+        return out to changed
+    }
+
+    private fun recoverInterruptedMessage(m: ChatMessage): ChatMessage {
+        if (!m.pending) return m
+        return when (m.role) {
+            "tool" -> {
+                val outText = m.toolOutput.ifBlank { "（无输出）" }.trimEnd()
+                m.copy(
+                    pending = false,
+                    error = true,
+                    toolOutput = "$outText\n（应用在后台被系统回收，该工具执行被中断，结果可能不完整）",
+                )
+            }
+            "assistant" -> {
+                val body = m.content.trimEnd()
+                m.copy(
+                    pending = false,
+                    error = true,
+                    content = if (body.isBlank()) {
+                        "（本轮回复未完整生成：生成过程中应用在后台被系统回收，已保留上方思考内容；可点「重新对话」重试。）"
+                    } else {
+                        "$body\n\n（本轮回复未完整生成：生成过程中应用在后台被系统回收，已保留以上内容与思考；可点「重新对话」重试。）"
+                    },
+                )
+            }
+            else -> m.copy(pending = false)
+        }
+    }
+
     /** 开始新对话（若当前已是空对话则直接复用）。 */
     // ---------------- 会话文件夹 / 多选 / 绑定目录（参考 Aiqyll 抽屉会话管理） ----------------
 
@@ -3022,15 +3109,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.77：待发送条「立即读」——把排队内容立刻插话发送（打断当前生成并带上上下文继续）。 */
     fun promotePendingSend(id: Long) {
         val item = _ui.value.pendingSends.firstOrNull { it.id == id } ?: return
-        val skill = synchronized(queuedSendLock) {
+        val queued = synchronized(queuedSendLock) {
             val q = queuedSends.firstOrNull { it.echoId == id }
             queuedSends.removeAll { it.echoId == id }
-            q?.skill
+            q
         }
         _ui.update {
             it.copy(pendingSends = it.pendingSends.filterNot { s -> s.id == id }, pendingQueueCount = queuedCount())
         }
-        sendMessage(item.text, skill, queue = false)
+        sendMessage(item.text, queued?.skill, queue = false, images = queued?.images.orEmpty())
     }
 
 
@@ -3243,14 +3330,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (pendingEchoId != null) {
             _ui.update { s -> s.copy(pendingSends = s.pendingSends.filterNot { it.id == pendingEchoId }) }
         }
-        // v0.1.63：新一轮用户消息重置本轮工具/环境失败计数与自动补齐次数（含插话/重发）
-        turnFailureCounts.clear()
-        turnFailureTotal.set(0)
-        turnAutoRepairAttempts.set(0)
-        // v0.1.61：图片多模态输入——图片（data URL）只随本轮最后一条用户消息发送，下一轮用户消息开始时清空
-        if (images.isNotEmpty()) turnImages = images.take(MAX_TURN_IMAGES)
-        // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
-        if (!steer) turnApprovedTools.clear()
         if (_ui.value.streaming && !steer) {
             // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
             // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
@@ -3258,7 +3337,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val echoId = nextId()
             _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queue)) }
             if (queue) {
-                synchronized(queuedSendLock) { queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName)) }
+                // v0.1.78：排队消息保存图片；且入队时不再重置/覆盖当前回合计时与 turnImages/确认记忆
+                synchronized(queuedSendLock) {
+                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES)))
+                }
                 _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                 toast("已排队，当前任务完成后会自动读取并继续开发")
                 return
@@ -3277,6 +3359,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        // v0.1.78：以下「新回合初始化」只在真正开始一轮时执行（排队入队不会影响正在执行的回合）
+        // v0.1.63：新一轮用户消息重置本轮工具/环境失败计数与自动补齐次数（含插话/重发）
+        turnFailureCounts.clear()
+        turnFailureTotal.set(0)
+        turnAutoRepairAttempts.set(0)
+        // v0.1.78：图片只属于本轮最后一条用户消息——每轮开始都重置（含无图消息为空列表），
+        // 避免上一轮图片残留挂到后续纯文本消息上；排队消息的图片随 QueuedSend 一并带入
+        turnImages = images.take(MAX_TURN_IMAGES)
+        // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
+        if (!steer) turnApprovedTools.clear()
         val state = _ui.value
         val cfg = state.config
         if (!steer) {
@@ -4157,7 +4249,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 KeepAliveHelper.releaseWifiLock(streamWifiLock)
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
                 queuedNext?.let { q ->
-                    sendMessage(q.text, q.skill, steer = true, pendingEchoId = q.echoId)
+                    // v0.1.78：排队弹出是「上一轮已结束后的新回合」而非任务中插话：steer=false
+                    // 才会清空上一轮「本轮不再询问」记忆、重置 steerCarry、且不追加「任务中插话」系统提示；并带上排队时的图片
+                    sendMessage(q.text, q.skill, steer = false, images = q.images, pendingEchoId = q.echoId)
                 }
             }
         }
@@ -4472,6 +4566,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             st.copy(conversations = convs)
         }
+        persistStreamingSoon()
     }
 
     /** 单遍定位并仅重建命中的会话/消息列表，未命中时不触发状态变更（高频流式回写更省）。 */
@@ -4497,6 +4592,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(conversations = convs)
         }
+        persistStreamingSoon()
     }
 
     /**

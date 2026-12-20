@@ -219,6 +219,7 @@ fun SettingsAboutScreen(
                 url = up.url,
                 content = up.content,
                 force = up.force,
+                sha256 = up.sha256,
             )
         }
         AlertDialog(

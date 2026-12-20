@@ -17,10 +17,10 @@
 | 动作 | 命令 | 验证结果 |
 |---|---|---|
 | 构建（编译） | `JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14> :app:compileDebugKotlin --offline -Pandroid.overridePathCheck=true` | ✅ v0.1.10 通过（9s，仅图标弃用 warning） |
-| 构建（APK） | 同上 `:app:assembleDebug` | ✅ v0.1.10 通过（9s），APK 14,176,176 字节 |
+| 构建（APK） | 同上 `:app:assembleDebug` | ✅ v0.1.78 通过，APK 49,453,213 字节 |
+| 单元测试 | `JAVA_HOME=... <gradle-8.14> :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true` | ✅ v0.1.78 通过 8/8（此前中文路径 ClassNotFoundException 已由移除 daemon `-Dfile.encoding=UTF-8` 修复） |
 | 安装 | `adb install -r app/build/outputs/apk/debug/app-debug.apk` | 待确认 未执行（无设备授权） |
 | 启动 | 桌面图标「沐云杪AI」 | 待确认 未执行 |
-| 测试 | 无 | N/A |
 
 ## 环境要求
 
@@ -42,6 +42,8 @@
 | 离线无法解析 icons-extended / okhttp 4.12 | 缓存缺元数据 | 用 core 图标 + 自绘图标；okhttp 5.1.0 |
 | `expandVertically` 无 easing 参数 | Compose API | `animationSpec = tween(..., easing=...)` |
 | 部分图标弃用 warning | Rounded.List / KeyboardArrowLeft | 可忽略或改 AutoMirrored |
+| `:app:testDebugUnitTest` 中文路径 `ClassNotFoundException` | JDK17/Windows 下 daemon `-Dfile.encoding=UTF-8` 让 worker classpath @argfile 按 UTF-8 写、java 启动器按本地编码读 | 已修（v0.1.78 移除 gradle.properties 的 `-Dfile.encoding=UTF-8`）；不要再加回 |
+| Android 环境 env_call 报 `/bin/sh: syntax error: unexpected word` | prelude 以 `fi` 结尾，`prelude + cmd` 直接拼成 `fi echo ...` | 已修（`DevEnvironment.joinPrelude` 插入换行） |
 
 ## 部署 / 发布
 

@@ -559,7 +559,7 @@ java -version 2>&1 | head -n 1
 """,
             ),
             defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
-            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ", // 末尾换行由 joinPrelude 统一补齐
             verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
             approxSize = "约 1–1.6 GB（首次安装较慢，可重复执行 env_install 续装）",
         ),
@@ -1638,6 +1638,14 @@ java -version 2>&1 | head -n 1
         val record: EnvRecord? = null,
     )
 
+    /**
+     * v0.1.78：环境 prelude 与用户命令之间必须插入换行分隔。
+     * android prelude 的加速脚本以 `fi` 结尾，原实现直接 `prelude + cmd` 会拼成 `fi echo ...`，
+     * 触发 `/bin/sh: syntax error: unexpected word`，导致 Android 开发环境所有 env_call 失败、无法编译 APK。
+     */
+    internal fun joinPrelude(prelude: String, command: String): String =
+        if (prelude.isBlank()) command else prelude.trimEnd() + "\n" + command
+
     /** 直接调用已安装的内置环境（真实 Linux 容器）或已登记工具；v0.1.63：缺失环境自动下载补齐，失败则给快捷脚本工具兜底。 */
     fun call(
         context: Context,
@@ -1688,10 +1696,10 @@ java -version 2>&1 | head -n 1
             }
             val autoAliasCmd = if (aliasKey != null && command.isBlank()) aliasDefaultCommand(q) else ""
             val cmd = if (command.isBlank()) autoAliasCmd.ifBlank { builtin.defaultCommand } else command
-            val fullCmd = builtin.prelude + cmd
-            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；开发环境（lite）长任务放宽到 10 分钟；其他环境 5 分钟
+            val fullCmd = joinPrelude(builtin.prelude, cmd)
+            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 30 分钟；开发环境（lite）长任务放宽到 10 分钟；其他环境 5 分钟
             val timeout = when (builtin.key) {
-                "android" -> 900L
+                "android" -> 1800L
                 LITE_KEY -> 600L
                 else -> 300L
             }

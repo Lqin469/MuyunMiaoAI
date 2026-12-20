@@ -148,6 +148,7 @@ object WebcatClient {
             url = updateObj?.optString("url", "").orEmpty(),
             content = updateObj?.optString("content", "").orEmpty(),
             force = updateObj?.optBoolean("force", false) == true,
+            sha256 = updateObj?.optString("sha256", "").orEmpty().trim(),
         )
         val announce = WebcatAnnounce(
             enabled = annObj?.optBoolean("enabled", false) == true,

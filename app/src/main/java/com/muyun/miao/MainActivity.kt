@@ -296,6 +296,8 @@ class MainActivity : ComponentActivity() {
         super.onPause()
         MiaoApp.isForeground = false
         flushAppUsage()
+        // v0.1.78：退到后台立即落盘进行中的回复（思考/正文/工具行），避免随后被系统回收导致内容丢失
+        runCatching { appVm?.flushStreamingConversations() }
         runCatching { WebcatManager.onBackground(this) }
     }
 

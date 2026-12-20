@@ -97,7 +97,7 @@
 | 改直显点选多选/键盘/回对话 | `ui/workbench/WorkbenchPanel.kt`（`PICKER_INSTALL_JS`/`PICKER_UNINSTALL_JS`、`PickedDraft`、`WorkbenchLiveTab(onBackToChat)`、`MiaoLocalWebPreview` 焦点屏蔽、`WorkbenchPanel` 透传 `onOpenChat`） | 点选模式 pointer/touch/mouse/focus 全拦 + WebView 失焦；完成时汇总 picks 发送并回聊天 |
 | 改技能引用搜索/置顶 / 弹层随键盘 | `core/data/MiaoStore.kt`（`pinned_skills`）、`MiaoViewModel.kt`（`pinnedSkills`/`togglePinnedSkill`）、`ui/ChatScreen.kt`（`SkillPickerSheet`/`ProjectPickerSheet`/`AssistantCard`） | 置顶按名称持久化；两份弹层均 `imePadding` |
 | 改 AI 输出字号 / 流式滚动防抽搐 / 思考窗口 | `ui/AssistantMarkdown.kt`（正文 16/26.4sp、标题 20/18/16.5sp、代码 14/21.7sp、`MdInlineText` remember）、`ui/ChatScreen.kt`（`AssistantCard`、`ReasoningStrip(active)`、`ReasoningTickerWindow`、`reasoningTickerTail`、`followBottom` 逐帧校准、`streamTick`、`bottomAnchorIndex` 锚点、`BoxWithConstraintsCompat` 全宽、`MessageBubble` bubbleMax） | v0.1.25 起思考流式 = 固定三行窗口 + 逐帧贴底（Aiqyll 思路/dsh-Go ThinkingTicker 思路）；AI 卡片全宽 |
-| 改开发直显 | `ui/workbench/WorkbenchPanel.kt`（`WorkbenchLiveTab` 扫描/错误态、`MiaoLocalWebPreview`、`localAssetResponse` 虚拟源 `https://muyun.local/`、`previewUrlFor`、`previewMimeOf`）、`AndroidManifest.xml` `usesCleartextTraffic` | v0.1.25 起绕开 file://，拦截请求从 Mychangwu 读本地资源；改 MIME/路径逻辑看这两个函数 |
+| 改开发直显 | `ui/workbench/WorkbenchPanel.kt`（`WorkbenchLiveTab` 扫描/错误态、`MiaoLocalWebPreview`、`localAssetResponse` 虚拟源 `https://muyun.local/`、`previewUrlFor`、`previewMimeOf`）、`res/xml/network_security_config.xml`（明文仅白名单放行，清单无 `usesCleartextTraffic`） | v0.1.25 起绕开 file://，拦截请求从 Mychangwu 读本地资源；改 MIME/路径逻辑看这两个函数 |
 | 改开发工作台右侧栏 | `ui/workbench/WorkbenchPanel.kt`、`MainActivity.kt`（`workbenchOpen`/`AppTopBar` 网格钮/右侧滑入/状态栏统一 backdrop）、`ui/ManualCatalog.kt`+`assets/docs/guide/workbench.md` | 信息 Tab 统计与设置/计划模式；直显 Tab WebView/JS 桥点选/涂画/自动刷新/发 AI |
 | 改顶部栏 / 桌宠余额 / 输入框项目与 Skills | `MainActivity.kt` `TopBarFrostedBackdrop`/`ModeSwitch`/`CloudLocalSwitch`、`ui/WhaleBalance.kt`、`ui/ChatScreen.kt`（`Composer`/`ComposerProjectChip`/`ProjectPickerSheet`/`SkillPickerSheet`/`SkillRefChip`/`ComposerTopRow`）、`MiaoViewModel.kt`（`bindConversationProject`/`unbindConversationProject`/`sendMessage(raw, forcedSkillName)`/`buildSystemPrompt`） | 顶部 bgTop 渐变 + palette.glass；桌宠 30×36/36×44dp；项目绑定自动建/归入会话文件夹；强制技能注入提示 |
 | 改真实内置环境 / 终端 | `core/dev/LinuxEnv.kt`（rootfs 解压/PRoot 运行）、`core/dev/DevEnvironment.kt`（真实 apk 安装四套环境）、`DevSandbox.kt` env_*、`SettingsEnvScreen.kt`、`TerminalScreen.kt`、`SettingsDataScreen.kt`（存储空间）、`jniLibs/{arm64-v8a,x86_64}/*`、`assets/container/alpine-rootfs-*.bin`、`app/build.gradle.kts` useLegacyPackaging | PRoot 资产来自 Aiqyll（GPL-3.0，登记 PROVENANCE）；manifest 记录在 Mychangwu/环境；终端优先真实 Linux |
@@ -207,3 +207,13 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改工具实时输出 | `core/dev/DevEnvironment.kt`/`DevSandbox.kt`/`ToolRegistry.kt`、`core/device/PhoneControl.kt`/`ShizukuSupport.kt`/`PrivilegedShell.kt`（onOutput 链）、`MiaoViewModel.kt` 进度协程 | v0.1.77 |
 | 改状态条/待发送条交互 | `ui/ChatScreen.kt` `StreamingStatusPill`/`PendingSendsStrip`/`PendingActionButton` | v0.1.77；右侧三按钮 |
 | 改引导步骤 | `ui/manual/SpotlightTour.kt` `steps` | v0.1.77；api 步 |
+
+## v0.1.78 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改环境调用 prelude/命令拼接（env_call syntax error / 编译 APK） | `core/dev/DevEnvironment.kt` `joinPrelude`、`call`（android 超时 1800s）；`DevSandboxTest` | v0.1.78；prelude 与命令之间必须换行 |
+| 改对话后台回收保留与恢复重试 | `core/data/MiaoStore.kt` `encodeMessages/decodeMessages`（pending）、`MiaoViewModel.kt` `persistStreamingSoon`/`flushStreamingConversations`/`recoverInterruptedConversations`、`MainActivity.onPause` | v0.1.78；0.7s 节流落盘 + onPause flush + 启动转中断态 |
+| 改多模态/排队发送 | `MiaoViewModel.kt` `QueuedSend.images`/`sendMessage` 新回合初始化/`promotePendingSend`/队列弹出 `steer=false`、`ui/ChatScreen.kt` `sendCurrent`/`DevToolMessage` | v0.1.78 |
+| 改内置浏览器 / 云控更新校验 | `core/dev/WebBrowser.kt` `validatePublicUrl`/`fetchText`、`core/net/WebcatManager.kt` `verifyDownloadedApk`/`openUrl`/`enqueueDialogs`、`WebcatConfig.kt`/`WebcatClient.kt` `sha256` | v0.1.78 |
+| 改单测运行（中文路径） | `gradle.properties`（不要设 `-Dfile.encoding=UTF-8`）、`app/build.gradle.kts` `testOptions.unitTests.all` | v0.1.78；`:app:testDebugUnitTest` 直接通过 8/8 |

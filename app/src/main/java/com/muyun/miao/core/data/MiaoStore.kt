@@ -665,6 +665,8 @@ class MiaoStore(private val context: Context) {
                     .put("content", m.content)
                     .put("reasoning", m.reasoning)
                     .put("ts", m.ts)
+                    // v0.1.78：落盘 pending 标记，重启后识别「上次被系统回收的进行中回复」并恢复为可重试中断态
+                    .put("pending", m.pending)
                     .put("error", m.error)
                     .put("toolName", m.toolName)
                     .put("toolDetail", m.toolDetail)
@@ -687,6 +689,7 @@ class MiaoStore(private val context: Context) {
                 content = o.optString("content"),
                 reasoning = o.optString("reasoning"),
                 ts = o.optLong("ts", System.currentTimeMillis()),
+                pending = o.optBoolean("pending", false),
                 error = o.optBoolean("error", false),
                 toolName = o.optString("toolName"),
                 toolDetail = o.optString("toolDetail"),
