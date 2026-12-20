@@ -10,7 +10,7 @@
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
 - **待实机验收（历史）**：v0.1.73（工作台底部四格功能栏对齐/触控、聚光灯真实控件定位、26 步逐项文案、抽屉/工作台自动展开、跳过避让、操作封锁与结束恢复页面栈）及 v0.1.72/v0.1.71/v0.1.70…历史项
-- **GitHub**：业务提交已推送 main；已发布 Release v0.1.73（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.73 ，单 APK 资产 `MuyunMiaoAI-v0.1.73-test.apk`，49,379,789 字节，sha256 `904c3725…9d27a`，Pre-release 标题「沐云杪AI v0.1.73（测试版）」）；旧 v0.1.72 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `0ced98a` 已推送 main；已发布 Release v0.1.73（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.73 ，单 APK 资产 `MuyunMiaoAI-v0.1.73-test.apk`，49,379,789 字节，sha256 `904c3725…9d27a`，Pre-release 标题「沐云杪AI v0.1.73（测试版）」）；旧 v0.1.72 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；锚点测量依赖各控件实际布局，不同字体缩放/分屏下需实机复核；条件控件（思考状态条）用演示态对齐；引导不持久化已读；云控后台开关仍为关闭；历史项仍待真机逐项验证
 - **做到哪了**：
   - v0.1.73（最新）：`WorkbenchPanel.kt` 删除 `WorkbenchBottomLinks`/`WorkbenchBottomChip` 与信息页快捷图标行，新增 `WorkbenchActionBar`/`WorkbenchActionItem`（使用手册/扫描文件/产物/设置四等分、≥52dp、整格可点）与 `tourAnchor("workbench.tabs"/"workbench.actions")`；`SpotlightTour.kt` 重写为 `TourAnchors` + `Modifier.tourAnchor(id)` 实测 `boundsInRoot` 高亮、26 步 `anchor/target/openDrawer/openWorkbench`、卡片实测高度自适应、跳过冲突下移、完成页无孔居中；`MainActivity.kt` 顶栏/抽屉锚点与引导展开收起抽屉/工作台并恢复；`ChatScreen.kt` composer/askmode/streaming(演示态)/balance 锚点；`SettingsPage(tourAnchor)` 与各页面锚点；版本 0.1.73/code 74；APK 49,379,789 字节 sha256 `904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.73-20261220测试版.apk`（旧 v0.1.72 本地包已删）；未实机、未跑单测
@@ -29,7 +29,7 @@
 ### 2026-12-20 15:55 — v0.1.73：工作台底部四格功能栏 / 聚光灯真实控件坐标测量与每功能独立引导（versionCode 74）
 - 需求：将工作台底部红色标注区的「使用手册 / 扫描文件」按钮移至绿色标注的底部快捷操作行并优化布局/间距/对齐/触控；修复聚光灯引导位置与按钮不一致，每功能单独配置一步且文案匹配。
 - 实现：`WorkbenchPanel.kt` 新增 `WorkbenchActionBar`/`WorkbenchActionItem` 固定底部四格（使用手册/扫描文件/产物/设置，weight 等分、heightIn min 52dp、圆角 14dp、20dp 图标 + 10.5sp 标签），删除 `WorkbenchBottomLinks`/`WorkbenchBottomChip` 与信息页快捷图标行；`SpotlightTour.kt` 新增 `TourAnchors`/`Modifier.tourAnchor(id)` 实测控件 `boundsInRoot()`，步骤扩至 26 步（`anchor` + 兜底 `target` + `openDrawer/openWorkbench`），遮罩挖孔与卡片/跳过按钮自适应安全区、跳过与右上高亮冲突时下移；`MainActivity.kt` 顶栏三控件与抽屉头部锚点、引导切步自动展开收起抽屉/工作台并恢复；`ChatScreen.kt` 输入框/询问模式/思考状态条（演示态）/余额行锚点；`SettingsPage` 增 `tourAnchor` 并接入各设置子页、扫描页、首页 Hero、沙盒页头、更多功能搜索、终端模式行、手册头部、设置搜索框。
-- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,379,789 字节 sha256 `904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.73-20261220测试版.apk`（旧 v0.1.72 本地包已删）；已推送 main；已发布 Pre-release v0.1.73（单资产 `MuyunMiaoAI-v0.1.73-test.apk`），旧 v0.1.72 Release 已清理；未实机、未跑单测。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,379,789 字节 sha256 `904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.73-20261220测试版.apk`（旧 v0.1.72 本地包已删）；业务提交 `0ced98a` 已推送 main；已发布 Pre-release v0.1.73（单资产 `MuyunMiaoAI-v0.1.73-test.apk`），旧 v0.1.72 Release 已清理；未实机、未跑单测。
 
 
 ### 2026-12-20 15:16 — v0.1.72：顶栏恢复上一版 / 扫描入口迁至工作台底部 / 递归扫描文件夹内容 / 使用手册聚光灯引导（versionCode 73）
