@@ -270,3 +270,15 @@
   - 原 30 帧桌宠 `pet_action_*` 未替换（避免破坏编号动作与体积）；旧 `pet_whale_*` 未引用保持不动。
 - **代价**：悬浮球默认形象与旧版不同，用户已自定义形象不受影响；14dp 边缘热区可能与系统返回手势竞争；应用图标为位图 mipmap（未做自适应分层 XML）；新吉祥物仅在关于页头部静态展示，桌宠仍为旧 30 帧。
 - **证据**：`MainActivity.kt`、`WorkbenchPanel.kt`、`SettingsAboutScreen.kt`、`AndroidManifest.xml`、`assets/overlay/whale_girl.webp`、`res/drawable-nodpi/miao_mascot.png`、`res/mipmap-*`、`docs/UI设计规范.md` 第三十七节
+
+## D-024 任意位置横滑侧栏 + 几何风应用图标 + webcat 云控接入（v0.1.69）
+
+- **状态**：accepted（用户 2026-12-20 13:22 指令，附 ui-ux-pro-max 与 webcat 云控对接文档）
+- **决定**：
+  - 侧栏手势从左右 14dp 边缘热区改为根容器 `pointerInput` 的 `detectHorizontalDragGestures`，任意位置横滑累计 ≥48dp 触发（右滑抽屉 / 左滑开发工作台）；子组件消费事件时自动取消，不拦截点击与滚动。
+  - 应用图标改用脚本程序化绘制纯几何风：对角切面钴蓝/宝蓝底、右下深蓝三角、右上圆环光晕、圆形拼合白云（含钴蓝几何 M/V 负形）、两道折线几何浪、菱形星芒与青色圆点；五档密度方形/圆形 mipmap。
+  - 新增 `core/net` 包完整接入 webcat：`WebcatConfig.APP_ID` 单点定义；OkHttp 8s 超时 + 256KB 限读；`success && code 200..299` 判定；`stat.enabled` 才上报；弹窗严格串行（更新→公告→时间通知）且后台挂起、回前台展示；公告入队即标记已读（`ann_shown_<appId>_<version>`）；`apkDirect` 下载到外部私有 Download 后 Root 静默安装或系统安装器；`network_security_config` 仅放行 `source.webcat.top` 明文。
+  - 使用统计页 `SettingsStatsScreen`：设置页顶栏右上角「统计」ghost 按钮进入；2×2 数据卡（今日启动/累计启动/累计使用分钟/最近使用日期）、统计 ID 与版本 + 刷新（轻提示）、说明行；本地 `stat_*` 存 SharedPreferences，冷启动每进程计一次，前台时长 `onPause` 结算。
+  - `startupScript` 远程脚本不执行（文档标注可选）：避免执行网络下发 JS 的安全风险。
+- **代价**：任意位置横滑与横向滚动条/横向手势组件可能竞争（子组件优先，消费后父级取消）；侧栏手势在垂直滚动起始后不会触发；几何图标为位图 mipmap（未做自适应分层 XML）；apkDirect 安装需用户允许未知应用来源（或 Root）；`stat.enabled=false` 时统计页仍可本地查看但刷新不会上报；统计 ID 仅在页面底部/服务信息行展示。
+- **证据**：`MainActivity.kt`、`core/net/*`、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`、`scripts/gen_geometric_icon.py`、`docs/UI设计规范.md` 第三十八节

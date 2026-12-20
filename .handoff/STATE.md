@@ -4,24 +4,29 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.68 交互与视觉升级（versionCode 69）：直显「全屏/退出全屏」按钮统一放到输入框上方模式行右侧（移除顶栏全屏键）；根布局新增左右 14dp 边缘热区，左缘右滑拉出抽屉、右缘左滑拉出开发工作台（44dp 阈值）；参考图二/三画风重设计悬浮球默认图标（蓝发鲸鱼少女抱小鲸鱼 512 WebP）；新增吉祥物「沐沐」透明底全身立绘并在关于页展示；生成应用图标（天蓝渐变底+少女抱鲸鱼）配置五档方形/圆形 mipmap 并在清单声明 icon/roundIcon；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,390,129 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.68 测试版 Release（旧 v0.1.67 Release 已清理）；待实机验收 v0.1.68 及历史项
+- **阶段**：v0.1.69 交互与云控接入（versionCode 70）：主页任意位置横滑拉出侧栏（根容器 `pointerInput`，阈值 48dp：右滑抽屉 / 左滑开发工作台，子组件消费事件自动取消）；应用图标重设计为几何风（`scripts/gen_geometric_icon.py`，对角切面蓝底+圆形拼合云朵+折线几何浪+菱形星芒，五档方形/圆形 mipmap）；对接 webcat 云控（App ID `e7b5a745bd1642dd84ead6b322bdad40`）：冷启动异步拉配置、stat 上报、更新/公告/时间通知串行弹窗、`apkDirect` 下载安装；设置页顶栏新增「统计」按钮与「使用统计」页（2×2 数据卡 + 统计 ID/版本 + 刷新 + 说明）；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,237,069 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.69 测试版 Release（旧 v0.1.68 Release 清理时提示远端无 tag）；待实机验收 v0.1.69 及历史项
+- **v0.1.68（已发布）**：直显全屏/退出全屏按钮归位模式行右侧、左右 14dp 边缘滑动侧栏、悬浮球新头像、吉祥物「沐沐」、首版应用图标；APK 49,390,129 字节
 - **v0.1.67（已发布）**：全屏退出键下移模式行、底排底部对齐且左下按钮再缩小、发送箭头居中、思考条贴底、环境下载进度与余额同行；APK 48,658,812 字节
-- **v0.1.66（已发布）**：输入框恢复原大小仅按钮缩小、顶栏小时数结束后 3 秒收缩、开发直显去除转语言并重排顶部工具条、全屏隐藏顶栏/信息满屏预览；APK 48,659,808 字节
-- **待实机验收（历史）**：v0.1.68（全屏键在模式行右侧、左右边缘滑动拉出侧栏、悬浮球新头像、关于页吉祥物显示、桌面应用图标方形/圆形）及 v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
-- **GitHub**：业务提交 `b8945a8` 已推送 main；已发布 Release v0.1.68（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.68 ，单 APK 资产 `MuyunMiaoAI-v0.1.68-test.apk`，49,390,129 字节，sha256 `99af52a8…14a547`，Pre-release 标题「沐云杪AI v0.1.68（测试版）」）；旧 v0.1.67 Release 已清理（清理 tag 时提示远端无 v0.1.67 tag，422 Reference does not exist）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；边缘手势可能受系统返回手势影响；桌面图标为新 mipmap 位图（未做自适应分层 XML）；悬浮球/关于页图片尚未真机查看；后台保活/Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需真机授权；browse/subagent 依真实 Key；待逐项验证
+- **待实机验收（历史）**：v0.1.69（任意位置横滑不干扰点击/滚动、几何图标、设置顶栏统计入口与数据累计、云控弹窗串行与更新/公告/通知动作、apkDirect 安装权限）及 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 项
+- **GitHub**：业务提交 `bd56697` 已推送 main；已发布 Release v0.1.69（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.69 ，单 APK 资产 `MuyunMiaoAI-v0.1.69-test.apk`，49,237,069 字节，sha256 `b022e9e2…481034`，Pre-release 标题「沐云杪AI v0.1.69（测试版）」）；旧 v0.1.68 Release 已清理（远端无 tag）；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；云控后台当前配置开关均为关闭（接口实测 `success=true`，stat/update/announce/notify enabled 均 false），需后台开启后真机验证弹窗与上报；`startupScript` 远程脚本未执行（安全取舍）；bg 后台保活/Shizuku 等仍待真机授权验证
 - **做到哪了**：
-  - v0.1.68（最新）：`WorkbenchPanel.kt` 移除顶栏「全屏」，`WorkbenchLiveTab` 模式行右侧统一 `WorkbenchMiniButton`（全屏/退出全屏）；`MainActivity.kt` 根布局左右 14dp 边缘热区 `detectHorizontalDragGestures`（44dp 阈值）打开抽屉/工作台；`assets/overlay/whale_girl.webp` 换新 512 WebP 蓝发鲸鱼少女头像，注释与 `guide/overlay.md` 同步；新增 `res/drawable-nodpi/miao_mascot.png`（446×1024 透明底吉祥物）并在 `SettingsAboutScreen.kt` 关于页头部展示（版本号更新 0.1.68）；新增 `res/mipmap-{mdpi..xxxhdpi}/ic_launcher[_round].png` 并在 `AndroidManifest.xml` 声明 `android:icon`/`android:roundIcon`；生成原图保留 `e开发产物/图标设计/`；版本 0.1.68/code 69；APK 49,390,129 字节 sha256 `99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.68-20261220测试版.apk`（旧 v0.1.67 本地测试包已删）；未实机、未跑单测
+  - v0.1.69（最新）：`MainActivity.kt` 移除 14dp 边缘热区，根容器 `pointerInput` 全屏横滑（48dp 阈值）；`MiaoApp` 调 `WebcatManager.coldStart`，`onResume/onPause` 调 `onForeground/onBackground`，内容层挂 `WebcatDialogHost()`；新增 `core/net/WebcatConfig.kt`（唯一 `APP_ID`/URL/超时/模型）、`WebcatClient.kt`（fetchConfig/reportStat/downloadApk）、`WebcatStore.kt`（`stat_*`、`ann_*`）、`WebcatManager.kt`（同步、串行队列、performUpdate、安装）、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`（2×2 卡 + 刷新 + 说明）、`SettingsCenterScreen.kt` 顶栏「统计」按钮、`Screen.SettingsStats` 路由与页面恢复；`network_security_config.xml` 放行 `source.webcat.top` 明文、`AndroidManifest.xml` 加 `REQUEST_INSTALL_PACKAGES`、`file_paths.xml` 加 `webcat_downloads`；`scripts/gen_geometric_icon.py` 生成几何风图标并覆盖五档 mipmap；版本 0.1.69/code 70；APK 49,237,069 字节 sha256 `b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.69-20261220测试版.apk`（旧 v0.1.68 本地测试包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
 
-1. 实机验收 v0.1.68：直显模式行右侧「全屏/退出全屏」；左缘右滑拉出抽屉、右缘左滑拉出开发工作台；悬浮球默认新头像显示正常；关于页吉祥物「沐沐」显示；桌面应用图标方形/圆形生效
-2. 实机验收 v0.1.67（全屏退出键位置、多行输入底排对齐与左下按钮更小、发送箭头居中、思考条贴底、环境下载进度与余额同行）与 v0.1.66/v0.1.65 历史项
-3. 实机验收 v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
+1. 实机验收 v0.1.69：主页任意位置横滑拉出抽屉/开发工作台且不干扰点击、输入、纵向滚动；桌面新几何图标（方形/圆形）；设置顶栏「统计」入口、使用统计四项数据与刷新轻提示；云控弹窗串行、更新/公告/通知按钮动作、apkDirect 下载安装权限
+2. 后台配置开启后联调 webcat：公告 oneShot 去重、update versionCode 比较与强更/稍后、notify 时间窗、stat 上报与关闭不上报
+3. 实机验收 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 13:30 — v0.1.69：任意位置横滑侧栏 / 几何风应用图标 / webcat 云控接入与使用统计页（versionCode 70）
+- 需求：主页任意位置可滑动拉出侧栏；应用图标改几何风；按文档对接 webcat App ID `e7b5a745bd1642dd84ead6b322bdad40`。
+- 实现：`MainActivity.kt` 根容器全屏 `pointerInput` 横滑（48dp）替代边缘热区；`scripts/gen_geometric_icon.py` 生成几何图标并覆盖五档 mipmap；新增 `core/net/*`（配置/客户端/本地统计/管理器）+ `ui/WebcatDialogs.kt` + `ui/settings/SettingsStatsScreen.kt` + 设置页顶栏「统计」入口 + 路由；清单与网络安全配置放行 webcat 明文、安装权限、FileProvider 下载路径。
+- 验证与发布：接口 curl 实测 config/stat 均 `code=200, success=true`；离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,237,069 字节 sha256 `b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.69-20261220测试版.apk`（旧 v0.1.68 本地包已删）；业务提交 `bd56697` 已推送 main；已发布 Pre-release v0.1.69（单资产 `MuyunMiaoAI-v0.1.69-test.apk`），旧 v0.1.68 Release 已清理；未实机、未跑单测。
 
 ### 2026-12-20 12:55 — v0.1.68：全屏键归位模式行 / 左右边缘滑动侧栏 / 悬浮球图标·吉祥物·应用图标重设计（versionCode 69）
 - 需求：全屏按钮改到模式行右侧绿线处；左侧菜单支持左→右滑拉出、右侧菜单支持右→左滑拉出；参考图二/图三风格重设计悬浮球图标与吉祥物；生成应用图标。

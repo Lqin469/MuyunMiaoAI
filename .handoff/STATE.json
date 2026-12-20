@@ -1,35 +1,37 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-20T12:55:00+08:00",
+  "updated_at": "2026-12-20T13:30:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "b8945a8",
+    "commit": "bd56697",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.68：直显全屏/退出全屏键统一移到模式行右侧；左右 14dp 边缘滑动拉出抽屉/工作台；重设计悬浮球头像（蓝发鲸鱼少女 512 WebP）、新吉祥物「沐沐」透明底立绘并用于关于页、生成应用图标五档方形/圆形 mipmap 且在清单声明；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
+  "phase": "v0.1.69：主页任意位置横滑拉出侧栏（48dp）；几何风应用图标五档 mipmap；webcat 云控接入（冷启动拉配置/stat 上报/更新·公告·通知串行弹窗/apkDirect 下载安装）与使用统计页（设置顶栏「统计」入口）；离线 compileDebugKotlin/assembleDebug 通过；未实机、未跑单测",
   "now": {
-    "task": "v0.1.68 交互与视觉升级：图标/吉祥物设计、打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.67",
-    "started_at": "2026-12-20T12:46:00+08:00",
+    "task": "v0.1.69 交互优化与 webcat 云控接入：图标生成、打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.68",
+    "started_at": "2026-12-20T13:22:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/workbench/WorkbenchPanel.kt",
+      "app/src/main/java/com/muyun/miao/core/net/WebcatConfig.kt",
+      "app/src/main/java/com/muyun/miao/core/net/WebcatClient.kt",
+      "app/src/main/java/com/muyun/miao/core/net/WebcatStore.kt",
+      "app/src/main/java/com/muyun/miao/core/net/WebcatManager.kt",
+      "app/src/main/java/com/muyun/miao/ui/WebcatDialogs.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsStatsScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/settings/SettingsAboutScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlaySettingsRepository.kt",
-      "app/src/main/assets/overlay/whale_girl.webp",
-      "app/src/main/assets/docs/guide/overlay.md",
-      "app/src/main/res/drawable-nodpi/miao_mascot.png",
-      "app/src/main/res/mipmap-mdpi/ic_launcher.png",
-      "app/src/main/res/mipmap-hdpi/ic_launcher.png",
-      "app/src/main/res/mipmap-xhdpi/ic_launcher.png",
-      "app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
-      "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
       "app/src/main/AndroidManifest.xml",
+      "app/src/main/res/xml/network_security_config.xml",
+      "app/src/main/res/xml/file_paths.xml",
+      "app/src/main/res/mipmap-*/ic_launcher.png",
+      "app/src/main/res/mipmap-*/ic_launcher_round.png",
+      "scripts/gen_geometric_icon.py",
+      "e开发产物/图标设计/app_icon_geometric.png",
       "app/build.gradle.kts",
-      "e开发产物/图标设计/",
       "README.md",
       "docs/UI设计规范.md",
       "docs/开发日志.md",
@@ -41,12 +43,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.68 / versionCode 69；离线 compileDebugKotlin/assembleDebug 通过；APK 49,390,129 字节 sha256 99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547；归档 e开发产物/测试版/a沐云杪AI-v0.1.68-20261220测试版.apk（旧 v0.1.67 本地包已删除）；未跑单元测试；未实机"
+    "note": "0.1.69 / versionCode 70；离线 compileDebugKotlin/assembleDebug 通过；APK 49,237,069 字节 sha256 b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034；归档 e开发产物/测试版/a沐云杪AI-v0.1.69-20261220测试版.apk（旧 v0.1.68 本地包已删除）；未跑单元测试；未实机"
   },
   "next": [
-    "实机验收 v0.1.68：全屏/退出全屏键在直显模式行右侧；左缘右滑开抽屉、右缘左滑开工作台；悬浮球新头像；关于页吉祥物；桌面应用图标方形/圆形",
-    "实机验收 v0.1.67：全屏退出键位置、多行输入底排对齐与左下按钮更小、发送箭头居中、思考条贴底、环境下载进度与余额同行",
-    "实机验收 v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
+    "实机验收 v0.1.69：任意位置横滑拉出抽屉/工作台；几何风桌面图标；设置顶栏统计入口与使用统计数据/刷新；云控弹窗串行与更新/公告/通知动作；apkDirect 安装权限",
+    "后台开启配置后联调 webcat：公告 oneShot 去重、update versionCode 比较与强更/稍后、notify 时间窗、stat 上报开关",
+    "实机验收 v0.1.68/v0.1.67/v0.1.66/v0.1.65/v0.1.64/v0.1.63/v0.1.62/v0.1.61/v0.1.60 历史项",
     "后续批次：真实云端 Key 验证 browse/subagent 长文本；本地 MNN/语音/RAG；MCP OAuth/stdio"
   ],
   "blockers": [
@@ -61,7 +63,7 @@
     "build": "ok",
     "test": "未重跑（v0.1.60 时 JUnitCore 7/7 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-20T12:52:00+08:00"
+    "last_checked": "2026-12-20T13:29:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -75,11 +77,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.68",
-    "tag": "v0.1.68",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.68",
-    "asset": "MuyunMiaoAI-v0.1.68-test.apk",
-    "size": 49390129,
-    "sha256": "99af52a8bcef6dd488c2bbc8744ebb1bc19b641899cde46d1eb5b09bd914a547"
+    "version": "0.1.69",
+    "tag": "v0.1.69",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.69",
+    "asset": "MuyunMiaoAI-v0.1.69-test.apk",
+    "size": 49237069,
+    "sha256": "b022e9e233a28fd80011b26330770f25f1a13f2285404eb55ceb51d613481034"
   }
 }

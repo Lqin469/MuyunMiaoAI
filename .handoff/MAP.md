@@ -145,3 +145,6 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改全屏按钮位置 / 模式行统一切换（v0.1.68） | `ui/workbench/WorkbenchPanel.kt` `WorkbenchLiveTab` | 移除顶栏全屏键，模式行右侧固定「全屏/退出全屏」 |
 | 改侧栏手势 / 左右边缘滑动拉出（v0.1.68） | `MainActivity.kt` 根布局边缘热区 | 左缘右滑开抽屉、右缘左滑开工作台；14dp 热区 44dp 阈值 |
 | 改悬浮球图标/吉祥物/应用图标（v0.1.68） | `assets/overlay/whale_girl.webp`、`res/drawable-nodpi/miao_mascot.png`、`res/mipmap-*/ic_launcher[_round].png`、`AndroidManifest.xml`、`SettingsAboutScreen.kt` | 蓝发鲸鱼少女风格；关于页展示吉祥物；五档密度图标 |
+| 改侧栏滑动范围（v0.1.69） | `MainActivity.kt` `MiaoRoot` 根容器 `pointerInput` | 任意位置横滑 ≥48dp：右滑抽屉、左滑工作台；移除边缘热区 |
+| 改应用图标 / 几何风（v0.1.69） | `scripts/gen_geometric_icon.py`、`res/mipmap-*/ic_launcher[_round].png` | 运行脚本重新生成五档方形/圆形图标 |
+| 改 webcat 云控 / 使用统计（v0.1.69） | `core/net/WebcatConfig.kt`、`WebcatClient.kt`、`WebcatStore.kt`、`WebcatManager.kt`、`ui/WebcatDialogs.kt`、`ui/settings/SettingsStatsScreen.kt`、`MainActivity.kt`、`AndroidManifest.xml`、`res/xml/network_security_config.xml`、`res/xml/file_paths.xml` | APP_ID 仅在 `WebcatConfig`；冷启动 `WebcatManager.coldStart`；弹窗串行；设置顶栏「统计」 |

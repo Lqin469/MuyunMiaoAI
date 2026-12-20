@@ -484,3 +484,14 @@
 | 悬浮球默认图标重设计（蓝发鲸鱼少女抱小鲸鱼） | overlay, ui | done | `assets/overlay/whale_girl.webp`、`OverlayBubble.kt`、`OverlaySettingsRepository.kt`、`guide/overlay.md` | v0.1.68（未实机）；512×512 WebP |
 | 新吉祥物「沐沐」全身立绘 | ui, art | done | `res/drawable-nodpi/miao_mascot.png`、`ui/settings/SettingsAboutScreen.kt` | v0.1.68（未实机）；透明底 446×1024，关于页头部展示 |
 | 应用图标（方形+圆形五档密度）与清单 icon/roundIcon | app, ui | done | `res/mipmap-*/ic_launcher[_round].png`、`AndroidManifest.xml` | v0.1.68（未实机）；天蓝渐变底+少女抱鲸鱼 |
+
+## v0.1.69 追加（2026-12-20，versionCode 70）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 主页任意位置横滑拉出侧栏（右滑抽屉 / 左滑工作台，48dp） | ui | done | `MainActivity.kt` `MiaoRoot` 根容器 `pointerInput`（移除 14dp 边缘热区） | v0.1.69（未实机）；子组件消费事件后自动取消 |
+| 几何风应用图标（五档方形/圆形 mipmap） | app, ui | done | `scripts/gen_geometric_icon.py`、`res/mipmap-*/ic_launcher[_round].png` | v0.1.69（未实机）；对角切面蓝底+云朵+几何浪+星芒 |
+| webcat 云控拉配置 / 上报 / 本地统计 | net, data | done | `core/net/WebcatConfig.kt` `APP_ID`、`WebcatClient.kt`、`WebcatStore.kt` | v0.1.69（未实机）；接口 curl 实测成功；失败静默 |
+| 云控弹窗：更新（jumpUrl/apkDirect/force）→ 公告（oneShot）→ 时间通知，串行 | net, ui | done | `core/net/WebcatManager.kt`、`ui/WebcatDialogs.kt`、`MainActivity.kt` `MiaoApp`/`onResume`/`onPause` | v0.1.69（未实机）；apkDirect 下载到外部私有 Download + Root 静默安装/系统安装器 |
+| 设置顶栏「统计」入口 + 使用统计页（启动次数/使用分钟/最近使用/刷新） | ui, settings | done | `ui/settings/SettingsStatsScreen.kt`、`SettingsCenterScreen.kt`、`Navigation.kt` `Screen.SettingsStats` | v0.1.69（未实机）；键名 `stat_*` / `ann_*` |
+| 明文白名单 / 安装权限 / FileProvider | security | done | `res/xml/network_security_config.xml`、`AndroidManifest.xml`、`res/xml/file_paths.xml` | v0.1.69；仅 `source.webcat.top` 放行明文 |
