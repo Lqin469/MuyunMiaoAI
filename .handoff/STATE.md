@@ -13,7 +13,6 @@
 - **卡在哪**：未实机；后台保活依赖系统允许的通知与前台服务（Android 14+ 已声明 `FOREGROUND_SERVICE_SPECIAL_USE`）；Shizuku/通知/悬浮窗/无障碍/所有文件访问仍需用户授权；browse/subagent 依赖真实云端 Key 输出合法 JSON；待实机逐项验证
 - **做到哪了**：
   - v0.1.66（最新）：`ChatScreen.kt` `Composer` 恢复外内边距 9/6dp、输入区 42dp + top 4dp、底排行 `heightIn(min=36dp)` 居中、按钮间距 6dp（仅按钮保持 30dp）；`MainActivity.kt` `ModeSwitch` 用 `showHours`/`shownHours` 在 streaming 结束后保留 3 秒再收缩 + `animateContentSize`，BackHandler 全屏时先退全屏；`WorkbenchPanel.kt` 去除转 Python/转 C 与 `converting`/`scope`/`HtmlUiConverter`，`WorkbenchLiveTab` 顶部单行工具条（项目/页面 + 自动刷新小胶囊 + 刷新，多页面才显示文件胶囊）；`WorkbenchPanel` 全屏时隐藏顶栏/页签与直显顶部工具条、面板无圆角满屏，顶栏加「全屏」小胶囊（仅直显页签），顶层 `WorkbenchFloatingButton`「退出全屏」叠在右上角；`WorkbenchMiniButton` 增加 `modifier`；版本 0.1.66/code 67；APK 48,659,808 字节 sha256 `1fe4ce790fd7d9275ed29db4f6058c26118fe5956180f7169da5c615fe1db34e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.66-20261220测试版.apk`（旧 v0.1.65 本地测试包已删）；未实机、未跑单测
-  - v0.1.65：无 - 已发布保留于历史记录
 
 ## 2. 下一步（按优先级）
 
