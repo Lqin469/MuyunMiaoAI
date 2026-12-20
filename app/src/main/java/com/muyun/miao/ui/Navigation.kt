@@ -53,5 +53,7 @@ sealed interface Screen {
     data object SettingsBackup : Screen
     /** 文件扫描（全盘文件索引、分类统计与压缩包列表）。 */
     data object FileScan : Screen
+    /** 运行日志（实时运行 / 报错 / 崩溃堆栈，可一键复制定位）。 */
+    data object RunLog : Screen
     data class Editor(val noteId: Long?, val knowledge: Boolean = false) : Screen
 }

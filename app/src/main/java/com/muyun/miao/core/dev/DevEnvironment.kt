@@ -3,14 +3,21 @@ package com.muyun.miao.core.dev
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Paths
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -2045,21 +2052,48 @@ java -version 2>&1 | head -n 1
     /** 统一环境目录（不含共享 Linux rootfs）总占用。 */
     fun totalBytes(workspaceRoot: File): Long = dirSize(envRoot(workspaceRoot))
 
-    // ---------------- v0.1.70：环境 / 工具导出 ----------------
+    // ---------------- v0.1.74：真实环境 / 工具导出与再次导入安装 ----------------
+
+    /** 导出压缩包文件名（默认目录与自定义 SAF 目录统一命名）。 */
+    fun exportZipName(record: EnvRecord): String {
+        val safe = record.name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").ifBlank { "env" }.take(24)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+        return "环境_${safe}_${stamp}.zip"
+    }
+
+    private fun safeRel(rel: String): String? {
+        val norm = rel.replace('\\', '/').trimStart('/')
+        if (norm.isBlank()) return null
+        if (norm.split('/').any { it.isBlank() || it == "." || it == ".." }) return null
+        return norm
+    }
 
     /**
-     * 导出一个环境/工具记录到 Mychangwu/导出/环境_<名称>_<时间>.zip：
-     * - 内置环境：导出环境信息 JSON 与说明（共享 rootfs 较大，不打包容器本体）；
-     * - 工具：导出 环境/<entry> 对应文件与记录清单，便于迁移与备份。
+     * 真实导出环境 / 工具（v0.1.74）：
+     * - 内置环境：打包共享 Alpine rootfs 的实际文件（跳过 tmp/proc/sys/dev/run 与 apk 缓存，符号链接记录到清单）+
+     *   基础/环境安装标记，可导出到自定义目录（SAF 树 URI）或默认 Mychangwu/导出；
+     * - 本地环境 / 工具：打包 环境/ 下的真实文件目录与清单；
+     * - 导出包带 `format=muyun-env-archive-v2` 与 `exportMode=rootfs|env`，可被 [importExportedArchive] 再次导入安装。
      */
-    fun exportRecord(context: Context?, workspaceRoot: File, record: EnvRecord): EnvOpResult {
+    fun exportRecord(
+        context: Context?,
+        workspaceRoot: File,
+        record: EnvRecord,
+        destTreeUri: Uri? = null,
+    ): EnvOpResult {
+        val start = System.currentTimeMillis()
         return runCatching {
-            val outDir = File(workspaceRoot, "导出").apply { mkdirs() }
-            val safe = record.name.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").ifBlank { "env" }.take(24)
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-            val zip = File(outDir, "环境_${safe}_${stamp}.zip")
+            if (record.kind == "environment" && builtin(record.envKey) != null && context == null) {
+                return@runCatching EnvOpResult(false, "缺少上下文，无法导出内置环境的真实 rootfs")
+            }
             val root = envRoot(workspaceRoot)
+            val builtinEnv = record.kind == "environment" && builtin(record.envKey) != null
+            val exportMode = if (builtinEnv) "rootfs" else "env"
+            val zipName = exportZipName(record)
+            val symlinks = JSONObject()
             val info = JSONObject().apply {
+                put("format", "muyun-env-archive-v2")
+                put("exportMode", exportMode)
                 put("id", record.id)
                 put("name", record.name)
                 put("envKey", record.envKey)
@@ -2073,51 +2107,369 @@ java -version 2>&1 | head -n 1
                 put("note", record.note)
                 put("sha256", record.sha256)
                 put("exportedAt", System.currentTimeMillis())
+                put("rootfsVersion", LinuxEnv.rootfsVersion())
             }
+
             var files = 0
-            ZipOutputStream(java.io.FileOutputStream(zip).buffered()).use { zos ->
+            var rawBytes = 0L
+            var skipped = 0
+            val countRef = intArrayOf(0)
+            fun publishFileProgress(stage: String) {
+                val n = countRef[0]
+                if (n > 0 && n % 24 == 0) {
+                    val cur = _progress.value
+                    publishProgress(
+                        cur.copy(
+                            active = true, envKey = "__export__", title = record.name,
+                            stage = "$stage（已打包 $n 个文件）", progress = (0.1f + 0.8f * (1f - kotlin.math.exp(-n / 400.0))).toFloat().coerceIn(0.1f, 0.9f),
+                            canCancel = false,
+                        ),
+                    )
+                }
+            }
+            fun zipFile(zos: ZipOutputStream, entryName: String, file: File) {
+                val input = runCatching { file.inputStream().buffered() }.getOrNull()
+                if (input == null) { skipped++; return }
+                try {
+                    zos.putNextEntry(ZipEntry(entryName))
+                    input.use { it.copyTo(zos, 64 * 1024) }
+                    zos.closeEntry()
+                    files++
+                    rawBytes += file.length()
+                    countRef[0]++
+                    publishFileProgress("正在打包真实环境文件")
+                } catch (e: Exception) {
+                    skipped++
+                }
+            }
+            fun zipRootfs(zos: ZipOutputStream, dir: File, relBase: String) {
+                val children = dir.listFiles() ?: return
+                for (f in children) {
+                    val rel = if (relBase.isEmpty()) f.name else "$relBase/${f.name}"
+                    if (relBase.isEmpty() && f.name in setOf("tmp", "proc", "sys", "dev", "run")) continue
+                    if (rel == "var/cache/apk" || rel == "root/workspace") continue
+                    val path = f.toPath()
+                    val isLink = runCatching { Files.isSymbolicLink(path) }.getOrDefault(false)
+                    if (isLink) {
+                        runCatching { symlinks.put(rel, Files.readSymbolicLink(path).toString()) }
+                        continue
+                    }
+                    if (f.isDirectory) {
+                        val entry = "rootfs/$rel/"
+                        runCatching { zos.putNextEntry(ZipEntry(entry)); zos.closeEntry() }
+                        zipRootfs(zos, f, rel)
+                    } else if (f.isFile) {
+                        zipFile(zos, "rootfs/$rel", f)
+                    }
+                }
+            }
+            fun zipEnvTree(zos: ZipOutputStream, file: File, rel: String) {
+                if (file.isDirectory) {
+                    val baseRel = rel.trimEnd('/')
+                    if (baseRel.isNotBlank()) runCatching { zos.putNextEntry(ZipEntry("env/$baseRel/")); zos.closeEntry() }
+                    file.listFiles()?.forEach { child ->
+                        zipEnvTree(zos, child, "$baseRel/${child.name}")
+                    }
+                } else if (file.isFile) {
+                    val safe = safeRel(rel) ?: return
+                    zipFile(zos, "env/$safe", file)
+                }
+            }
+
+            fun writeArchive(out: OutputStream) {
+                val zos = ZipOutputStream(BufferedOutputStream(out, 128 * 1024))
+                if (exportMode == "rootfs") {
+                    val rootfs = LinuxEnv.rootfsDir(context!!)
+                    if (!rootfs.isDirectory) error("内置 Alpine rootfs 尚未释放，无法导出真实环境；请先安装环境")
+                    zipRootfs(zos, rootfs, "")
+                    val markerFile = LinuxEnv.envMarker(context, record.envKey)
+                    if (markerFile.isFile) {
+                        val entry = "meta/env_${sanitize(record.envKey)}.done"
+                        zos.putNextEntry(ZipEntry(entry))
+                        zos.write(markerFile.readText(Charsets.UTF_8).toByteArray(Charsets.UTF_8))
+                        zos.closeEntry()
+                    }
+                } else {
+                    val target = File(root, record.entry)
+                    if (!target.exists()) error("未找到环境文件：环境/${record.entry}")
+                    zipEnvTree(zos, target, record.entry)
+                }
+                info.put("symlinks", symlinks)
+                info.put("fileCount", files)
+                info.put("rawBytes", rawBytes)
                 zos.putNextEntry(ZipEntry("环境信息.json"))
                 zos.write(info.toString(2).toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
-                val readme = buildString {
-                    appendLine("# 环境 / 工具导出 · ${record.name}")
-                    appendLine()
-                    appendLine("- 类型：${record.kindLabel}")
-                    appendLine("- 环境 key：${record.envKey}")
-                    if (record.kind == "environment") {
-                        appendLine("- 内置环境本体位于共享 Alpine Linux rootfs，本导出仅包含环境信息与恢复说明；在新设备可在「设置 → 内置环境」重新安装后使用。")
-                    } else {
-                        appendLine("- 工具入口：环境/${record.entry}")
-                        appendLine("- 解压后可将「环境/」目录合并到 MuyunData/环境/ 并使用 env_call name=${record.name} 调用。")
-                    }
-                    appendLine("- 来源：${record.source}")
-                }
-                zos.putNextEntry(ZipEntry("使用说明.md"))
-                zos.write(readme.toByteArray(Charsets.UTF_8))
-                zos.closeEntry()
-                if (record.kind != "environment") {
-                    val entryFile = File(root, record.entry)
-                    if (entryFile.exists()) {
-                        val base = root.toPath()
-                        entryFile.walkTopDown().filter { it.isFile }.forEach { f ->
-                            val rel = runCatching { base.relativize(f.toPath()).toString().replace('\\', '/') }
-                                .getOrElse { record.entry }
-                            zos.putNextEntry(ZipEntry("环境/$rel"))
-                            java.io.FileInputStream(f).use { it.copyTo(zos, 64 * 1024) }
-                            zos.closeEntry()
-                            files++
-                        }
-                    }
-                }
+                zos.finish()
+                zos.flush()
             }
+
+            // 输出目标：自定义目录（SAF）或默认 Mychangwu/导出
+            if (destTreeUri != null && context != null) {
+                val resolver = context.contentResolver
+                val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(destTreeUri) }
+                    .getOrElse { return@runCatching EnvOpResult(false, "无法解析所选导出目录") }
+                val dirUri = DocumentsContract.buildDocumentUriUsingTree(destTreeUri, treeDocId)
+                val dirName = runCatching {
+                    resolver.query(dirUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: "所选目录"
+                publishProgress(EnvInstallProgress(active = true, envKey = "__export__", title = record.name, stage = "正在导出真实环境到 $dirName…", progress = 0.05f))
+                val outUri = runCatching {
+                    DocumentsContract.createDocument(resolver, dirUri, "application/zip", zipName)
+                }.getOrNull() ?: return@runCatching EnvOpResult(false, "无法在所选目录创建导出文件（请换一个可写目录）")
+                val actualName = runCatching {
+                    resolver.query(outUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: zipName
+                val out = resolver.openOutputStream(outUri, "w") ?: return@runCatching EnvOpResult(false, "无法写入所选目录")
+                out.use { writeArchive(it) }
+                val cost = System.currentTimeMillis() - start
+                return@runCatching EnvOpResult(
+                    ok = true,
+                    message = "已导出真实${if (record.kind == "environment") "环境" else "工具"}「${record.name}」到 $dirName/$actualName（${files} 个文件 / 原始 ${DevWorkspace.sizeLabel(rawBytes)}" +
+                        (if (skipped > 0) " / 跳过 $skipped 个不可读文件" else "") + "，耗时 ${cost / 1000.0}s）；可再次导入安装",
+                    record = record,
+                )
+            }
+
+            val outDir = File(workspaceRoot, "导出").apply { mkdirs() }
+            val zip = File(outDir, zipName)
+            if (zip.exists()) zip.delete()
+            publishProgress(EnvInstallProgress(active = true, envKey = "__export__", title = record.name, stage = "正在导出真实环境…", progress = 0.05f))
+            java.io.FileOutputStream(zip).use { writeArchive(it) }
             val relPath = DevWorkspace.relPathOf(workspaceRoot, zip)
+            val cost = System.currentTimeMillis() - start
             EnvOpResult(
                 ok = true,
-                message = "已导出「${record.name}」到 Mychangwu/$relPath（${DevWorkspace.sizeLabel(zip.length())}" + if (record.kind == "environment") "，包含环境信息与说明）" else "，包含 $files 个文件）",
+                message = "已导出真实${if (record.kind == "environment") "环境" else "工具"}「${record.name}」到 Mychangwu/$relPath（${files} 个文件 / 压缩包 ${DevWorkspace.sizeLabel(zip.length())} / 原始 ${DevWorkspace.sizeLabel(rawBytes)}" +
+                    (if (skipped > 0) " / 跳过 $skipped 个不可读文件" else "") + "，耗时 ${cost / 1000.0}s）；可再次导入安装",
                 record = record,
             )
         }.getOrElse { e ->
             EnvOpResult(false, "导出失败：${e.message ?: "未知错误"}")
+        }.also {
+            val cur = _progress.value
+            if (cur.active) publishProgress(EnvInstallProgress(active = false, envKey = cur.envKey, title = cur.title, stage = cur.stage))
+        }
+    }
+
+    /** 判断压缩包是否为 v0.1.74 真实环境导出包（含 format=muyun-env-archive-v2 的 环境信息.json）。 */
+    fun isMuyunEnvArchive(sourceFile: File): Boolean = runCatching {
+        if (!sourceFile.isFile || !sourceFile.name.lowercase().endsWith(".zip")) return false
+        ZipInputStream(sourceFile.inputStream().buffered()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (entry.name == "环境信息.json" || entry.name.endsWith("/环境信息.json")) {
+                    val text = zis.readBytes().toString(Charsets.UTF_8)
+                    return JSONObject(text).optString("format") == "muyun-env-archive-v2"
+                }
+                entry = zis.nextEntry
+            }
+        }
+        false
+    }.getOrDefault(false)
+
+    /**
+     * 导入真实环境导出包（v0.1.74）：
+     * - exportMode=rootfs（内置环境）：把 rootfs/ 文件与原符号链接恢复到应用私有 Linux rootfs，重写安装标记并校验，
+     *   登记为已安装环境，可立即 env_call 使用；
+     * - exportMode=env（本地环境 / 工具）：解压 env/ 到 MuyunData/环境 并写回清单，可直接调用或删除。
+     */
+    fun importExportedArchive(
+        context: Context?,
+        workspaceRoot: File,
+        archiveFile: File,
+        displayName: String = archiveFile.name,
+    ): EnvOpResult {
+        if (!archiveFile.isFile) return EnvOpResult(false, "导入文件不存在：$displayName")
+        if (archiveFile.length() <= 0L) return EnvOpResult(false, "导入文件为空：$displayName")
+        if (!isMuyunEnvArchive(archiveFile)) {
+            return EnvOpResult(false, "「$displayName」不是真实环境导出包（缺少 v2 清单）；旧版仅含信息的导出包无法安装环境")
+        }
+        if (!installLock.tryLock()) return EnvOpResult(false, "已有环境安装/导入任务进行中，请等待完成或先取消后再试")
+        val token = EnvCancelToken()
+        activeCancel.set(token)
+        fun publish(stage: String, progress: Float) {
+            publishProgress(
+                EnvInstallProgress(
+                    active = true, envKey = "__import__", title = displayName,
+                    stage = stage, progress = progress.coerceIn(0f, 1f), canCancel = false,
+                ),
+            )
+        }
+        try {
+            publish("读取导出包清单…", 0.05f)
+            var mf: JSONObject? = null
+            ZipInputStream(archiveFile.inputStream().buffered()).use { zis ->
+                var e = zis.nextEntry
+                while (e != null) {
+                    if (e.name == "环境信息.json" || e.name.endsWith("/环境信息.json")) {
+                        mf = runCatching { JSONObject(zis.readBytes().toString(Charsets.UTF_8)) }.getOrNull()
+                        break
+                    }
+                    e = zis.nextEntry
+                }
+            }
+            val manifest = mf ?: return EnvOpResult(false, "导出包缺少 环境信息.json，无法导入")
+            val mode = manifest.optString("exportMode", "env")
+            val envName = manifest.optString("name").ifBlank { displayName.substringBeforeLast('.') }
+            val envKey = manifest.optString("envKey")
+            if (mode == "rootfs") {
+                val ctx = context ?: return EnvOpResult(false, "缺少上下文，无法恢复内置 Linux 环境")
+                val destRoot = LinuxEnv.rootfsDir(ctx).apply { mkdirs() }
+                var count = 0
+                ZipInputStream(archiveFile.inputStream().buffered()).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        val rawName = e.name.replace('\\', '/')
+                        if (rawName.startsWith("rootfs/")) {
+                            val rel = safeRel(rawName.removePrefix("rootfs/").trimEnd('/'))
+                            if (rel != null) {
+                                val out = File(destRoot, rel)
+                                val outCanon = runCatching { out.canonicalFile }.getOrNull()
+                                val rootCanon = runCatching { destRoot.canonicalFile.path }.getOrNull()
+                                if (outCanon != null && rootCanon != null && (outCanon.path == rootCanon || outCanon.path.startsWith(rootCanon + File.separator))) {
+                                    if (e.isDirectory || rawName.endsWith("/")) {
+                                        outCanon.mkdirs()
+                                    } else {
+                                        outCanon.parentFile?.mkdirs()
+                                        outCanon.outputStream().buffered().use { o ->
+                                            val buf = ByteArray(64 * 1024)
+                                            while (true) {
+                                                val n = zis.read(buf)
+                                                if (n <= 0) break
+                                                o.write(buf, 0, n)
+                                            }
+                                        }
+                                        runCatching { outCanon.setExecutable(true, false) }
+                                        count++
+                                        if (count % 40 == 0) {
+                                            val frac = (0.1f + 0.7f * (1f - kotlin.math.exp(-count / 300.0))).toFloat().coerceIn(0.1f, 0.8f)
+                                            publish("正在恢复真实环境文件（$count 个）…", frac)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                        e = zis.nextEntry
+                    }
+                }
+                if (count == 0) return EnvOpResult(false, "导出包中没有 rootfs 环境文件，无法安装")
+                // 恢复符号链接（绝对/相对目标按 Linux rootfs 视角写回）
+                val links = manifest.optJSONObject("symlinks") ?: JSONObject()
+                var linked = 0
+                links.keys().forEach { rawKey ->
+                    val rel = safeRel(rawKey) ?: return@forEach
+                    val target = links.optString(rawKey, "")
+                    if (target.isBlank()) return@forEach
+                    val linkFile = File(destRoot, rel)
+                    runCatching {
+                        linkFile.parentFile?.mkdirs()
+                        Files.deleteIfExists(linkFile.toPath())
+                        Files.createSymbolicLink(linkFile.toPath(), Paths.get(target))
+                        linked++
+                    }
+                }
+                publish("写入安装标记并校验真实环境…", 0.88f)
+                LinuxEnv.markBaseInstalled(ctx)
+                if (envKey.isNotBlank()) LinuxEnv.markEnvInstalled(ctx, envKey)
+                val verified = envKey.isBlank() || LinuxEnv.isEnvInstalled(ctx, envKey)
+                val record = EnvRecord(
+                    id = "env-${envKey.ifBlank { "imported" }}",
+                    name = builtin(envKey)?.name ?: envName,
+                    envKey = envKey.ifBlank { "imported" },
+                    kind = "environment",
+                    version = manifest.optString("version", "1.0"),
+                    entry = "linux:alpine",
+                    source = "import:${displayName}",
+                    sizeBytes = 0L,
+                    installedAt = System.currentTimeMillis(),
+                    note = manifest.optString("note").ifBlank { "从导出包导入的真实环境：$displayName" },
+                )
+                if (envKey.isNotBlank()) upsert(ctx, workspaceRoot, record)
+                refreshSizes(ctx, workspaceRoot)
+                publish("导入完成", 1f)
+                return EnvOpResult(
+                    ok = verified,
+                    message = if (verified) {
+                        "已导入真实内置环境「${record.name}」（$count 个文件 + $linked 个链接），可直接 env_call name=$envKey 使用"
+                    } else {
+                        "已解压环境文件（$count 个）但校验未完全通过；可点「安装」补齐缺失组件或重试导入"
+                    },
+                    record = record,
+                )
+            } else {
+                val root = envRoot(workspaceRoot).apply { mkdirs() }
+                var count = 0
+                var bytes = 0L
+                ZipInputStream(archiveFile.inputStream().buffered()).use { zis ->
+                    var e = zis.nextEntry
+                    while (e != null) {
+                        val rawName = e.name.replace('\\', '/')
+                        if (rawName.startsWith("env/")) {
+                            val rel = safeRel(rawName.removePrefix("env/").trimEnd('/'))
+                            if (rel != null) {
+                                val out = File(root, rel)
+                                val outCanon = runCatching { out.canonicalFile }.getOrNull()
+                                val rootCanon = runCatching { root.canonicalFile.path }.getOrNull()
+                                if (outCanon != null && rootCanon != null && (outCanon.path == rootCanon || outCanon.path.startsWith(rootCanon + File.separator))) {
+                                    if (e.isDirectory || rawName.endsWith("/")) {
+                                        outCanon.mkdirs()
+                                    } else {
+                                        outCanon.parentFile?.mkdirs()
+                                        outCanon.outputStream().buffered().use { o ->
+                                            val buf = ByteArray(64 * 1024)
+                                            while (true) {
+                                                val n = zis.read(buf)
+                                                if (n <= 0) break
+                                                o.write(buf, 0, n); bytes += n
+                                            }
+                                        }
+                                        runCatching { outCanon.setExecutable(true, false) }
+                                        count++
+                                    }
+                                }
+                            }
+                        }
+                        zis.closeEntry()
+                        e = zis.nextEntry
+                    }
+                }
+                if (count == 0) return EnvOpResult(false, "导出包中没有环境文件")
+                val entry = manifest.optString("entry")
+                val entryFile = File(root, entry)
+                if (entry.isBlank() || !entryFile.exists()) return EnvOpResult(false, "导入后未找到入口 环境/$entry")
+                val kind = manifest.optString("kind", "tool")
+                val oldId = manifest.optString("id").ifBlank { nextToolId(workspaceRoot, envKey.ifBlank { "local" }, envName) }
+                val record = EnvRecord(
+                    id = oldId,
+                    name = envName,
+                    envKey = envKey.ifBlank { "local" },
+                    kind = kind,
+                    version = manifest.optString("version", "1.0"),
+                    entry = entry,
+                    source = "import:${displayName}",
+                    sizeBytes = dirSize(entryFile),
+                    installedAt = System.currentTimeMillis(),
+                    note = manifest.optString("note").ifBlank { "从导出包导入：$displayName" },
+                    sha256 = manifest.optString("sha256"),
+                )
+                upsert(context, workspaceRoot, record)
+                refreshSizes(context, workspaceRoot)
+                publish("导入完成", 1f)
+                return EnvOpResult(true, "已导入「$envName」→ 环境/$entry（$count 个文件 / ${DevWorkspace.sizeLabel(bytes)}），可在环境页直接调用或删除", record)
+            }
+        } catch (e: Exception) {
+            return EnvOpResult(false, "导入失败：${e.message ?: "未知错误"}")
+        } finally {
+            activeCancel.compareAndSet(token, null)
+            val cur = _progress.value
+            if (cur.active) publishProgress(EnvInstallProgress(active = false, envKey = cur.envKey, title = cur.title, stage = cur.stage))
+            installLock.unlock()
         }
     }
 }

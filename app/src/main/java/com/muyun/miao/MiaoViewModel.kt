@@ -1772,6 +1772,89 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 用户记忆（按使用习惯生成，可微调） ----------------
 
+    // ---------------- 用户记忆（按使用习惯生成，可微调） ----------------
+
+    private val memoryTriggers = listOf(
+        "记住", "以后", "今后", "每次", "始终", "总是", "从不", "我不喜欢", "我喜欢",
+        "我习惯", "我偏好", "我通常", "我是", "我的", "叫我", "称呼我", "不要", "别忘", "帮我记",
+    )
+
+    private fun memorySentences(text: String): List<String> =
+        text.replace("\r", "").split(Regex("[\\n。！？!?；;]+"))
+            .map { it.trim() }
+            .filter { it.length in 4..220 }
+
+    /**
+     * 加强记忆记录（v0.1.74）：自动从用户消息里提取长期线索（记住/以后/偏好/身份/习惯/禁忌等），
+     * 去重追加到「其他长期备注」并同步称呼，让记忆库随对话持续变厚，AI 下一轮即可直接使用。
+     */
+    fun autoCaptureMemory(raw: String) {
+        val state = _ui.value
+        if (!state.memoryEnabled) return
+        val text = raw.trim()
+        if (text.isEmpty() || text.startsWith("<<<")) return
+        val picked = memorySentences(text)
+            .filter { s -> memoryTriggers.any { s.contains(it) } }
+            .take(4)
+        val old = state.userMemory
+        var notes = old.notes
+        var added = 0
+        picked.forEach { line ->
+            val clean = line.take(180)
+            if (clean.isNotBlank() && !notes.contains(clean)) {
+                notes = (if (notes.isBlank()) "" else notes.trimEnd() + "\n") + "• " + clean
+                added++
+            }
+        }
+        val nickMatch = Regex("(?:叫我|称呼我|我叫)\\s*([^\\s，。,.!?！？;；\\n]{1,12})").find(text)
+        val nickname = nickMatch?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.isNotBlank() && !it.startsWith("什么") && !it.startsWith("啥") }
+            ?: old.nickname
+        if (added == 0 && nickname == old.nickname) return
+        if (notes.length > 2400) notes = notes.takeLast(2400)
+        val next = old.copy(nickname = nickname, notes = notes, updatedAt = System.currentTimeMillis())
+        _ui.update { it.copy(userMemory = next) }
+        persist { store.saveUserMemory(next) }
+        if (added > 0) FileLogger.i("Memory", "自动记录长期记忆 $added 条：${picked.joinToString(" | ").take(180)}")
+    }
+
+    /** 从最近 12 段对话的用户消息中批量提炼记忆线索（主动加强记录内容），追加到长期备注。 */
+    fun distillMemoryFromConversations() {
+        val state = _ui.value
+        if (!state.memoryEnabled) {
+            toast("记忆功能已关闭，请先开启记忆")
+            return
+        }
+        val lines = state.conversations.sortedByDescending { it.updatedAt }.take(12)
+            .flatMap { it.messages }.filter { it.role == "user" }
+            .flatMap { memorySentences(it.content) }
+            .filter { s -> memoryTriggers.any { s.contains(it) } }
+            .map { it.take(180) }.distinct().take(24)
+        if (lines.isEmpty()) {
+            toast("最近对话里还没有可提炼的长期记忆线索")
+            return
+        }
+        val old = state.userMemory
+        var notes = old.notes
+        var added = 0
+        lines.forEach { line ->
+            if (!notes.contains(line)) {
+                notes = (if (notes.isBlank()) "" else notes.trimEnd() + "\n") + "• " + line
+                added++
+            }
+        }
+        if (added == 0) {
+            toast("这些线索已在记忆库中，无需重复记录")
+            return
+        }
+        if (notes.length > 2400) notes = notes.takeLast(2400)
+        val next = old.copy(notes = notes, updatedAt = System.currentTimeMillis())
+        _ui.update { it.copy(userMemory = next) }
+        persist { store.saveUserMemory(next) }
+        FileLogger.i("Memory", "从对话提炼 $added 条记忆（共扫描 ${lines.size} 条线索）")
+        toast("已从最近对话提炼并记录 $added 条长期记忆")
+    }
+
     private fun generateMemory(state: MiaoUiState, existing: UserMemory): UserMemory {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val period = when (hour) {
@@ -1817,11 +1900,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 保存用户微调后的记忆内容。 */
     fun updateUserMemory(memory: UserMemory) {
         val clean = memory.copy(
-            nickname = memory.nickname.trim().take(24),
-            identity = memory.identity.trim().take(80),
-            preferences = memory.preferences.trim().take(300),
-            habits = memory.habits.trim().take(400),
-            notes = memory.notes.trim().take(600),
+            nickname = memory.nickname.trim().take(32),
+            identity = memory.identity.trim().take(160),
+            preferences = memory.preferences.trim().take(600),
+            habits = memory.habits.trim().take(800),
+            notes = memory.notes.trim().take(2400),
             updatedAt = System.currentTimeMillis(),
         )
         _ui.update { it.copy(userMemory = clean) }
@@ -2928,12 +3011,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------------- 对话发送 ----------------
 
+    /** 按置顶、与当前用户问题的关键词重合度、最近更新时间挑选要注入提示词的知识条目。 */
+    private fun selectKnowledgeForPrompt(list: List<Note>, query: String, limit: Int): List<Note> {
+        val tokens = query.lowercase()
+            .split(Regex("[\\s，。,.!?！？；;：:、/\\\\()（）\\[\\]【】]+"))
+            .filter { it.length >= 2 }
+            .distinct()
+            .take(16)
+        return list.sortedWith(
+            compareByDescending<Note> { it.pinned }
+                .thenByDescending { n ->
+                    val hay = (n.title + "\n" + n.tag + "\n" + n.body).lowercase()
+                    tokens.count { hay.contains(it) }
+                }
+                .thenByDescending { it.updatedAt },
+        ).take(limit)
+    }
+
     /**
      * 内置系统提示（v0.1.50，输出格式与 dsh-Go / Aiqyll 对齐）：
      * 采用「身份与输出 → 工具调用协议 → 开发流程 → 环境与数据 → 扩展与上下文」的单一路线，
      * 只宣传一种工具调用标记格式，避免同时要求多种格式/相互矛盾的强制语句造成「左右脑冲突」。
      */
-    private fun buildSystemPrompt(forcedSkill: String? = null): String {
+    private fun buildSystemPrompt(forcedSkill: String? = null, userQuery: String = ""): String {
         val state = _ui.value
         val sb = StringBuilder()
         sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。")
@@ -3031,19 +3131,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (state.memoryEnabled) {
             val m = state.userMemory
             if (!m.isBlank) {
-                sb.append("\n\n## 用户记忆（自然参考，不要生硬复述）")
+                sb.append("\n\n## 用户记忆（长期有效，直接运用，不要生硬复述，也不要再反问已知信息）")
+                sb.append("\n以下是用户确认 / 系统沉淀的长期资料：回答时必须遵守称呼、身份与偏好，涉及用户习惯或问题时直接依据这些内容，不要编造或忽略。")
                 if (m.nickname.isNotBlank()) sb.append("\n- 称呼：").append(m.nickname)
                 if (m.identity.isNotBlank()) sb.append("\n- 身份/场景：").append(m.identity)
                 if (m.preferences.isNotBlank()) sb.append("\n- 回答偏好：").append(m.preferences)
                 if (m.habits.isNotBlank()) sb.append("\n- 使用习惯：").append(m.habits)
-                if (m.notes.isNotBlank()) sb.append("\n- 其他备注：").append(m.notes)
+                if (m.notes.isNotBlank()) sb.append("\n- 其他长期备注与自动记录：").append(m.notes)
             }
             if (state.knowledge.isNotEmpty()) {
-                sb.append("\n\n## 知识库摘要（仅相关时参考，不编造）")
-                state.knowledge.take(5).forEach { n ->
-                    val snippet = n.body.replace("\n", " ").take(100)
-                    sb.append("\n- ").append(n.title.ifBlank { "无标题" })
-                    if (snippet.isNotBlank()) sb.append("：").append(snippet)
+                val picked = selectKnowledgeForPrompt(state.knowledge, userQuery, 12)
+                sb.append("\n\n## 知识库（共 ${state.knowledge.size} 条，以下为置顶与最相关的 ${picked.size} 条；直接作为事实依据使用）")
+                sb.append("\n使用规则：与当前问题相关的条目要直接引用并应用（结论可概括来源标题），置顶条目优先参考；与问题无关的不要硬扯；知识库没有的内容不要编造。")
+                picked.forEachIndexed { idx, n ->
+                    val body = n.body.trim().replace(Regex("\\n{3,}"), "\n\n").take(900)
+                    sb.append("\n### [${idx + 1}] ").append(n.title.ifBlank { "无标题" })
+                    sb.append("（标签：").append(n.tag.ifBlank { "未分类" })
+                    if (n.pinned) sb.append(" · 置顶")
+                    sb.append("）")
+                    if (body.isNotBlank()) sb.append("\n").append(body)
+                }
+                if (state.knowledge.size > picked.size) {
+                    sb.append("\n（其余 ").append(state.knowledge.size - picked.size).append(" 条未展开；用户提到相关主题时可按标题说明已记录并询问是否检索）")
                 }
             }
         }
@@ -3094,6 +3203,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        runCatching { autoCaptureMemory(text) }
+        runCatching { FileLogger.i("Chat", "发送消息 len=${text.length} steer=$steer queue=$queue skill=${forcedSkillName ?: "-"}") }
         // v0.1.65：本次内容真正写入会话后移除输入框上方回显
         if (pendingEchoId != null) {
             _ui.update { s -> s.copy(pendingSends = s.pendingSends.filterNot { it.id == pendingEchoId }) }
@@ -3269,7 +3380,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
         turnBrowseReads = 0
         chatJob = viewModelScope.launch {
-            val baseSystem = buildSystemPrompt(explicitSkill)
+            val baseSystem = buildSystemPrompt(explicitSkill, text)
             val system = if (steer) {
                 baseSystem + "\n\n【任务中插话】用户在当前任务执行过程中插入了新消息：请先阅读以上已完成的思考、工具调用、结果与产物以及当前页面状态，在此基础上继续参与操作完成新要求；已完成的部分不要重复。"
             } else baseSystem

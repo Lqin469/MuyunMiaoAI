@@ -1,6 +1,8 @@
 package com.muyun.miao.ui.settings
 
+import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +52,7 @@ import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.EnvInstallProgress
 import com.muyun.miao.core.dev.EnvRecord
 import com.muyun.miao.core.dev.LinuxEnv
+import com.muyun.miao.core.util.FileLogger
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
@@ -96,6 +99,48 @@ fun SettingsEnvScreen(
     var localAsEnv by remember { mutableStateOf(true) }
     var localExtract by remember { mutableStateOf(true) }
     var localImporting by remember { mutableStateOf(false) }
+    // v0.1.74：自定义导出目录 / 自定义导入目录（真实环境包）
+    var pendingExport by remember { mutableStateOf<EnvRecord?>(null) }
+    var importTreeUri by remember { mutableStateOf<Uri?>(null) }
+    var importDirName by remember { mutableStateOf("") }
+    var importArchives by remember { mutableStateOf<List<ImportArchive>>(emptyList()) }
+
+    val exportDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val rec = pendingExport
+        pendingExport = null
+        if (uri == null) {
+            if (rec != null) vm.notify("已取消导出")
+            return@rememberLauncherForActivityResult
+        }
+        if (rec == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            vm.notify("正在导出真实环境「${rec.name}」…")
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ws = DevWorkspace.resolveRoot(context).first
+                    DevEnvironment.exportRecord(context, ws, rec, uri)
+                }.getOrElse { com.muyun.miao.core.dev.EnvOpResult(false, "导出失败：${it.message ?: "未知错误"}") }
+            }
+            lastOutput = res.message
+            FileLogger.i("Env", "导出 ${rec.name}: ${res.message}")
+            vm.notify(res.message.take(160))
+            refresh++
+        }
+    }
+
+    val importDirLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val scanned = withContext(Dispatchers.IO) { runCatching { listImportArchives(context, uri) }.getOrNull() }
+            if (scanned == null || scanned.second.isEmpty()) {
+                vm.notify("所选目录中没有可导入的 .zip 环境包")
+                return@launch
+            }
+            importTreeUri = uri
+            importDirName = scanned.first
+            importArchives = scanned.second
+        }
+    }
 
     fun taskBusyGuard(): Boolean {
         if (envProgress.active) {
@@ -149,18 +194,24 @@ fun SettingsEnvScreen(
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val ws = DevWorkspace.resolveRoot(context).first
-                        DevEnvironment.installFromLocalFile(
-                            context = context,
-                            workspaceRoot = ws,
-                            name = nameToUse,
-                            sourceFile = picked.first,
-                            envKey = "local",
-                            asEnvironment = localAsEnv,
-                            extractArchive = localExtract,
-                        )
+                        // v0.1.74：真实环境导出包 → 直接还原安装；普通 zip/脚本 → 原有本地环境导入
+                        if (DevEnvironment.isMuyunEnvArchive(picked.first)) {
+                            DevEnvironment.importExportedArchive(context, ws, picked.first, picked.second)
+                        } else {
+                            DevEnvironment.installFromLocalFile(
+                                context = context,
+                                workspaceRoot = ws,
+                                name = nameToUse,
+                                sourceFile = picked.first,
+                                envKey = "local",
+                                asEnvironment = localAsEnv,
+                                extractArchive = localExtract,
+                            )
+                        }
                     }.getOrNull()
                 }
                 msg = result?.message ?: "本地导入失败"
+                FileLogger.i("Env", "本地文件导入 ${picked.second}: $msg")
                 lastOutput = msg
             } finally {
                 localImporting = false
@@ -169,6 +220,56 @@ fun SettingsEnvScreen(
                 runCatching { picked.first.delete() }
                 localPick = null
                 vm.notify(msg.lineSequence().firstOrNull()?.take(80) ?: "本地导入失败")
+                refresh++
+            }
+        }
+    }
+
+    fun importArchiveFromDir(candidate: ImportArchive) {
+        val tree = importTreeUri ?: return
+        if (localImporting || busyKey != null || linuxBusy || envProgress.active) {
+            vm.notify("已有环境任务进行中，请等待完成或先取消")
+            return
+        }
+        localImporting = true
+        busyKey = "__import__"
+        busyLabel = "正在从「$importDirName」导入环境包…"
+        lastOutput = ""
+        importArchives = emptyList()
+        scope.launch {
+            var msg = "从导入目录安装失败"
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val tmp = copyImportDocToCache(context, tree, candidate) ?: error("无法读取所选文件")
+                        try {
+                            val ws = DevWorkspace.resolveRoot(context).first
+                            if (DevEnvironment.isMuyunEnvArchive(tmp)) {
+                                DevEnvironment.importExportedArchive(context, ws, tmp, candidate.name)
+                            } else {
+                                DevEnvironment.installFromLocalFile(
+                                    context = context,
+                                    workspaceRoot = ws,
+                                    name = candidate.name.substringBeforeLast('.').ifBlank { candidate.name },
+                                    sourceFile = tmp,
+                                    envKey = "local",
+                                    asEnvironment = true,
+                                    extractArchive = true,
+                                )
+                            }
+                        } finally {
+                            runCatching { tmp.delete() }
+                        }
+                    }.getOrNull()
+                }
+                msg = result?.message ?: "从导入目录安装失败"
+                lastOutput = msg
+            } finally {
+                localImporting = false
+                busyKey = null
+                busyLabel = ""
+                FileLogger.i("Env", "从导入目录 ${candidate.name}: $msg")
+                vm.notify(msg.lineSequence().firstOrNull()?.take(140) ?: "从导入目录安装失败")
                 refresh++
             }
         }
@@ -492,7 +593,7 @@ fun SettingsEnvScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("本地导入环境 / 工具", color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "zip / tar.gz / 脚本 / 二进制 · 导入到 环境/local/",
+                        "真实环境包还原安装 · 普通 zip/脚本导入到 环境/local/ · 可选导入目录",
                         color = palette.textFaint,
                         fontSize = 10.5.sp,
                         maxLines = 1,
@@ -500,16 +601,32 @@ fun SettingsEnvScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            PillChip(
-                text = if (localImporting) "正在导入…" else "选择本地文件导入",
-                selected = true,
-                onClick = {
-                    if (!localImporting && !taskBusyGuard()) {
-                        runCatching { localFileLauncher.launch(arrayOf("*/*")) }
-                            .onFailure { vm.notify("无法打开文件选择器") }
-                    }
-                },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillChip(
+                    text = if (localImporting) "正在导入…" else "选择本地文件导入",
+                    selected = true,
+                    onClick = {
+                        if (!localImporting && !taskBusyGuard()) {
+                            runCatching { localFileLauncher.launch(arrayOf("*/*")) }
+                                .onFailure { vm.notify("无法打开文件选择器") }
+                        }
+                    },
+                )
+                PillChip(
+                    text = "选择导入目录",
+                    selected = false,
+                    onClick = {
+                        if (!localImporting && !taskBusyGuard()) {
+                            runCatching { importDirLauncher.launch(null) }
+                                .onFailure { vm.notify("无法打开目录选择器") }
+                        }
+                    },
+                )
+            }
         }
         Spacer(Modifier.height(18.dp))
 
@@ -526,25 +643,18 @@ fun SettingsEnvScreen(
                     onInstall = { installBuiltin(env.key, force = ready && linuxReady) },
                     onExport = if (ready && linuxReady) {
                         {
-                            scope.launch {
-                                val msg = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val root = DevWorkspace.resolveRoot(context).first
-                                        val rec = record ?: EnvRecord(
-                                            id = "env-${env.key}",
-                                            name = env.name,
-                                            envKey = env.key,
-                                            kind = "environment",
-                                            entry = "linux:alpine",
-                                            source = "built-in-linux",
-                                            sizeBytes = 0L,
-                                            note = env.desc,
-                                        )
-                                        DevEnvironment.exportRecord(context, root, rec).message
-                                    }.getOrDefault("导出失败")
-                                }
-                                vm.notify(msg)
-                            }
+                            pendingExport = record ?: EnvRecord(
+                                id = "env-${env.key}",
+                                name = env.name,
+                                envKey = env.key,
+                                kind = "environment",
+                                entry = "linux:alpine",
+                                source = "built-in-linux",
+                                sizeBytes = 0L,
+                                note = env.desc,
+                            )
+                            runCatching { exportDirLauncher.launch(null) }
+                                .onFailure { pendingExport = null; vm.notify("无法打开导出目录选择器") }
                         }
                     } else null,
                 )
@@ -585,15 +695,9 @@ fun SettingsEnvScreen(
                         busy = busyKey == record.id,
                         onRun = { callRecord(record) },
                         onExport = {
-                            scope.launch {
-                                val msg = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val root = DevWorkspace.resolveRoot(context).first
-                                        DevEnvironment.exportRecord(context, root, record).message
-                                    }.getOrDefault("导出失败")
-                                }
-                                vm.notify(msg)
-                            }
+                            pendingExport = record
+                            runCatching { exportDirLauncher.launch(null) }
+                                .onFailure { pendingExport = null; vm.notify("无法打开导出目录选择器") }
                         },
                         onDelete = { deleteTarget = record },
                     )
@@ -602,7 +706,7 @@ fun SettingsEnvScreen(
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "统一存放在 MuyunData/环境；删除某项只清理它自己的文件与记录。",
+            text = "统一存放在 MuyunData/环境；导出内置环境会打包真实 Alpine 文件（可自定义导出目录），导出包可通过「选择导入目录」或本地文件再次导入安装。",
             color = palette.textFaint,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
@@ -675,6 +779,48 @@ fun SettingsEnvScreen(
                         localPick = null
                     }
                 }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
+        )
+    }
+
+    if (importArchives.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { importArchives = emptyList() },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("从「$importDirName」选择导入包", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "选择要导入安装的环境包：真实环境导出包会还原安装（内置环境直接恢复 rootfs 并写入安装标记）；普通 zip 按本地环境解压登记。",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    importArchives.forEach { item ->
+                        val rowShape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .clickable { importArchiveFromDir(item) }
+                                .padding(horizontal = 6.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.name, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(DevWorkspace.sizeLabel(item.size), color = palette.textFaint, fontSize = 10.5.sp)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text("导入安装", color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { importArchives = emptyList() }) {
                     Text("取消", color = palette.textSub)
                 }
             },
@@ -1030,4 +1176,54 @@ private fun queryDisplayName(context: android.content.Context, uri: Uri): String
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     }
+}.getOrNull()
+
+
+/** 所选导入目录中的候选环境包（v0.1.74 自定义导入目录）。 */
+private data class ImportArchive(val docId: String, val name: String, val size: Long)
+
+/** 列出 SAF 树目录顶层的 .zip 环境包与目录名。 */
+private fun listImportArchives(context: Context, treeUri: Uri): Pair<String, List<ImportArchive>> {
+    val resolver = context.contentResolver
+    val treeId = DocumentsContract.getTreeDocumentId(treeUri)
+    val dirUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeId)
+    val dirName = runCatching {
+        resolver.query(dirUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull() ?: "所选目录"
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeId)
+    val archives = runCatching {
+        resolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE,
+            ),
+            null, null, null,
+        )?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val nm = c.getString(1) ?: continue
+                    if (!nm.lowercase().endsWith(".zip")) continue
+                    val sz = if (c.isNull(2)) 0L else c.getLong(2)
+                    add(ImportArchive(id, nm, sz))
+                }
+            }
+        } ?: emptyList()
+    }.getOrDefault(emptyList()).sortedByDescending { it.size }
+    return dirName to archives
+}
+
+/** 将导入目录里选中的文档复制到缓存临时文件供 DevEnvironment 解包。 */
+private fun copyImportDocToCache(context: Context, treeUri: Uri, item: ImportArchive): File? = runCatching {
+    val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, item.docId)
+    val safe = item.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "import.zip" }
+    val tmp = File(context.cacheDir, "dir_env_${System.currentTimeMillis()}_$safe")
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        tmp.outputStream().buffered().use { output -> input.copyTo(output, 64 * 1024) }
+    } ?: error("无法读取所选文件")
+    tmp
 }.getOrNull()

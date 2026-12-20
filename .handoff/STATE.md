@@ -4,18 +4,21 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.73 工作台底部功能栏合并与聚光灯引导修复（versionCode 74）：工作台底部原「使用手册 / 扫描文件」胶囊条及信息页重复的快捷图标行合并为固定四格功能栏（使用手册 / 扫描文件 / 产物 / 设置，等宽、≥52dp 触控、整格可点）；聚光灯教学引导新增 `TourAnchors` 锚点注册表与 `Modifier.tourAnchor(id)`，按真实控件坐标测量高亮孔（取代比例估算），步骤扩为 26 步每功能一步且文案匹配，抽屉/工作台步骤自动展开对应面板，跳过按钮自动避让，卡片按实测高度定位；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,379,789 字节；未跑单元测试、未实机**
-- **正在做**：已提交、推送 main 并发布 v0.1.73 测试版 Release（旧 v0.1.72 Release 清理）；待实机验收 v0.1.73 及历史版本项
+- **阶段**：v0.1.74 运行日志 / 聚光灯闪退修复 / 输入框项目绑定移除 / 记忆知识直连 / 真实环境导出导入（versionCode 75）：FileLogger 升级为运行日志（内存环形缓冲+崩溃落盘+可复制），新增 RunLogScreen；修复聚光灯第 12 步点击下一步闪退（滑入动画期间屏幕外锚点生成非法矩形）并删除第 9 步无用引导；输入框移除项目绑定入口；知识库按置顶+相关度注入最多 12 条全文、自动提炼对话记忆；内置环境导出真实 rootfs 可再导入安装、导出/导入可自定义目录；**离线 compileDebugKotlin / assembleDebug 通过，APK 49,419,349 字节；未跑单元测试、未实机**
+- **正在做**：已提交、推送 main 并发布 v0.1.74 测试版 Release（旧 v0.1.73 Release 清理）；待实机验收 v0.1.74 及历史版本项
+- **v0.1.73（已发布）**：工作台底部四格功能栏、聚光灯真实控件坐标测量与 26 步每功能一步；APK 49,379,789 字节
 - **v0.1.72（已发布）**：顶栏恢复上一版、工作台底部扫描入口、递归文件夹分布、24 步聚光灯初版；APK 49,369,213 字节
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
-- **待实机验收（历史）**：v0.1.73（工作台底部四格功能栏对齐/触控、聚光灯真实控件定位、26 步逐项文案、抽屉/工作台自动展开、跳过避让、操作封锁与结束恢复页面栈）及 v0.1.72/v0.1.71/v0.1.70…历史项
-- **GitHub**：业务提交 `0ced98a` 已推送 main；已发布 Release v0.1.73（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.73 ，单 APK 资产 `MuyunMiaoAI-v0.1.73-test.apk`，49,379,789 字节，sha256 `904c3725…9d27a`，Pre-release 标题「沐云杪AI v0.1.73（测试版）」）；旧 v0.1.72 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
-- **卡在哪**：未实机；锚点测量依赖各控件实际布局，不同字体缩放/分屏下需实机复核；条件控件（思考状态条）用演示态对齐；引导不持久化已读；云控后台开关仍为关闭；历史项仍待真机逐项验证
+- **待实机验收（历史）**：v0.1.74（运行日志实时/复制、聚光灯第 12 步不闪退且第 9 步已移除、输入框无项目绑定、记忆自动记录与知识直连、环境真实导出/导入与自定义目录）及 v0.1.73/v0.1.72/v0.1.71/v0.1.70…历史项
+- **GitHub**：业务提交已推送 main；已发布 Release v0.1.74（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.74 ，单 APK 资产 `MuyunMiaoAI-v0.1.74-test.apk`，49,419,349 字节，sha256 `6c0f870c…d3c7e`，Pre-release 标题「沐云杪AI v0.1.74（测试版）」）；旧 v0.1.73 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **卡在哪**：未实机；环境导出 rootfs 压缩耗时取决于体量（内置环境共享 rootfs 可能数百 MB~GB 级）；导入符号链接恢复依赖应用私有目录允许 symlink（正常）；记忆自动记录规则为启发式（关键词触发），需真机验证不会误记；历史项仍待真机逐项验证
 - **做到哪了**：
-  - v0.1.73（最新）：`WorkbenchPanel.kt` 删除 `WorkbenchBottomLinks`/`WorkbenchBottomChip` 与信息页快捷图标行，新增 `WorkbenchActionBar`/`WorkbenchActionItem`（使用手册/扫描文件/产物/设置四等分、≥52dp、整格可点）与 `tourAnchor("workbench.tabs"/"workbench.actions")`；`SpotlightTour.kt` 重写为 `TourAnchors` + `Modifier.tourAnchor(id)` 实测 `boundsInRoot` 高亮、26 步 `anchor/target/openDrawer/openWorkbench`、卡片实测高度自适应、跳过冲突下移、完成页无孔居中；`MainActivity.kt` 顶栏/抽屉锚点与引导展开收起抽屉/工作台并恢复；`ChatScreen.kt` composer/askmode/streaming(演示态)/balance 锚点；`SettingsPage(tourAnchor)` 与各页面锚点；版本 0.1.73/code 74；APK 49,379,789 字节 sha256 `904c3725f342457ba1dcc7629f5b430a0bff2499fa4ea263254254b83149d27a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.73-20261220测试版.apk`（旧 v0.1.72 本地包已删）；未实机、未跑单测
+  - v0.1.74（最新）：`core/util/FileLogger.kt` 重写为运行日志数据源（recent 600 条含堆栈、`version` StateFlow、CrashLoggingHandler 落盘崩溃）+ `ui/settings/RunLogScreen.kt`；`SpotlightTour.kt` 修复第 12 步闪退（安全夹取+屏幕外锚点回退）并删除第 9 步；`ChatScreen.kt` 移除输入框项目绑定；`MiaoViewModel.kt` 知识 12 条全文相关注入、`autoCaptureMemory`/`distillMemoryFromConversations`；`DevEnvironment.kt` v2 真实环境导出导入（rootfs+符号链接+标记）、`SettingsEnvScreen.kt` 自定义导出/导入目录；版本 0.1.74/code 75；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 实机验收 v0.1.74：运行日志实时刷新与「复制全部」、聚光灯引导第 12 步点下一步不闪退、引导步骤列表无第 9 步、输入框无项目绑定、记忆自动记录/提炼与知识整段注入、内置环境真实导出到自定义目录并可从自定义目录导入安装
 
 1. 实机验收 v0.1.73：工作台底部四格功能栏（使用手册 / 扫描文件 / 产物 / 设置）等宽对齐与点击；使用手册「功能引导」逐项检查 26 步聚光灯是否与真实按钮重合、抽屉/工作台步骤自动展开、跳过按钮避让、遮罩封锁操作与结束恢复页面栈
 
@@ -25,6 +28,12 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-20 16:35 — v0.1.74：运行日志 / 聚光灯第 12 步闪退修复 / 移除输入框项目绑定 / 记忆知识直连 / 真实环境导出导入（versionCode 75）
+- 需求：运行日志可实时记录报错/崩溃并随时复制定位；聚光灯第 12 步点下一步闪退修复；去除无用第 9 步引导；输入框去掉项目绑定；记忆库/知识库直连 AI 并加强记录；内置环境真实导出环境、可再次导入安装且导出/导入目录可自定义。
+- 实现：`FileLogger` 升级（内存 600 条含堆栈、`version` StateFlow、`CrashLoggingHandler`、`copySnapshot`）+ 新增 `RunLogScreen`（筛选/复制/清空/实时）；`SpotlightTour` 高亮矩形安全夹取（滑入动画期间屏幕外锚点回退兜底）+ 删第 9 步 + 引导日志；`ChatScreen` 删除 `ComposerProjectChip`/`ProjectPickerSheet`；`MiaoViewModel` 知识按置顶+关键词相关度+时间注入 12 条全文、`autoCaptureMemory`/`distillMemoryFromConversations`、记忆字段扩容；`DevEnvironment.exportRecord(destTreeUri)` 打包真实 rootfs/环境文件+符号链接清单 v2、`importExportedArchive` 还原安装、`SettingsEnvScreen` 自定义导出目录/导入目录列表安装；`LinuxEnv.markBaseInstalled`。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；业务提交已推送 main；已发布 Pre-release v0.1.74（单资产 `MuyunMiaoAI-v0.1.74-test.apk`），旧 v0.1.73 Release 已清理；未实机、未跑单测。
+
 
 ### 2026-12-20 15:55 — v0.1.73：工作台底部四格功能栏 / 聚光灯真实控件坐标测量与每功能独立引导（versionCode 74）
 - 需求：将工作台底部红色标注区的「使用手册 / 扫描文件」按钮移至绿色标注的底部快捷操作行并优化布局/间距/对齐/触控；修复聚光灯引导位置与按钮不一致，每功能单独配置一步且文案匹配。

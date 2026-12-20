@@ -170,3 +170,14 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改聚光灯高亮/步骤/文案 | `ui/manual/SpotlightTour.kt` `SpotlightTour.steps`/`TourAnchors`/`Modifier.tourAnchor`/`SpotlightTourOverlay` | v0.1.73；每步 `anchor` 实测坐标 + `target` 兜底 + `openDrawer/openWorkbench` |
 | 给新功能/按钮加聚光灯 | 控件 Modifier 加 `.tourAnchor("唯一id")`，`steps` 中登记 | 抽屉/工作台内功能用 `openDrawer/openWorkbench = true` |
 | 引导状态与页面/面板切换 | `MainActivity.kt` `MiaoRoot` `LaunchedEffect(tourStep)` | 自动展开/收起抽屉与工作台，结束恢复栈与面板 |
+
+
+## v0.1.74 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改运行日志/崩溃捕获 | `core/util/FileLogger.kt`（recent/copySnapshot/CrashLoggingHandler）、`ui/settings/RunLogScreen.kt` | v0.1.74；每条日志含堆栈，闪退前同步落盘 |
+| 修聚光灯高亮/步骤/文案 | `ui/manual/SpotlightTour.kt` | v0.1.74；安全夹取防止第 12 步闪退；第 9 步已删除 |
+| 改输入框项目绑定 | `ui/ChatScreen.kt`（已移除；@ 引用项目仅引用） | v0.1.74 |
+| 改记忆/知识直连 AI | `MiaoViewModel.kt` `buildSystemPrompt`/`selectKnowledgeForPrompt`/`autoCaptureMemory`/`distillMemoryFromConversations` | v0.1.74 |
+| 改环境导出/导入与目录 | `core/dev/DevEnvironment.kt` `exportRecord`/`importExportedArchive`、`ui/settings/SettingsEnvScreen.kt` | v0.1.74；真实 rootfs v2 包 |

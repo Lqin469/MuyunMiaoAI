@@ -134,7 +134,7 @@ fun EditorScreen(
                 value = body,
                 onValueChange = { body = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = "开始记录…",
+                placeholder = if (knowledge) "记录知识内容（保存后 AI 对话会直接参考，置顶与相关条目优先）…" else "开始记录…",
                 singleLine = false,
                 minHeight = 300.dp,
                 shape = RoundedCornerShape(24.dp),

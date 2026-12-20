@@ -690,3 +690,11 @@
 - **聚光灯锚点测量（`SpotlightTour.kt` `TourAnchors`/`Modifier.tourAnchor`）**：每个功能控件通过 `Modifier.tourAnchor(id)` 在 `onGloballyPositioned` 上报 `boundsInRoot()`；覆盖层优先用锚点矩形向外扩 8dp（并夹在屏幕 4dp 安全边内）绘制 EvenOdd 挖孔与主色描边，圆角取 `min(18dp, 短边/2)` 防止小控件出现畸形大圆角；未测得锚点时才使用比例兜底；完成页无孔、整屏压暗、卡片居中。
 - **步骤配置**：`TourStep(anchor, target, openDrawer, openWorkbench)` 支持每功能一步（共 26 步），步骤目标与文案一一对应；位于抽屉/工作台的功能自动展开对应面板再高亮，结束后恢复；「思考状态条」步骤在空闲时显示同款演示态便于对准。
 - **卡片与跳过**：卡片宽 `min(340dp, 屏宽-32dp)`，使用实测高度在洞下方/上方空间充足处放置并避开状态栏/导航栏安全区与跳过按钮预留区；右上角跳过/进度（带状态栏内边距）在高亮位于右上角时自动移至右下角，始终置顶可点，避免遮挡。
+
+
+## 四十三、v0.1.74：运行日志页 / 聚光灯安全夹取 / 记忆知识直连 / 真实环境导出导入
+
+- **运行日志页**（`ui/settings/RunLogScreen.kt`、`core/util/FileLogger.kt`）：单卡片头部（最近 N 条 · 错误/崩溃计数 · 实时说明）+ 筛选胶囊（全部 / 错误 / 崩溃）+ 操作胶囊（复制全部 / 刷新 / 清空，均 ≥36dp 点击；复制成功短时变「已复制」）；日志区深色圆角 16dp 卡 + 等宽 10.5sp 单行显示（横向滚动，避免长堆栈换行破坏阅读），错误/崩溃行按 danger 色高亮；清空需 AlertDialog 二次确认。
+- **聚光灯安全夹取**（`SpotlightTourOverlay`）：锚点与屏幕外矩形先判定可视交集再夹取（`safeLeftMax/safeTopMax` 等最小间距 4dp），防止 `coerceIn(min,max)` 空区间崩溃；面板滑入动画期间回退兜底比例框，动画结束后再吸附真实控件；删除「回复、思考链与交付文件」步骤（无真实按钮可指）。
+- **记忆/知识直连**（`MiaoViewModel.buildSystemPrompt` + `MemoryScreen`）：知识条目按置顶 + 当前问题关键词命中 + 更新时间取 12 条整段注入（每条 ≤900 字，含标签/置顶），明确「直接引用并应用、无关不硬扯、不编造」；记忆字段整段注入并要求遵守称呼/身份/偏好/习惯/备注；记忆页使用习惯卡下新增「从最近对话提炼记忆」行（主色淡底 12dp 圆角、整行可点）。
+- **真实环境导出/导入**（`DevEnvironment.exportRecord/importExportedArchive`、`SettingsEnvScreen`）：内置环境导出打包真实 rootfs 文件（跳过 tmp/proc/sys/dev/run 与 apk 缓存，符号链接清单记入 环境信息.json），导出目录可经 SAF 自定义或默认 Mychangwu/导出；导入支持「选择导入目录」下拉列表（zip 名称+体积，整行可点「导入安装」）或本地文件；真实包导入还原 rootfs+符号链接+安装标记并校验，普通包走原有本地环境导入；进度条与运行日志留痕。

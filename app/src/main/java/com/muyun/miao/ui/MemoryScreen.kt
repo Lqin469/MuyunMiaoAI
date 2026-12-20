@@ -82,9 +82,9 @@ fun MemoryScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (state.memoryEnabled) {
-                            "已开启：对话会参考下方记忆与最近 5 条知识"
+                            "已开启：AI 直接遵守下方记忆，并按置顶 + 相关度注入最多 12 条知识全文；对话中的长期线索会自动记录"
                         } else {
-                            "已关闭：对话不参考用户记忆与知识库摘要"
+                            "已关闭：对话不参考用户记忆与知识库"
                         },
                         color = palette.textFaint,
                         fontSize = 12.sp,
@@ -114,7 +114,7 @@ fun MemoryScreen(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "来过 ${state.daysUsed} 天 · 知识库 ${state.knowledge.size} 条 · 待办 ${state.todos.size} 条 · 对话 ${state.conversations.size} 段",
+                        text = "来过 ${state.daysUsed} 天 · 知识库 ${state.knowledge.size} 条 · 待办 ${state.todos.size} 条 · 对话 ${state.conversations.size} 段 · 自动记录 ${state.userMemory.notes.lines().count { it.isNotBlank() }} 条线索",
                         color = palette.textSub,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -144,6 +144,29 @@ fun MemoryScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            val distillShape = RoundedCornerShape(12.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pressable(onClick = { vm.distillMemoryFromConversations() }, shape = distillShape, scaleDown = 0.98f)
+                    .background(palette.primary.copy(alpha = 0.06f), distillShape)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "从最近对话提炼记忆",
+                    color = palette.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "自动扫描偏好 / 习惯 / 禁忌线索",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                )
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -181,7 +204,7 @@ fun MemoryScreen(
             MemoryField(
                 label = "其他长期备注",
                 value = memory.notes,
-                placeholder = "想让 AI 长期记住的补充信息（可选）",
+                placeholder = "想让 AI 长期记住的补充信息；对话里说「记住… / 我喜欢… / 以后…」会自动追加到这里",
                 onValueChange = { memory = memory.copy(notes = it) },
                 minHeight = 88.dp,
             )
@@ -196,7 +219,7 @@ fun MemoryScreen(
         Spacer(Modifier.height(10.dp))
         Text(
             text = if (state.memoryEnabled) {
-                "已开启记忆：以上内容会作为系统提示的一部分发送给云端模型。"
+                "已开启记忆：以上内容会作为系统提示直接发送给模型，并要求 AI 遵守；知识库置顶与相关条目也会整段注入。"
             } else {
                 "当前记忆已关闭：保存后在开关开启时才会生效。"
             },

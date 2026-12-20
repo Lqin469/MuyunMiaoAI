@@ -130,6 +130,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.util.FileLogger
 import com.muyun.miao.core.device.FeatureServices
 import com.muyun.miao.core.device.MiaoNotificationCenter
 import com.muyun.miao.core.device.MiaoServices
@@ -190,6 +191,7 @@ import com.muyun.miao.ui.settings.SettingsPhoneControlScreen
 import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
 import com.muyun.miao.ui.settings.SettingsScreen
+import com.muyun.miao.ui.settings.RunLogScreen
 import com.muyun.miao.ui.settings.SettingsUsageScreen
 import com.muyun.miao.ui.settings.SettingsBackupScreen
 import com.muyun.miao.ui.settings.FileScanScreen
@@ -403,7 +405,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
     Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
-    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsBackup, Screen.FileScan -> 2
+    Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsBackup, Screen.FileScan, Screen.RunLog -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
     is Screen.SettingsProvider, is Screen.SettingsProviderDetail -> 3
     is Screen.SettingsModelEdit -> 4
@@ -448,6 +450,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAbout -> "settings_about"
     Screen.SettingsBackup -> "settings_backup"
     Screen.FileScan -> "file_scan"
+    Screen.RunLog -> "run_log"
     is Screen.Editor -> "chat"
 }
 
@@ -471,6 +474,7 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_about" -> Screen.SettingsAbout
     "settings_backup" -> Screen.SettingsBackup
     "file_scan" -> Screen.FileScan
+    "run_log" -> Screen.RunLog
     else -> null
 }
 
@@ -537,6 +541,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         }
         if (tourStackBackup == null) tourStackBackup = stack.toList()
         val step = SpotlightTour.steps.getOrNull(idx) ?: return@LaunchedEffect
+        FileLogger.i("Tour", "进入第 ${idx + 1}/${SpotlightTour.steps.size} 步 ${step.id}（${step.title}）")
         // 该功能位于抽屉/开发工作台内时自动展开对应面板，下一步自动收起
         drawerOpen = step.openDrawer
         workbenchOpen = step.openWorkbench
@@ -550,7 +555,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout,
             Screen.SettingsBackup, Screen.FileScan, Screen.SettingsEnv,
             Screen.SettingsPhoneControl, Screen.SettingsNotifications,
-            Screen.SettingsAntiBurn, Screen.SettingsOverlay -> listOf(Screen.Settings, target)
+            Screen.SettingsAntiBurn, Screen.SettingsOverlay, Screen.RunLog -> listOf(Screen.Settings, target)
             else -> listOf(Screen.Chat, target)
         }
         stack.clear()
@@ -894,6 +899,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })
                         Screen.SettingsBackup -> SettingsBackupScreen(onBack = { back() })
                         Screen.FileScan -> FileScanScreen(vm = vm, onBack = { back() })
+                        Screen.RunLog -> RunLogScreen(onBack = { back() })
                         is Screen.Editor -> EditorScreen(
                             state = state,
                             vm = vm,

@@ -279,11 +279,6 @@ fun ChatScreen(
     }
     // 长按 AI/用户消息打开的操作弹层（参考 dsh-Go MessageMenuSheet + Aiqyll 底部操作面板）
     var actionMessage by remember { mutableStateOf<ChatMessage?>(null) }
-    // v0.1.22：输入框左下角项目绑定（开发主项目 → 自动归入侧边栏会话文件夹）
-    var projectSheetOpen by remember { mutableStateOf(false) }
-    var projects by remember { mutableStateOf<List<DevProject>>(emptyList()) }
-    var projectsLoading by remember { mutableStateOf(false) }
-    var projectBusy by remember { mutableStateOf(false) }
     // Skills 主动引用
     var activeSkill by remember { mutableStateOf<SkillItem?>(null) }
     val scope = rememberCoroutineScope()
@@ -302,7 +297,7 @@ fun ChatScreen(
     }
 
     // v0.1.28：底部弹层打开时联动顶部栏一起变暗
-    val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || projectSheetOpen || actionMessage != null
+    val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || actionMessage != null
     SideEffect {
         SheetDimState.visible.value = anyBottomSheetOpen
         SheetDimState.onDismiss = when {
@@ -310,7 +305,6 @@ fun ChatScreen(
             attachOpen -> { { attachOpen = false } }
             apkSheetOpen -> { { apkSheetOpen = false } }
             refSheetOpen -> { { refSheetOpen = false } }
-            projectSheetOpen -> { { projectSheetOpen = false } }
             else -> null
         }
     }
@@ -348,23 +342,6 @@ fun ChatScreen(
             refFiles = files
             refProjects = projects
         }
-    }
-
-    // 项目选择层打开时实时扫描 Mychangwu 项目目录
-    fun reloadProjects() {
-        scope.launch {
-            projectsLoading = true
-            projects = withContext(Dispatchers.IO) {
-                runCatching {
-                    val (root, _) = DevWorkspace.resolveRoot(context)
-                    DevWorkspace.listProjects(root)
-                }.getOrDefault(emptyList())
-            }
-            projectsLoading = false
-        }
-    }
-    LaunchedEffect(projectSheetOpen) {
-        if (projectSheetOpen) reloadProjects()
     }
 
     /** 输入变化：在输入框键入 @ 时收起 @ 并弹出「引用文件和对话」选择层。 */
@@ -716,13 +693,7 @@ fun ChatScreen(
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 quoted = quoted,
                 onRemoveQuote = { quoted = null },
-                projectName = (state.currentConversation?.let { c -> c.boundDirName.ifBlank { state.folders.firstOrNull { it.id == c.folderId }?.boundProject.orEmpty() } }).orEmpty(),
-                showProject = state.messages.isEmpty(),
                 activeSkillName = activeSkill?.name,
-                onProject = {
-                    hideImeForSheet()
-                    projectSheetOpen = true
-                },
                 onSkill = {
                     hideImeForSheet()
                     refSheetOpen = true
@@ -961,7 +932,7 @@ fun ChatScreen(
                 conversations = state.conversations,
                 currentConversationId = state.currentConversationId,
                 onPickProject = { project ->
-                    vm.bindConversationProject(state.currentConversationId, project.name, project.name)
+                    // v0.1.74：输入框不再提供项目绑定入口；这里仅作为引用附加到当前消息，不改会话绑定
                     references = references + ChatReference(
                         id = System.nanoTime(),
                         kind = "project",
@@ -970,7 +941,7 @@ fun ChatScreen(
                         content = "",
                     )
                     refSheetOpen = false
-                    vm.notify("已引用并绑定项目「${project.name}」，发送后继续开发该项目文件夹")
+                    vm.notify("已引用项目「${project.name}」，发送后继续开发该项目文件夹")
                 },
                 onPickFile = { file ->
                     references = references + ChatReference(
@@ -1004,62 +975,6 @@ fun ChatScreen(
                 },
                 onDismiss = { refSheetOpen = false },
             )
-            }
-        }
-
-        // —— 开发主项目选择层（输入框左下角「项目」触发） ——
-        if (projectSheetOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // v0.1.27：遮罩避开顶部栏区域，避免顶部毛玻璃采样到暗色遮罩而发黑
-                    .padding(top = 64.dp)
-                    .background(Color(0x52101420))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { projectSheetOpen = false },
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
-            ) {
-                ProjectPickerSheet(
-                    projects = projects,
-                    loading = projectsLoading,
-                    currentProject = state.currentConversation?.boundDirName.orEmpty(),
-                    busy = projectBusy,
-                    onPick = { project ->
-                        vm.bindConversationProject(state.currentConversationId, project.name, project.name)
-                        projectSheetOpen = false
-                    },
-                    onCreate = { rawName ->
-                        if (!projectBusy) {
-                            projectBusy = true
-                            scope.launch {
-                                val created = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val (root, _) = DevWorkspace.resolveRoot(context)
-                                        DevWorkspace.createProject(root, rawName)
-                                    }.getOrNull()
-                                }
-                                projectBusy = false
-                                if (created != null) {
-                                    vm.bindConversationProject(state.currentConversationId, created, created)
-                                    projectSheetOpen = false
-                                } else {
-                                    vm.notify("项目名称无效或创建失败")
-                                }
-                            }
-                        }
-                    },
-                    onUnbind = {
-                        vm.unbindConversationProject(state.currentConversationId)
-                        projectSheetOpen = false
-                    },
-                    onDismiss = { projectSheetOpen = false },
-                )
             }
         }
 
@@ -3444,10 +3359,7 @@ private fun Composer(
     onRemoveReference: (Long) -> Unit,
     quoted: QuotedMessage?,
     onRemoveQuote: () -> Unit,
-    projectName: String,
-    showProject: Boolean = true,
     activeSkillName: String?,
-    onProject: () -> Unit,
     onSkill: () -> Unit,
     onRemoveSkill: () -> Unit,
     onInputChange: (String) -> Unit,
@@ -3602,7 +3514,6 @@ private fun Composer(
                         onSelect = onAskModeChange,
                         modifier = Modifier.weight(1f, fill = false).tourAnchor("chat.askmode"),
                     )
-                    if (showProject) ComposerProjectChip(name = projectName, onClick = onProject)
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(
@@ -4116,41 +4027,6 @@ private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit, 
     }
 }
 
-/** 输入框左下角「项目」入口：绑定开发主项目（绑定后会话自动归入侧边栏同名会话文件夹）。 */
-@Composable
-private fun ComposerProjectChip(name: String, onClick: () -> Unit) {
-    val palette = MiaoColors.current
-    val bound = name.isNotBlank()
-    val shape = RoundedCornerShape(999.dp)
-    Row(
-        modifier = Modifier
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .clip(shape)
-            .background(if (bound) palette.primary.copy(alpha = 0.10f) else palette.text.copy(alpha = 0.03f))
-            .border(1.dp, if (bound) palette.primary.copy(alpha = 0.28f) else palette.hairline, shape)
-            .padding(horizontal = 5.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = MiaoIcons.Folder,
-            contentDescription = "选择开发主项目",
-            tint = if (bound) palette.primary else palette.textSub,
-            modifier = Modifier.size(10.dp),
-        )
-        Spacer(Modifier.width(2.dp))
-        Text(
-            text = if (bound) name.take(10) else "项目",
-            color = if (bound) palette.primary else palette.textSub,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp,
-            fontWeight = if (bound) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 80.dp),
-        )
-    }
-}
-
 /** 已主动引用的技能标签（显示在输入区上方，可移除）。 */
 @Composable
 private fun SkillRefChip(name: String, onRemove: () -> Unit) {
@@ -4192,147 +4068,6 @@ private fun SkillRefChip(name: String, onRemove: () -> Unit) {
                 tint = palette.primary,
                 modifier = Modifier.size(12.dp),
             )
-        }
-    }
-}
-
-/** 开发主项目选择层：列出 Mychangwu 项目目录，支持新建项目并自动绑定、解除绑定。 */
-@Composable
-private fun ProjectPickerSheet(
-    projects: List<DevProject>,
-    loading: Boolean,
-    currentProject: String,
-    busy: Boolean,
-    onPick: (DevProject) -> Unit,
-    onCreate: (String) -> Unit,
-    onUnbind: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    var newName by remember { mutableStateOf("") }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            // v0.1.26：输入项目名称弹出键盘时整张弹层跟随键盘上移，不再被输入法遮住
-            .imePadding()
-            .shadow(
-                elevation = 24.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
-            )
-            .clip(shape)
-            .background(palette.surface.copy(alpha = 0.98f))
-            .border(1.dp, palette.hairline, shape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {}
-            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterHorizontally)
-                .size(width = 38.dp, height = 4.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(palette.text.copy(alpha = 0.16f)),
-        )
-        Spacer(Modifier.height(14.dp))
-        Text("开发主项目", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = if (currentProject.isBlank()) "尚未绑定项目；绑定后本会话自动归入侧边栏同名会话文件夹，新会话选择同一项目也会归入该文件夹" else "当前项目：$currentProject · 会话已归入侧边栏对应会话文件夹",
-            color = palette.textSub,
-            fontSize = 12.sp,
-            lineHeight = 17.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiaoInput(
-                value = newName,
-                onValueChange = { if (it.length <= 20) newName = it },
-                modifier = Modifier.weight(1f),
-                placeholder = "新建项目名称",
-                singleLine = true,
-                minHeight = 42.dp,
-                shape = RoundedCornerShape(14.dp),
-                containerColor = palette.glassSoft,
-            )
-            PillChip(
-                text = if (busy) "处理中…" else "新建并绑定",
-                selected = true,
-                onClick = { if (!busy && newName.isNotBlank()) onCreate(newName.trim()) },
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 260.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (loading) {
-                Text("正在扫描 Mychangwu 项目目录…", color = palette.textFaint, fontSize = 12.sp, modifier = Modifier.padding(vertical = 10.dp))
-            } else if (projects.isEmpty()) {
-                Text(
-                    "还没有项目目录。输入名称新建项目，或让 AI 在对话里用项目名开发后（product/project 子目录）会自动出现。",
-                    color = palette.textFaint,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(vertical = 6.dp),
-                )
-            } else {
-                projects.forEach { project ->
-                    val active = project.name == currentProject
-                    val rowShape = RoundedCornerShape(14.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .pressable(onClick = { onPick(project) }, shape = rowShape, scaleDown = 0.985f)
-                            .background(if (active) palette.primary.copy(alpha = 0.08f) else palette.text.copy(alpha = 0.025f), rowShape)
-                            .border(1.dp, if (active) palette.primary.copy(alpha = 0.28f) else palette.hairline, rowShape)
-                            .padding(horizontal = 10.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = MiaoIcons.Folder,
-                            contentDescription = null,
-                            tint = if (active) palette.primary else palette.textSub,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(Modifier.width(9.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(project.name, color = palette.text, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = project.relPaths.joinToString(" · ").ifBlank { "Mychangwu 项目" },
-                                color = palette.textFaint,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Text(DevWorkspace.sizeLabel(project.sizeBytes), color = palette.textSub, fontSize = 11.sp)
-                    }
-                }
-            }
-            if (currentProject.isNotBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressable(onClick = onUnbind, shape = RoundedCornerShape(14.dp), scaleDown = 0.985f)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = null, tint = palette.danger, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("解除项目绑定（并移出会话文件夹）", color = palette.danger, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                }
-            }
         }
     }
 }

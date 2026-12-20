@@ -71,7 +71,7 @@ fun NotesScreen(
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
             title = sectionTitle,
-            subtitle = "共 ${list.size} 条 · 置顶优先",
+            subtitle = if (knowledge) "共 ${list.size} 条 · 置顶优先 · 直连 AI 上下文" else "共 ${list.size} 条 · 置顶优先",
             onBack = onBack,
             trailing = {
                 GradientRoundButton(
@@ -129,7 +129,7 @@ fun NotesScreen(
                     icon = if (list.isEmpty()) Icons.Rounded.Add else Icons.Rounded.Search,
                     title = if (list.isEmpty()) "${sectionTitle}还没有内容" else "没有匹配的$itemLabel",
                     description = if (list.isEmpty()) {
-                        if (knowledge) "点右上角 + 记录第一条知识" else "点右上角 + 写第一条笔记，或回常规页快速记录"
+                        if (knowledge) "点右上角 + 记录第一条知识；保存后 AI 回答会直接参考置顶与相关条目" else "点右上角 + 写第一条笔记，或回常规页快速记录"
                     } else {
                         "换个关键词或标签试试"
                     },

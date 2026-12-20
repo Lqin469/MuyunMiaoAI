@@ -540,3 +540,15 @@
 | 聚光灯按真实控件坐标对准（TourAnchors + tourAnchor） | ui, tutorial | done | `ui/manual/SpotlightTour.kt` `TourAnchors`/`Modifier.tourAnchor(id)`/`TourStep.anchor/openDrawer/openWorkbench`/`SpotlightTourOverlay` | v0.1.73（未实机）；`boundsInRoot` 实测、扩 8dp 夹安全边、卡片实测高度上下定位、跳过冲突下移、完成页无孔 |
 | 26 步每功能独立引导 + 抽屉/工作台自动展开 | ui, tutorial | done | `SpotlightTour.steps`、`MainActivity.kt` `MiaoRoot`、`ChatScreen.kt`（思考条演示态） | v0.1.73（未实机）；结束恢复页面栈与面板状态 |
 | 各页面锚点接入 | ui | done | `SettingsComponents.kt` `SettingsPage(tourAnchor)`、各设置子页/`FileScanScreen.kt`/`HomeScreen.kt`/`WorkspaceScreen.kt`/`AllFeaturesScreen.kt`/`TerminalScreen.kt`/`ManualScreen.kt`/`SettingsCenterScreen.kt`/`MainActivity.kt`/`ChatScreen.kt` | v0.1.73（未实机） |
+
+
+## v0.1.74 追加（2026-12-20，versionCode 75）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 运行日志（实时记录 / 崩溃堆栈落盘 / 一键复制） | util, ui | done | `core/util/FileLogger.kt`（ring buffer + CrashLoggingHandler）、`ui/settings/RunLogScreen.kt`、`ui/Navigation.kt` `Screen.RunLog` | v0.1.74（未实机）；设置→数据 + 更多功能入口；筛选全部/错误/崩溃；清空需二次确认 |
+| 聚光灯第 12 步闪退修复（安全夹取 + 屏幕外锚点回退） | tutorial | done | `ui/manual/SpotlightTour.kt` `SpotlightTourOverlay` | v0.1.74（未实机）；滑入动画期间不再生成非法高亮矩形 |
+| 删除无用引导第 9 步 | tutorial | done | `SpotlightTour.steps`（移除 message 步，现 25 步） | v0.1.74（未实机） |
+| 移除聊天输入框项目绑定 | ui | done | `ui/ChatScreen.kt`（删 `ComposerProjectChip`/`ProjectPickerSheet`/`projectSheetOpen`） | v0.1.74（未实机）；@ 引用项目仅引用不绑定 |
+| 记忆库/知识库直连 AI（相关知识整段注入 + 自动提炼） | ai, data | done | `MiaoViewModel.kt` `selectKnowledgeForPrompt`/`autoCaptureMemory`/`distillMemoryFromConversations`、`ui/MemoryScreen.kt`/`NotesScreen.kt`/`EditorScreen.kt` | v0.1.74（未实机）；知识取 12 条 900 字全文，记忆自动记录 + 「从最近对话提炼」 |
+| 内置环境真实导出/导入（可再次安装、自定义目录） | dev, ui | done | `core/dev/DevEnvironment.kt` `exportRecord(destTreeUri)`/`isMuyunEnvArchive`/`importExportedArchive`、`core/dev/LinuxEnv.kt` `markBaseInstalled`、`ui/settings/SettingsEnvScreen.kt` | v0.1.74（未实机）；rootfs+符号链接+标记 v2 包；SAF 自定义导出/导入目录 |

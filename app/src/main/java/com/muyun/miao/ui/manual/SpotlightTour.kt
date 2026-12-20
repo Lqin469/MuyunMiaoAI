@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.util.FileLogger
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.Screen
@@ -189,13 +190,6 @@ object SpotlightTour {
             screen = Screen.Chat,
             anchor = "chat.balance",
             target = TourTarget(0.02f, 0.75f, 0.98f, 0.82f),
-        ),
-        TourStep(
-            id = "message",
-            title = "回复、思考链与交付文件",
-            desc = "思考链默认收起可展开；完成状态加粗显示，仅报错标红并可一键复制报错原因；交付文件单击直接预览、长按分享或用其他应用打开；失败任务可点「重新对话」重试。",
-            screen = Screen.Chat,
-            target = TourTarget(0.05f, 0.22f, 0.95f, 0.62f),
         ),
         TourStep(
             id = "home",
@@ -341,20 +335,33 @@ object SpotlightTour {
     val isActive: Boolean get() = _step.value != null
 
     fun start(from: Int = 0) {
-        _step.value = from.coerceIn(0, steps.lastIndex)
+        val idx = from.coerceIn(0, steps.lastIndex)
+        _step.value = idx
+        FileLogger.i("Tour", "开始功能引导 step=${idx + 1} id=${steps[idx].id}")
     }
 
     fun next() {
         val cur = _step.value ?: return
-        if (cur >= steps.lastIndex) finish() else _step.value = cur + 1
+        if (cur >= steps.lastIndex) {
+            FileLogger.i("Tour", "引导完成（最后一步点完成）")
+            finish()
+        } else {
+            val nextIdx = cur + 1
+            FileLogger.i("Tour", "下一步 ${cur + 1} → ${nextIdx + 1} id=${steps[nextIdx].id}")
+            _step.value = nextIdx
+        }
     }
 
     fun prev() {
         val cur = _step.value ?: return
-        if (cur > 0) _step.value = cur - 1
+        if (cur > 0) {
+            FileLogger.i("Tour", "上一步 ${cur + 1} → $cur id=${steps[cur - 1].id}")
+            _step.value = cur - 1
+        }
     }
 
     fun finish() {
+        if (_step.value != null) FileLogger.i("Tour", "结束功能引导")
         _step.value = null
     }
 }
@@ -375,6 +382,7 @@ fun SpotlightTourOverlay(
     val palette = MiaoColors.current
     val step = SpotlightTour.steps.getOrNull(stepIndex) ?: return
     val anchors = TourAnchors.bounds
+    // 仅采用与当前可视区域有交集的锚点：面板/抽屉滑入动画期间控件在屏幕外，避免生成非法矩形
     val measured = step.anchor?.let { anchors[it] }
     var cardHeightPx by remember(stepIndex) { mutableFloatStateOf(0f) }
 
@@ -391,21 +399,27 @@ fun SpotlightTourOverlay(
             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx()
         }
         val t = step.target
-        // 优先真实控件坐标；未测量到才退回比例兜底；两者都没有 = 无孔（完成页）
+        // 优先真实控件坐标；未测量到（或仍在屏幕外滑入）才退回比例兜底；两者都没有 = 无孔（完成页）
+        val safeLeftMax = (w - minEdge - 1f).coerceAtLeast(minEdge)
+        val safeTopMax = (h - minEdge - 1f).coerceAtLeast(minEdge)
+        val safeRightMax = (w - minEdge).coerceAtLeast(minEdge + 1f)
+        val safeBottomMax = (h - minEdge).coerceAtLeast(minEdge + 1f)
         val hole: Rect? = when {
-            measured != null -> {
-                val l = (measured.left - padPx).coerceIn(minEdge, w - minEdge)
-                val tp = (measured.top - padPx).coerceIn(minEdge, h - minEdge)
-                val r = (measured.right + padPx).coerceIn(l + 1f, w - minEdge)
-                val b = (measured.bottom + padPx).coerceIn(tp + 1f, h - minEdge)
+            measured != null && measured.right > 0f && measured.left < w &&
+                measured.bottom > 0f && measured.top < h -> {
+                val l = (measured.left - padPx).coerceIn(minEdge, safeLeftMax)
+                val tp = (measured.top - padPx).coerceIn(minEdge, safeTopMax)
+                val r = (measured.right + padPx).coerceIn(l + 1f, safeRightMax.coerceAtLeast(l + 1f))
+                val b = (measured.bottom + padPx).coerceIn(tp + 1f, safeBottomMax.coerceAtLeast(tp + 1f))
                 Rect(l, tp, r, b)
             }
-            t != null -> Rect(
-                (t.left * w).coerceIn(minEdge, w - minEdge),
-                (t.top * h).coerceIn(minEdge, h - minEdge),
-                (t.right * w).coerceIn(minEdge, w - minEdge),
-                (t.bottom * h).coerceIn(minEdge, h - minEdge),
-            )
+            t != null -> {
+                val l = (t.left * w).coerceIn(minEdge, safeLeftMax)
+                val tp = (t.top * h).coerceIn(minEdge, safeTopMax)
+                val r = (t.right * w).coerceIn(l + 1f, safeRightMax.coerceAtLeast(l + 1f))
+                val b = (t.bottom * h).coerceIn(tp + 1f, safeBottomMax.coerceAtLeast(tp + 1f))
+                Rect(l, tp, r, b)
+            }
             else -> null
         }
         val holeRadius = hole?.let {

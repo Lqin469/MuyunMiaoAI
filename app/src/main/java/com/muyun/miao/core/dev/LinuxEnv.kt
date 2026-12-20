@@ -130,6 +130,16 @@ object LinuxEnv {
         invalidateCache()
     }
 
+    /** 导入环境压缩包后恢复基础 rootfs 安装标记（v0.1.74：真实环境导出/导入用）。 */
+    fun markBaseInstalled(context: Context) {
+        runCatching {
+            marker(context).apply { parentFile?.mkdirs() }.writeText(ROOTFS_VERSION, Charsets.UTF_8)
+        }
+        invalidateCache()
+    }
+
+    fun rootfsVersion(): String = ROOTFS_VERSION
+
     /**
      * 环境缺失诊断：返回 null 表示基础环境可用；否则返回面向用户的清晰原因与修复建议。
      * 供工具调用前检测（ToolRegistry）与界面状态提示复用，避免运行到一半才报错。

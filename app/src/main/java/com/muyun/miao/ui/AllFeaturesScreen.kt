@@ -182,6 +182,11 @@ fun AllFeaturesScreen(
                     keywords = "后台 任务 子代理 输出 停止",
                     tint = palette.primaryDeep, onClick = { onOpen(Screen.BackgroundTasks) },
                 ),
+                FeatureCell(
+                    key = "runlog", icon = MiaoIcons.FileDoc, title = "运行日志", subtitle = "实时记录报错与崩溃堆栈 · 一键复制定位",
+                    keywords = "运行日志 日志 log 崩溃 闪退 报错 bug 定位 复制",
+                    tint = Color(0xFFD97706), onClick = { onOpen(Screen.RunLog) },
+                ),
             ),
         ),
     )

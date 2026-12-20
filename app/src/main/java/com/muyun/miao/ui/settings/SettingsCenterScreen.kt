@@ -139,6 +139,7 @@ fun SettingsScreen(
             SettingEntry(Icons.Rounded.List, "使用统计", "Token、余额消耗、启动次数、使用时长超级详情", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长 启动 超级详情 余额 消耗 统计 刷新"),
             SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 待办 记忆 日志 内置环境 linux"),
             SettingEntry(MiaoIcons.FileDoc, "备份与恢复", "本地备份对话、知识库、设置与记忆，可恢复或导入", "数据", Screen.SettingsBackup, "备份 恢复 还原 导入 导出 backup restore zip 迁移"),
+            SettingEntry(Icons.Rounded.Build, "运行日志", "实时运行与崩溃日志 · 可复制定位，排查闪退与报错", "数据", Screen.RunLog, "运行日志 日志 log 崩溃 闪退 报错 bug 调试 复制 定位 异常"),
             SettingEntry(Icons.Rounded.Info, "关于", "版本 ${com.muyun.miao.BuildConfig.VERSION_NAME} · 检测更新 · 免责声明", "数据", Screen.SettingsAbout, "版本 关于 许可 开源 更新 检查更新 免责声明"),
         )
     }
