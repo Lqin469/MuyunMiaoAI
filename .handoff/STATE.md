@@ -14,7 +14,7 @@
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
 - **待实机验收（历史）**：v0.1.78（Android 环境 env_call 不再 syntax error 并编译 APK、后台杀进程恢复思考/正文/重新对话）、v0.1.77（长命令实时输出、状态条无按钮、待发送条三按钮、引导配置 API）及 v0.1.76/v0.1.75/v0.1.74…历史项
-- **GitHub**：业务提交待填已推送 main；已发布 Release v0.1.78（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.78 ，单 APK 资产 `MuyunMiaoAI-v0.1.78-test.apk`，49,453,213 字节，sha256 `f39dfe82…d496`，Pre-release 标题「沐云杪AI v0.1.78（测试版）」）；旧 v0.1.77 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `9b43b49` 已推送 main；已发布 Release v0.1.78（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.78 ，单 APK 资产 `MuyunMiaoAI-v0.1.78-test.apk`，49,453,213 字节，sha256 `f39dfe82…d496`，Pre-release 标题「沐云杪AI v0.1.78（测试版）」）；旧 v0.1.77 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；Android 环境实际编译 APK 需真机复核（arm64 aapt2/build-tools 是否满足）；流式节流落盘 0.7s 可能丢最后 <0.7s 片段；历史项仍待真机逐项验证
 - **做到哪了**：
   - v0.1.78（最新）：`DevEnvironment.joinPrelude` 修复 prelude 与命令拼接（`fi` 后无换行→`/bin/sh: syntax error: unexpected word`，Android 环境所有 env_call 失败、无法编译 APK），android 超时 1800s；`MiaoStore` 落盘 pending + `MiaoViewModel` 0.7s 流式节流落盘 / `onPause` flush / 启动 `recoverInterruptedConversations` 恢复中断态（保留思考/正文/工具行 + 「重新对话」）；`turnImages` 每新回合重置、`QueuedSend.images`、队列弹出 `steer=false`；去重 `pendingPreview` 与 Toast；`WebBrowser` 手动逐跳重定向校验 + 仅 http(s)；`WebcatManager` 校验 sha256/包名/版本 + 外链 scheme + 弹窗去重；`gradle.properties` 去 daemon UTF-8 修复中文路径单测；版本 0.1.78/code 79；APK 49,453,213 字节 sha256 `f39dfe82535bbb4d34ea32b92abf158513f4594754c004593f8dee1c0769d496`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.78-20261220测试版.apk`（旧 v0.1.77 本地包已删）；未实机
