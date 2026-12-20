@@ -268,6 +268,33 @@ object KeepAliveHelper {
         }
     }
 
+    /** v0.1.65：开发/对话任务进行中临时拉起前台保活服务（挂后台不中断），不改变用户的常驻开关。 */
+    @Volatile
+    private var taskServiceRequested = false
+
+    fun isTaskServiceRequested(): Boolean = taskServiceRequested
+
+    fun startTaskService(context: Context) {
+        taskServiceRequested = true
+        if (isEnabled(context)) return
+        runCatching {
+            val app = context.applicationContext
+            ContextCompat.startForegroundService(
+                app,
+                Intent(app, MiaoKeepAliveService::class.java).setAction(MiaoKeepAliveService.ACTION_TASK),
+            )
+        }
+    }
+
+    fun stopTaskService(context: Context) {
+        taskServiceRequested = false
+        if (isEnabled(context)) return
+        runCatching {
+            val app = context.applicationContext
+            app.stopService(Intent(app, MiaoKeepAliveService::class.java))
+        }
+    }
+
     /** 流式对话期间临时持有 CPU 唤醒锁（v0.1.59：最长 6 小时，结束时主动释放），避免长任务息屏后网络被挂起。 */
     fun acquireStreamWakeLock(context: Context): PowerManager.WakeLock? = runCatching {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return null
@@ -343,6 +370,12 @@ class MiaoKeepAliveService : Service() {
         if (intent?.action == ACTION_STOP) {
             KeepAliveHelper.setEnabled(this, false)
             stopSelf()
+            return START_NOT_STICKY
+        }
+        // v0.1.65：任务运行期间临时前台保活：只保持进程与锁，不改变常驻开关、不预约看门狗
+        if (intent?.action == ACTION_TASK) {
+            ensureForeground()
+            acquireLocks()
             return START_NOT_STICKY
         }
         ensureForeground()
@@ -431,6 +464,7 @@ class MiaoKeepAliveService : Service() {
     companion object {
         const val ACTION_STOP = "com.muyun.miao.KEEP_ALIVE_STOP"
         const val ACTION_BOOT = "com.muyun.miao.KEEP_ALIVE_BOOT"
+        const val ACTION_TASK = "com.muyun.miao.KEEP_ALIVE_TASK"
         private const val HEARTBEAT_MS = 45_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
@@ -466,7 +500,7 @@ object FeatureServices {
             if (enabled) {
                 ContextCompat.startForegroundService(context, intent)
                 KeepAliveHelper.scheduleWatchdog(context)
-            } else {
+            } else if (!KeepAliveHelper.isTaskServiceRequested()) {
                 KeepAliveHelper.cancelWatchdog(context)
                 context.stopService(intent)
             }

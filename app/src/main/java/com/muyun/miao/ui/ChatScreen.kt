@@ -155,6 +155,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.PendingApproval
+import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
@@ -649,13 +650,24 @@ fun ChatScreen(
                 onRefreshBalance = { vm.refreshBalance() },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp),
             )
-            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话
+            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话；v0.1.65 立即读/排队读取移入此处与已用时并排
             if (state.streaming) {
                 StreamingStatusPill(
                     state = state,
+                    queueSendMode = queueSendMode,
+                    onQueueSendModeChange = { queueSendMode = it },
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
+                )
+            }
+            // v0.1.65：任务执行期间发送的新内容即时显示在输入框上方（立即读 / 排队读取）
+            if (state.pendingSends.isNotEmpty()) {
+                PendingSendsStrip(
+                    sends = state.pendingSends,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 5.dp),
                 )
             }
             // v0.1.59：后台自动安装内置环境进度条（输入框上方，显示安装哪个环境与进度）
@@ -722,8 +734,6 @@ fun ChatScreen(
                 onSend = { sendCurrent() },
                 onStop = { vm.stopGeneration() },
                 onExpand = { fullScreenOpen = true },
-                queueSendMode = queueSendMode,
-                onQueueSendModeChange = { queueSendMode = it },
                 askMode = state.features.askMode,
                 onAskModeChange = { vm.setAskMode(it) },
             )
@@ -2376,7 +2386,61 @@ private fun DevToolMessage(
     }
 }
 
-/** 报错日志详情：点击直接复制完整报错原因/日志（供快速排查修复），复制后短暂提示。 */
+/**
+ * v0.1.65：把助手消息末尾的「系统提示/报错段」和正常正文拆开。
+ * 仅用于真正出错的回复：正文仍按普通黑色排版，只有报错段显示红色。
+ */
+private fun splitAssistantError(content: String): Pair<String, String> {
+    val markers = listOf(
+        "\n\n（交付校验未通过",
+        "\n\n（已自动续跑",
+        "\n\n（已达到本次最多连续",
+        "\n\n（本轮回复未完整生成",
+        "\n\n（已取消",
+    )
+    val idx = markers.map { content.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: return content to ""
+    return content.substring(0, idx).trimEnd() to content.substring(idx).trim()
+}
+
+/**
+ * v0.1.65：点击「报错日志详情 · 点击复制」时只提取错误信息，避免把整段正文/长日志一起复制。
+ * 优先取系统报错段与错误关键字行，最多 4000 字符。
+ */
+private fun extractErrorOnly(raw: String): String {
+    val text = raw.trim()
+    if (text.isEmpty()) return ""
+    val tailMarkers = listOf(
+        "\n\n（交付校验未通过",
+        "\n\n（已自动续跑",
+        "\n\n（已达到本次最多连续",
+        "\n\n（本轮回复未完整生成",
+    )
+    tailMarkers.map { text.lastIndexOf(it) }.filter { it >= 0 }.maxOrNull()?.let { idx ->
+        if (idx > 0) return text.substring(idx).trim().take(4000)
+    }
+    if (text.startsWith("请求失败") || text.startsWith("（交付校验") || text.startsWith("（已自动续跑") ||
+        text.startsWith("（本轮回复未完整生成") || text.startsWith("（已达到本次最多连续")
+    ) {
+        return text.take(4000)
+    }
+    val lines = text.lines()
+    val keywords = listOf(
+        "error", "exception", "failed", "failure", "denied", "refused", "timeout", "timed out",
+        "not found", "no such", "unable", "cannot", "traceback", "fatal", "exit code", "stderr",
+        "失败", "错误", "异常", "超时", "拒绝", "无权", "未找到", "无法", "不存在", "退出码", "报错",
+    )
+    val hits = lines.filter { line ->
+        val l = line.lowercase()
+        keywords.any { l.contains(it) }
+    }
+    val picked = when {
+        hits.isNotEmpty() -> hits.takeLast(40).joinToString("\n")
+        else -> lines.takeLast(12).joinToString("\n")
+    }
+    return picked.trim().take(4000).ifBlank { text.take(600) }
+}
+
+/** 报错日志详情：点击直接复制报错原因/日志（供快速排查修复），复制后短暂提示。 */
 @Composable
 private fun ErrorLogCopyPill(
     id: Long,
@@ -2396,7 +2460,8 @@ private fun ErrorLogCopyPill(
         modifier = modifier
             .pressable(
                 onClick = {
-                    val text = logText.trim().ifBlank { "（无错误日志）" }
+                    // v0.1.65：只复制错误信息，不再把整段正文/超长日志复制进剪贴板
+                    val text = extractErrorOnly(logText).ifBlank { "（无错误日志）" }
                     clipboard.setText(AnnotatedString(text))
                     copied = true
                 },
@@ -2711,6 +2776,10 @@ private fun AssistantCard(
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
     val hasContent = message.content.isNotBlank()
     val hasFiles = message.files.isNotEmpty()
+    // v0.1.65：出错回复拆分正文与报错段，只有报错段显示红色
+    val (bodyText, errorText) = remember(message.content, message.error) {
+        if (!message.error) message.content to "" else splitAssistantError(message.content)
+    }
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
     if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !message.pending && !message.error) return
@@ -2734,7 +2803,7 @@ private fun AssistantCard(
     }
 
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
-    val showTyping = message.pending && message.content.isBlank() && !hasReasoning
+    val showTyping = message.pending && bodyText.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2767,18 +2836,20 @@ private fun AssistantCard(
                         lineHeight = 16.sp,
                     )
                 }
-                message.content.isNotBlank() -> {
+                bodyText.isNotBlank() -> {
                     // 正常输出结果始终完整展示（只有上方思考链可收缩），不再截断为「展开全文」预览
                     Box(modifier = Modifier.fillMaxWidth()) {
                         AssistantMarkdownText(
-                            text = message.content,
-                            error = message.error,
+                            text = bodyText,
+                            // 当正文本身就是纯报错（如「请求失败：…」）时才整段标红；正文 + 报错提示时正文保持黑色
+                            error = message.error && errorText.isBlank(),
                             fontSize = 14.sp,
                             lineHeight = 21.sp,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
+                errorText.isNotBlank() -> Unit
                 else -> Text(
                     text = message.content.ifBlank { "（空响应）" },
                     color = if (message.error) palette.danger else palette.textSub,
@@ -2786,12 +2857,22 @@ private fun AssistantCard(
                     lineHeight = 16.sp,
                 )
             }
+            if (errorText.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                AssistantMarkdownText(
+                    text = errorText,
+                    error = true,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         if (message.error && !message.pending) {
             Spacer(Modifier.height(2.dp))
             ErrorLogCopyPill(
                 id = message.id,
-                logText = message.content,
+                logText = errorText.ifBlank { bodyText },
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
@@ -3177,10 +3258,12 @@ private fun TypingDots() {
     }
 }
 
-/** 流式生成状态条（参考视频底部悬浮条）：阶段 + 用时 + 可直接插话提示。 */
+/** 流式生成状态条（参考视频底部悬浮条）：阶段 + 用时 + 立即读/排队读取切换（v0.1.65 从输入框内移入此处）。 */
 @Composable
 private fun StreamingStatusPill(
     state: MiaoUiState,
+    queueSendMode: Boolean,
+    onQueueSendModeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -3213,7 +3296,7 @@ private fun StreamingStatusPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(36.dp)
             .shadow(
                 elevation = 4.dp,
                 shape = shape,
@@ -3224,20 +3307,20 @@ private fun StreamingStatusPill(
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.94f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = MiaoIcons.Spark,
             contentDescription = null,
             tint = palette.primary.copy(alpha = dotAlpha),
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(13.dp),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
-            text = "$phase · 可直接插话" + if (state.pendingQueueCount > 0) " · 已排队 ${state.pendingQueueCount} 条" else "",
+            text = phase,
             color = palette.text,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -3246,9 +3329,77 @@ private fun StreamingStatusPill(
         Text(
             text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
             color = palette.textSub,
-            fontSize = 11.sp,
+            fontSize = 10.5.sp,
             fontFamily = FontFamily.Monospace,
+            maxLines = 1,
         )
+        Spacer(Modifier.width(5.dp))
+        SendModeChip(
+            label = "立即读",
+            selected = !queueSendMode,
+            onClick = { onQueueSendModeChange(false) },
+            compact = true,
+        )
+        Spacer(Modifier.width(3.dp))
+        SendModeChip(
+            label = "排队读取",
+            selected = queueSendMode,
+            onClick = { onQueueSendModeChange(true) },
+            compact = true,
+        )
+    }
+}
+
+/** v0.1.65：任务进行中刚发送的内容回显（位于输入框上方，区分立即读 / 排队读取）。 */
+@Composable
+private fun PendingSendsStrip(
+    sends: List<PendingSend>,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(14.dp)
+    val shown = sends.takeLast(3)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.08f))
+            .border(1.dp, palette.primary.copy(alpha = 0.22f), shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        shown.forEach { item ->
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    text = if (item.queued) "排队读取" else "立即读",
+                    color = if (item.queued) palette.textSub else palette.primary,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (item.queued) palette.text.copy(alpha = 0.06f) else palette.primary.copy(alpha = 0.12f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = item.text,
+                    color = palette.text,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (sends.size > shown.size) {
+            Text(
+                text = "还有 ${sends.size - shown.size} 条待处理…",
+                color = palette.textFaint,
+                fontSize = 9.5.sp,
+            )
+        }
     }
 }
 
@@ -3277,8 +3428,6 @@ private fun Composer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onExpand: () -> Unit,
-    queueSendMode: Boolean,
-    onQueueSendModeChange: (Boolean) -> Unit,
     askMode: String,
     onAskModeChange: (String) -> Unit,
 ) {
@@ -3312,7 +3461,7 @@ private fun Composer(
                 .background(palette.surface.copy(alpha = composerBgAlpha))
                 .border(1.dp, palette.hairline, shape)
                 .padding(horizontal = 16.dp)
-                .padding(top = 9.dp, bottom = 6.dp)
+                .padding(top = 7.dp, bottom = 5.dp)
                 // 多行输入/展开键出现时高度平滑过渡（沿用 dsh-Go 动效时长与曲线令牌）
                 .animateContentSize(
                     animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
@@ -3368,36 +3517,6 @@ private fun Composer(
                     }
                 }
             }
-            // 任务进行中发送方式：立即插话（AI 直接读取新内容） / 排队完成（等当前任务结束再读取继续开发）
-            if (streaming) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("任务中发送", color = palette.textFaint, fontSize = 10.5.sp)
-                    SendModeChip(
-                        label = "立即读",
-                        selected = !queueSendMode,
-                        onClick = { onQueueSendModeChange(false) },
-                    )
-                    SendModeChip(
-                        label = "排队完成",
-                        selected = queueSendMode,
-                        onClick = { onQueueSendModeChange(true) },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = if (queueSendMode) "当前任务完成后自动继续" else "打断当前生成继续",
-                        color = palette.textFaint,
-                        fontSize = 10.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
             // 上排：透明文本输入区（参考 Aiqyll ChatInputBar：自持 TextFieldValue，外部改值时光标移到末尾不跳位）
             var fieldValue by remember { mutableStateOf(TextFieldValue(input, TextRange(input.length))) }
             LaunchedEffect(input) {
@@ -3417,8 +3536,8 @@ private fun Composer(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .padding(top = 4.dp),
+                            .heightIn(min = 36.dp)
+                            .padding(top = 2.dp),
                     ) {
                         if (input.isEmpty()) {
                             Text(
@@ -3466,7 +3585,7 @@ private fun Composer(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 4.dp else 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 2.dp else 4.dp),
                     ) {
                         // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
                         ComposerGlyphButton(
@@ -3558,7 +3677,7 @@ private fun AskModeChip(
                 .background(bg)
                 .border(1.dp, borderColor, shape)
                 .pressable(onClick = { menuOpen = true }, shape = shape, scaleDown = 0.94f)
-                .padding(horizontal = 9.dp, vertical = 6.dp)
+                .padding(horizontal = 7.dp, vertical = 4.dp)
                 .semantics { contentDescription = "询问模式：${mode.label}，点击切换" },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -3566,23 +3685,23 @@ private fun AskModeChip(
                 imageVector = MiaoIcons.Shield,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(10.5.dp),
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(3.dp))
             Text(
                 // 按当前策略显示短标签：默认 / 询问 / 危险
                 text = mode.label,
                 color = contentColor,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
-            Spacer(Modifier.width(2.dp))
+            Spacer(Modifier.width(1.dp))
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(12.dp),
+                modifier = Modifier.size(10.5.dp),
             )
         }
         DropdownMenu(
@@ -3939,7 +4058,7 @@ private fun ConfirmActionButton(
 
 /** 任务中发送方式小胶囊（立即插话 / 排队完成，参考 dsh-Go SendMode 三态精简为两态）。 */
 @Composable
-private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit, compact: Boolean = false) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
     Box(
@@ -3948,13 +4067,13 @@ private fun SendModeChip(label: String, selected: Boolean, onClick: () -> Unit) 
             .clip(shape)
             .background(if (selected) palette.primary.copy(alpha = 0.14f) else palette.text.copy(alpha = 0.04f))
             .border(1.dp, if (selected) palette.primary.copy(alpha = 0.35f) else palette.hairline, shape)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 3.dp else 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = if (selected) palette.primary else palette.textSub,
-            fontSize = 10.5.sp,
+            fontSize = if (compact) 9.5.sp else 10.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
         )
@@ -3973,24 +4092,24 @@ private fun ComposerProjectChip(name: String, onClick: () -> Unit) {
             .clip(shape)
             .background(if (bound) palette.primary.copy(alpha = 0.10f) else palette.text.copy(alpha = 0.03f))
             .border(1.dp, if (bound) palette.primary.copy(alpha = 0.28f) else palette.hairline, shape)
-            .padding(horizontal = 9.dp, vertical = 6.dp),
+            .padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = MiaoIcons.Folder,
             contentDescription = "选择开发主项目",
             tint = if (bound) palette.primary else palette.textSub,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(12.dp),
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(3.dp))
         Text(
             text = if (bound) name.take(10) else "项目",
             color = if (bound) palette.primary else palette.textSub,
-            fontSize = 11.5.sp,
+            fontSize = 10.5.sp,
             fontWeight = if (bound) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 96.dp),
+            modifier = Modifier.widthIn(max = 88.dp),
         )
     }
 }
@@ -4525,7 +4644,9 @@ private fun EmptyHint(text: String) {
     )
 }
 
-/** Aiqyll UploadIconButton 风格输入框按键：36dp 无实体底、22dp 图标、按压 0.88 缩放。 */
+/**
+ * v0.1.65：按输入框整体收紧尺寸（30dp 圆键 / 17-18dp 图标），底排更整齐。
+ */
 @Composable
 private fun ComposerRoundButton(
     icon: ImageVector,
@@ -4539,7 +4660,7 @@ private fun ComposerRoundButton(
     val palette = MiaoColors.current
     Box(
         modifier = modifier
-            .requiredSize(36.dp)
+            .requiredSize(30.dp)
             .then(
                 if (onLongClick != null) {
                     Modifier.pressableLong(onClick = onClick, onLongClick = onLongClick, shape = CircleShape, scaleDown = 0.88f)
@@ -4551,7 +4672,7 @@ private fun ComposerRoundButton(
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
                 color = palette.primary,
                 strokeWidth = 2.dp,
             )
@@ -4560,7 +4681,7 @@ private fun ComposerRoundButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = tint ?: palette.textSub,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
@@ -4578,15 +4699,15 @@ private fun ComposerGlyphButton(
     val palette = MiaoColors.current
     Box(
         modifier = modifier
-            .requiredSize(36.dp)
+            .requiredSize(30.dp)
             .pressable(onClick = onClick, shape = CircleShape, scaleDown = 0.88f),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = glyph,
             color = tint ?: palette.textSub,
-            fontSize = 21.sp,
-            lineHeight = 23.sp,
+            fontSize = 17.sp,
+            lineHeight = 19.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.semantics { contentDescription = label },
         )
@@ -4732,7 +4853,7 @@ private fun SendButton(
     }
     Box(
         modifier = Modifier
-            .requiredSize(36.dp)
+            .requiredSize(30.dp)
             .clip(CircleShape)
             .background(buttonColor)
             .pressable(
@@ -4761,25 +4882,25 @@ private fun SendButton(
                     imageVector = MiaoIcons.Stop,
                     contentDescription = "停止生成",
                     tint = iconTint,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(16.dp),
                 )
                 "send" -> Icon(
                     imageVector = MiaoIcons.ArrowUp,
                     contentDescription = "发送",
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.dp),
                 )
                 "steer" -> Icon(
                     imageVector = MiaoIcons.ArrowUp,
                     contentDescription = "插话发送（继续当前任务）",
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.dp),
                 )
                 else -> Icon(
                     imageVector = MiaoIcons.ArrowUp,
                     contentDescription = "发送（请输入内容）",
                     tint = iconTint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }

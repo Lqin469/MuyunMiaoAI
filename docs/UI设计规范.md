@@ -604,3 +604,13 @@
 - **内置环境页精简**（`ui/settings/SettingsEnvScreen.kt`）：顶部基础卡文案收紧（一行副标题、移除目录长路径说明与自动加载长段落），保留状态/记录/占用胶囊与操作按钮；本地导入卡改为单行图标说明 + 按钮；可选内置环境卡详情默认收起（名称 + 状态 + 单行副标题 + 「详情 ▾」+ 安装按钮），展开显示描述、包含工具、体积与调用方式；已安装/已登记列表默认折叠，仅展示名称/类型/占用/详情箭头，展开才显示入口/来源/时间及调用/删除；移除详情弹窗。
 - **灵动岛/实时活动扩展**（`core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt`）：`Content` 新增 `phase`（阶段短标签）、`detail`（工具/步骤详情）、`model`、`provider`、`queued`（排队数）；系统通知正文 = 「阶段 · 当前说明 + 详情」；副标题 = 「供应商 · 模型 + 第 N/M 步 + 排队数」；Android 16 提升型通知的 `shortCriticalText` 使用阶段短词，进度分段与计时保留；旧版通知使用 `BigTextStyle` 同时展示正文与副标题；VM `publishLive` 各阶段上报思考中/生成回复/执行工具/工具完成/工具失败/外部 MCP/校正调用/持续执行等。
 - **「简易环境」统一更名「开发环境」**（`DevEnvironment.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`JsRuntime.kt`、`SettingsEnvScreen.kt`、`SettingsPhoneControlScreen.kt`、`assets/docs/guide/dev-sandbox.md`、`ChatScreen.kt` 等）：所有用户可见名称、提示词与手册统一为「开发环境」（内置 key 仍为 `lite`，兼容旧调用名「简易」）。
+
+## 三十四、v0.1.65：输入框底排收紧 / 耗时与发送方式同排 / 任务中消息回显 / 完成态排版 / 顶栏已用小时数
+
+- **输入框底排收紧**（`ChatScreen.kt` `Composer` / `ComposerRoundButton` / `ComposerGlyphButton` / `SendButton` / `AskModeChip` / `ComposerProjectChip`）：圆键 36→30dp、图标 22→18dp、`@` 17sp、发送/停止键 30dp（图标 16–17dp）；按钮间距 6→4dp（任务中含输入 2dp）；询问与项目胶囊内边距 7×4dp、字号 10–10.5sp、图标 10.5–12dp，整行高度统一对齐。
+- **思考状态条并入发送方式**（`ChatScreen.kt` `StreamingStatusPill` / `SendModeChip`）：输入框内原「任务中发送」行移除；状态条高度 36dp，左侧 Spark + 阶段（思考中/生成中/优化提示词中），右侧「已用时 mm:ss」紧邻「立即读」「排队读取」两个紧凑胶囊（选中主色 14% 底 + 主色描边，未选灰底细边），阶段文字用 weight 自适应省略。
+- **任务中发送消息即时回显**（`MiaoViewModel.kt` `PendingSend` / `pendingSends`、`ChatScreen.kt` `PendingSendsStrip`）：执行期间发送的内容立刻显示在输入框上方（14dp 圆角主色 8% 底 + 22% 描边），每行含「立即读 / 排队读取」小标签 + 最多 2 行正文，最多展示最近 3 条并提示剩余条数；写入会话或停止时移除。
+- **完成状态字体**（`AssistantMarkdown.kt`）：Markdown 标题统一 `Bold`；段落以「结论 / 任务完成 / 全部完成 / 已完成 / 总结 / 分析结论 / 完成情况 / 交付结果 / 处理结果 / 最终结果」开头的短行（≤30 字）按粗黑 15sp 显示；仅 `error=true` 的报错段使用警示红（`splitAssistantError` 拆分正文与报错段后，正文保持黑色）。
+- **报错复制收敛**（`ChatScreen.kt` `extractErrorOnly`）：只复制系统报错段与含 error/exception/失败/超时/权限等关键字的行，最多 4000 字，避免把整段正文复制进剪贴板。
+- **顶栏已用小时**（`MainActivity.kt` `ModeSwitch`）：去除消息计数「AI·N」（上限 99）；对话进行中（streaming）显示 `AI·x.xh` =（历史应用使用时长 + 当前任务实时时长）/ 3,600,000，每秒刷新；非进行中仅显示「AI」。
+- **后台保活与调用优化**（`MiaoBackgroundServices.kt` `ACTION_TASK` / `startTaskService`、`LinuxEnv.kt`、`DevEnvironment.kt`）：任务期间临时前台服务持有 CPU/WiFi 锁，结束 1.5s 后确认停止；环境就绪缓存 30s，超时关闭 PRoot 输出流；开发环境超时 600s、其他 300s、校验 300/150s。

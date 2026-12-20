@@ -64,6 +64,7 @@ import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.model.SubAgentRun
+import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.model.TavernCard
 import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.model.TodoItem
@@ -86,6 +87,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -189,6 +191,8 @@ data class MiaoUiState(
     val pendingBrowserUrl: String? = null,
     /** 任务进行中「排队完成后发送」的消息数量（v0.1.33）。 */
     val pendingQueueCount: Int = 0,
+    /** v0.1.65：任务进行中刚发送的内容（立即读 / 排队读取），即时显示在聊天输入框上方。 */
+    val pendingSends: List<PendingSend> = emptyList(),
     /** 新用户首次启动权限申请页（v0.1.55）。 */
     val showPermissionOnboarding: Boolean = false,
     /** v0.1.59：移动数据网络下询问用户是否后台下载内置环境的弹窗。 */
@@ -297,7 +301,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var steerAbortPending: Boolean = false
 
     /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能）；当前任务正常结束后按序自动读取并继续开发。 */
-    private val queuedSends = ArrayDeque<Pair<String, String?>>()
+    /** v0.1.65：排队发送的消息同时携带输入框上方回显 id，读取后移除回显。 */
+    private data class QueuedSend(val echoId: Long, val text: String, val skill: String?)
+    private val queuedSends = ArrayDeque<QueuedSend>()
     private val queuedSendLock = Any()
     /** 插话打断时上一段生成已消耗的 token，带入下一次 sendMessage 合并计费。 */
     private var steerCarryIn = 0
@@ -388,6 +394,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val hasDone = done.any { t.contains(it) }
         if (hasBlocked && !hasPending) return false
         if (hasPending && !hasDone) return true
+        // v0.1.65：已经是完整最终答复（含结论/总结/分析报告等）时不再无限自动续跑
+        if (!hasPending && looksLikeFinalAnswer(t)) return false
         if (usedTools && !hasDone && !hasBlocked) return true
         // v0.1.58：还没用过工具，但回复是一句「我直接调用 dex_search 检索…」式的动作预告（没有真正输出工具块）→ 继续驱动
         if (!usedTools && !hasDone && !hasBlocked && looksLikeToolIntent(t)) return true
@@ -509,6 +517,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return TASK_DONE_MARKERS.any { t.contains(it) }
     }
 
+    /**
+     * v0.1.65：正文是否是完整交付的最终答复（结论 / 总结 / 分析报告等）。
+     * 避免任务已经给出完整结论后仍被「用过工具但没写已完成」规则反复续跑 12 次并追加报错日志。
+     */
+    private fun looksLikeFinalAnswer(body: String): Boolean {
+        val t = body.trim()
+        if (t.length < 120) return false
+        val unfinished = listOf(
+            "尚未完成", "还没完成", "未全部完成", "待完成", "稍等", "马上继续", "稍后继续",
+            "接下来我将", "接下来我", "下一步我将", "下一步我", "继续调用", "我将继续", "正在执行",
+        )
+        if (unfinished.any { t.contains(it) }) return false
+        val markers = listOf(
+            "结论", "总结", "综上", "分析结果", "分析报告", "报告如下", "分析完成", "处理完毕",
+            "修复完成", "实现完成", "开发完成", "构建成功", "交付清单", "可以安装", "可正常使用",
+            "关键发现", "最终结果", "交付如下",
+        )
+        return markers.any { t.contains(it) } || isExplicitlyDone(t)
+    }
+
     init {
         persist {
             val stored = store.load()
@@ -606,13 +634,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (base.config.isConfigured) refreshBalance()
         }
         // 任务运行状态（Aiqyll TaskRuntimeState）+ 任务开始时兜底拉起防烧屏服务（即使之前被系统回收）
+        // v0.1.65：任务期间同时拉起前台保活服务（后台挂起不中断），结束后延迟确认停止（避免插话切换瞬间停服）
         viewModelScope.launch {
-            ui.map { it.streaming || it.promptOptimizing }.distinctUntilChanged().collect { running ->
+            ui.map { it.streaming || it.promptOptimizing }.distinctUntilChanged().collectLatest { running ->
                 runCatching {
                     MiaoServices.taskRuntimeState.setRunning(running)
+                    val app = getApplication<Application>()
                     if (running) {
+                        KeepAliveHelper.startTaskService(app)
                         val mode = MiaoServices.antiBurnInSettings.modeFlow.first()
-                        applyAntiBurnMode(getApplication(), mode)
+                        applyAntiBurnMode(app, mode)
+                    } else {
+                        delay(1500L)
+                        if (!_ui.value.streaming && !_ui.value.promptOptimizing) {
+                            KeepAliveHelper.stopTaskService(app)
+                        }
                     }
                 }
             }
@@ -2951,9 +2987,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         steer: Boolean = false,
         queue: Boolean = false,
         images: List<String> = emptyList(),
+        pendingEchoId: Long? = null,
     ) {
         val text = raw.trim()
         if (text.isEmpty()) return
+        // v0.1.65：本次内容真正写入会话后移除输入框上方回显
+        if (pendingEchoId != null) {
+            _ui.update { s -> s.copy(pendingSends = s.pendingSends.filterNot { it.id == pendingEchoId }) }
+        }
         // v0.1.63：新一轮用户消息重置本轮工具/环境失败计数与自动补齐次数（含插话/重发）
         turnFailureCounts.clear()
         turnFailureTotal.set(0)
@@ -2962,12 +3003,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (images.isNotEmpty()) turnImages = images.take(MAX_TURN_IMAGES)
         // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
         if (!steer) turnApprovedTools.clear()
-        if (_ui.value.streaming) {
+        if (_ui.value.streaming && !steer) {
             // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
             // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
             // - queue=false（默认）：立即插话，结束当前生成但保留已完成步骤/产物，AI 立刻带着上下文读取新内容继续
+            val echoId = nextId()
+            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queue)) }
             if (queue) {
-                synchronized(queuedSendLock) { queuedSends.addLast(text to forcedSkillName) }
+                synchronized(queuedSendLock) { queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName)) }
                 _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                 toast("已排队，当前任务完成后会自动读取并继续开发")
                 return
@@ -2982,7 +3025,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (_ui.value.streaming) {
                     _ui.update { it.copy(streaming = false, taskStartedAt = 0L) }
                 }
-                sendMessage(text, forcedSkillName, steer = true, images = images)
+                sendMessage(text, forcedSkillName, steer = true, images = images, pendingEchoId = echoId)
             }
             return
         }
@@ -3031,6 +3074,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updatedConvs = convs.map {
             if (it.id == convId) working.copy(title = newTitle, messages = updatedMessages, updatedAt = now) else it
         }
+        // v0.1.65：任务期间临时拉起前台保活服务，挂后台后模型/工具/PRoot 调用不中断；任务结束后自动停止（已开启后台运行时保持常驻）
+        runCatching { KeepAliveHelper.startTaskService(getApplication()) }
         _ui.update {
             it.copy(
                 conversations = updatedConvs,
@@ -3729,18 +3774,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (!localMode) {
                         val pendingExhausted = pendingStop && autoContinues >= AUTO_CONTINUE_MAX
                         if (pendingExhausted || deliveryBlocked) {
-                            // 次数用尽仍未交付成品 / 仍未继续调用工具：不判定完成，明确提示
-                            outputIncomplete = true
-                            lastRoundComplete = false
-                            updateMessage(currentAiId) { msg ->
-                                val notice = if (deliveryBlocked) {
-                                    "（交付校验未通过，本轮任务未完成：已自动续跑 $AUTO_CONTINUE_MAX 次仍未交付完整成品——\n" +
-                                        deliveryIssues.joinToString("\n") { "· $it" } +
-                                        "\n请继续发送「继续」或修正后再完成。）"
-                                } else {
-                                    "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
+                            // v0.1.65：如果正文已经是完整最终答复（结论/报告/总结）且交付校验通过，正常收尾，不再追加报错日志
+                            val completedReply = !deliveryBlocked && bodyNow.isNotBlank() &&
+                                (looksLikeFinalAnswer(bodyNow) || isExplicitlyDone(bodyNow))
+                            if (completedReply) {
+                                outputIncomplete = false
+                                lastRoundComplete = true
+                            } else {
+                                // 次数用尽仍未交付成品 / 仍未继续调用工具：不判定完成，明确提示
+                                outputIncomplete = true
+                                lastRoundComplete = false
+                                updateMessage(currentAiId) { msg ->
+                                    val notice = if (deliveryBlocked) {
+                                        "（交付校验未通过，本轮任务未完成：已自动续跑 $AUTO_CONTINUE_MAX 次仍未交付完整成品——\n" +
+                                            deliveryIssues.joinToString("\n") { "· $it" } +
+                                            "\n请继续发送「继续」或修正后再完成。）"
+                                    } else {
+                                        "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
+                                    }
+                                    msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
                                 }
-                                msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
                             }
                         }
                     }
@@ -3748,7 +3801,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } finally {
                 val cancelledRun = !isActive
-                var queuedNext: Pair<String, String?>? = null
+                var queuedNext: QueuedSend? = null
                 withContext(NonCancellable) {
                     flushOverlay(force = true)
                     if (!localMode) {
@@ -3838,8 +3891,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 KeepAliveHelper.releaseWakeLock(streamWakeLock)
                 KeepAliveHelper.releaseWifiLock(streamWifiLock)
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
-                queuedNext?.let { (qText, qSkill) ->
-                    sendMessage(qText, qSkill, steer = true)
+                queuedNext?.let { q ->
+                    sendMessage(q.text, q.skill, steer = true, pendingEchoId = q.echoId)
                 }
             }
         }
@@ -4357,7 +4410,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         chatJob?.cancel()
         chatJob = null
         synchronized(queuedSendLock) { queuedSends.clear() }
-        if (_ui.value.pendingQueueCount != 0) _ui.update { it.copy(pendingQueueCount = 0) }
+        if (_ui.value.pendingQueueCount != 0 || _ui.value.pendingSends.isNotEmpty()) {
+            _ui.update { it.copy(pendingQueueCount = 0, pendingSends = emptyList()) }
+        }
         runCatching { MiaoServices.overlayFeed.onTaskCancelled() }
         runCatching { MiaoLiveActivity.stop(getApplication()) }
         val stoppedId = _ui.value.conversations.asSequence()

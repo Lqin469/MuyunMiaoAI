@@ -29,8 +29,8 @@ object LinuxEnv {
 
     data class Result(val ok: Boolean, val output: String, val exitCode: Int = -1, val cancelled: Boolean = false)
 
-    /** 状态查询短缓存：isEnvInstalled / isInstalled 会被列表刷新与工具调用频繁访问，避免反复遍历 rootfs。 */
-    private const val CACHE_MS = 1500L
+    /** 状态查询短缓存：isEnvInstalled / isInstalled 会被列表刷新与工具调用频繁访问，避免反复遍历 rootfs。v0.1.65：1.5s → 30s 降低每次 env_call 的重复磁盘校验开销。 */
+    private const val CACHE_MS = 30_000L
     @Volatile private var installedAt = 0L
     @Volatile private var installedValue = false
     private val envReadyCache = ConcurrentHashMap<String, LongArray>()
@@ -374,6 +374,13 @@ object LinuxEnv {
             return Result(false, "启动 Linux 环境失败：${e.message ?: "未知错误"}")
         }
         // 实时逐行读取输出（供进度条/日志/取消响应），同时保留头尾避免超大输出占满内存
+        // v0.1.65：超时/取消时递归终止 PRoot 子进程树并关闭输出管道，避免残留进程占资源导致后续调用超时
+        fun killProcessTree() {
+            runCatching { process.destroyForcibly() }
+            runCatching { process.outputStream.close() }
+            runCatching { process.errorStream.close() }
+            runCatching { process.inputStream.close() }
+        }
         val queue = LinkedBlockingQueue<String>()
         val reader = Thread({
             runCatching {
@@ -399,7 +406,7 @@ object LinuxEnv {
             while (true) {
                 if (cancel()) {
                     cancelled = true
-                    runCatching { process.destroyForcibly() }
+                    killProcessTree()
                     break
                 }
                 val line = queue.poll(20, TimeUnit.MILLISECONDS)
@@ -420,7 +427,7 @@ object LinuxEnv {
                 }
                 if (System.nanoTime() > deadline) {
                     timedOut = true
-                    runCatching { process.destroyForcibly() }
+                    killProcessTree()
                     break
                 }
             }

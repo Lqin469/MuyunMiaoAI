@@ -229,16 +229,25 @@ fun AssistantMarkdownText(
                         fontSize = sizeSp.sp,
                         lineHeight = heightSp.sp,
                         color = mainColor,
-                        fontWeight = FontWeight.SemiBold,
+                        // v0.1.65：标题（如「结论」「任务完成」）统一粗体；非错误态使用正文黑色
+                        fontWeight = FontWeight.Bold,
                     )
                 }
-                is MdBlock.Paragraph -> MdInlineText(
-                    text = block.text,
-                    baseSizeSp = baseSp,
-                    fontSize = fontSize,
-                    lineHeight = lineHeight,
-                    color = mainColor,
-                )
+                is MdBlock.Paragraph -> {
+                    // v0.1.65：短状态行「结论」「任务完成」「总结」等用粗黑字体，仅报错态显示红色
+                    val trimmed = block.text.trim()
+                    val statusLine = trimmed.isNotEmpty() && trimmed.length <= 30 && listOf(
+                        "结论", "任务完成", "全部完成", "已完成", "总结", "分析结论", "完成情况", "交付结果", "处理结果", "最终结果",
+                    ).any { trimmed.startsWith(it) }
+                    MdInlineText(
+                        text = block.text,
+                        baseSizeSp = if (statusLine) baseSp + 1f else baseSp,
+                        fontSize = if (statusLine) (baseSp + 1f).sp else fontSize,
+                        lineHeight = if (statusLine) ((baseSp + 1f) * 1.45f).sp else lineHeight,
+                        color = mainColor,
+                        fontWeight = if (statusLine) FontWeight.Bold else null,
+                    )
+                }
                 is MdBlock.Bullet -> Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = "•",

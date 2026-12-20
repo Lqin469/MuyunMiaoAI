@@ -1060,7 +1060,7 @@ java -version 2>&1 | head -n 1
             // 二次校验：容器内真实工具存在才算安装完成（部分步骤失败但退出码 0 时不会误标已安装）
             if (env.verifyCommand.isNotBlank()) {
                 update("正在校验已安装工具…", 0.94f)
-                val verifyTimeout = if (env.key == LITE_KEY) 180L else 90L
+                val verifyTimeout = if (env.key == LITE_KEY) 300L else 150L
                 val verify = LinuxEnv.run(context, workspaceRoot, env.verifyCommand, timeoutSec = verifyTimeout, cancel = { cancelledNow() })
                 if (verify.cancelled || cancelledNow()) return cleanupCancelled()
                 if (!verify.ok) {
@@ -1674,11 +1674,11 @@ java -version 2>&1 | head -n 1
             val autoAliasCmd = if (aliasKey != null && command.isBlank()) aliasDefaultCommand(q) else ""
             val cmd = if (command.isBlank()) autoAliasCmd.ifBlank { builtin.defaultCommand } else command
             val fullCmd = builtin.prelude + cmd
-            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；默认开发环境（lite）冷启动放宽到 5 分钟；其他环境 3 分钟
+            // Android 首次 Gradle 构建需下载依赖与编译，放宽到 15 分钟；开发环境（lite）长任务放宽到 10 分钟；其他环境 5 分钟
             val timeout = when (builtin.key) {
                 "android" -> 900L
-                LITE_KEY -> 300L
-                else -> 180L
+                LITE_KEY -> 600L
+                else -> 300L
             }
             val res = LinuxEnv.run(context, workspaceRoot, fullCmd, timeoutSec = timeout)
             // 更新最近调用时间：60 秒内重复调用不反复重写 manifest/工具清单，减少文件写入开销

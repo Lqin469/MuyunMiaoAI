@@ -45,6 +45,14 @@ data class ChatMessage(
     val toolRemovedChars: Int = 0,
 )
 
+/** v0.1.65：任务执行期间用户新发送、等待本轮读取/排队的消息（即时显示在输入框上方）。 */
+data class PendingSend(
+    val id: Long,
+    val text: String,
+    val queued: Boolean = false,
+    val ts: Long = System.currentTimeMillis(),
+)
+
 /** 一次会话（会话历史，参考 Aiqyll / dsh-Go 的多会话结构）。 */
 data class Conversation(
     val id: Long,

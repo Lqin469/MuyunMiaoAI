@@ -1284,7 +1284,7 @@ private fun AppTopBar(
         Spacer(Modifier.width(12.dp))
         ModeSwitch(
             isAi = isAi,
-            aiCount = state.messages.size,
+            state = state,
             onSelect = onSelectMode,
         )
         Spacer(Modifier.weight(1f))
@@ -1307,11 +1307,27 @@ private fun AppTopBar(
 @Composable
 private fun ModeSwitch(
     isAi: Boolean,
-    aiCount: Int,
+    state: MiaoUiState,
     onSelect: (Screen) -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
+    // v0.1.65：AI 旁不再显示消息数量「99」，改为对话进行中显示已使用小时数（累计使用时长 + 当前任务实时时长）
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(state.streaming) {
+        nowMs = System.currentTimeMillis()
+        if (state.streaming) {
+            while (true) {
+                delay(1000L)
+                nowMs = System.currentTimeMillis()
+            }
+        }
+    }
+    val usedMs = state.appUsage.values.sum().coerceAtLeast(0L) +
+        if (state.streaming) {
+            (nowMs - (state.taskStartedAt.takeIf { it > 0L } ?: nowMs)).coerceAtLeast(0L)
+        } else 0L
+    val aiLabel = if (state.streaming) "AI·%.1fh".format(java.util.Locale.US, usedMs / 3_600_000.0) else "AI"
     Row(
         modifier = Modifier
             .height(42.dp)
@@ -1335,7 +1351,7 @@ private fun ModeSwitch(
         )
         Spacer(Modifier.width(2.dp))
         ModeSegment(
-            text = if (aiCount > 0) "AI·${minOf(aiCount, 99)}" else "AI",
+            text = aiLabel,
             selected = isAi,
             onClick = { onSelect(Screen.Chat) },
         )
