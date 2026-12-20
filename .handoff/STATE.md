@@ -11,7 +11,7 @@
 - **v0.1.71（已发布）**：顶栏会话名与常规/AI 融合胶囊、设置移除快捷入口、扫描独立页初版；APK 49,332,685 字节
 - **v0.1.70（已发布）**：统计融合与超级详情、双击返回、环境/会话导出、备份恢复、更新检测与免责声明、存储清理扩展、全盘扫描入知识库、搜索增强、简洁图标；APK 49,297,081 字节
 - **待实机验收（历史）**：v0.1.74（运行日志实时/复制、聚光灯第 12 步不闪退且第 9 步已移除、输入框无项目绑定、记忆自动记录与知识直连、环境真实导出/导入与自定义目录）及 v0.1.73/v0.1.72/v0.1.71/v0.1.70…历史项
-- **GitHub**：业务提交已推送 main；已发布 Release v0.1.74（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.74 ，单 APK 资产 `MuyunMiaoAI-v0.1.74-test.apk`，49,419,349 字节，sha256 `6c0f870c…d3c7e`，Pre-release 标题「沐云杪AI v0.1.74（测试版）」）；旧 v0.1.73 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
+- **GitHub**：业务提交 `205d2da` 已推送 main；已发布 Release v0.1.74（https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.74 ，单 APK 资产 `MuyunMiaoAI-v0.1.74-test.apk`，49,419,349 字节，sha256 `6c0f870c…d3c7e`，Pre-release 标题「沐云杪AI v0.1.74（测试版）」）；旧 v0.1.73 Release 已清理；**每次开发完成必须上传 GitHub**（见 CONVENTIONS 发布）
 - **卡在哪**：未实机；环境导出 rootfs 压缩耗时取决于体量（内置环境共享 rootfs 可能数百 MB~GB 级）；导入符号链接恢复依赖应用私有目录允许 symlink（正常）；记忆自动记录规则为启发式（关键词触发），需真机验证不会误记；历史项仍待真机逐项验证
 - **做到哪了**：
   - v0.1.74（最新）：`core/util/FileLogger.kt` 重写为运行日志数据源（recent 600 条含堆栈、`version` StateFlow、CrashLoggingHandler 落盘崩溃）+ `ui/settings/RunLogScreen.kt`；`SpotlightTour.kt` 修复第 12 步闪退（安全夹取+屏幕外锚点回退）并删除第 9 步；`ChatScreen.kt` 移除输入框项目绑定；`MiaoViewModel.kt` 知识 12 条全文相关注入、`autoCaptureMemory`/`distillMemoryFromConversations`；`DevEnvironment.kt` v2 真实环境导出导入（rootfs+符号链接+标记）、`SettingsEnvScreen.kt` 自定义导出/导入目录；版本 0.1.74/code 75；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；未实机、未跑单测
@@ -32,7 +32,7 @@
 ### 2026-12-20 16:35 — v0.1.74：运行日志 / 聚光灯第 12 步闪退修复 / 移除输入框项目绑定 / 记忆知识直连 / 真实环境导出导入（versionCode 75）
 - 需求：运行日志可实时记录报错/崩溃并随时复制定位；聚光灯第 12 步点下一步闪退修复；去除无用第 9 步引导；输入框去掉项目绑定；记忆库/知识库直连 AI 并加强记录；内置环境真实导出环境、可再次导入安装且导出/导入目录可自定义。
 - 实现：`FileLogger` 升级（内存 600 条含堆栈、`version` StateFlow、`CrashLoggingHandler`、`copySnapshot`）+ 新增 `RunLogScreen`（筛选/复制/清空/实时）；`SpotlightTour` 高亮矩形安全夹取（滑入动画期间屏幕外锚点回退兜底）+ 删第 9 步 + 引导日志；`ChatScreen` 删除 `ComposerProjectChip`/`ProjectPickerSheet`；`MiaoViewModel` 知识按置顶+关键词相关度+时间注入 12 条全文、`autoCaptureMemory`/`distillMemoryFromConversations`、记忆字段扩容；`DevEnvironment.exportRecord(destTreeUri)` 打包真实 rootfs/环境文件+符号链接清单 v2、`importExportedArchive` 还原安装、`SettingsEnvScreen` 自定义导出目录/导入目录列表安装；`LinuxEnv.markBaseInstalled`。
-- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；业务提交已推送 main；已发布 Pre-release v0.1.74（单资产 `MuyunMiaoAI-v0.1.74-test.apk`），旧 v0.1.73 Release 已清理；未实机、未跑单测。
+- 验证与发布：离线 `compileDebugKotlin`/`assembleDebug` 通过；APK 49,419,349 字节 sha256 `6c0f870cec2c1b4296b40a3ff1426ff9b527a4e346a2db83e7639307e12d3c7e`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.74-20261220测试版.apk`（旧 v0.1.73 本地包已删）；业务提交 `205d2da` 已推送 main；已发布 Pre-release v0.1.74（单资产 `MuyunMiaoAI-v0.1.74-test.apk`），旧 v0.1.73 Release 已清理；未实机、未跑单测。
 
 
 ### 2026-12-20 15:55 — v0.1.73：工作台底部四格功能栏 / 聚光灯真实控件坐标测量与每功能独立引导（versionCode 74）
