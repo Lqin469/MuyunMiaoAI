@@ -14,6 +14,7 @@ import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.ai.TaskDeliveryPolicy
+import com.muyun.miao.core.ai.TurnContinuationPolicy
 import com.muyun.miao.core.ai.ensureUrlScheme
 import com.muyun.miao.core.ai.normalizeBaseUrl
 import com.muyun.miao.core.ai.normalizeModelId
@@ -346,19 +347,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 单次任务最多连续工具调用次数（v0.1.42：72 → 120，整套 Android/APK 项目也能一次开发完）。 */
     private val DEV_MAX_CALLS = 120
 
-    /**
-     * v0.1.45：任务状态判定。交付了代码文件不等于任务完成——只有模型自己在正文里明确声明完成，
-     * 才把本轮标成「已完成」；否则用中性终态（已交付文件 / 本轮结束），不伪造完成结论。
-     * 仅用于状态标记与文案，不触发任何续跑或催促重发。
-     */
-    private val TASK_DONE_MARKERS = listOf(
-        "全部完成", "已完成", "已交付", "任务完成", "完成全部", "全部写完", "已经完成", "构建完成",
-        "APK 已生成", "APK已生成", "已生成 APK", "已生成APK", "搞定", "可以运行", "可以预览",
-    )
-    private val TASK_PENDING_MARKERS = listOf(
-        "未完成", "尚未完成", "还没完成", "待完成", "未全部", "部分完成", "未写完", "剩余", "还差", "稍后", "下次",
-    )
-
     /** 自动续跑最大次数（v0.1.58：4 → 12，参考 dsh-Go/Aiqyll 持续调用工具直到任务完成）。 */
     private val AUTO_CONTINUE_MAX = 12
     /** 灵动岛步数进度条基准总步数（按工具调用累计，多调用批次自动扩展）。 */
@@ -381,128 +369,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return keys.any { t.contains(it) }
     }
 
-    /**
-     * 判断模型停在半途是否需要自动续跑（v0.1.56）：
-     * - 明确提问（？）、需要用户确认/提供信息、权限/网络失败 → 不续跑；
-     * - 出现「接下来 / 下一步 / 稍等 / 继续」等未完信号且没有完成声明 → 续跑；
-     * - 已经用过工具但既没有完成声明也没有受阻 → 续跑，避免用户反复发「继续」。
-     */
-    private fun needsAutoContinue(text: String, usedTools: Boolean, taskLike: Boolean): Boolean {
-        val t = text.trim()
-        if (t.isEmpty() || !taskLike) return false
-        // v0.1.85：模型用「要我继续吗？」「是否继续？」这类反问把下一步推回用户时，任务型场景不结束本轮而直接继续驱动
-        val askContinue = Regex("(需要|要不要|是否|可以|要|需不需要)?我?(继续|接着|开始|执行|帮你|来做)[^？?]{0,12}[？?]$").containsMatchIn(t)
-        if ((t.endsWith("?") || t.endsWith("？")) && !askContinue) return false
-        val pending = listOf(
-            "接下来", "下一步", "下面我", "然后我", "随后", "稍等", "正在", "我先", "先看", "先确认",
-            "先检查", "先读取", "先分析", "将继续", "我会继续", "即将", "待续", "TODO", "尚未完成",
-            "还没完成", "继续完成", "再继续", "再检查", "马上", "我先看", "先获取", "接下来做", "接下来我",
-            // v0.1.58：动作预告（模型说「我来调用/继续检索」却没有发起工具调用）
-            "我直接", "我将", "我来", "我现在", "我继续", "继续用", "继续检索", "继续查找", "继续查",
-            "让我", "开始调用", "直接调用", "调用工具", "用工具", "执行命令", "运行命令", "先调用",
-        )
-        val blocked = listOf(
-            "请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "无法执行", "无法打开", "无法连接",
-            "请求失败", "缺少参数", "未找到应用", "请您", "需要确认", "回退", "失败：",
-        )
-        val done = listOf(
-            "已完成", "全部完成", "任务完成", "已经完成", "已交付", "已生成", "已发送", "发送成功",
-            "已经发送", "搞定", "结果如下", "总结如下", "处理完毕", "修改完成", "已修复", "已写入",
-            "发送了", "已通过", "已启动", "已完成分析",
-        )
-        val hasPending = pending.any { t.contains(it) }
-        val hasBlocked = blocked.any { t.contains(it) }
-        val hasDone = done.any { t.contains(it) }
-        // v0.1.85：「开始…/先…」式行动预告（未调用任何工具就结束本轮是缺陷来源之一）
-        val actionPreview = looksLikeActionPreview(t)
-        if (hasBlocked && !hasPending && !actionPreview) return false
-        if (askContinue && !hasDone && !hasBlocked) return true
-        if (hasPending && !hasDone) return true
-        if (!usedTools && actionPreview && !isExplicitlyDone(t)) return true
-        // v0.1.65：已经是完整最终答复（含结论/总结/分析报告等）时不再无限自动续跑
-        if (!hasPending && looksLikeFinalAnswer(t)) return false
-        if (usedTools && !hasDone && !hasBlocked) return true
-        // v0.1.58：还没用过工具，但回复是一句「我直接调用 dex_search 检索…」式的动作预告（没有真正输出工具块）→ 继续驱动
-        if (!usedTools && !hasDone && !hasBlocked && looksLikeToolIntent(t)) return true
-        return false
-    }
-
-    /**
-     * v0.1.85：回复是否只是「打算开始做」的行动预告/开场白（不是解释性回答、不是提问、不是完成总结）。
-     * 例：「开始第六轮自检：先确认环境状态，并回归第五轮遗留的关键缺陷。」——没有发起任何工具调用就结束本轮，
-     * 任务实际没有推进；命中时由自动续跑继续驱动模型发起真实工具调用。
-     */
-    private fun looksLikeActionPreview(t: String): Boolean {
-        val text = t.trim()
-        if (text.isEmpty() || text.length > 240) return false
-        if (text.endsWith("?") || text.endsWith("？")) return false
-        val blocked = listOf(
-            "请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "无法执行", "无法打开", "无法连接",
-            "请求失败", "缺少参数", "未找到应用", "请您", "需要确认", "失败：",
-        )
-        if (blocked.any { text.contains(it) }) return false
-        // 解释性回答不是行动预告（避免普通问答被误判而强行续跑）
-        val explain = listOf("这是", "指的是", "作用是", "意思是", "原因是", "因为", "负责", "用于解释", "举个例子", "比如说")
-        if (explain.any { text.contains(it) }) return false
-        val lead = listOf(
-            "开始", "首先", "先", "接下来", "下一步", "下面", "让我", "我来", "我将", "我会", "我先", "我直接",
-            "我现在", "正在", "即将", "准备", "马上", "现在", "继续", "进入", "着手",
-        )
-        if (lead.none { text.contains(it) }) return false
-        val action = listOf(
-            "检查", "排查", "确认", "验证", "读取", "查看", "分析", "运行", "执行", "调用", "搜索", "查找", "定位",
-            "回归", "清理", "修复", "扫描", "列出", "生成", "构建", "编译", "写入", "自检", "测试", "核对", "评估",
-            "诊断", "巡检", "重跑", "补齐", "输出", "梳理", "整理",
-        )
-        return action.any { text.contains(it) } || looksLikeToolIntent(text)
-    }
-
-    /**
-     * 回复是否像「打算调用工具」的预告（v0.1.58）：第一人称 + 动作意图 + 工具名/动作词。
-     * 覆盖截图场景「我直接在当前对话中调用 dex_search 检索关键 API。」这类只写文字不发调用的回复。
-     */
-    private fun looksLikeToolIntent(t: String): Boolean {
-        val text = t.trim()
-        if (text.isEmpty() || text.length > 260) return false
-        val firstPerson = listOf(
-            "我直接", "我将", "我来", "我先", "我现在", "我正在", "接下来我", "下一步我", "接下来", "下一步",
-            "我继续", "继续用", "让我", "下面我", "我马上", "我会先", "我会继续", "我要", "现在调用", "开始调用",
-        )
-        if (firstPerson.none { text.contains(it) }) return false
-        if (ToolRegistry.knownToolNames.any { text.contains(it, ignoreCase = true) }) return true
-        val action = listOf("调用", "执行", "运行", "检索", "查找", "搜索", "读取", "写入", "分析", "处理", "使用", "检查", "查看", "获取")
-        return text.length <= 120 && action.any { text.contains(it) }
-    }
-
     // ---------------- v0.1.57：交付前成品校验（v0.1.81 抽到 core/ai/TaskDeliveryPolicy 便于单测与复用） ----------------
-
-    /** 模型正文是否明确声明本轮任务已完成。 */
-    private fun isExplicitlyDone(body: String): Boolean {
-        val t = body.trim()
-        if (t.isEmpty()) return false
-        if (TASK_PENDING_MARKERS.any { t.contains(it) }) return false
-        return TASK_DONE_MARKERS.any { t.contains(it) }
-    }
-
-    /**
-     * v0.1.65：正文是否是完整交付的最终答复（结论 / 总结 / 分析报告等）。
-     * 避免任务已经给出完整结论后仍被「用过工具但没写已完成」规则反复续跑 12 次并追加报错日志。
-     */
-    private fun looksLikeFinalAnswer(body: String): Boolean {
-        val t = body.trim()
-        if (t.length < 120) return false
-        val unfinished = listOf(
-            "尚未完成", "还没完成", "未全部完成", "待完成", "稍等", "马上继续", "稍后继续",
-            "接下来我将", "接下来我", "下一步我将", "下一步我", "继续调用", "我将继续", "正在执行",
-        )
-        if (unfinished.any { t.contains(it) }) return false
-        val markers = listOf(
-            "结论", "总结", "综上", "分析结果", "分析报告", "报告如下", "分析完成", "处理完毕",
-            "修复完成", "实现完成", "开发完成", "构建成功", "交付清单", "可以安装", "可正常使用",
-            "关键发现", "最终结果", "交付如下",
-        )
-        return markers.any { t.contains(it) } || isExplicitlyDone(t)
-    }
 
     init {
         persist {
@@ -3988,9 +3855,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val usedTools = devRounds > 0 || rounds > 0
                     val devTurnNow = usedTools || turnFiles.isNotEmpty()
                     val taskLike = usedTools || isDevTaskRequest(text) || looksLikeActionRequest(text) || devContextBefore
-                    val pendingStop = needsAutoContinue(bodyNow, usedTools, taskLike) ||
-                        // v0.1.85：空回复（只有思考或连正文都没有且无工具调用）在任务型指令下同样不算完成，继续驱动
-                        (bodyNow.isBlank() && taskLike && !isExplicitlyDone(bodyNow))
+                    // v0.1.86：续跑判定抽到 TurnContinuationPolicy（纯函数可单测）；空回复在任务型指令下同样续跑
+                    val pendingStop = TurnContinuationPolicy.needsAutoContinue(bodyNow, usedTools, taskLike)
                     val deliveryIssues = TaskDeliveryPolicy.deliveryIssues(text, turnFiles, turnWarnings, turnApkBuilt, devTurnNow, lastToolFailure)
                     val blockedByUser = listOf("请提供", "请确认", "需要你", "请你", "权限不足", "未授权", "请您", "需要确认", "缺少参数").any { bodyNow.contains(it) }
                     val deliveryBlocked = deliveryIssues.isNotEmpty() && !(blockedByUser && turnWarnings.isEmpty())
@@ -4020,7 +3886,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 } else {
                                     "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只写了说明文字「$bodySnippet」，没有真正调用工具，任务没有推进。"
                                 }
+                                // v0.1.86：上一段预告里点到具体工具时，直接点名要求调用它（如「重新运行 apk_build」）
+                                val mentionedTool = ToolRegistry.knownToolNames.firstOrNull { bodyNow.contains(it, ignoreCase = true) }
                                 lead +
+                                    (if (mentionedTool != null) "你上一段提到了「$mentionedTool」，现在必须实际输出它的调用块（而不是只写要调用它）。" else "") +
                                     "不要只回复一句计划、预告或开场白就结束本轮。现在必须立即输出一个真实工具调用标记块（严格原样，不能加斜杠）：\n" +
                                     "<<<DEV_CALL>>>\n{\"tool\":\"<工具名>\",\"参数名\":\"参数值\"}\n<<<END_DEV_CALL>>>\n" +
                                     "按用户任务「${text.replace("\n", " ").take(100)}」选择合适工具（分析 APK 用 apk_info/apk_analyze/axml_dump/dex_info/dex_search；" +
@@ -4057,7 +3926,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (pendingExhausted || deliveryBlocked || stoppedByRepeat) {
                             // v0.1.65：如果正文已经是完整最终答复（结论/报告/总结）且交付校验通过，正常收尾，不再追加报错日志
                             val completedReply = !deliveryBlocked && !stoppedByRepeat && bodyNow.isNotBlank() &&
-                                (looksLikeFinalAnswer(bodyNow) || isExplicitlyDone(bodyNow))
+                                (TurnContinuationPolicy.looksLikeFinalAnswer(bodyNow) || TurnContinuationPolicy.isExplicitlyDone(bodyNow))
                             if (completedReply) {
                                 outputIncomplete = false
                                 lastRoundComplete = true
@@ -4759,7 +4628,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
             features.notifyComplete -> {
                 // v0.1.50：必须最终输出完整生成且已持久化，并且正文明确声明完成，才发「回复完成」
-                val done = completed && isExplicitlyDone(content)
+                val done = completed && TurnContinuationPolicy.isExplicitlyDone(content)
                 MiaoNotificationCenter.notifyTask(
                     app,
                     if (done) "回复完成 · 沐云杪AI" else "本轮结束 · 沐云杪AI",
