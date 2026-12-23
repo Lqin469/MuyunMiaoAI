@@ -1,26 +1,32 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-21T01:40:00+08:00",
+  "updated_at": "2026-12-23T10:45:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "945edfd",
+    "commit": "b6126a6",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.82：交付文件严格按成果形态展示（APP 只交付可安装 APK 并支持点击安装、网页只交付 HTML；修复 apk_build 产物未入 turnFiles）+ 第四轮自检修复（search_files 总命中稳定、旧版本 APK 分析版本提醒、清理过期 auto_* 中转副本）+ 单测 23/23；未实机",
+  "phase": "v0.1.83：新增无 Root Android Termux + proot-distro 部署套件 scripts/termux（容器入口/probe、单向同步 file/tree 轮转、两种 Agent 接入与自写 tool-calling 循环、termux-mcp exec 桥接、Termux:Boot 自启、配置模板、setup 与验收手册）；本地模拟验证通过；App 代码不变仅版本 0.1.83/code 84，离线编译/23 项单测/打包通过；Termux 真机未验收",
   "now": {
-    "task": "v0.1.82 交付形态严格展示 + 第四轮自检报告修复 + 性能/整洁优化：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.81",
-    "started_at": "2026-12-21T01:34:00+08:00",
+    "task": "v0.1.83 Termux + proot-distro 无 Root 部署脚本与配置：交付 scripts/termux、本地验证、提交推送 GitHub 并发布测试版 Release",
+    "started_at": "2026-12-23T10:18:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/TaskDeliveryPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
+      "scripts/termux/README.md",
+      "scripts/termux/setup-termux.sh",
+      "scripts/termux/agent-enter.sh",
+      "scripts/termux/sync-outputs.sh",
+      "scripts/termux/mcp-exec-command.sh",
+      "scripts/termux/launchers/agent-container.sh",
+      "scripts/termux/launchers/agent-host.sh",
+      "scripts/termux/agent/agent_openai_tools.py",
+      "scripts/termux/boot/00-start-sync",
+      "scripts/termux/profile/50-miao-auto-sync.sh",
+      "scripts/termux/config/agent.env.example",
+      "scripts/termux/config/sync.env.example",
+      "scripts/termux/config/termux-mcp.template.json",
       "app/build.gradle.kts",
       "docs/待开发.md",
       "docs/开发日志.md",
@@ -31,11 +37,11 @@
       ".handoff/STATE.md",
       ".handoff/STATE.json"
     ],
-    "note": "0.1.82 / versionCode 83；离线 compileDebugKotlin/testDebugUnitTest 23/23/assembleDebug 通过；APK 49,462,473 字节 sha256 26b3c381cc7cac007a47841f6932cfc14241465ff0a43825d589a68058d86379；归档 a沐云杪AI-v0.1.82-20261221测试版.apk；未实机"
+    "note": "0.1.83 / versionCode 84；App 代码不变仅版本号；离线 compileDebugKotlin/testDebugUnitTest 23/23/assembleDebug 通过；APK 49,462,465 字节 sha256 d9e3c31335c82283582a10acc7274313ad178e691d687784e4208d797f1e235f；归档 a沐云杪AI-v0.1.83-20261223测试版.apk；Termux 脚本本地模拟验收通过，真机未验收"
   },
   "next": [
-    "实机验收 v0.1.82：APP 交付卡片只显示可安装 APK 且点击唤起系统安装器；网页只显示 HTML；search_files 不同 limit 总命中/扫描数一致；旧版本 APK 分析版本提醒；启动清理过期 auto_* 副本",
-    "实机验收 v0.1.81：双击自由选择复制/长按五项菜单、任务未完成不结束不展示交付文件、APP 必须 apk_build 成功、run 分类路径、list_files 分类/截图/深层、phone_files 索引自动重扫",
+    "Termux 真机验收 v0.1.83：setup-termux.sh 部署、proot-distro 安装、agent-enter.sh --probe、同步 file/tree 4 次留 3、Termux:Boot 自启不重复、交互/--command 见 /workspace；核实本机 proot-distro 参数与 termux-mcp 配置字段",
+    "实机验收 v0.1.82：APP 交付卡片仅显示可安装 APK 且点击唤起系统安装器；网页只显示 HTML；search_files 总命中一致；旧版本 APK 提醒；启动清理过期 auto_* 副本",
     "维护 docs/待开发.md 并按清单推进真机验收、云端 Key 联调与后续批次（MNN/语音/RAG、MCP OAuth/stdio）"
   ],
   "blockers": [
@@ -48,9 +54,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.82 :app:testDebugUnitTest 23/23 通过）",
+    "test": "ok（v0.1.83 :app:testDebugUnitTest 23/23 通过；scripts/termux 本地模拟验收通过）",
     "run": "unknown",
-    "last_checked": "2026-12-21T01:39:00+08:00"
+    "last_checked": "2026-12-23T10:42:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -64,11 +70,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.82",
-    "tag": "v0.1.82",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.82",
-    "asset": "MuyunMiaoAI-v0.1.82-test.apk",
-    "size": 49462473,
-    "sha256": "26b3c381cc7cac007a47841f6932cfc14241465ff0a43825d589a68058d86379"
+    "version": "0.1.83",
+    "tag": "v0.1.83",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.83",
+    "asset": "MuyunMiaoAI-v0.1.83-test.apk",
+    "size": 49462465,
+    "sha256": "d9e3c31335c82283582a10acc7274313ad178e691d687784e4208d797f1e235f"
   }
 }

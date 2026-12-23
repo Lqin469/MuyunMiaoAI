@@ -634,3 +634,9 @@
 |---|---|---|---|---|
 | 交付文件严格按成果形态展示（APP 仅可安装 APK / 网页仅 HTML / APK 一键安装） | ai, ui, vm | done | `TaskDeliveryPolicy.deliveryDisplayFiles`、`MiaoViewModel` turnFiles 含 `apk_build` + 补扫 APK + 过滤挂载、`ChatScreen.DeliveredFilesCard`/`installDeliveredFile` | v0.1.82（未实机）；不再把 Java/XML/HTML 源码当应用交付 |
 | 第四轮自检修复：search_files 总命中稳定 / 旧版本 APK 提醒 / 临时副本清理 | dev, ai | done | `DevSandbox.searchFilesImpl`（全量 totalHits，limit 仅控展示）、apk/dex 分支版本提醒、`DevWorkspace.cleanupStaleStaging`、`MiaoViewModel` 启动清理与提示词 | v0.1.82（未实机）；P3-N1/P3-B/P3-7 应用侧 |
+
+## v0.1.83 追加（2026-12-23，versionCode 84）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 无 Root Android Termux + proot-distro 部署套件 | dev, deploy | done | `scripts/termux/`（`agent-enter.sh`/`sync-outputs.sh`/`mcp-exec-command.sh`/`launchers`/`agent/agent_openai_tools.py`/`boot`/`profile`/`config`/`setup-termux.sh`/`README.md`） | v0.1.83；本地模拟验收通过，Termux 真机未验收 |

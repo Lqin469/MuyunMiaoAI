@@ -254,3 +254,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改交付文件展示形态/APK 安装 | `core/ai/TaskDeliveryPolicy.kt` `deliveryDisplayFiles`、`MiaoViewModel.kt` turnFiles 收尾过滤与补扫、`ui/ChatScreen.kt` `DeliveredFilesCard`/`installDeliveredFile` | v0.1.82；APP 只显示 APK、网页只显示 HTML、APK 点击安装 |
 | 改 search_files 稳定/APK 版本提醒/临时副本清理 | `DevSandbox.kt` `searchFilesImpl`/apk-* 分支、`DevWorkspace.cleanupStaleStaging`、`MiaoViewModel` 启动清理 | v0.1.82；第四轮报告 P3-N1/P3-B/P3-7 |
 | 跑单测 | `TaskDeliveryPolicyTest`（10 项）、`DevSandboxTest`（10 项） | v0.1.82；共 23 项通过 |
+
+## v0.1.83 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| Termux/proot 容器入口与 .probe | `scripts/termux/agent-enter.sh`、`README.md` §3 | 固定共享根/回退 shared/禁用 `~/projects/myapp`；`--command`/`--probe`/`--print-host-app` |
+| 单向同步与 file/tree 轮转 | `scripts/termux/sync-outputs.sh`、`config/sync.env.example` | 5s 轮询兜底 + inotify 加速、两次稳定或 `.done`、latest 同组留 3、实例锁、不删源 |
+| Agent 两种接入与自写工具循环 | `scripts/termux/agent/agent_openai_tools.py`、`launchers/agent-container.sh`、`launchers/agent-host.sh`、`mcp-exec-command.sh` | 容器内/宿主机两模式，配置 `AGENT_CONFIG_FILE`，模型占位无密钥 |
+| 开机自启与验收 | `scripts/termux/boot/00-start-sync`、`profile/50-miao-auto-sync.sh`、`README.md` §6/§8 | Termux:Boot + wake-lock 幂等；profile.d 仅交互备选 |
