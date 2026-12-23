@@ -15,6 +15,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -111,6 +112,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
@@ -2267,12 +2269,22 @@ private fun DevToolMessage(
     val output = message.toolOutput.ifBlank {
         message.content.lineSequence().drop(1).joinToString("\n").trim()
     }
+    // v0.1.87：写入文件条目展开时优先展示实际待写入内容（而非「已写入」状态文案）；
+    // 工具执行中展开可查看 AI 当前调用的工具/参数与思考链。
+    val isWriteTool = tool in setOf("write_file", "append_file", "edit_file", "create_file")
+    val isFileTool = isWriteTool || tool == "delete_file"
+    val writeContent = message.toolInput.trimEnd()
+    val hasWriteContent = isWriteTool && writeContent.isNotBlank()
     // 展开区显示裁剪版避免超长日志拖慢页面；「报错日志详情」复制仍使用完整日志
     val shownOutput = if (output.length <= 12_000) output else
         output.take(3_000) + "\n…（中间省略，完整日志请点击下方「报错日志详情」复制）…\n" + output.takeLast(8_500)
+    val shownInput = if (writeContent.length <= 16_000) writeContent else
+        writeContent.take(12_000) + "\n…（后续内容已省略，完整内容见写入结果或工作区文件）…\n" + writeContent.takeLast(3_000)
+    val shownReasoning = message.reasoning.trim().let { r ->
+        if (r.length <= 6_000) r else "…（前段思考已省略）…\n" + r.takeLast(5_800)
+    }
     val added = message.toolAddedChars
     val removed = message.toolRemovedChars
-    val isFileTool = tool in setOf("write_file", "append_file", "edit_file", "delete_file")
     val errorPreview = if (message.error) {
         output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" ").take(160)
     } else ""
@@ -2281,6 +2293,13 @@ private fun DevToolMessage(
         output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().takeLast(2).joinToString(" · ").take(160)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
+    // v0.1.87：执行中的工具行显示加载旋转动画与渐隐渐显文字，明确「仍在执行」
+    val pendingAlpha by rememberInfiniteTransition(label = "toolPendingPulse").animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+        label = "toolPendingAlpha",
+    )
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(
             modifier = Modifier
@@ -2296,12 +2315,21 @@ private fun DevToolMessage(
                         .background(palette.primary.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (message.error) palette.danger else palette.primary,
-                        modifier = Modifier.size(11.dp),
-                    )
+                    if (message.pending && !message.error) {
+                        // v0.1.87：执行中显示加载旋转动画，明确工具/写入仍在进行
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(12.dp),
+                            color = palette.primary,
+                            strokeWidth = 1.5.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (message.error) palette.danger else palette.primary,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -2314,6 +2342,17 @@ private fun DevToolMessage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (message.pending && !message.error) {
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = if (isWriteTool) "写入中" else "执行中",
+                        color = palette.primary,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.alpha(pendingAlpha),
+                    )
+                }
                 if (isFileTool && (added > 0 || removed > 0)) {
                     Spacer(Modifier.width(6.dp))
                     if (added > 0) {
@@ -2368,7 +2407,9 @@ private fun DevToolMessage(
                     lineHeight = 15.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
+                    modifier = Modifier
+                        .padding(top = 3.dp, start = 26.dp, end = 2.dp)
+                        .alpha(pendingAlpha),
                 )
             }
             AnimatedVisibility(
@@ -2378,25 +2419,123 @@ private fun DevToolMessage(
                 ),
                 exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
             ) {
-                Column {
-                    Text(
-                        text = shownOutput.ifBlank { "（无输出）" },
-                        color = if (message.error) palette.danger else palette.textSub,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(top = 5.dp, start = 27.dp, end = 2.dp),
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 5.dp, start = 27.dp, end = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val running = message.pending && !message.error
+                    // 1) AI 当前调用的工具（执行中）
+                    if (running) {
+                        ToolDetailBlock(
+                            title = "AI 当前调用",
+                            body = buildString {
+                                append(tool.ifBlank { message.toolName.ifBlank { "工具" } })
+                                if (detail.isNotBlank()) append(" · ").append(detail)
+                                append("\n状态：执行中，等待返回结果…")
+                            },
+                            accent = palette.primary,
+                        )
+                    }
+                    // 2) 写入文件：展示实际待写入 / 已写入的文件内容，而不是只显示「已写入」状态文案
+                    if (hasWriteContent) {
+                        ToolDetailBlock(
+                            title = when (tool) {
+                                "edit_file" -> if (running) "待替换内容（正在写入…）" else "替换内容"
+                                "append_file" -> if (running) "待追加内容（正在写入…）" else "追加写入内容"
+                                else -> if (running) "待写入内容（正在写入…）" else "写入文件内容"
+                            },
+                            body = shownInput,
+                            accent = palette.primary,
+                            mono = true,
+                        )
+                    }
+                    // 3) 其它工具调用参数（或执行中但内容为空的写入工具调用）
+                    if (!hasWriteContent && message.toolInput.isNotBlank()) {
+                        ToolDetailBlock(
+                            title = if (isFileTool) "调用参数" else "调用参数（工具入参）",
+                            body = message.toolInput.take(4000),
+                            accent = palette.textSub,
+                            mono = true,
+                        )
+                    }
+                    // 4) AI 思考链（本轮调用该工具前的思考过程）
+                    if (shownReasoning.isNotBlank()) {
+                        ToolDetailBlock(
+                            title = "AI 思考链",
+                            body = shownReasoning,
+                            accent = palette.textFaint,
+                            mono = false,
+                        )
+                    }
+                    // 5) 执行输出 / 状态
+                    if (!hasWriteContent || running || message.error) {
+                        Text(
+                            text = shownOutput.ifBlank { if (running) "正在执行…" else "（无输出）" },
+                            color = if (message.error) palette.danger else palette.textSub,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    } else {
+                        val statusLine = output.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                        if (statusLine.isNotBlank()) {
+                            Text(
+                                text = statusLine,
+                                color = palette.success,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                            )
+                        }
+                    }
                     if (message.error) {
                         ErrorLogCopyPill(
                             id = message.id,
                             logText = message.toolOutput.ifBlank { message.content },
-                            modifier = Modifier.padding(start = 27.dp, top = 6.dp, bottom = 2.dp),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * v0.1.87：工具行展开后的详情块（当前调用工具 / 写入内容 / 调用参数 / AI 思考链）。
+ * 轻量圆角底衬 + 小标题，正文默认等宽或常规字体，超长内容由调用方先裁剪。
+ */
+@Composable
+private fun ToolDetailBlock(
+    title: String,
+    body: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    mono: Boolean = false,
+) {
+    val palette = MiaoColors.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.surface.copy(alpha = 0.55f))
+            .padding(horizontal = 9.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = title,
+            color = accent,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = body,
+            color = palette.textSub,
+            fontSize = 11.sp,
+            lineHeight = 16.sp,
+            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+        )
     }
 }
 
@@ -3700,7 +3839,7 @@ private fun Composer(
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (streaming && hasText) 4.dp else 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
                         ComposerGlyphButton(
@@ -3709,15 +3848,7 @@ private fun Composer(
                             onClick = onSkill,
                             tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
                         )
-                        if (streaming && hasText) {
-                            // 任务进行中且有输入：保留独立停止键，发送键变为「插话发送」
-                            ComposerRoundButton(
-                                icon = MiaoIcons.Stop,
-                                contentDescription = "停止生成",
-                                onClick = onStop,
-                                tint = palette.danger,
-                            )
-                        }
+                        // v0.1.87：移除 @ 图标旁的独立终止键，只保留发送键位置的终止键（无输入时红色停止；有输入时绿色插话，长按停止）
                         ComposerRoundButton(
                             icon = if (promptCanRevert) Icons.Rounded.Refresh else MiaoIcons.Bulb,
                             contentDescription = when {
@@ -4770,22 +4901,33 @@ private fun SendButton(
         "stop", "send", "steer" -> Color.White
         else -> palette.textSub
     }
+    // v0.1.87：终止键统一收口到发送键位置——无输入时发送键即红色停止键；有输入时点击插话发送、长按仍可停止生成
+    val clickModifier = if (mode == "steer") {
+        Modifier.pressableLong(
+            onClick = onSend,
+            onLongClick = onStop,
+            shape = CircleShape,
+            scaleDown = MiaoMotion.TAB_SCALE,
+        )
+    } else {
+        Modifier.pressable(
+            onClick = {
+                when (mode) {
+                    "stop" -> onStop()
+                    "send" -> onSend()
+                    else -> Unit
+                }
+            },
+            shape = CircleShape,
+            scaleDown = MiaoMotion.TAB_SCALE,
+        )
+    }
     Box(
         modifier = Modifier
             .requiredSize(30.dp)
             .clip(CircleShape)
             .background(buttonColor)
-            .pressable(
-                onClick = {
-                    when (mode) {
-                        "stop" -> onStop()
-                        "send", "steer" -> onSend()
-                        else -> Unit
-                    }
-                },
-                shape = CircleShape,
-                scaleDown = MiaoMotion.TAB_SCALE,
-            ),
+            .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
@@ -4812,7 +4954,7 @@ private fun SendButton(
                 )
                 "steer" -> Icon(
                     imageVector = MiaoIcons.ArrowUp,
-                    contentDescription = "插话发送（继续当前任务）",
+                    contentDescription = "插话发送（点击发送 · 长按停止生成）",
                     tint = iconTint,
                     modifier = Modifier.size(17.dp),
                 )

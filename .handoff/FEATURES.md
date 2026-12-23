@@ -661,3 +661,12 @@
 | 功能 | 域 | 状态 | 位置 | 备注 |
 |---|---|---|---|---|
 | 修复多轮工具后行动预告被误判完成而结束会话 | ai, vm | done | `core/ai/TurnContinuationPolicy.kt`、`MiaoViewModel.kt`（`pendingStop`/nudge 点名工具） | v0.1.86（未实机）；疑问/否定语境不算完成声明；行动预告用过工具后同样续跑；交给用户建议不续跑 |
+
+## v0.1.87 追加（2026-12-23，versionCode 88）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 修复手机端 Android 环境构建失败：腾讯云镜像 + ARM 静态 build-tools/platform-tools 替换 | dev, build | done | `DevEnvironment.kt` android 环境安装（`SDK_TEST_BASE_URL`、ARM 工具包 36.0.0/35.0.2/34.0.3 + gh-proxy 回退、覆盖各 build-tools 版本、platform-tools、`aapt2 version` 校验、`verifyCommand`）；`DevSandbox.runApkBuildTool` aapt2/zipalign 探测与 `/opt/android-arm-tools` 回退 | v0.1.87（未实机）；参考 Aiqyll `assets/aiqyll/lib/android-sdk.sh`；arm64 不再 Exec format error |
+| 手机端 Gradle 构建 aapt2 覆盖 | dev, build | done | `DevEnvironment.gradleAccelerateStep()`（幂等写入 `android.aapt2FromMavenOverride=<最新 build-tools>/aapt2`） | v0.1.87（未实机）；本地模拟验证幂等 |
+| 写入文件/工具条目展开显示实际内容 + 执行加载动画 + 当前工具/思考链 | ui, vm, data | done | `Models.ChatMessage.toolInput`、`MiaoStore` encode/decode、`MiaoViewModel.toolCallInputPreview`/工具消息 `reasoning` 快照、`ChatScreen.DevToolMessage`/`ToolDetailBlock` | v0.1.87（未实机）；写入内容优先于「已写入」状态；执行中 spinner +「写入中/执行中」脉冲；展开显示 AI 当前调用/调用参数/AI 思考链/输出 |
+| 移除 @ 旁终止键，终止键统一到发送键位置 | ui | done | `ChatScreen.Composer`（删除独立停止键）、`SendButton`（无输入红色停止；有输入绿色插话，长按停止） | v0.1.87（未实机）；`onStop -> vm.stopGeneration()` |

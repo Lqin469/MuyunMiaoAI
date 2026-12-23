@@ -3484,6 +3484,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     else -> "内置沙盒 · "
                                 }
                                 val initialDetail = devCallDetailOf(devCall.args)
+                                // v0.1.87：记录真实调用输入（write_file 为待写入内容），展开工具行可查看实际内容与 AI 思考链
+                                val callInput = toolCallInputPreview(canonTool, devCall.args)
+                                val roundReasoning = _ui.value.conversations
+                                    .firstOrNull { it.id == convId }
+                                    ?.messages?.firstOrNull { it.id == currentAiId }
+                                    ?.reasoning.orEmpty()
                                 val stepPrefix = prefix.trimEnd().removeSuffix("·").trim()
                                 val detailNow = listOf(stepPrefix.trimEnd().removeSuffix("·").trim(), initialDetail).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "执行中" }
                                 publishLive(
@@ -3508,6 +3514,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         toolName = devCall.tool,
                                         toolDetail = initialDetail,
                                         toolOutput = "正在执行…",
+                                        toolInput = callInput,
+                                        reasoning = roundReasoning,
                                         pending = true,
                                     ),
                                 )
@@ -4150,6 +4158,44 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             .ifBlank { args.optString("query") }
             .ifBlank { args.optString("task") }
             .trim()
+
+    /**
+     * v0.1.87：工具调用输入预览（存入 ChatMessage.toolInput）——
+     * - write_file / append_file / create_file：实际待写入文件内容；
+     * - edit_file：替换前/替换后对照；
+     * - 其它工具：参数 JSON（大 content 字段折叠为字符数），展开可核对 AI 当前调用的工具和参数。
+     */
+    private fun toolCallInputPreview(toolName: String, args: JSONObject): String {
+        val tool = ToolRegistry.canonical(toolName)
+        val raw = when (tool) {
+            "write_file", "append_file", "create_file" -> args.optString("content")
+            "edit_file" -> buildString {
+                val old = args.optString("old_string").ifBlank { args.optString("old") }
+                val new = args.optString("new_string").ifBlank { args.optString("new") }
+                val replaceAll = args.optBoolean("replace_all", false) || args.optBoolean("all", false)
+                if (old.isNotBlank()) {
+                    append("--- 替换前").append(if (replaceAll) "（全部匹配）" else "").append("\n")
+                    append(old).append("\n\n")
+                }
+                append("+++ 替换后\n").append(new)
+            }
+            else -> runCatching {
+                val o = JSONObject()
+                val keys = args.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = args.opt(k)
+                    if (v is String && v.length > 600) {
+                        o.put(k, "（已省略 ${v.length} 字符：展开查看工具参数不需原文）")
+                    } else {
+                        o.put(k, v)
+                    }
+                }
+                o.toString(2)
+            }.getOrElse { args.toString() }
+        }
+        return if (raw.length > 30_000) raw.take(30_000) + "\n…（内容过长，仅保留前 30000 字符；完整内容以工具执行结果为准）" else raw
+    }
 
     /**
      * 在 IO 线程执行阻塞工具，同时监听协程取消：

@@ -1706,6 +1706,20 @@ public class MainActivity extends Activity {
                 PLATJAR=${'§'}(ls -d ${'§'}SDK/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -n 1)
                 [ -x "${'§'}BT/aapt2" ] || { echo "APK_BUILD_ERROR: 未找到 android build-tools/aapt2（请确认 android 环境已安装：env_install env=android）"; exit 2; }
                 [ -f "${'§'}PLATJAR" ] || { echo "APK_BUILD_ERROR: 未找到 android.jar（platforms/android-*）"; exit 2; }
+                # v0.1.87：当前 build-tools 的 aapt2/zipalign 若与手机 CPU 架构不匹配（Exec format error），自动回退到 /opt/android-arm-tools 的 ARM 静态工具
+                AAPT2="${'§'}BT/aapt2"
+                if ! "${'§'}AAPT2" version >/dev/null 2>&1; then
+                  ALT_AAPT2=${'§'}(find /opt/android-arm-tools -type f -name aapt2 2>/dev/null | head -n 1)
+                  if [ -n "${'§'}ALT_AAPT2" ] && "${'§'}ALT_AAPT2" version >/dev/null 2>&1; then AAPT2="${'§'}ALT_AAPT2"; fi
+                fi
+                "${'§'}AAPT2" version >/dev/null 2>&1 || { echo "APK_BUILD_ERROR: aapt2 无法执行（当前 build-tools 与手机 CPU 架构不匹配）。请重试 env_install env=android 安装 ARM 版 build-tools 后再调用 apk_build"; exit 3; }
+                ZIPALIGN="${'§'}BT/zipalign"
+                if ! "${'§'}ZIPALIGN" 2>&1 | grep -qi "zipalign\\|Zip alignment"; then
+                  ALT_ZIP=${'§'}(find /opt/android-arm-tools -type f -name zipalign 2>/dev/null | head -n 1)
+                  if [ -n "${'§'}ALT_ZIP" ]; then ZIPALIGN="${'§'}ALT_ZIP"; fi
+                fi
+                echo "aapt2: ${'§'}AAPT2 (${'§'}("${'§'}AAPT2" version 2>&1 | head -n 1))"
+                echo "zipalign: ${'§'}ZIPALIGN"
                 PROJ='/root/workspace/${shEscape(stageRel)}'
                 OUT_APK='/root/workspace/${shEscape(outRel)}'
                 BUILD="/tmp/muyun_apk_build_${'§'}${'§'}"
@@ -1713,16 +1727,16 @@ public class MainActivity extends Activity {
                 echo "== [1/5] 编译资源 aapt2 compile =="
                 HAS_RES=0
                 if [ -d "${'§'}PROJ/res" ] && find "${'§'}PROJ/res" -type f 2>/dev/null | grep -q .; then
-                  "${'§'}BT/aapt2" compile --dir "${'§'}PROJ/res" -o "${'§'}BUILD/res.zip"
+                  "${'§'}AAPT2" compile --dir "${'§'}PROJ/res" -o "${'§'}BUILD/res.zip"
                   HAS_RES=1
                 fi
                 echo "== [2/5] 链接资源与 Manifest aapt2 link =="
                 ASSET_OPT=""
                 [ -d "${'§'}PROJ/assets" ] && ASSET_OPT="-A ${'§'}PROJ/assets"
                 if [ "${'§'}HAS_RES" = "1" ]; then
-                  "${'§'}BT/aapt2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT "${'§'}BUILD/res.zip"
+                  "${'§'}AAPT2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT "${'§'}BUILD/res.zip"
                 else
-                  "${'§'}BT/aapt2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT
+                  "${'§'}AAPT2" link -I "${'§'}PLATJAR" --manifest "${'§'}PROJ/AndroidManifest.xml" -o "${'§'}BUILD/base.apk" --java "${'§'}BUILD/gen" --min-sdk-version 26 --target-sdk-version 33 --auto-add-overlay ${'§'}ASSET_OPT
                 fi
                 echo "== [3/5] 编译 Java javac =="
                 find "${'§'}BUILD/gen" "${'§'}PROJ/src" -name "*.java" 2>/dev/null > "${'§'}BUILD/sources.txt" || true
@@ -1740,7 +1754,7 @@ public class MainActivity extends Activity {
                   echo "（无 Java 源码，生成纯资源 APK）"
                 fi
                 echo "== [5/5] 对齐并签名 zipalign / apksigner =="
-                "${'§'}BT/zipalign" -f 4 "${'§'}BUILD/base.apk" "${'§'}BUILD/aligned.apk"
+                "${'§'}ZIPALIGN" -f 4 "${'§'}BUILD/base.apk" "${'§'}BUILD/aligned.apk"
                 KS=/root/.android/debug.keystore
                 if [ ! -f "${'§'}KS" ]; then
                   mkdir -p /root/.android

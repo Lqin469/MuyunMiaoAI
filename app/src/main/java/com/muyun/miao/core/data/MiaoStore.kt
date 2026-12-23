@@ -674,7 +674,8 @@ class MiaoStore(private val context: Context) {
                     .put("files", JSONArray(m.files))
                     .put("skillName", m.skillName)
                     .put("toolAddedChars", m.toolAddedChars)
-                    .put("toolRemovedChars", m.toolRemovedChars),
+                    .put("toolRemovedChars", m.toolRemovedChars)
+                    .put("toolInput", m.toolInput),
             )
         }
         return arr
@@ -698,6 +699,7 @@ class MiaoStore(private val context: Context) {
                 skillName = o.optString("skillName"),
                 toolAddedChars = o.optInt("toolAddedChars", 0),
                 toolRemovedChars = o.optInt("toolRemovedChars", 0),
+                toolInput = o.optString("toolInput"),
             )
         }
 

@@ -152,6 +152,17 @@ org.gradle.vfs.watch=false
 org.gradle.parallel=false
 MUYUN_EOF
 fi
+# v0.1.87（参考 Aiqyll android-sdk.sh）：手机 arm64 上 AGP 默认拉取的 aapt2 为 x86_64 无法执行，
+# 强制指向 SDK build-tools 内已替换好的 ARM 版 aapt2（存在才写入，幂等更新）。
+AAPT2_OV="§(ls /root/android/sdk/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1)"
+if [ -n "§AAPT2_OV" ] && [ -x "§AAPT2_OV" ]; then
+  CUR_AAPT2="§(grep '^android.aapt2FromMavenOverride=' "§HOME/.gradle/gradle.properties" 2>/dev/null | head -n 1 | cut -d= -f2-)"
+  if [ "§CUR_AAPT2" != "§AAPT2_OV" ]; then
+    mkdir -p "§HOME/.gradle"
+    { grep -v '^android.aapt2FromMavenOverride=' "§HOME/.gradle/gradle.properties" 2>/dev/null || true; echo "android.aapt2FromMavenOverride=§AAPT2_OV"; } > "§HOME/.gradle/gradle.properties.tmp"
+    mv -f "§HOME/.gradle/gradle.properties.tmp" "§HOME/.gradle/gradle.properties"
+  fi
+fi
 """.trimIndent()
 
     // ---------------- 进度与取消（v0.1.46） ----------------
@@ -476,7 +487,7 @@ java -version 2>&1 | head -n 1
             key = "android",
             name = "Android 应用开发环境",
             subtitle = "OpenJDK 17 · Android SDK 36/35/34 · build-tools · Gradle · adb",
-            desc = "在 Alpine Linux 容器内安装 OpenJDK 17（JDK，含 javac）、Android commandline-tools，真实安装 platform-tools、platforms;android-36/35/34 与 build-tools;36.0.0/35.0.0/34.0.0，并安装 Gradle 8.11.1（镜像失败自动切官方源）；arm64 设备会尝试替换 ARM 版 aapt2/zipalign 等工具。体积较大，首次安装需要较长时间。",
+            desc = "在 Alpine Linux 容器内安装 OpenJDK 17（JDK，含 javac）、Android commandline-tools，安装 platform-tools、platforms;android-36/35/34 与 build-tools 36/35/34 的 jar/脚本；arm64 手机自动用 ARM 版静态 build-tools/platform-tools（aapt2/zipalign/aapt/aidl/adb，参考 Aiqyll 的 android-sdk.sh 方案）替换无法在手机执行的 x86_64 工具，并写入 android.aapt2FromMavenOverride 让 Gradle 构建可用；同时安装 Gradle 8.11.1。体积较大，首次安装需要较长时间。",
             tools = listOf("OpenJDK 17 JDK（java / javac）", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36 / 35 / 34", "build-tools;36.0.0 / 35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
             installCommand = sh(
                 """set -e
@@ -505,23 +516,87 @@ JAVA_BIN="§(command -v java)"
 JAVA_REAL="§(readlink -f "§JAVA_BIN")"
 export JAVA_HOME="§(dirname "§(dirname "§JAVA_REAL")")"
 export PATH="§JAVA_HOME/bin:§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
-echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 36·35·34 =="
+echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 36·35·34（腾讯云镜像优先，失败回退官方源） =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
-(yes || true) | sdkmanager --sdk_root="§SDK" --install "platform-tools" "platforms;android-36" "platforms;android-35" "platforms;android-34" "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
-if [ "§(uname -m)" = "aarch64" ]; then
-  echo "== arm64：尝试替换 ARM 版 build-tools 二进制 =="
-  curl -fL -C - --retry 3 --connect-timeout 20 -o /tmp/armtools.zip https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip || true
-  if unzip -tq /tmp/armtools.zip >/dev/null 2>&1; then
-    rm -rf /tmp/armtools && mkdir -p /tmp/armtools
-    unzip -q -o /tmp/armtools.zip -d /tmp/armtools || true
+sdk_install() {
+  for i in 1 2 3; do
+    if (yes || true) | SDK_TEST_BASE_URL="https://mirrors.cloud.tencent.com/AndroidSDK/" sdkmanager --sdk_root="§SDK" --install "§@"; then return 0; fi
+    echo "sdkmanager 镜像源失败（第 §i 次），回退官方源重试…"
+    if (yes || true) | sdkmanager --sdk_root="§SDK" --install "§@"; then return 0; fi
+    sleep 2
+  done
+  return 0
+}
+sdk_install "platforms;android-36" "platforms;android-35" "platforms;android-34"
+sdk_install "platform-tools" "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
+if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
+  echo "== arm64：安装 ARM 版 build-tools / platform-tools（替换 x86_64 导致 Exec format error 的 aapt2/zipalign/aapt/aidl/adb） =="
+  ARM_DIR=/opt/android-arm-tools
+  mkdir -p "§ARM_DIR"
+  ARM_TAG=""
+  ARM_BIN=""
+  for tag in 36.0.0 35.0.2 34.0.3; do
+    if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break; fi
+    echo "== 下载 ARM Android SDK 工具包 §tag（静态编译，断点续传） =="
+    ARM_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/§tag/android-sdk-tools-static-aarch64.zip"
+    if ! curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/armtools.zip "§ARM_URL"; then
+      echo "直连 GitHub 失败，改用镜像代理重试…"
+      curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/armtools.zip "https://gh-proxy.com/§ARM_URL" || true
+    fi
+    if unzip -tq /tmp/armtools.zip >/dev/null 2>&1; then
+      rm -rf /tmp/armtools && mkdir -p /tmp/armtools
+      unzip -q -o /tmp/armtools.zip -d /tmp/armtools || true
+      mkdir -p "§ARM_DIR/§tag"
+      ARM_AAPT2="§(find /tmp/armtools -type f -name aapt2 2>/dev/null | head -n 1)"
+      ARM_SRC=""
+      if [ -n "§ARM_AAPT2" ]; then ARM_SRC="§(dirname "§ARM_AAPT2")"; fi
+      if [ -n "§ARM_SRC" ] && [ -d "§ARM_SRC" ]; then
+        for f in "§ARM_SRC"/*; do
+          [ -f "§f" ] || continue
+          bn="§(basename "§f")"
+          cp -f "§f" "§ARM_DIR/§tag/§bn" 2>/dev/null || true
+          chmod +x "§ARM_DIR/§tag/§bn" 2>/dev/null || true
+        done
+      fi
+      if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then
+        ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break
+      fi
+      rm -f /tmp/armtools.zip
+    else
+      echo "ARM 工具包尚未下载完整（已保留 /tmp/armtools.zip，可重试 env_install env=android 续传）"
+      break
+    fi
+  done
+  if [ -n "§ARM_BIN" ]; then
+    echo "ARM 工具包已就绪：§ARM_TAG（§("§ARM_BIN/aapt2" version 2>/dev/null | head -n 1)）"
+    # 参考 Aiqyll android-sdk.sh：用 ARM 静态工具整体替换各 build-tools 版本目录中的原生二进制，保留 Google 的 d8/apksigner（Java 脚本/jar 与架构无关）
     for dir in "§SDK"/build-tools/*; do
       [ -d "§dir" ] || continue
-      for f in aapt2 zipalign apksigner d8; do
-        found="§(find /tmp/armtools -name "§f" -type f 2>/dev/null | head -n 1)"
-        if [ -n "§found" ]; then cp -f "§found" "§dir/§f" 2>/dev/null || true; fi
+      for f in "§ARM_BIN"/*; do
+        [ -f "§f" ] || continue
+        bn="§(basename "§f")"
+        case "§bn" in
+          aapt2|zipalign|aapt|aidl|dexdump|split-select|etc1tool|applypatch)
+            cp -f "§f" "§dir/§bn" 2>/dev/null && chmod +x "§dir/§bn" 2>/dev/null || true
+            ;;
+        esac
       done
-      chmod +x "§dir/"* 2>/dev/null || true
     done
+    if [ -d /tmp/armtools/platform-tools ]; then
+      mkdir -p "§SDK/platform-tools"
+      for f in /tmp/armtools/platform-tools/*; do
+        [ -f "§f" ] || continue
+        bn="§(basename "§f")"
+        cp -f "§f" "§SDK/platform-tools/§bn" 2>/dev/null && chmod +x "§SDK/platform-tools/§bn" 2>/dev/null || true
+      done
+    elif [ -x "§ARM_BIN/adb" ]; then
+      mkdir -p "§SDK/platform-tools"
+      cp -f "§ARM_BIN/adb" "§SDK/platform-tools/adb" && chmod +x "§SDK/platform-tools/adb"
+    fi
+    rm -rf /tmp/armtools
+  else
+    echo "ARM 版 build-tools 安装失败：arm64 设备无法执行 x86_64 版 aapt2/zipalign，请检查网络后重试 env_install env=android（/tmp/armtools.zip 可续传）"
+    exit 1
   fi
 fi
 echo "== 安装 Gradle 8.11.1 =="
@@ -544,6 +619,10 @@ if [ ! -x /opt/gradle/bin/gradle ] && ! command -v gradle >/dev/null 2>&1; then
   fi
 fi
 if [ -x /opt/gradle/bin/gradle ]; then ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle; fi
+if [ ! -f "§SDK/platforms/android-36/android.jar" ]; then
+  echo "Android platforms 未安装完整（缺少 platforms/android-36/android.jar）：请检查网络后重试 env_install env=android（已下载内容保留可续传）"
+  exit 1
+fi
 test -x "§SDK/platform-tools/adb"
 test -d "§SDK/platforms/android-36"
 test -d "§SDK/platforms/android-35"
@@ -551,6 +630,10 @@ test -d "§SDK/platforms/android-34"
 test -d "§SDK/build-tools/36.0.0"
 test -d "§SDK/build-tools/35.0.0"
 test -d "§SDK/build-tools/34.0.0"
+if ! "§SDK/build-tools/36.0.0/aapt2" version >/dev/null 2>&1; then
+  echo "Android build-tools aapt2 无法在当前 CPU 架构执行（arm64 需要 ARM 版工具包）：请重试 env_install env=android 或检查 /opt/android-arm-tools"
+  exit 1
+fi
 ${gradleAccelerateStep()}
 command -v gradle >/dev/null 2>&1
 command -v javac >/dev/null 2>&1
@@ -563,7 +646,7 @@ java -version 2>&1 | head -n 1
             ),
             defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
             prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ", // 末尾换行由 joinPrelude 统一补齐
-            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
+            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && test -x /root/android/sdk/build-tools/36.0.0/aapt2 && /root/android/sdk/build-tools/36.0.0/aapt2 version >/dev/null 2>&1 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
             approxSize = "约 1–1.6 GB（首次安装较慢，可重复执行 env_install 续装）",
         ),
     )

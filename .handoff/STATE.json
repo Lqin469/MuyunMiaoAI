@@ -1,37 +1,40 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T12:05:00+08:00",
+  "updated_at": "2026-12-23T13:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "974fc9a",
+    "commit": "COMMIT_PENDING",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.86：修复 AI 执行思考几轮未解决就结束会话（续跑判定抽到 TurnContinuationPolicy；疑问/否定语境「是否已修复」不再误判完成声明；行动预告不再要求未用工具、待续词扩充；交给用户建议不续跑；nudge 点名工具）；单测 41/41；未实机",
+  "phase": "v0.1.87：修复手机端 Android 环境构建失败（sdkmanager 腾讯云镜像 + arm64 ARM 静态 build-tools/platform-tools 替换 + aapt2FromMavenOverride + apk_build 回退）与界面交互（写入工具展开显示实际内容、执行中加载动画、当前工具/参数/思考链、移除 @ 旁终止键并保留发送键停止）；单测 41/41；未实机",
   "now": {
-    "task": "v0.1.86 修复多轮工具后行动预告误判完成导致结束会话：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.85",
-    "started_at": "2026-12-23T11:57:00+08:00",
+    "task": "v0.1.87 修复环境构建失败与聊天界面交互：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.86",
+    "started_at": "2026-12-23T12:40:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/TurnContinuationPolicy.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/dev/DevEnvironment.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/TurnContinuationPolicyTest.kt（新增）",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/build.gradle.kts",
       "docs/待开发.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
-      ".handoff/MAP.md",
       ".handoff/FEATURES.md",
       ".handoff/STATE.md",
       ".handoff/STATE.json"
     ],
-    "note": "0.1.86 / versionCode 87；离线 compileDebugKotlin/testDebugUnitTest 41/41/assembleDebug 通过；APK 49,452,513 字节 sha256 ee6b6d0a2284e497ed7e9607a9bb741ea2460230c9f1946e3940634df62a6e65；归档 a沐云杪AI-v0.1.86-20261223测试版.apk；未实机"
+    "note": "0.1.87 / versionCode 88；Android 环境安装改腾讯云 SDK 镜像 + ARM 静态工具包（36.0.0→35.0.2→34.0.3，gh-proxy 回退）整体替换 build-tools/platform-tools，写入 android.aapt2FromMavenOverride；apk_build 增加 aapt2/zipalign 可执行探测与回退；ChatMessage.toolInput + reasoning 快照；ChatScreen 写入内容展开、加载动画、当前调用/思考链展示、@ 旁停止键移除、发送键长按停止；离线 compileDebugKotlin/testDebugUnitTest 41/41/assembleDebug 通过；APK 49,872,059 字节 sha256 c8bfc86150eb4d788566f45ba4621a8ab6128826b0078a567d4d42bf991880b6；归档 a沐云杪AI-v0.1.87-20261223测试版.apk；未实机"
   },
   "next": [
-    "真机验收 v0.1.86：「再次全面自检排查」多轮工具后「继续…重新运行 apk_build，检查…是否已修复」自动续跑并调用 apk_build 直到解决或明确报告阻塞；真实终答与「接下来你可以…」建议不被续跑",
-    "真机验收 v0.1.85：只回一句计划自动续跑；md 交付卡片显示/预览正常；文档请求无文件自动续跑补齐；探针脚本告警不拦截文档交付",
+    "真机验收 v0.1.87：Android 环境安装成功（腾讯云镜像 + ARM 工具包），env_call/ apk_build / Gradle 在手机端可真实编译 APK；写入文件条目展开显示实际内容；执行中工具行有加载动画且展开可见当前工具/参数/思考链；@ 旁无终止键、发送键红色停止与绿色插话长按停止有效",
+    "真机验收 v0.1.86：多轮工具后行动预告自动续跑并真正调用 apk_build；真实终答与交给用户建议不被续跑",
+    "真机验收 v0.1.85 及历史版本项（只回一句计划自动续跑、md 交付、容器/终端、交付形态等）",
     "维护 docs/待开发.md 并按清单推进真机验收、云端 Key 联调与后续批次（MNN/语音/RAG、MCP OAuth/stdio）"
   ],
   "blockers": [
@@ -44,15 +47,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.86 :app:testDebugUnitTest 41/41 通过）",
+    "test": "ok（v0.1.87 :app:testDebugUnitTest 41/41 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-23T12:03:00+08:00"
+    "last_checked": "2026-12-23T13:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
-    "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（41/41 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
+    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（41/41 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",

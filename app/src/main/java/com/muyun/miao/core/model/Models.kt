@@ -43,6 +43,8 @@ data class ChatMessage(
     val toolAddedChars: Int = 0,
     /** v0.1.54：文件类工具本次删减/覆盖掉的字数（折叠时展示「-N 字」）。 */
     val toolRemovedChars: Int = 0,
+    /** v0.1.87：工具调用的输入预览（写入文件为实际待写入内容，其它工具为参数 JSON），展开时查看。 */
+    val toolInput: String = "",
 )
 
 /** v0.1.65：任务执行期间用户新发送、等待本轮读取/排队的消息（即时显示在输入框上方）。 */
