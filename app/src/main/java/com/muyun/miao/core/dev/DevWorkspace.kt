@@ -384,6 +384,40 @@ object DevWorkspace {
         name
     }.getOrNull()
 
+    /**
+     * v0.1.90：项目名随会话标题自动更新时，安全迁移「空项目目录」。
+     * 仅当旧项目在各分类下的同名目录都不含任何文件时才改名，避免破坏已生成的交付文件路径；
+     * 任一分类目录已有文件则整体放弃并返回 false（项目名保持稳定）。
+     */
+    fun renameProjectIfEmpty(root: File, oldRawName: String, newRawName: String): Boolean = runCatching {
+        val from = sanitizeSegment(oldRawName).trim()
+        val to = sanitizeSegment(newRawName).trim()
+        if (from.isBlank() || to.isBlank()) return@runCatching false
+        if (from == "未命名" || to == "未命名") return@runCatching false
+        if (from == to) return@runCatching true
+        val existing = DevCategories.mapNotNull { cat ->
+            val dir = File(root, "${cat.dir}/$from")
+            if (dir.exists()) dir to File(root, "${cat.dir}/$to") else null
+        }
+        if (existing.isEmpty()) return@runCatching true
+        // 先检查：旧目录含文件或目标已存在则不动
+        if (existing.any { (src, dst) -> dst.exists() || (src.isDirectory && src.walkTopDown().any { it.isFile }) }) {
+            return@runCatching false
+        }
+        val moved = ArrayList<Pair<File, File>>()
+        for ((src, dst) in existing) {
+            dst.parentFile?.mkdirs()
+            if (src.renameTo(dst)) {
+                moved += src to dst
+            } else {
+                // 回滚已改名的目录，保持原项目名可用
+                moved.forEach { (s, d) -> runCatching { if (d.exists() && !s.exists()) d.renameTo(s) } }
+                return@runCatching false
+            }
+        }
+        true
+    }.getOrDefault(false)
+
     /** 删除工作区内的文件/空目录（严格限制在 root 内）。 */
     fun delete(root: File, file: File): Boolean = runCatching {
         val safe = inside(root, file) ?: return@runCatching false

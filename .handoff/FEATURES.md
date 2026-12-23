@@ -690,3 +690,14 @@
 | 消息通知/灵动岛进度游标改为水平向右箭头 | ui, device | done | `res/drawable/ic_notif_arrow_right.xml`、`MiaoLiveActivity` `ProgressStyle.setProgressTrackerIcon` | v0.1.89；Android 16+ 提升通知；替代系统默认斜向纸飞机游标 |
 | APK 已生成但交付显示 py 脚本修复 | ai, vm | done | `TaskDeliveryPolicy.deliveryDisplayFiles`（含 apk 只展示 apk）、`MiaoViewModel.findProjectApk` 补进 turnFiles、系统提示禁止诊断脚本当交付 | v0.1.89；单测 `prefersApkOverDiagnosticScriptsOnContinuationTurn` |
 | 安装失败原因弹窗（可滚动/可复制）与 APK 交付行一键安装 | ui, device | done | `ApkInstaller.InstallIssue/issue/reportIssue`、`ApkInstallReceiver` 失败上报、`ChatScreen.DeliveredFilesCard` AlertDialog+复制+去设置、APK 行主色安装按钮 | v0.1.89；取消系统安装不弹窗 |
+
+
+## v0.1.90 追加（2026-12-23，versionCode 91）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 通知/灵动岛进度游标改为带发光效果的圆点 | ui, device | done | `res/drawable/ic_notif_glow_dot.xml`（径向渐变光晕+白芯）、`MiaoLiveActivity` `setProgressTrackerIcon`（删除 `ic_notif_arrow_right.xml`） | v0.1.90；模拟器验证 drawable 可加载；API36/真机灵动岛渲染待验 |
+| 上滑离开最新消息显示「回到最新消息」按钮并平滑定位 | ui | done | `ChatScreen` `showJumpToLatest`/`jumpToLatest`、底部浮动 pill、`sendCurrent` 恢复 `followBottom` | v0.1.90；模拟器实测上滑出现、点击回到最新消息并隐藏 |
+| 思考过程点击展开/收起并展示完整思考链 | ui | done | `ChatScreen.ReasoningStrip`（expanded/userToggled、active 可展开全文/收起、显式展开收起+字数、结束未手动操作才自动收）、`DevToolMessage` 思考链不截断 | v0.1.90；模拟器实测展开全文含 FULL_CHAIN_END_MARKER、再点收起 |
+| 会话标题与项目名按对话内容自动生成/更新 | ai, vm, data | done | `core/ai/ConversationTitler.kt`、`Models.Conversation.titleAuto/projectAuto`、`MiaoStore` 持久化、`DevWorkspace.renameProjectIfEmpty`、`MiaoViewModel.sendMessage`/`renameConversation`/`bindConversationDir`/`ensureDevProject` | v0.1.90；单测 `ConversationTitlerTest`(11) + `DevWorkspaceRenameTest`(3)；示例「开发可以搜索桌面上应用的APP」→「搜索桌面应用APP开发」 |
+| 界面状态与交互一致补齐 | ui, vm | done | 发送消息恢复贴底、手动重命名/绑定锁定自动标记、已绑定项目不随意切话题、空项目名自动迁移/有产物保持稳定、回底按钮随跟随状态显隐 | v0.1.90；单测 + 模拟器验证 |

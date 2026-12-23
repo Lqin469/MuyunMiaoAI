@@ -35,6 +35,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -95,6 +96,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -216,6 +218,7 @@ fun ChatScreen(
     val palette = MiaoColors.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
     val listState = rememberLazyListState()
     // v0.1.59：后台自动安装内置环境时，在聊天输入框上方显示正在安装的环境与进度条
     val envProgress by DevEnvironment.progress.collectAsState()
@@ -446,6 +449,8 @@ fun ChatScreen(
         }
     }
 
+    // v0.1.90：贴底跟随状态提前声明，发送消息时恢复跟随并回到最新消息（避免上滑看历史时发送后停在中途）
+    var followBottom by remember { mutableStateOf(true) }
     fun sendCurrent() {
         val rawBase = input.trim()
         val refs = references
@@ -520,6 +525,7 @@ fun ChatScreen(
         attachments = emptyList()
         activeSkill = null
         quoted = null
+        followBottom = true
         vm.sendMessage(finalText, chosenSkill, queue = queueNow, images = turnImages)
         // v0.1.78：排队提示统一由 sendMessage 弹一次，这里不再重复 notify（原实现会弹两次相同 Toast）
     }
@@ -532,7 +538,6 @@ fun ChatScreen(
     // 旧实现每个 token 触发一次 scrollToItem：思考/正文成块到达时整段一跳一跳（视频里的「思考抽搐」）。
     // 现在跟随中且正在输出时每帧把列表校准到可滚最底部（scrollToItem(lastIndex, Int.MAX_VALUE) 被
     // clamp 到 maxScroll），内容长多少就跟多少；用户上滑暂停跟随，回到底部自动恢复。
-    var followBottom by remember { mutableStateOf(true) }
     val dragged by listState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(dragged) {
         // 只要用户开始拖拽就停止跟随（不能等 canScrollForward：刚起手时列表还在底部，
@@ -575,6 +580,47 @@ fun ChatScreen(
         if (displayMessages.isNotEmpty()) {
             withFrameNanos { }
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
+        }
+    }
+    // v0.1.90：上滑浏览历史离开最新消息位置（停止贴底跟随且仍可向下滚动）时，显示快速回到最新消息按钮
+    val showJumpToLatest by remember {
+        derivedStateOf {
+            state.messages.isNotEmpty() && !followBottom && listState.canScrollForward
+        }
+    }
+    fun jumpToLatest() {
+        scope.launch {
+            val total = listState.layoutInfo.totalItemsCount
+            if (total <= 0) {
+                followBottom = true
+                return@launch
+            }
+            val anchor = total - 1
+            // 历史很长时先瞬间跳到末尾附近，再按剩余距离短动画滚到底部，避免长列表动画耗时或抖动
+            val visibleLast = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (anchor - visibleLast > 8) {
+                listState.scrollToItem((anchor - 6).coerceAtLeast(0), 0)
+                withFrameNanos { }
+            }
+            // 动画期间保持 followBottom=false，避免逐帧贴底循环把平滑滚动变成瞬跳
+            val bottomPadPx = with(density) { (if (state.streaming) 222.dp else 184.dp).toPx() }
+            val info = listState.layoutInfo
+            val anchorItem = info.visibleItemsInfo.firstOrNull { it.index == anchor }
+            val remaining = if (anchorItem != null) {
+                (anchorItem.offset + anchorItem.size + bottomPadPx - info.viewportEndOffset).coerceAtLeast(0f)
+            } else {
+                (info.viewportEndOffset * 0.6f).coerceAtLeast(400f)
+            }
+            if (remaining > 1f) {
+                runCatching {
+                    listState.animateScrollBy(
+                        remaining,
+                        tween(MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Emphasized),
+                    )
+                }
+            }
+            listState.scrollToItem(anchor, Int.MAX_VALUE)
+            followBottom = true
         }
     }
     Box(modifier = Modifier.fillMaxSize()) {
@@ -690,6 +736,59 @@ fun ChatScreen(
                         StreamingStatusPill(
                             state = state,
                             preview = showStreamingTourDemo,
+                        )
+                    }
+                }
+            }
+            // v0.1.90：离开最新消息位置时显示「回到最新消息」浮动按钮，点击平滑滚动并定位到最新消息
+            AnimatedVisibility(
+                visible = showJumpToLatest,
+                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
+                    slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized)) { it / 2 } +
+                    scaleIn(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized), initialScale = 0.88f),
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                    slideOutVertically(tween(MiaoMotion.QUICK_MS)) { it / 2 } +
+                    scaleOut(tween(MiaoMotion.QUICK_MS), targetScale = 0.9f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 6.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .shadow(
+                                elevation = 6.dp,
+                                shape = RoundedCornerShape(999.dp),
+                                clip = false,
+                                ambientColor = palette.primary.copy(alpha = 0.28f),
+                                spotColor = palette.primary.copy(alpha = 0.22f),
+                            )
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.primary)
+                            .pressable(
+                                onClick = { jumpToLatest() },
+                                shape = RoundedCornerShape(999.dp),
+                                scaleDown = 0.94f,
+                            )
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "回到最新消息",
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -2281,9 +2380,8 @@ private fun DevToolMessage(
         output.take(3_000) + "\n…（中间省略，完整日志请点击下方「报错日志详情」复制）…\n" + output.takeLast(8_500)
     val shownInput = if (writeContent.length <= 16_000) writeContent else
         writeContent.take(12_000) + "\n…（后续内容已省略，完整内容见写入结果或工作区文件）…\n" + writeContent.takeLast(3_000)
-    val shownReasoning = message.reasoning.trim().let { r ->
-        if (r.length <= 6_000) r else "…（前段思考已省略）…\n" + r.takeLast(5_800)
-    }
+    // v0.1.90：工具详情里的 AI 思考链展示完整内容（展开工具行即表示用户主动查看，不再截断前段思考）
+    val shownReasoning = message.reasoning.trim()
     val added = message.toolAddedChars
     val removed = message.toolRemovedChars
     val errorPreview = if (message.error) {
@@ -3436,26 +3534,35 @@ private fun ReasoningStrip(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    var open by remember { mutableStateOf(false) }
+    // v0.1.90：思考过程支持点击展开/收起；展开后始终展示完整思考链（进行中也可展开看全文），不再只停留在三行摘要
+    var expanded by remember { mutableStateOf(false) }
+    var userToggled by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
     val clean = remember(text) { text.trim() }
     // 思考中不计算折叠摘要（标签固定为「思考中」），减少每个 token 的字符串扫描
     val snippet = if (active) "" else remember(clean) { reasoningPreviewLine(clean, false) }.take(42)
-    // 一轮结束（streaming true→false）时把手动展开的全文也收回（dsh-Go：过程收进摘要）
+    // 一轮结束（streaming true→false）时：用户没手动展开过则自动收成一行动态摘要；用户主动展开则保留阅读
     var wasStreaming by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
-        if (wasStreaming && !streaming) open = false
+        if (wasStreaming && !streaming && !userToggled) expanded = false
         wasStreaming = streaming
     }
-    val showBody = open || active
+    val showTicker = active && !expanded
+    val showFull = expanded
+    val showBody = showTicker || showFull
+    fun toggle() {
+        expanded = !expanded
+        userToggled = true
+    }
     val label = when {
+        active && expanded -> "思考中 · 完整思考链"
         active -> "思考中"
-        open -> "思考"
+        expanded -> "思考 · 完整思考链"
         else -> "思考 · " + snippet + if (snippet.length >= 42) "…" else ""
     }
     // 进行中呼吸透明度：在 graphicsLayer 绘制阶段读取动画值，避免 60fps 重组整个思考行
-    val labelPulse: State<Float>? = if (active) {
+    val labelPulse: State<Float>? = if (active && !expanded) {
         val transition = rememberInfiniteTransition(label = "thinkPulse")
         transition.animateFloat(
             initialValue = 0.55f,
@@ -3467,8 +3574,17 @@ private fun ReasoningStrip(
     // v0.1.27：思考区去除边框/底色卡片，仅保留裸排思考行
     Column(
         modifier = modifier
-            .clickable { open = !open }
-            .padding(horizontal = 2.dp, vertical = 3.dp),
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { toggle() },
+            )
+            .semantics {
+                contentDescription = if (expanded) "收起思考过程" else "展开完整思考过程"
+            }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -3498,7 +3614,16 @@ private fun ReasoningStrip(
                     .weight(1f)
                     .graphicsLayer { alpha = labelPulse?.value ?: 1f },
             )
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
+            // 明确的展开/收起文字提示（配合右侧箭头，点击整行即可切换）
+            Text(
+                text = if (expanded) "收起" else "展开",
+                color = if (active || expanded) palette.primary else palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.width(1.dp))
             val rotation by animateFloatAsState(
                 targetValue = if (showBody) 180f else 0f,
                 animationSpec = tween(MiaoMotion.QUICK_MS),
@@ -3507,7 +3632,7 @@ private fun ReasoningStrip(
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = if (showBody) "收起思考过程" else "展开思考过程",
-                tint = palette.textFaint,
+                tint = if (expanded) palette.primary else palette.textFaint,
                 modifier = Modifier
                     .size(15.dp)
                     .rotate(rotation),
@@ -3525,18 +3650,27 @@ private fun ReasoningStrip(
                     .fillMaxWidth()
                     .then(
                         if (!active) Modifier.pressable(
-                            onClick = { open = false },
+                            onClick = { toggle() },
                             shape = RoundedCornerShape(10.dp),
                             scaleDown = 1f,
                         ) else Modifier,
                     )
                     .padding(top = 4.dp, start = 27.dp, end = 2.dp, bottom = 2.dp),
             ) {
-                if (active) {
-                    // 流式思考：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
+                if (active && expanded) {
+                    // 思考进行中手动展开：展示完整思考链全文（实时追加），而不是三行滚动窗口
+                    Text(
+                        text = clean.ifBlank { text },
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (active) {
+                    // 流式思考折叠态：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)
                 } else {
-                    // 展开全文：次级 Markdown 紧凑渲染（标题/列表/代码折叠，参考 dsh-Go 的 secondary 排版）
+                    // 展开全文：完整思考链用次级 Markdown 紧凑渲染（不截断内容）
                     AssistantMarkdownText(
                         text = clean,
                         secondary = true,
@@ -3583,10 +3717,35 @@ private fun ReasoningStrip(
                     }
                 }
                 if (!active) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "完整思考链 · ${clean.length} 字",
+                            color = palette.textFaint,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "点击内容收起 ︿",
+                            color = palette.textFaint,
+                            fontSize = 9.5.sp,
+                        )
+                    }
+                } else if (expanded) {
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "点击内容可收起 ︿",
+                        text = "完整思考链实时更新 · 点击收起 ︿",
                         color = palette.textFaint,
+                        fontSize = 9.5.sp,
+                    )
+                } else {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "点击展开完整思考链 · ${clean.length} 字",
+                        color = palette.primary.copy(alpha = 0.78f),
                         fontSize = 9.5.sp,
                     )
                 }

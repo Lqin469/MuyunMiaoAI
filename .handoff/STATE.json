@@ -1,28 +1,30 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T14:40:00+08:00",
+  "updated_at": "2026-12-23T15:25:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "34b1029",
+    "commit": "COMMIT_PENDING",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.89：通知进度游标改向右箭头；APK 交付优先展示（过滤诊断 py 脚本、项目现有 APK 补进交付）；APK 交付行点击即安装，安装失败原因可滚动可复制弹窗；单测 50/50；真机未测",
+  "phase": "v0.1.90：通知游标改为发光圆点；聊天页离开最新消息显示「回到最新消息」按钮并平滑定位；思考过程点击展开/收起展示完整思考链；会话标题与项目名按对话内容自动生成/更新（ConversationTitler：开发可以搜索桌面上应用的APP→搜索桌面应用APP开发），手动改名/绑定保护与空项目安全改名；单测 64/64；模拟器 UI 验证通过；真机未测",
   "now": {
-    "task": "v0.1.89 修复通知箭头/交付 APK 展示/安装失败弹窗；继续开发收尾；模拟器冒烟、打包、推送 GitHub、发布 Pre-release 并清理 v0.1.88",
-    "started_at": "2026-12-23T14:33:52+08:00",
+    "task": "v0.1.90 发光圆点/回到最新消息/思考链完整展开/自动标题与项目名 + 状态一致性检查；模拟器验证、打包、提交推送、发布测试版 Release 并清理 v0.1.89",
+    "started_at": "2026-12-23T15:00:41+08:00",
     "files_touched": [
+      "app/src/main/res/drawable/ic_notif_glow_dot.xml（新增；删除 ic_notif_arrow_right.xml）",
       "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/device/ApkInstaller.kt",
-      "app/src/main/java/com/muyun/miao/core/device/ApkInstallReceiver.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/TaskDeliveryPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ConversationTitler.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/res/drawable/ic_notif_arrow_right.xml（新增）",
       "app/build.gradle.kts",
-      "app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/ConversationTitlerTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/dev/DevWorkspaceRenameTest.kt（新增）",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
@@ -31,12 +33,13 @@
       ".handoff/STATE.json",
       ".handoff/FEATURES.md"
     ],
-    "note": "0.1.89 / versionCode 90；ProgressStyle.setProgressTrackerIcon(向右箭头 drawable)，交付策略 files 含 apk 只展示 apk + findProjectApk 补进 turnFiles + 提示禁止交诊断脚本，ApkInstaller issue flow + 可复制安装失败弹窗 + 交付行安装按钮；离线 compileDebugKotlin/testDebugUnitTest 50/50/assembleDebug 通过；APK 49,512,596 字节 sha256 dc60c4f2b474531acdc861f01d4ec892585aee95928aeb93c6130410ed19d0fe；归档 a沐云杪AI-v0.1.89-20261223测试版.apk；真机未测"
+    "note": "0.1.90 / versionCode 91；ic_notif_glow_dot 径向渐变光晕+白芯替代箭头；ChatScreen showJumpToLatest/jumpToLatest（剩余距离 animateScrollBy+精确贴底）、发送恢复贴底；ReasoningStrip expanded/userToggled 展开收起与完整全文（active 可展开、结束仅未操作才自动收）、工具思考链不截断；ConversationTitler 标题/项目名规则 + titleAuto/projectAuto 持久化 + renameProjectIfEmpty + 主题切换守卫 + 手动命名保护；离线 compileDebugKotlin/testDebugUnitTest 64/64/assembleDebug 通过；API34 模拟器临时种子页验证思考链展开收起/回到底部按钮与定位/发光圆点可加载，最终 APK 不含 DebugSeedActivity；APK 49,533,921 字节 sha256 2dbed4bba2ed78baf24b291df86916238a132d6a3363975028b5dc519066ddf5；归档 a沐云杪AI-v0.1.90-20261223测试版.apk；真机未测"
   },
   "next": [
-    "真机验收 v0.1.89：通知/灵动岛进度游标为水平向右箭头；APK 已生成时交付卡只显示 APK 而非 mkmanifest.py；不能安装原因弹窗可滚动可复制；APK 交付行点按直接安装",
-    "真机验收 v0.1.88：Root/Shizuku 静默安装成功与回退、坏包诊断、通知进度总结；真机验收 v0.1.87 的 arm64 Android 环境与历史项",
-    "维护 docs/待开发.md：后续推进真机验收、云端 Key 联调、MNN/语音、MCP OAuth/stdio；语义 embedding 未接入"
+    "真机验收 v0.1.90：Android 16/厂商灵动岛看发光圆点效果；上滑离开最新消息出现「回到最新消息」按钮并平滑滚动定位；思考过程点击展开/收起且展开显示完整思考链；发送「开发可以搜索桌面上应用的APP」会话标题与项目目录均为「搜索桌面应用APP开发」，泛化标题随对话细化、手动改名不被覆盖、已有文件项目名保持稳定",
+    "真机验收 v0.1.89：通知游标（现为发光圆点）、APK 交付优先展示、安装失败可复制弹窗、APK 行一键安装",
+    "真机验收 v0.1.88 及历史项：Root/Shizuku 静默安装、arm64 Android 环境构建与 Gradle 编译、通知/灵动岛进度总结、RAG 检索相关性等",
+    "维护 docs/待开发.md：后续推进真机验收、云端 Key 联调、MNN 本地推理、语音、MCP OAuth/stdio；神经网络语义 embedding 尚未接入"
   ],
   "blockers": [
     {
@@ -48,9 +51,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.89 :app:testDebugUnitTest 50/50 通过）",
-    "run": "ok-emulator（API34 qyra34 启动冒烟）",
-    "last_checked": "2026-12-23T14:40:00+08:00"
+    "test": "ok（v0.1.90 :app:testDebugUnitTest 64/64 通过）",
+    "run": "ok-emulator（API34 qyra34 种子会话 UI 验证：思考链展开收起、回到最新消息、发光圆点 drawable；真机未测）",
+    "last_checked": "2026-12-23T15:25:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

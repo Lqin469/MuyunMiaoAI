@@ -59,6 +59,8 @@ data class PendingSend(
 data class Conversation(
     val id: Long,
     val title: String = "新对话",
+    /** v0.1.90：标题是否由对话内容自动生成（用户手动重命名后置 false，后续不再覆盖）。 */
+    val titleAuto: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
     /** 置顶（参考 Aiqyll 会话长按菜单：置顶后排在列表最前）。 */
@@ -69,6 +71,8 @@ data class Conversation(
     val boundDir: String = "",
     /** 绑定目录显示名（仅用于列表展示）。 */
     val boundDirName: String = "",
+    /** v0.1.90：项目名是否随自动标题生成/更新（用户手动绑定项目后置 false，不再自动改名）。 */
+    val projectAuto: Boolean = false,
     /** 当前会话覆盖的供应商配置 id（0 = 跟随全局默认供应商）。 */
     val providerId: Long = 0L,
     /** 当前会话覆盖的模型 id（空 = 使用供应商当前模型）。 */

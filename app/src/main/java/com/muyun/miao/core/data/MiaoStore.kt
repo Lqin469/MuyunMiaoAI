@@ -322,11 +322,13 @@ class MiaoStore(private val context: Context) {
             val obj = JSONObject()
                 .put("id", c.id)
                 .put("title", c.title)
+                .put("titleAuto", c.titleAuto)
                 .put("updatedAt", c.updatedAt)
                 .put("pinned", c.pinned)
                 .put("folderId", c.folderId)
                 .put("boundDir", c.boundDir)
                 .put("boundDirName", c.boundDirName)
+                .put("projectAuto", c.projectAuto)
                 .put("providerId", c.providerId)
                 .put("model", c.model)
                 .put("reasoningEffort", c.reasoningEffort)
@@ -712,12 +714,15 @@ class MiaoStore(private val context: Context) {
             Conversation(
                 id = o.optLong("id"),
                 title = o.optString("title", "新对话").ifBlank { "新对话" },
+                // 旧数据没有该字段：按 false 处理，避免覆盖用户曾经手动改过的标题
+                titleAuto = o.optBoolean("titleAuto", false),
                 messages = msgs,
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 pinned = o.optBoolean("pinned", false),
                 folderId = o.optLong("folderId", 0L),
                 boundDir = o.optString("boundDir"),
                 boundDirName = o.optString("boundDirName"),
+                projectAuto = o.optBoolean("projectAuto", false),
                 providerId = o.optLong("providerId", 0L),
                 model = o.optString("model"),
                 reasoningEffort = o.optString("reasoningEffort"),

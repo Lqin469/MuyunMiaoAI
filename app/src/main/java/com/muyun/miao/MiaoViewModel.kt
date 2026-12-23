@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
+import com.muyun.miao.core.ai.ConversationTitler
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.ai.ModelMetadataCatalog
@@ -2539,29 +2540,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         "完善", "补充", "优化", "修改", "修复", "开始", "你好", "test",
     )
 
-    /** 根据开发内容生成默认项目/文件夹名（去掉「帮我开发一个…」等口语前缀与标点；过于宽泛时取文本里的英文项目标识）。 */
-    private fun deriveProjectName(raw: String, folders: List<ChatFolder>): String {
-        val s = raw.replace(Regex("\\s+"), " ").trim()
-            .replace(
-                Regex("^(请|帮我|请帮我|麻烦|给我|能不能|可以|你)?\\s*(帮我|给我)?\\s*(开发|做|写|制作|创建|生成|实现|设计|搭建|改|修改|优化|修复)\\s*(一个|一款|一套|个|份|下|下这个)?\\s*"),
-                "",
-            )
-            .replace(Regex("[，。！？,.!?；;：:\\n].*$"), "")
-            .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
-            .trim('_', '.')
-        val generic = s.isBlank() || s.length < 2 || s.lowercase() in GENERIC_PROJECT_NAMES
+    /**
+     * v0.1.90：根据对话标题生成项目目录名（与会话标题保持同一套简洁命名，如「搜索桌面应用APP开发」）。
+     * - 英文/空格转为下划线，去掉文件系统非法字符；
+     * - 与其它会话/项目重名时追加 _2、_3。
+     */
+    private fun deriveProjectName(raw: String, folders: List<ChatFolder>, excludeConvId: Long = 0L): String {
+        val generated = ConversationTitler.generate(raw)
         val identifier = Regex("[A-Za-z][A-Za-z0-9_\\-]{2,}").find(raw)?.value?.take(24)
             ?.takeIf { it.lowercase() !in GENERIC_PROJECT_NAMES }
         val fallbackTime = java.text.SimpleDateFormat("HHmm", java.util.Locale.US).format(java.util.Date())
-        val base = when {
-            !generic -> s.take(24)
-            identifier != null -> identifier
-            else -> "项目_$fallbackTime"
-        }
+        val source = generated.ifBlank { identifier ?: "项目_$fallbackTime" }
+        val base = source.replace(Regex("\\s+"), "_")
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim('_', '.')
+            .ifBlank { "项目_$fallbackTime" }
+            .take(40)
         var name = base
         var n = 2
         while (folders.any { it.name.equals(name, true) || it.boundProject.equals(name, true) } ||
-            _ui.value.conversations.any { it.boundDirName.equals(name, true) || it.boundDir.equals(name, true) }) {
+            _ui.value.conversations.any {
+                it.id != excludeConvId && (it.boundDirName.equals(name, true) || it.boundDir.equals(name, true))
+            }) {
             name = "${base}_$n"
             n++
         }
@@ -2575,9 +2575,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val existing = projectOf(conv, st.folders)
         if (existing.isNotBlank()) return existing
         val hint = conv.messages.lastOrNull { it.role == "user" }?.content.orEmpty().ifBlank { conv.title }
-        val name = deriveProjectName(hint, st.folders)
+        val name = deriveProjectName(hint, st.folders, excludeConvId = convId)
+        val autoTitle = ConversationTitler.generate(hint)
         val updated = st.conversations.map {
-            if (it.id == convId) it.copy(boundDir = name, boundDirName = name, folderId = 0L) else it
+            if (it.id != convId) it else {
+                val fillTitle = ConversationTitler.isPlaceholder(it.title) && autoTitle.isNotBlank()
+                it.copy(
+                    boundDir = name,
+                    boundDirName = name,
+                    projectAuto = true,
+                    folderId = 0L,
+                    title = if (fillTitle) autoTitle else it.title,
+                    titleAuto = if (fillTitle) true else it.titleAuto,
+                )
+            }
         }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
@@ -2595,7 +2606,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val cleanUri = uri.trim()
         if (cleanUri.isBlank()) {
             val updated = st.conversations.map {
-                if (it.id == id) it.copy(boundDir = "", boundDirName = "", folderId = 0L) else it
+                if (it.id == id) it.copy(boundDir = "", boundDirName = "", projectAuto = false, folderId = 0L) else it
             }
             _ui.update { it.copy(conversations = updated) }
             persistConversations()
@@ -2605,7 +2616,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val folderName = displayName.trim().ifBlank { target.title }.take(20)
         if (folderName.isBlank()) return
         val updated = st.conversations.map { conv ->
-            if (conv.id == id) conv.copy(boundDir = cleanUri, boundDirName = folderName, folderId = 0L) else conv
+            if (conv.id == id) conv.copy(boundDir = cleanUri, boundDirName = folderName, projectAuto = false, folderId = 0L) else conv
         }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
@@ -2626,7 +2637,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             messages = emptyList(),
             updatedAt = now,
         )
-        val bound = conv.copy(boundDir = key, boundDirName = name, folderId = 0L)
+        val bound = conv.copy(boundDir = key, boundDirName = name, projectAuto = false, folderId = 0L)
         val convs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
         _ui.update { it.copy(conversations = convs, currentConversationId = bound.id) }
         persistConversations()
@@ -2676,7 +2687,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val st = _ui.value
         if (st.conversations.none { it.id == id }) return
-        val updated = st.conversations.map { if (it.id == id) it.copy(title = title) else it }
+        // v0.1.90：手动重命名后关闭自动标题，避免后续对话覆盖用户自定义名称
+        val updated = st.conversations.map { if (it.id == id) it.copy(title = title, titleAuto = false) else it }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
         toast("已重命名会话")
@@ -2734,7 +2746,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("已在新对话中")
             return
         }
-        val conv = Conversation(nextId(), "新对话", emptyList(), System.currentTimeMillis())
+        val conv = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = System.currentTimeMillis())
         _ui.update {
             it.copy(
                 conversations = listOf(conv) + it.conversations,
@@ -3093,14 +3105,55 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             convs = listOf(active) + convs
             convId = active.id
         }
-        // v0.1.32 起开发类内容自动生成对应项目目录并绑定；v0.1.80 去除会话文件夹后仅绑定会话项目目录（不再创建分组）
+        // v0.1.90：会话标题与项目名按对话内容自动生成并更新（简洁概括核心需求、保留关键功能词）
+        val previousUserTexts = active.messages.filter { it.role == "user" }.map { it.content }
+        val titleAutoBefore = active.titleAuto || ConversationTitler.isPlaceholder(active.title)
+        val activeProjectBefore = projectOf(active, state.folders)
+        val autoTitle = if (titleAutoBefore) {
+            ConversationTitler.updatedTitle(
+                active.title,
+                previousUserTexts + text,
+                // 已绑定开发项目的会话不因后续长指令切换标题（避免标题与项目名脱节）；占位/泛化标题细化不受影响
+                allowTopicSwitch = activeProjectBefore.isBlank(),
+            ).orEmpty()
+        } else ""
         var working = active
-        if (projectOf(active, state.folders).isBlank() && isDevTaskRequest(text)) {
-            val projectName = deriveProjectName(text, state.folders)
-            working = active.copy(boundDir = projectName, boundDirName = projectName, folderId = 0L)
-            val app = getApplication<Application>()
+        var titleChanged = false
+        if (autoTitle.isNotBlank() && autoTitle != working.title) {
+            working = working.copy(title = autoTitle, titleAuto = true)
+            titleChanged = true
+        }
+        val oldProject = projectOf(working, state.folders)
+        val app = getApplication<Application>()
+        if (oldProject.isBlank() && isDevTaskRequest(text)) {
+            // v0.1.32 起开发类内容自动生成对应项目目录并绑定；v0.1.80 去除会话文件夹后仅绑定会话项目目录（不再创建分组）
+            val seed = working.title.takeIf { !ConversationTitler.isPlaceholder(it) } ?: text
+            val projectName = deriveProjectName(seed, state.folders, excludeConvId = working.id)
+            val fallbackTitle = if (autoTitle.isNotBlank()) autoTitle else ConversationTitler.generate(text)
+            working = working.copy(
+                boundDir = projectName,
+                boundDirName = projectName,
+                projectAuto = true,
+                folderId = 0L,
+                title = if (ConversationTitler.isPlaceholder(working.title) && fallbackTitle.isNotBlank()) fallbackTitle else working.title,
+                titleAuto = if (autoTitle.isNotBlank() || ConversationTitler.isPlaceholder(working.title)) true else working.titleAuto,
+            )
+            if (working.title != active.title) titleChanged = true
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { DevWorkspace.createProject(DevWorkspace.resolveRoot(app).first, projectName) }
+            }
+        } else if (titleChanged && working.projectAuto && oldProject.isNotBlank()) {
+            // 项目名跟随自动标题更新：仅当旧项目目录尚无文件时安全改名；已有产物则保持项目名稳定并停止自动改名
+            val desiredProject = deriveProjectName(autoTitle, state.folders, excludeConvId = working.id)
+            if (desiredProject != oldProject) {
+                val root = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull()
+                val renamed = root != null && DevWorkspace.renameProjectIfEmpty(root, oldProject, desiredProject)
+                if (renamed) {
+                    runCatching { DevWorkspace.createProject(root!!, desiredProject) }
+                    working = working.copy(boundDir = desiredProject, boundDirName = desiredProject)
+                } else {
+                    working = working.copy(projectAuto = false)
+                }
             }
         }
         val priorMessages = working.messages
@@ -3114,11 +3167,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val aiId = nextId()
         val matchedSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() } ?: matchSkill(text, state.skills)?.name.orEmpty()
         val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true, skillName = matchedSkill)
-        val newTitle = if (working.title.isBlank() || working.title == "新对话") {
-            working.boundDirName.ifBlank { text.replace("\n", " ") }.take(24)
-        } else {
-            working.title
-        }
+        val newTitle = working.title.ifBlank { autoTitle.ifBlank { text.replace("\n", " ").take(20) } }
         val updatedMessages = priorMessages + userMsg + aiMsg
         val updatedConvs = convs.map {
             if (it.id == convId) working.copy(title = newTitle, messages = updatedMessages, updatedAt = now) else it
