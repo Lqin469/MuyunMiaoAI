@@ -88,9 +88,10 @@ class TaskDeliveryPolicyTest {
     }
 
     @Test
-    fun noDevTurn_neverBlocks() {
+    fun nonProductTurnWithoutDevTools_neverBlocks() {
+        // 非成品类普通对话（且没有调用过工具）不拦截
         val issues = TaskDeliveryPolicy.deliveryIssues(
-            userText = "帮我开发一个安卓应用并编译成APK",
+            userText = "你好，介绍一下你自己",
             files = emptySet(),
             warnings = emptyMap(),
             apkBuilt = false,
@@ -98,6 +99,60 @@ class TaskDeliveryPolicyTest {
             lastToolError = "x",
         )
         assertTrue(issues.isEmpty())
+    }
+
+    @Test
+    fun productRequestWithoutAnyToolUse_stillBlocked() {
+        // v0.1.85：明确要求成品（APP/网页/文档）时，即使模型只回一段计划、完全没调用工具（devTurn=false）也要拦截并继续驱动
+        val issues = TaskDeliveryPolicy.deliveryIssues(
+            userText = "帮我开发一个安卓应用并编译成APK",
+            files = emptySet(),
+            warnings = emptyMap(),
+            apkBuilt = false,
+            devTurn = false,
+        )
+        assertTrue(issues.isNotEmpty())
+        assertTrue(issues.any { it.contains("APK") })
+    }
+
+    @Test
+    fun documentRequest_requiresDocFileAndDisplaysOnlyDocs() {
+        // v0.1.85：文档/报告/md 请求必须真实产出文档文件，交付卡片只展示文档成品
+        assertTrue(TaskDeliveryPolicy.requiresDocumentProduct("全面自检排查并输出自检报告 md 文档"))
+        assertTrue(TaskDeliveryPolicy.requiresDocumentProduct("帮我写一份关于人工智能的报告，交付 md 文档"))
+        assertTrue(TaskDeliveryPolicy.requiresDocumentProduct("整理一份开发文档并交付"))
+        assertTrue(TaskDeliveryPolicy.requiresDocumentProduct("把分析结果整理成文档"))
+        assertTrue(TaskDeliveryPolicy.requiresDocumentProduct("写一篇周报保存为 md"))
+        // 延续排查指令 / 故障描述不误判为文档交付请求
+        assertFalse(TaskDeliveryPolicy.requiresDocumentProduct("再次全面自检排查，说出所以问题"))
+        assertFalse(TaskDeliveryPolicy.requiresDocumentProduct("修复 md 文档无法交付的问题"))
+        assertFalse(TaskDeliveryPolicy.requiresDocumentProduct("帮我做一个产品官网页面"))
+
+        val noDoc = TaskDeliveryPolicy.deliveryIssues(
+            userText = "全面自检排查并输出自检报告 md 文档",
+            files = setOf("代码/自检/probe.sh"),
+            warnings = emptyMap(),
+            apkBuilt = false,
+            devTurn = true,
+        )
+        assertTrue(noDoc.any { it.contains("文档") })
+        val withDoc = TaskDeliveryPolicy.deliveryIssues(
+            userText = "全面自检排查并输出自检报告 md 文档",
+            files = setOf("文档/自检/自检报告_第六轮.md", "代码/自检/probe.sh"),
+            warnings = emptyMap(),
+            apkBuilt = false,
+            devTurn = true,
+        )
+        assertTrue(withDoc.isEmpty())
+        assertEquals(
+            listOf("文档/自检/自检报告_第六轮.md", "文档/自检/附件.txt"),
+            TaskDeliveryPolicy.deliveryDisplayFiles(
+                "全面自检排查并输出自检报告 md 文档",
+                linkedSetOf("代码/自检/probe.sh", "文档/自检/附件.txt", "文档/自检/自检报告_第六轮.md"),
+                apkBuilt = false,
+                devTurn = true,
+            ),
+        )
     }
 
     @Test
@@ -155,5 +210,29 @@ class TaskDeliveryPolicyTest {
             generic.toList(),
             TaskDeliveryPolicy.deliveryDisplayFiles("帮我整理一份资料", generic, apkBuilt = false, devTurn = true),
         )
+    }
+
+    @Test
+    fun documentRequest_ignoresWarningsOnUnrelatedScratchFiles() {
+        // v0.1.85：要文档时，探针脚本等中间文件的完整性告警不应拦截 md 文档交付
+        val issues = TaskDeliveryPolicy.deliveryIssues(
+            userText = "全面自检排查并输出自检报告 md 文档",
+            files = setOf("文档/自检/自检报告_第六轮.md", "代码/自检/Probe.kt"),
+            warnings = mapOf(
+                "代码/自检/Probe.kt" to listOf("含省略/待补全占位"),
+                "文档/自检/自检报告_第六轮.md" to emptyList(),
+            ),
+            apkBuilt = false,
+            devTurn = true,
+        )
+        assertTrue(issues.isEmpty())
+        val docWarn = TaskDeliveryPolicy.deliveryIssues(
+            userText = "全面自检排查并输出自检报告 md 文档",
+            files = setOf("文档/自检/自检报告_第六轮.md"),
+            warnings = mapOf("文档/自检/自检报告_第六轮.md" to listOf("HTML 文档结构不完整")),
+            apkBuilt = false,
+            devTurn = true,
+        )
+        assertTrue(docWarn.any { it.contains("未写完") })
     }
 }

@@ -2056,16 +2056,24 @@ public class MainActivity extends Activity {
         }.trim()
     }
 
+    /** v0.1.85：文档/散文类扩展名——Markdown 标题 `# 其余…`、代码块里的 `// ...`、结尾省略号都是正常写法。 */
+    private val PROSE_DOC_EXTS = setOf("md", "markdown", "txt", "rst", "adoc", "log", "csv", "tsv")
+
     /** 写入内容完整性校验（v0.1.43，v0.1.57 拆成条目供交付前校验）：识别未闭合括号/省略占位/截断尾巴/HTML 不完整。 */
     private fun contentWarningItems(name: String, content: String): List<String> {
         val ext = name.substringAfterLast('.', "").lowercase()
         val trimmed = content.trimEnd()
         val warnings = mutableListOf<String>()
-        if (trimmed.endsWith("...") || trimmed.endsWith("…") || trimmed.endsWith("//...") || trimmed.endsWith("/* ...")) {
-            warnings += "内容末尾含省略标记"
-        }
-        if (CONTENT_OMIT_MARKER.containsMatchIn(content)) {
-            warnings += "含省略/待补全占位"
+        // v0.1.85（修复「md 等文档无法交付」）：省略占位/截断尾巴检查只针对代码/配置/页面类文件；
+        // md/txt 等文档正文里的「…」「其余/省略」以及代码块中的 `// ...` 属于正常内容，
+        // 此前被误判为「未写完」→ 交付校验拦截 → 文档文件无法挂到交付卡片。
+        if (ext !in PROSE_DOC_EXTS) {
+            if (trimmed.endsWith("...") || trimmed.endsWith("…") || trimmed.endsWith("//...") || trimmed.endsWith("/* ...")) {
+                warnings += "内容末尾含省略标记"
+            }
+            if (CONTENT_OMIT_MARKER.containsMatchIn(content)) {
+                warnings += "含省略/待补全占位"
+            }
         }
         if (ext in setOf("java", "kt", "kts", "json", "gradle", "groovy", "js", "ts", "jsx", "tsx", "css", "scss", "c", "cpp", "h", "hpp", "go", "rs", "swift", "dart", "vue", "svelte")) {
             var open = 0; var close = 0; var parOpen = 0; var parClose = 0

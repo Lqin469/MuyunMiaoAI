@@ -20,7 +20,42 @@ object TaskDeliveryPolicy {
     private val WEB_VERBS = listOf("开发", "做", "写", "创建", "制作", "生成", "实现", "构建", "搭建", "设计", "美化", "重写", "改")
     private val ANALYSIS_ONLY = listOf("逆向", "反编译", "分析这个", "分析一下", "解析", "查看", "签名校验", "dex")
 
-    /** 用户请求是否要求交付真正的成品（网页/应用/脚本/APK 等），纯分析/环境配置/消息操作不算。 */
+    /** v0.1.85：文档类成品扩展名（md / 文本文档 / Word / PDF / 表格 / 演示文稿等）。 */
+    private val DOC_EXTS = setOf(
+        "md", "markdown", "txt", "rst", "adoc", "doc", "docx", "pdf",
+        "xls", "xlsx", "ppt", "pptx", "csv", "tsv", "odt", "ods", "odp",
+    )
+    private val DOC_NOUNS = listOf("文档", "报告", "手册", "说明书", "白皮书", "表格", "演示文稿", "word", "excel", "ppt")
+    private val DOC_CREATE_VERBS = listOf(
+        "写", "编写", "撰写", "生成", "整理", "输出", "导出", "保存", "制作", "落盘", "产出", "做成", "整理成", "写成",
+    )
+    private val DOC_NEG_DELIVER = listOf("无法交付", "不能交付", "未交付", "没交付", "不可交付")
+
+    /** 路径是否为文档类成品文件。 */
+    fun isDocFile(path: String): Boolean = path.substringAfterLast('.', "").lowercase() in DOC_EXTS
+
+    /**
+     * v0.1.85：用户是否要求交付文档类成品（md / 文档 / 报告 / Word / PDF 等）。
+     * 修复「交付文件无法交付 md 等文档文件」：
+     * - 文档请求同样纳入交付校验（必须真实写出 .md/.txt/.docx/.pdf 等文档文件，不能只在回复正文贴一段就结束）；
+     * - 交付卡片按成果形态只展示文档成品；
+     * - 扩展开关词覆盖「写/生成/整理/输出/导出/保存」。避免误伤「修复 md 文档无法交付的问题」这类故障描述。
+     */
+    fun requiresDocumentProduct(text: String): Boolean {
+        val t = text.trim()
+        if (t.isEmpty()) return false
+        val low = t.lowercase()
+        if (requiresApkProduct(t) || requiresWebProduct(t)) return false
+        val explicitFormat = Regex("(^|[^a-z])(md|markdown|docx?|pdf|xlsx?|pptx?|csv|txt|rst)([^a-z]|$)").containsMatchIn(low)
+        val docNoun = DOC_NOUNS.any { low.contains(it) }
+        val createVerb = DOC_CREATE_VERBS.any { low.contains(it) }
+        val negDeliver = DOC_NEG_DELIVER.any { low.contains(it) }
+        // 仅「交付 / 发我」这类明确交付动作；「给我看看文档」之类的浏览请求不算文档交付
+        val deliverAsk = !negDeliver && listOf("交付", "发我", "发给我").any { low.contains(it) } && (explicitFormat || docNoun)
+        return (createVerb && (docNoun || explicitFormat)) || deliverAsk
+    }
+
+    /** 用户请求是否要求交付真正的成品（网页/应用/脚本/APK/文档等），纯分析/环境配置/消息操作不算。 */
     fun requiresProductDelivery(text: String): Boolean {
         val t = text.trim()
         if (t.isEmpty()) return false
@@ -30,6 +65,7 @@ object TaskDeliveryPolicy {
         if (analyzeOnly) return false
         if (PRODUCT_REQUEST_REGEXES.any { it.containsMatchIn(low) }) return true
         if (low.contains("成品") || low.contains("完整代码") || low.contains("完整源码") || low.contains("可安装")) return true
+        if (requiresDocumentProduct(t)) return true
         return false
     }
 
@@ -96,12 +132,26 @@ object TaskDeliveryPolicy {
         devTurn: Boolean,
         lastToolError: String? = null,
     ): List<String> {
-        if (!devTurn) return emptyList()
-        val issues = ArrayList<String>()
-        warnings.forEach { (key, ws) ->
-            if (ws.isNotEmpty()) issues += "交付文件 $key 未写完：${ws.joinToString("；")}"
-        }
         val apkRequired = requiresApkProduct(userText)
+        val webRequired = !apkRequired && requiresWebProduct(userText)
+        val docRequired = !apkRequired && !webRequired && requiresDocumentProduct(userText)
+        val productAsked = apkRequired || webRequired || docRequired || requiresProductDelivery(userText)
+        // v0.1.85：明确要求成品（APP/网页/文档）时，即使本轮还没调用任何工具也要做交付校验——
+        // 模型只输出一段计划/说明就结束本轮会被拦下并继续驱动，而不是空手结束。
+        if (!devTurn && !productAsked) return emptyList()
+        val issues = ArrayList<String>()
+        if (devTurn) {
+            // v0.1.85：按用户要求的成果形态只看相关文件的完整性告警——要文档时，自检探针脚本等中间文件的
+            // 告警不应拦截文档成品交付（否则一份 md 报告会被无关的临时脚本告警拖成「本轮任务未完成」）
+            val relevantWarnings = when {
+                docRequired -> warnings.filterKeys { isDocFile(it) }
+                webRequired -> warnings.filterKeys { it.endsWith(".html", true) || it.endsWith(".htm", true) }
+                else -> warnings
+            }
+            relevantWarnings.forEach { (key, ws) ->
+                if (ws.isNotEmpty()) issues += "交付文件 $key 未写完：${ws.joinToString("；")}"
+            }
+        }
         if (apkRequired) {
             val apkFile = files.any { it.endsWith(".apk", ignoreCase = true) }
             if (!apkFile && !apkBuilt) {
@@ -109,14 +159,21 @@ object TaskDeliveryPolicy {
                     "（只写 HTML/源码不算交付；请写完整源码后调用 apk_build 编译出 APK 并确认成功，或经 env_call 构建 app-debug.apk 后交付）"
             }
         }
-        if (!apkRequired && requiresWebProduct(userText)) {
+        if (webRequired) {
             val webFile = files.any { it.endsWith(".html", true) || it.endsWith(".htm", true) }
             if (!webFile) issues += "用户要求网页/页面成品，但本轮没有交付任何完整 HTML 文件（需要 write_file 写入完整 .html 并用 preview/run 校验）"
         }
-        if (requiresProductDelivery(userText) && files.isEmpty() && !apkBuilt) {
+        if (docRequired) {
+            val docFile = files.any { isDocFile(it) }
+            if (!docFile) {
+                issues += "用户要求交付文档成品（md/文档/报告等），但本轮还没有交付任何 .md/.txt/.docx/.pdf 等文档文件" +
+                    "（请用 write_file 把完整文档写入项目目录后再总结，不要只在回复正文里贴一段文字）"
+            }
+        }
+        if (!apkRequired && !webRequired && !docRequired && requiresProductDelivery(userText) && files.isEmpty() && !apkBuilt) {
             issues += "用户要求开发并交付成品，但本轮没有写入/交付任何成品文件"
         }
-        if (!lastToolError.isNullOrBlank() && requiresProductDelivery(userText)) {
+        if (devTurn && !lastToolError.isNullOrBlank() && requiresProductDelivery(userText)) {
             issues += "最后一次工具调用失败（$lastToolError），尚未确认成品已修复/产出，不能直接判定任务完成"
         }
         return issues
@@ -150,6 +207,19 @@ object TaskDeliveryPolicy {
                     .thenBy { it },
             )
         }
+        if (requiresDocumentProduct(userText)) {
+            // v0.1.85：文档/报告类请求只展示文档成品（md 优先，其次 doc/docx、pdf、txt），不混入脚本/源码等中间文件
+            val docs = files.filter { isDocFile(it) }
+            return docs.sortedWith(compareBy<String> { docPriority(it) }.thenBy { it })
+        }
         return files.toList()
+    }
+
+    private fun docPriority(path: String): Int = when (path.substringAfterLast('.', "").lowercase()) {
+        "md", "markdown" -> 0
+        "doc", "docx" -> 1
+        "pdf" -> 2
+        "txt", "rst", "adoc" -> 3
+        else -> 4
     }
 }

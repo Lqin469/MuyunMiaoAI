@@ -138,4 +138,27 @@ class DevSandboxTest {
         assertTrue(userFile.exists())
         assertTrue(DevWorkspace.cleanupStaleStaging(root) == 0)
     }
+
+    @Test
+    fun writeFile_markdownWithHeadingAndEllipsis_isNotWarned() {
+        // v0.1.85：md 文档里的 `# 其余问题`、代码块 `// ...`、结尾省略号是正常内容，
+        // 不能被判为「未写完」——否则交付校验会拦截，md 等文档无法挂到交付卡片
+        val root = tmp.newFolder("ws_md")
+        val content = "# 自检报告\n\n## 其余问题\n\n- 示例…\n\n```kotlin\n// ...\n```\n\n后续继续观察…"
+        val res = DevSandbox.execute(
+            root,
+            DevCall("write_file", JSONObject().put("path", "自检报告.md").put("project", "自检测试").put("content", content)),
+        )
+        assertTrue(res.ok)
+        assertTrue(res.files.any { it.endsWith("自检报告.md") })
+        assertTrue(res.warnings.isEmpty())
+
+        // 代码文件仍保留省略占位告警（不放松真正的半成品检测）
+        val code = DevSandbox.execute(
+            root,
+            DevCall("write_file", JSONObject().put("path", "main.kt").put("project", "自检测试").put("content", "fun main() {\n// ...\n}")),
+        )
+        assertTrue(code.ok)
+        assertTrue(code.warnings.any { it.contains("省略") })
+    }
 }
