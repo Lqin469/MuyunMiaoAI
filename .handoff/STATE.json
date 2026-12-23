@@ -5,7 +5,7 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "1f27c3e",
+    "commit": "ead76be",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
@@ -29,7 +29,7 @@
       ".handoff/STATE.md",
       ".handoff/STATE.json"
     ],
-    "note": "0.1.87 / versionCode 88；Android 环境安装改腾讯云 SDK 镜像 + ARM 静态工具包（36.0.0→35.0.2→34.0.3，gh-proxy 回退）整体替换 build-tools/platform-tools，写入 android.aapt2FromMavenOverride；apk_build 增加 aapt2/zipalign 可执行探测与回退；ChatMessage.toolInput + reasoning 快照；ChatScreen 写入内容展开、加载动画、当前调用/思考链展示、@ 旁停止键移除、发送键长按停止；离线 compileDebugKotlin/testDebugUnitTest 41/41/assembleDebug 通过；APK 49,872,059 字节 sha256 c8bfc86150eb4d788566f45ba4621a8ab6128826b0078a567d4d42bf991880b6；归档 a沐云杪AI-v0.1.87-20261223测试版.apk；未实机"
+    "note": "0.1.87 / versionCode 88；Android 环境安装改腾讯云 SDK 镜像 + ARM 静态工具包（36.0.0→35.0.2→34.0.3，gh-proxy 回退）整体替换 build-tools/platform-tools，写入 android.aapt2FromMavenOverride；apk_build 增加 aapt2/zipalign 可执行探测与回退；ChatMessage.toolInput + reasoning 快照；ChatScreen 写入内容展开、加载动画、当前调用/思考链展示、@ 旁停止键移除、发送键长按停止；离线 compileDebugKotlin/testDebugUnitTest 41/41/assembleDebug 通过；APK 49,872,151 字节 sha256 65e0bf39afc189947667e6ef9a2d037b88e499718df8d5c3468ac5c0f2a545ac；归档 a沐云杪AI-v0.1.87-20261223测试版.apk；未实机"
   },
   "next": [
     "真机验收 v0.1.87：Android 环境安装成功（腾讯云镜像 + ARM 工具包），env_call/ apk_build / Gradle 在手机端可真实编译 APK；写入文件条目展开显示实际内容；执行中工具行有加载动画且展开可见当前工具/参数/思考链；@ 旁无终止键、发送键红色停止与绿色插话长按停止有效",
