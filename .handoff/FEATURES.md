@@ -135,7 +135,7 @@
 
 | 手机控制：无障碍/Shizuku/Root 权限与 AI 手机工具（读取手机文件/打开应用/全局动作/Shell） | core, vm, ai, ui | done | `core/device/PhoneControl.kt`、`MiaoAccessibilityService.kt`、`SettingsPhoneControlScreen.kt`、`MiaoViewModel.executeDevCall` 系统提示 | v0.1.18（未实机；Shizuku 仅检测+降级 shell） |
 | 内置浏览器（WebView 页面 + AI browse/phone_open_url 打开或读取正文，自动跳转） | ui, core, vm, app | done | `core/dev/WebBrowser.kt`、`ui/BrowserScreen.kt`、`MiaoViewModel.executeDevCall/pendingBrowserUrl`、`MainActivity` LaunchedEffect | v0.1.18（未实机） |
-| 内置终端（沙盒命令 + Root su shell 自动识别） | ui, core | done | `ui/TerminalScreen.kt`、`DevSandbox.runCommand`、`PhoneControl.runRootShell` | v0.1.18（未实机） |
+| 容器终端（Alpine Linux PRoot 单一执行环境） | ui, core | done | `ui/TerminalScreen.kt`、`core/dev/LinuxEnv.kt` | v0.1.18 建立；v0.1.84 重写为仅 Alpine 容器（旧内置伪 shell/Root 终端已清理；未实机） |
 | 后台运行保活服务 | core, app | done | `core/device/MiaoBackgroundServices.kt` `MiaoKeepAliveService`、`AllFeaturesScreen` 开关、Manifest 服务 | v0.1.18（未实机）；v0.1.19 起旧简化悬浮球/防烧屏已移除，改由 Aiqyll 移植实现 |
 | 完成通知与通知设置页（允许通知/一轮完成/出错或被停下/等你确认/向你提问/实时活动） | ui, vm, core | done | `SettingsNotificationsScreen.kt`、`MiaoNotificationCenter`、`MiaoViewModel.maybeNotifyTask`、`FeatureSettings` | v0.1.18（未实机） |
 | 执行时系统实时活动（灵动岛消息显示，v0.1.20 替代应用内黑色胶囊） | core, vm, app | done | `core/device/MiaoLiveActivity.kt`、`MiaoViewModel.kt`、`MiaoNotificationCenter`、`AndroidManifest.xml`、`MainActivity.kt`（`DynamicIsland` 已移除） | v0.1.20（未实机；API 36+ Live Update + 低版本常驻进度通知） |
@@ -385,7 +385,7 @@
 | WiFi 自动 / 流量询问安装与聊天页进度条 | dev, vm, ui | done | `DevEnvironment.kt` 网络检测、`MiaoViewModel.kt` 弹窗状态、`MainActivity.kt` 对话框、`ChatScreen.kt` `EnvAutoInstallBanner` | v0.1.59（未实机） |
 | 常驻通知标题大字与保活加强 | device, vm | done | `MiaoBackgroundServices.kt` `runningNotification`/心跳/流式 WiFi 锁 | v0.1.59（未实机） |
 | 断点续传与清理未完成下载按钮 | dev, ui | done | `DevEnvironment.kt` 取消/失败保留 + `clearIncompleteDownloads`；`SettingsEnvScreen.kt` 按钮 | v0.1.59（未实机） |
-| 内置免下载免加载终端/沙箱 | dev, ui | done | `BuiltinShell.kt`、`TerminalScreen.kt` | v0.1.59（未实机） |
+| 旧内置免下载伪 shell 沙箱（BuiltinShell） | dev, ui | deferred | 已删除 `BuiltinShell.kt` | v0.1.59 引入；v0.1.84 清理（仅保留 Alpine PRoot 容器） |
 | 交付文件仅限本轮写入产物 | vm | done | `MiaoViewModel.kt` turnFiles 过滤 | v0.1.59（未实机） |
 | 高危工具逐次确认闸门 + 工具结果不可信标注 | dev, vm, app | done | `ToolPolicy.kt`、`MiaoViewModel.kt` `pendingApproval`/`awaitApproval`/`buildTurns`、`MainActivity.kt` AlertDialog | v0.1.60（未实机；审计问题 1） |
 | JS 运行时关闭 Java 桥 | dev | done | `JsRuntime.kt` `initSafeStandardObjects` + `setClassShutter` | v0.1.60（未实机；审计问题 3） |
@@ -405,7 +405,7 @@
 | 高危工具确认「本轮内不再询问」 | ai | done | `MiaoViewModel.kt` `turnApprovedTools`/`resolveApproval(id, allow, remember)`、`MainActivity.kt` 确认弹窗复选框 | v0.1.61（未实机）；发新消息后恢复询问 |
 | 图片附件多模态输入（OpenAI / Responses / Anthropic / Gemini） | ai, chat | done | `CloudProtocols.kt` `ChatTurn.images`/`openAiTurnContent`/`anthropicTurnContent`/`geminiTurnParts`、`MiaoViewModel.sendMessage(images=)`/`turnImages`、`ChatScreen.kt` `bitmapToDataUrl`/`uriToDataUrl` | v0.1.61（未实机）；仅当模型配置为「文本 + 图片」时发送；图片只在本轮有效，不写入历史 |
 | 交付文件长按分享 / 用其他应用打开 | chat | done | `ChatScreen.kt` `DeliveredFilesCard`、`AndroidManifest.xml` FileProvider、`res/xml/file_paths.xml` | v0.1.61（未实机） |
-| 内置终端路径通配符 | dev | done | `BuiltinShell.kt` `State.expandGlob`/`GLOB_COMMANDS` | v0.1.61（未实机）；`*` 与 `?`，无匹配保留原样 |
+| 内置终端路径通配符（旧伪 shell） | dev | deferred | 随 `BuiltinShell.kt` 删除 | v0.1.61 引入；v0.1.84 清理；真实容器自带 shell 通配符 |
 | android 环境 Gradle 加速（阿里云镜像优先、关闭守护进程与文件监听） | dev | done | `DevEnvironment.kt` `gradleAccelerateStep()` | v0.1.61（未实机）；删除容器内 `~/.gradle/init.d/muyun-mirrors.gradle` 可恢复 |
 
 ## v0.1.62 追加（2026-12-20，versionCode 63）
@@ -639,4 +639,12 @@
 
 | 功能 | 域 | 状态 | 位置 | 备注 |
 |---|---|---|---|---|
-| 无 Root Android Termux + proot-distro 部署套件 | dev, deploy | done | `scripts/termux/`（`agent-enter.sh`/`sync-outputs.sh`/`mcp-exec-command.sh`/`launchers`/`agent/agent_openai_tools.py`/`boot`/`profile`/`config`/`setup-termux.sh`/`README.md`） | v0.1.83；本地模拟验收通过，Termux 真机未验收 |
+| 无 Root Android Termux + proot-distro 部署套件 | dev, deploy | deferred | `scripts/termux/` 已删除 | v0.1.83 引入；v0.1.84 清理（只保留应用内 PRoot 沙箱容器；历史见 git） |
+
+## v0.1.84 追加（2026-12-23，versionCode 85）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 旧容器/沙箱清理：移除 BuiltinShell 与 scripts/termux，终端统一 Alpine 容器 | dev, ui | done | 删除 `core/dev/BuiltinShell.kt`、`scripts/termux/`；重写 `ui/TerminalScreen.kt`；清理 docs/maps | v0.1.84（未实机）；唯一执行链路 LinuxEnv + DevEnvironment + DevSandbox |
+| 容器依赖完整性校验（14 项） | build, dev | done | `dev-env.json` `requiredAssets`、`scripts/bootstrap.sh` | v0.1.84；`--verify-assets` 14/14 OK |
+| 低功耗/稳定性优化（限幅输出、有界队列、Os.kill、100ms 轮询、TZ/git、充电门控） | dev, build | done | `core/dev/BoundedStream.kt`、`LinuxEnv.kt`、`DevEnvironment.kt`、`BoundedStreamTest.kt` | v0.1.84（未实机）；28/28 单测通过 |

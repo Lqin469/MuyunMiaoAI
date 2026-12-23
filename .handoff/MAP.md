@@ -255,11 +255,14 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改 search_files 稳定/APK 版本提醒/临时副本清理 | `DevSandbox.kt` `searchFilesImpl`/apk-* 分支、`DevWorkspace.cleanupStaleStaging`、`MiaoViewModel` 启动清理 | v0.1.82；第四轮报告 P3-N1/P3-B/P3-7 |
 | 跑单测 | `TaskDeliveryPolicyTest`（10 项）、`DevSandboxTest`（10 项） | v0.1.82；共 23 项通过 |
 
-## v0.1.83 定位补充
+## v0.1.83 定位补充（已清理）
+
+> v0.1.83 交付的 `scripts/termux/` 外部 Termux/proot-distro 部署套件已在 v0.1.84 按「只保留当前应用内沙箱容器」要求整体删除；不再维护。
+
+## v0.1.84 定位补充
 
 | 任务 | 看哪里 | 说明 |
 |---|---|---|
-| Termux/proot 容器入口与 .probe | `scripts/termux/agent-enter.sh`、`README.md` §3 | 固定共享根/回退 shared/禁用 `~/projects/myapp`；`--command`/`--probe`/`--print-host-app` |
-| 单向同步与 file/tree 轮转 | `scripts/termux/sync-outputs.sh`、`config/sync.env.example` | 5s 轮询兜底 + inotify 加速、两次稳定或 `.done`、latest 同组留 3、实例锁、不删源 |
-| Agent 两种接入与自写工具循环 | `scripts/termux/agent/agent_openai_tools.py`、`launchers/agent-container.sh`、`launchers/agent-host.sh`、`mcp-exec-command.sh` | 容器内/宿主机两模式，配置 `AGENT_CONFIG_FILE`，模型占位无密钥 |
-| 开机自启与验收 | `scripts/termux/boot/00-start-sync`、`profile/50-miao-auto-sync.sh`、`README.md` §6/§8 | Termux:Boot + wake-lock 幂等；profile.d 仅交互备选 |
+| 容器沙箱唯一化 / 终端 | `ui/TerminalScreen.kt`（仅 Alpine 容器终端、自动离线初始化）、`core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`core/dev/DevSandbox.kt` | v0.1.84；旧 BuiltinShell/scripts/termux 已删除 |
+| 容器输出限幅/低功耗 | `core/dev/BoundedStream.kt`（BoundedLineReader/BoundedOutput/posixTimeZoneFor）、`LinuxEnv.run`（有界队列/Os.kill/100ms 轮询/TZ/git/bash）、`DevEnvironment.isCharging`/`autoInstallDefaults` | v0.1.84；单测 `BoundedStreamTest` |
+| 依赖完整性 / 对标分析 | `dev-env.json` `requiredAssets`、`scripts/bootstrap.sh --verify-assets`、`docs/Aiqyll沙箱对比与优化.md`、`FUSION/PROVENANCE.md` | v0.1.84；14/14 资产 OK |
