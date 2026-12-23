@@ -655,3 +655,9 @@
 |---|---|---|---|---|
 | 修复只回一段/不输出就结束会话（任务型续跑） | ai, vm | done | `MiaoViewModel.kt` `devContextBefore`/`looksLikeActionRequest`/`looksLikeActionPreview`/`needsAutoContinue`/空回复与反问续跑 | v0.1.85（未实机）；延续指令/行动预告/空回复/「要我继续吗」均继续驱动工具调用 |
 | 修复 md 等文档文件无法交付 | ai, dev, vm | done | `TaskDeliveryPolicy.requiresDocumentProduct`/`isDocFile`/`deliveryIssues` 告警范围/`deliveryDisplayFiles`；`DevSandbox.contentWarningItems`（PROSE_DOC_EXTS）；`MiaoViewModel.collectTurnDeliverables` | v0.1.85（未实机）；文档不误报省略告警，文档请求只展示文档成品，run/env_call 写出的 md/APK 补进交付 |
+
+## v0.1.86 追加（2026-12-23，versionCode 87）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 修复多轮工具后行动预告被误判完成而结束会话 | ai, vm | done | `core/ai/TurnContinuationPolicy.kt`、`MiaoViewModel.kt`（`pendingStop`/nudge 点名工具） | v0.1.86（未实机）；疑问/否定语境不算完成声明；行动预告用过工具后同样续跑；交给用户建议不续跑 |

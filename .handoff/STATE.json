@@ -1,24 +1,22 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T11:45:00+08:00",
+  "updated_at": "2026-12-23T12:05:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "6c2ff6a",
+    "commit": "974fc9a",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.85：修复刚发送对话 AI 只输出一段/不输出就结束会话（会话开发上下文纳入 taskLike、动作词扩充、行动预告/空回复/反问继续自动续跑）；修复 md 等文档无法交付（文档类不误报省略告警、文档成品校验与只展示文档、按成果形态过滤告警、run/env_call 写出的交付文件补扫）；单测 32/32；未实机",
+  "phase": "v0.1.86：修复 AI 执行思考几轮未解决就结束会话（续跑判定抽到 TurnContinuationPolicy；疑问/否定语境「是否已修复」不再误判完成声明；行动预告不再要求未用工具、待续词扩充；交给用户建议不续跑；nudge 点名工具）；单测 41/41；未实机",
   "now": {
-    "task": "v0.1.85 修复只回一段/不输出就结束会话 + 修复 md 等文档无法交付：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.84",
-    "started_at": "2026-12-23T11:36:00+08:00",
+    "task": "v0.1.86 修复多轮工具后行动预告误判完成导致结束会话：打包、提交、推送 GitHub、发布测试版 Release 并清理旧 v0.1.85",
+    "started_at": "2026-12-23T11:57:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/ai/TurnContinuationPolicy.kt（新增）",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/TaskDeliveryPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/TurnContinuationPolicyTest.kt（新增）",
       "app/build.gradle.kts",
       "docs/待开发.md",
       "docs/开发日志.md",
@@ -29,11 +27,11 @@
       ".handoff/STATE.md",
       ".handoff/STATE.json"
     ],
-    "note": "0.1.85 / versionCode 86；离线 compileDebugKotlin/testDebugUnitTest 32/32/assembleDebug 通过；APK 49,450,353 字节 sha256 6427ac55c4389506c5efcb79d0eb6ec0209d0e65194ee4456784834ba095ab29；归档 a沐云杪AI-v0.1.85-20261223测试版.apk；未实机"
+    "note": "0.1.86 / versionCode 87；离线 compileDebugKotlin/testDebugUnitTest 41/41/assembleDebug 通过；APK 49,452,513 字节 sha256 ee6b6d0a2284e497ed7e9607a9bb741ea2460230c9f1946e3940634df62a6e65；归档 a沐云杪AI-v0.1.86-20261223测试版.apk；未实机"
   },
   "next": [
-    "真机验收 v0.1.85：「再次全面自检排查，说出所有问题」只回一句计划时自动续跑并调用工具；md 报告写完后交付卡片显示 md 且可预览；要求生成 md 文档无文件时自动续跑补齐；探针脚本告警不拦截文档交付；普通问答不被误续跑",
-    "真机验收 v0.1.84：终端只保留 Alpine 容器且自动初始化；长输出不 OOM；超时/取消无残留进程；TZ/git；充电门控",
+    "真机验收 v0.1.86：「再次全面自检排查」多轮工具后「继续…重新运行 apk_build，检查…是否已修复」自动续跑并调用 apk_build 直到解决或明确报告阻塞；真实终答与「接下来你可以…」建议不被续跑",
+    "真机验收 v0.1.85：只回一句计划自动续跑；md 交付卡片显示/预览正常；文档请求无文件自动续跑补齐；探针脚本告警不拦截文档交付",
     "维护 docs/待开发.md 并按清单推进真机验收、云端 Key 联调与后续批次（MNN/语音/RAG、MCP OAuth/stdio）"
   ],
   "blockers": [
@@ -46,15 +44,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.85 :app:testDebugUnitTest 32/32 通过）",
+    "test": "ok（v0.1.86 :app:testDebugUnitTest 41/41 通过）",
     "run": "unknown",
-    "last_checked": "2026-12-23T11:42:00+08:00"
+    "last_checked": "2026-12-23T12:03:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（32/32 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 <gradle-8.14>/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（41/41 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -62,11 +60,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.85",
-    "tag": "v0.1.85",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.85",
-    "asset": "MuyunMiaoAI-v0.1.85-test.apk",
-    "size": 49450353,
-    "sha256": "6427ac55c4389506c5efcb79d0eb6ec0209d0e65194ee4456784834ba095ab29"
+    "version": "0.1.86",
+    "tag": "v0.1.86",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.86",
+    "asset": "MuyunMiaoAI-v0.1.86-test.apk",
+    "size": 49452513,
+    "sha256": "ee6b6d0a2284e497ed7e9607a9bb741ea2460230c9f1946e3940634df62a6e65"
   }
 }

@@ -274,3 +274,10 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改自动续跑/只回一段就结束 | `MiaoViewModel.kt` `devContextBefore`/`looksLikeActionRequest`/`looksLikeActionPreview`/`needsAutoContinue`（循环内 `taskLike`/`pendingStop`） | v0.1.85；会话开发上下文/行动预告/空回复/反问继续均续跑 |
 | 改 md 等文档交付 | `core/ai/TaskDeliveryPolicy.kt`（`requiresDocumentProduct`/`isDocFile`/`deliveryDisplayFiles`）、`DevSandbox.contentWarningItems`（`PROSE_DOC_EXTS`）、`MiaoViewModel.collectTurnDeliverables` | v0.1.85；文档不误报省略告警、只展示文档成品、补扫 run/env_call 写出的交付文件 |
 | 跑单测 | `TaskDeliveryPolicyTest`（13）、`DevSandboxTest`（11）、`BoundedStreamTest`（5）、`CloudProtocolsTest`（3） | v0.1.85；共 32 项通过 |
+
+## v0.1.86 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改续跑判定（只回一段/多轮工具后仍预告就结束） | `core/ai/TurnContinuationPolicy.kt`（`needsAutoContinue`/`containsCompletionClaim`/`looksLikeActionPreview`/`isExplicitlyDone`）、`MiaoViewModel.kt` 循环内 `pendingStop` 与 nudge | v0.1.86；疑问/否定不算完成声明；行动预告不再限制未用工具；handoff 不续跑 |
+| 跑单测 | `TurnContinuationPolicyTest`（9）、`TaskDeliveryPolicyTest`（13）、`DevSandboxTest`（11）、`BoundedStreamTest`（5）、`CloudProtocolsTest`（3） | v0.1.86；共 41 项通过 |
