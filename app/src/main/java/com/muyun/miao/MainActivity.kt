@@ -186,6 +186,7 @@ import com.muyun.miao.ui.settings.SettingsSkillEditScreen
 import com.muyun.miao.ui.settings.SettingsSkillsScreen
 import com.muyun.miao.ui.settings.SettingsNotificationsScreen
 import com.muyun.miao.ui.settings.SettingsOverlayScreen
+import com.muyun.miao.ui.settings.SettingsPersonaScreen
 import com.muyun.miao.ui.settings.SettingsPhoneControlScreen
 import com.muyun.miao.ui.settings.SettingsProviderDetailScreen
 import com.muyun.miao.ui.settings.SettingsProviderEditScreen
@@ -402,7 +403,7 @@ private fun Screen.depth(): Int = when (this) {
     Screen.Notes, Screen.Knowledge, Screen.Todos, Screen.Settings, Screen.Workspace,
     Screen.AllFeatures, Screen.Terminal, Screen.Tavern, Screen.SubAgent, Screen.BackgroundTasks -> 1
     is Screen.Browser -> 1
-    Screen.Memory, Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+    Screen.Memory, Screen.SettingsAppearance, Screen.SettingsPersona, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
     Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
@@ -436,6 +437,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsEnv -> "settings_env"
     Screen.Manual -> "manual"
     Screen.SettingsAppearance -> "settings_appearance"
+    Screen.SettingsPersona -> "settings_persona"
     Screen.SettingsConversation -> "settings_conversation"
     Screen.SettingsAi -> "settings_ai"
     Screen.SettingsLocalModel -> "settings_local_model"
@@ -458,6 +460,7 @@ private fun routeKey(screen: Screen): String = when (screen) {
 /** 设置中心子页路由（用于恢复上次页面）。 */
 private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_appearance" -> Screen.SettingsAppearance
+    "settings_persona" -> Screen.SettingsPersona
     "settings_conversation" -> Screen.SettingsConversation
     "settings_ai" -> Screen.SettingsAi
     "settings_phone_control" -> Screen.SettingsPhoneControl
@@ -551,7 +554,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         val nextStack = when (target) {
             Screen.Home, Screen.Chat, Screen.Manual, Screen.Settings -> listOf(target)
             is Screen.Browser -> listOf(target)
-            Screen.SettingsAppearance, Screen.SettingsConversation, Screen.SettingsAi,
+            Screen.SettingsAppearance, Screen.SettingsPersona, Screen.SettingsConversation, Screen.SettingsAi,
             Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
             Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout,
             Screen.SettingsBackup, Screen.FileScan, Screen.SettingsEnv,
@@ -832,6 +835,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onOpen = { push(it) },
                         )
                         Screen.SettingsAppearance -> SettingsAppearanceScreen(state, vm, onBack = { back() })
+                        Screen.SettingsPersona -> SettingsPersonaScreen(state, vm, onBack = { back() })
                         Screen.SettingsConversation -> SettingsConversationScreen(state, vm, onBack = { back() })
                         Screen.SettingsAi -> SettingsAiScreen(
                             state = state,

@@ -4,8 +4,8 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.90 交互与命名升级 + 一致性补齐：通知/灵动岛进度游标由直箭头改为**带发光光晕的圆点**（`res/drawable/ic_notif_glow_dot.xml` 径向渐变光晕+白芯，`MiaoLiveActivity` `setProgressTrackerIcon`，删除 `ic_notif_arrow_right.xml`）；聊天页上滑离开最新消息时显示**「回到最新消息」**浮动按钮（`ChatScreen` `showJumpToLatest` derivedStateOf + `jumpToLatest` 近底平滑滚动/远距先跳近再动画 + 精确贴底），发送消息时恢复贴底跟随；思考过程点击**展开/收起**且展示**完整思考链**（`ReasoningStrip` 思考中也可展开全文/收起、结束后自动收起改为仅用户未操作时收起、显式「展开/收起」与字数；工具详情 AI 思考链不再截断 6000 字）；会话标题与项目名**按对话内容自动生成/更新**（新增 `core/ai/ConversationTitler.kt`：`开发可以搜索桌面上应用的APP`→`搜索桌面应用APP开发`、`帮我用 Python 写一个计算器`→`Python 计算器开发`；占位标题自动生成、泛化标题细化、短追问保持、已绑定项目不随意切话题；`Conversation.titleAuto`/`projectAuto` 持久化，手动重命名/手动绑定后不再覆盖；`DevWorkspace.renameProjectIfEmpty` 空项目目录安全改名，已有产物保持项目名稳定）；**离线 compileDebugKotlin / testDebugUnitTest 64/64 / assembleDebug 通过；模拟器 API34 实测思考链展开收起、回到最新按钮、发光圆点可加载；APK 49,533,921 字节；真机未测**
-- **正在做**：已提交、推送 main 并发布 v0.1.90 测试版 Release（旧 v0.1.89 Release 清理）；待实机验收 v0.1.90 及历史版本项
+- **阶段**：v0.1.91 称呼与个性/交互升级：全局移除 AI 输出与展示文本中的固定称呼前缀「朋友」（`core/ai/ReplyTextSanitizer.kt`：旧默认称呼按未设置处理，系统提示不再注入固定称呼；流式展示、最终落盘、旧消息加载、菜单预览统一清洗句首前缀；`MiaoStore` 旧 `user_memory` 迁移为空）；「回到最新消息」浮动按钮改为**主题色半透明**（`palette.primary.copy(alpha=0.78f)` + `onPrimary` 文案/图标 + 主色阴影描边，随 `MiaoColors.current` 主题切换同步更新）；加号附件「提取APK安装包」更名为**「安装包」**并同步选择页/提示语/手册；设置新增**「个性」**（`SettingsPersonaScreen.kt` + `Screen.SettingsPersona` + 设置中心入口，自定义 AI 对用户称呼、清空、效果预览，`setPersonaAlias` 持久化，独立于记忆开关注入系统提示，未设置时不添加固定称呼）；补齐未完成功能**语音输入**（系统语音识别回填输入框）与**回复语音播报**（系统 TTS，`MiaoVoice.kt` + `VoiceTextPreparer.kt`）；离线 compileDebugKotlin / testDebugUnitTest **73/73** / assembleDebug 通过；APK 49,554,849 字节；真机未测
+- **正在做**：已准备 v0.1.91 提交、推送与测试版 Release（待回填提交号与 Release 信息）
 - **v0.1.89（已发布）**：通知箭头改向右、交付优先展示 APK、安装失败可复制弹窗与 APK 行一键安装；单测 50/50；模拟器启动冒烟；APK 49,512,596 字节
 - **v0.1.88（已发布）**：修复 APK 安装失败与 AXML 解析（属性偏移/属性名映射/apk_info 兜底/apk_build 交付校验）+ ApkInstaller（预校验、静默安装、PackageInstaller 会话）+ 通知/灵动岛进度总结 + 本地轻量 RAG；单测 49/49；模拟器 API34 验证通过；APK 49,499,393 字节
 - **v0.1.87（已发布）**：修复手机端 Android 环境构建失败（腾讯云镜像 + ARM 静态 build-tools/platform-tools + aapt2FromMavenOverride）+ 写入内容展开/加载动画/思考链/终止键归位；APK 49,872,151 字节
@@ -44,6 +44,8 @@
   - v0.1.77：`DevEnvironment/DevSandbox/ToolRegistry`+`PhoneControl/ShizukuSupport/PrivilegedShell` 增 `onOutput` 逐行回传；`MiaoViewModel` 工具进度协程刷实时输出尾巴 + `promotePendingSend`/`cancelPendingSend`；`ChatScreen` 工具行「正在调用工具」+执行中动态、`StreamingStatusPill` 去两按钮、`PendingSendsStrip` 右侧三按钮；`SpotlightTour` 新增 `api` 步 + `SettingsAiScreen` 锚点；版本 0.1.77/code 78；APK 49,446,213 字节 sha256 `4b808a9babb9899907554ad9a2dd9dad47b008561df3d3808463268c6a014113`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.77-20261220测试版.apk`（旧 v0.1.76 本地包已删）；未实机、未跑单测
 
 ## 2. 下一步（按优先级）
+
+1. 真机验收 v0.1.91：语音输入识别回填与 TTS 播报（无引擎/语音包提示）、主题切换后「回到最新消息」半透明主色同步、设置「个性」保存/清空称呼与 AI 按配置称呼、旧「朋友」前缀消息与流式输出清洗、「安装包」入口更名
 
 1. 真机验收 v0.1.90：通知/灵动岛发光圆点；上滑出现回到最新消息按钮并定位；思考过程展开/收起与完整思考链；自动标题/项目名（示例「搜索桌面应用APP开发」）与手动改名保护
 
@@ -85,6 +87,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-23 16:40 — v0.1.91：移除固定称呼前缀 / 回到最新消息主题半透明 / 安装包更名 / 设置个性 / 语音输入与播报（versionCode 92）
+- 需求（用户附 2 图）：① 全局移除 AI 输出及展示文本固定前缀「朋友」；② 回到最新消息按钮改主题色半透明并随主题切换；③ APK 安装包资源更名「安装包」并更新引用；④ 设置新增「个性」自定义 AI 对用户称呼，未设置不添加固定称呼；⑤ 检查补齐未完成/占位功能。
+- 改动：`core/ai/ReplyTextSanitizer.kt`（新增，5 项单测）；`MiaoViewModel` 流式/落盘/自动提取/系统提示清洗 + `setPersonaAlias` + 个性称呼独立注入；`MiaoStore` 旧消息/旧记忆迁移；`ChatScreen` 显示/菜单清洗、回底按钮半透明主题色、附件入口更名「安装包」、语音输入与语音播报；`core/device/MiaoVoice.kt` + `core/ai/VoiceTextPreparer.kt`（新增，4 项单测）；`ui/settings/SettingsPersonaScreen.kt` + 设置入口 + `Screen.SettingsPersona` 路由/恢复；手册与待开发清单同步。
+- 验证：离线 compileDebugKotlin / testDebugUnitTest 73/73 / assembleDebug 通过；APK 49,554,849 字节 sha256 `c30ad37c0227c587ce3a0b5bf74c4ec544b7ded861d5006be54ae01f00b4f108`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.91-20261223测试版.apk`；未实机。
 
 ### 2026-12-23 15:25 — v0.1.90：发光圆点通知游标 / 回到最新消息按钮 / 思考链展开收起 / 标题项目自动生成（versionCode 91）
 - 需求（附 0 图，当前专家：程枢）：① 消息通知箭头换成带发光效果的圆点；② 上滑浏览历史离开最新位置显示返回最新消息按钮，点击滚动定位；③ 思考过程支持点击展开/收起并展示完整思考链；④ 项目名和会话标题按对话内容自动生成并更新（「开发可以搜索桌面上应用的APP」→「搜索桌面应用APP开发」）；⑤ 检查补齐未完成功能、确保界面状态与交互一致。

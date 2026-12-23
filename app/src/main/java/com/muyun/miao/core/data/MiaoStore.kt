@@ -13,6 +13,7 @@ import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatFolder
+import com.muyun.miao.core.ai.ReplyTextSanitizer
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.CustomThemeColors
@@ -686,10 +687,13 @@ class MiaoStore(private val context: Context) {
     private fun decodeMessages(arr: JSONArray): List<ChatMessage> =
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val role = o.optString("role", "user")
+            val rawContent = o.optString("content")
             ChatMessage(
                 id = o.optLong("id"),
-                role = o.optString("role", "user"),
-                content = o.optString("content"),
+                role = role,
+                // v0.1.91：旧消息里以「朋友」开头的助手回复在加载时清洗掉称呼前缀
+                content = if (role == "assistant" && !o.optBoolean("pending", false)) ReplyTextSanitizer.sanitizeAssistantReply(rawContent) else rawContent,
                 reasoning = o.optString("reasoning"),
                 ts = o.optLong("ts", System.currentTimeMillis()),
                 pending = o.optBoolean("pending", false),
@@ -1034,7 +1038,8 @@ class MiaoStore(private val context: Context) {
         if (json.isBlank()) return UserMemory()
         val o = JSONObject(json)
         return UserMemory(
-            nickname = o.optString("nickname", ""),
+            // v0.1.91：历史默认称呼「朋友」迁移为空，避免模型继续用「朋友你好」开头
+            nickname = ReplyTextSanitizer.sanitizeNickname(o.optString("nickname", "")),
             identity = o.optString("identity", ""),
             preferences = o.optString("preferences", ""),
             habits = o.optString("habits", ""),

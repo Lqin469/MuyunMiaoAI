@@ -85,7 +85,7 @@
 | 停止生成 / 新对话 / 用量环 | ui, vm | done | `ChatScreen.kt`、`MiaoViewModel.kt` | — |
 | 笔记记忆开关（最近 5 条摘要进系统提示） | vm | done | `MiaoViewModel.buildSystemPrompt` | — |
 | 本地引擎接口预留 | core/ai | done | `core/ai/LocalEngine.kt` | 未接入 MNN |
-| 语音输入 | chat | todo | — | 仅占位提示 |
+| 语音输入 / 语音播报 | chat, core, device | done | `ChatScreen.kt`（`startVoiceInput`、`AssistantCard` 语音播报）、`core/device/MiaoVoice.kt`、`core/ai/VoiceTextPreparer.kt` | v0.1.91；系统语音识别写入输入框 + 系统 TTS 朗读正文（跳过代码块/限长）；未真机 |
 | 图片/文件附件与多模态 | chat | todo | — | 后续批次 |
 | RAG / 文档入库 / 文件索引 | — | todo | — | 后续批次 |
 | 局域网传输 / 设备自检 / 模型管理 | — | deferred | — | 旧工程功能，MVP 外 |
@@ -223,7 +223,7 @@
 | 聊天输入框 Skills 按钮图标改为「@」 | ui | done | `ChatScreen.kt`（`ComposerGlyphButton`） | v0.1.35（未实机） |
 | 工作台删除 Agent 预设；模型/深度思考/真实权限打通；底部对话改为使用手册 | ui, vm | done | `WorkbenchPanel.kt`、`MainActivity.kt` | v0.1.35（未实机） |
 | 使用手册圈形功能页跳转 + 相关章节（参考 Aiqyll 跳转） | ui, docs | done | `ManualScreen.kt`、`ManualCatalog.kt`、`assets/docs/guide/*.md` | v0.1.35（未实机） |
-| 聊天输入框加号「提取APK安装包」：列出已安装应用、流式提取到 Mychangwu/应用、引用+预填逆向请求 | ui | done | `ChatScreen.kt`（`ApkPickerSheet`/`loadInstalledApks`） | v0.1.36（未实机） |
+| 聊天输入框加号「安装包」：列出已安装应用、流式提取到 Mychangwu/应用、引用+预填逆向请求 | ui | done | `ChatScreen.kt`（`ApkPickerSheet`/`loadInstalledApks`、`AttachmentBottomSheet` 标题「安装包」） | v0.1.36 建立；v0.1.91 由「提取APK安装包」更名为「安装包」并同步提示语/手册（未实机） |
 | 插件/skills 长按多选卸载（全选/批量删除/确认） | ui, vm | done | `SettingsSkillsScreen.kt`、`MiaoViewModel.deleteSkills` | v0.1.36（未实机） |
 | 技能详情正文折叠展开 + 返回保留原分类 | ui, vm | done | `SettingsSkillsScreen.kt`（`contentExpanded`）、`MiaoViewModel.skillsTab` | v0.1.36（未实机） |
 | 长 AI 回复折叠/点击内容收起 + 思考链展开点击内容收起 | ui | done | `ChatScreen.kt`（`AssistantCard`/`ReasoningStrip`/`collapsedMarkdownPreview`） | v0.1.36（未实机） |
@@ -701,3 +701,14 @@
 | 思考过程点击展开/收起并展示完整思考链 | ui | done | `ChatScreen.ReasoningStrip`（expanded/userToggled、active 可展开全文/收起、显式展开收起+字数、结束未手动操作才自动收）、`DevToolMessage` 思考链不截断 | v0.1.90；模拟器实测展开全文含 FULL_CHAIN_END_MARKER、再点收起 |
 | 会话标题与项目名按对话内容自动生成/更新 | ai, vm, data | done | `core/ai/ConversationTitler.kt`、`Models.Conversation.titleAuto/projectAuto`、`MiaoStore` 持久化、`DevWorkspace.renameProjectIfEmpty`、`MiaoViewModel.sendMessage`/`renameConversation`/`bindConversationDir`/`ensureDevProject` | v0.1.90；单测 `ConversationTitlerTest`(11) + `DevWorkspaceRenameTest`(3)；示例「开发可以搜索桌面上应用的APP」→「搜索桌面应用APP开发」 |
 | 界面状态与交互一致补齐 | ui, vm | done | 发送消息恢复贴底、手动重命名/绑定锁定自动标记、已绑定项目不随意切话题、空项目名自动迁移/有产物保持稳定、回底按钮随跟随状态显隐 | v0.1.90；单测 + 模拟器验证 |
+
+
+## v0.1.91 追加（2026-12-23，versionCode 92）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 移除 AI 输出/展示/默认配置中的固定称呼前缀 | ai, data, ui | done | `core/ai/ReplyTextSanitizer.kt`（`stripLeadingFriendPrefix`/`sanitizeAssistantReply`/`sanitizeNickname`）、`MiaoViewModel`（流式/落盘/自动提取/系统提示清洗）、`MiaoStore`（旧消息与旧称呼迁移）、`ChatScreen`（显示/菜单预览清洗） | v0.1.91；单测 `ReplyTextSanitizerTest` 5 项；旧默认称呼按未设置处理 |
+| 「回到最新消息」按钮默认主题色半透明并随主题切换 | ui | done | `ChatScreen.kt` 浮动按钮（`palette.primary.copy(alpha=0.78f)` + `onPrimary` 文案 + 主色阴影/描边） | v0.1.91；读取 `MiaoColors.current`，主题变化自动重组 |
+| 加号附件「提取APK安装包」更名为「安装包」 | ui, docs | done | `ChatScreen.kt`（`AttachmentBottomSheet`/`ApkPickerSheet`/提取提示语）、`assets/docs/guide/chat.md` | v0.1.91；同步更新引用文案 |
+| 设置新增「个性」自定义 AI 对用户的称呼 | ui, vm, data, ai | done | `ui/settings/SettingsPersonaScreen.kt`（新增）、`SettingsCenterScreen.kt`「个性」入口、`Screen.SettingsPersona`、`MainActivity` 路由、`MiaoViewModel.setPersonaAlias`/`buildSystemPrompt` 独立注入 | v0.1.91；独立于记忆开关；留空不添加固定称呼；输入框含清空/效果预览 |
+| 补齐未完成功能：系统语音输入与回复语音播报 | chat, core, device | done | `ChatScreen.kt`（麦克风按钮 + 识别结果回填、回复下方「语音播报」）、`core/device/MiaoVoice.kt`、`core/ai/VoiceTextPreparer.kt` | v0.1.91；单测 `VoiceTextPreparerTest` 4 项；无可用引擎/识别服务给可读提示 |

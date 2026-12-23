@@ -21,6 +21,7 @@ import com.muyun.miao.core.ai.normalizeBaseUrl
 import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.ProviderGuard
+import com.muyun.miao.core.ai.ReplyTextSanitizer
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
@@ -1667,9 +1668,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val nickMatch = Regex("(?:叫我|称呼我|我叫)\\s*([^\\s，。,.!?！？;；\\n]{1,12})").find(text)
-        val nickname = nickMatch?.groupValues?.getOrNull(1)?.trim()
+        val detectedNick = nickMatch?.groupValues?.getOrNull(1)?.trim()
             ?.takeIf { it.isNotBlank() && !it.startsWith("什么") && !it.startsWith("啥") }
-            ?: old.nickname
+        // v0.1.91：自动提取的称呼同样过滤旧默认值
+        val nickname = ReplyTextSanitizer.sanitizeNickname(detectedNick.orEmpty()).ifBlank { old.nickname }
         if (added == 0 && nickname == old.nickname) return
         if (notes.length > 2400) notes = notes.takeLast(2400)
         val next = old.copy(nickname = nickname, notes = notes, updatedAt = System.currentTimeMillis())
@@ -1737,7 +1739,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             else -> "随手收集灵感与想法"
         }
         return UserMemory(
-            nickname = existing.nickname.ifBlank { "朋友" },
+            // v0.1.91：不再默认称呼「朋友」（会导致模型回复以「朋友你好」开头）；旧值统一清洗为空
+            nickname = ReplyTextSanitizer.sanitizeNickname(existing.nickname),
             identity = existing.identity.ifBlank { identity },
             preferences = existing.preferences.ifBlank { "简洁清晰、先给结论再分点说明，需要时举例；使用简体中文" },
             habits = "常在${period}使用；累计来过 ${state.daysUsed} 天；知识库 ${state.notes.size} 条（偏好标签：${topTag}）；" +
@@ -1760,7 +1763,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 保存用户微调后的记忆内容。 */
     fun updateUserMemory(memory: UserMemory) {
         val clean = memory.copy(
-            nickname = memory.nickname.trim().take(32),
+            nickname = ReplyTextSanitizer.sanitizeNickname(memory.nickname).take(32),
             identity = memory.identity.trim().take(160),
             preferences = memory.preferences.trim().take(600),
             habits = memory.habits.trim().take(800),
@@ -1770,6 +1773,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(userMemory = clean) }
         persist { store.saveUserMemory(clean) }
         toast("用户记忆已保存")
+    }
+
+    /**
+     * v0.1.91：保存「个性」中自定义的称呼（独立于记忆开关生效）。
+     * 只保留用户主动设置的称呼；留空表示不设置，AI 输出不再添加固定称呼前缀。
+     */
+    fun setPersonaAlias(alias: String) {
+        val clean = ReplyTextSanitizer.sanitizeNickname(alias).take(32)
+        val old = _ui.value.userMemory
+        if (old.nickname == clean) {
+            toast(if (clean.isBlank()) "当前未设置称呼" else "个性称呼未变化")
+            return
+        }
+        val next = old.copy(nickname = clean, updatedAt = System.currentTimeMillis())
+        _ui.update { it.copy(userMemory = next) }
+        persist { store.saveUserMemory(next) }
+        toast(if (clean.isBlank()) "已清除称呼：AI 不再添加固定称呼" else "已保存个性称呼「$clean」")
     }
 
     // ---------------- 知识库（原笔记） ----------------
@@ -2859,7 +2879,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildSystemPrompt(forcedSkill: String? = null, userQuery: String = ""): String {
         val state = _ui.value
         val sb = StringBuilder()
-        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。")
+        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。直接以正文开头，未配置称呼时不要使用任何泛称或称呼前缀。")
         // ---------- 会话上下文：绑定项目 / 模式 ----------
         val boundProject = projectOf(state.currentConversation, state.folders)
         if (boundProject.isNotBlank()) {
@@ -2968,12 +2988,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (state.config.customPrompt.isNotBlank()) {
             sb.append("\n\n## 用户自定义指令\n").append(state.config.customPrompt.trim())
         }
+        // v0.1.91：个性称呼独立注入（不依赖记忆开关）；配置后按该称呼称呼用户，未设置时不添加固定称呼
+        val personaAlias = ReplyTextSanitizer.sanitizeNickname(state.userMemory.nickname)
+        if (personaAlias.isNotBlank()) {
+            sb.append("\n\n## 个性称呼")
+            sb.append("\n- 用户希望被称呼为「").append(personaAlias).append("」：回复时自然地以该称呼称呼用户，不要使用其它泛称。")
+        } else {
+            sb.append("\n\n## 称呼")
+            sb.append("\n- 未设置称呼：直接以正文开头，不要添加任何固定称呼前缀或泛称。")
+        }
         if (state.memoryEnabled) {
             val m = state.userMemory
             if (!m.isBlank) {
                 sb.append("\n\n## 用户记忆（长期有效，直接运用，不要生硬复述，也不要再反问已知信息）")
-                sb.append("\n以下是用户确认 / 系统沉淀的长期资料：回答时必须遵守称呼、身份与偏好，涉及用户习惯或问题时直接依据这些内容，不要编造或忽略。")
-                if (m.nickname.isNotBlank()) sb.append("\n- 称呼：").append(m.nickname)
+                sb.append("\n以下是用户确认 / 系统沉淀的长期资料：回答时必须遵守身份与偏好，涉及用户习惯或问题时直接依据这些内容，不要编造或忽略。")
                 if (m.identity.isNotBlank()) sb.append("\n- 身份/场景：").append(m.identity)
                 if (m.preferences.isNotBlank()) sb.append("\n- 回答偏好：").append(m.preferences)
                 if (m.habits.isNotBlank()) sb.append("\n- 使用习惯：").append(m.habits)
@@ -3385,7 +3413,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     if (incoming.isNotEmpty()) rawResponse.append(incoming)
                                     // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记）；内容无变化时跳过状态写入，减少重组
                                     val rawText = rawResponse.toString()
-                                    val visible = DevSandbox.stripStreamingCalls(rawText)
+                                    // v0.1.91：流式展示内容同步去掉开头旧默认称呼前缀（只隐藏不完整前缀，避免气泡闪现）
+                                    val visible = ReplyTextSanitizer.stripLeadingFriendPrefix(
+                                        DevSandbox.stripStreamingCalls(rawText),
+                                        streaming = true,
+                                    )
                                     if (visible != lastVisible) {
                                         val added = when {
                                             visible.startsWith(lastVisible) -> visible.substring(lastVisible.length)
@@ -4705,8 +4737,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 else -> "（本轮回复未完整生成，未判定完成；可重新发送或点「重新对话」）"
                             }
+                            // v0.1.91：最终回复落盘前去掉开头多余的「朋友」称呼前缀
+                            val finalContent = if (m.role == "assistant") ReplyTextSanitizer.sanitizeAssistantReply(fallback) else fallback
                             m.copy(
-                                content = fallback,
+                                content = finalContent,
                                 pending = false,
                                 // v0.1.81：未完整/未通过交付校验时必须标红显示「重新对话」，不再因正文非空而看起来像正常完成
                                 error = m.error || (!outputComplete && !interrupted),

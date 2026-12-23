@@ -26,6 +26,8 @@ sealed interface Screen {
     data class Browser(val url: String = "") : Screen
     data object Settings : Screen
     data object SettingsAppearance : Screen
+    /** 个性：自定义 AI 回复对用户的称呼（留空不添加固定称呼）。 */
+    data object SettingsPersona : Screen
     data object SettingsConversation : Screen
     data object SettingsAi : Screen
     /** 设备控制与权限（缺少权限检测 / 直连内置工具与权限状态）。 */

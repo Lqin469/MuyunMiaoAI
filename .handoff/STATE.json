@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T15:25:00+08:00",
+  "updated_at": "2026-12-23T16:40:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,22 +9,26 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.90：通知游标改为发光圆点；聊天页离开最新消息显示「回到最新消息」按钮并平滑定位；思考过程点击展开/收起展示完整思考链；会话标题与项目名按对话内容自动生成/更新（ConversationTitler：开发可以搜索桌面上应用的APP→搜索桌面应用APP开发），手动改名/绑定保护与空项目安全改名；单测 64/64；模拟器 UI 验证通过；真机未测",
+  "phase": "v0.1.91：移除 AI 输出/展示固定前缀「朋友」；回到最新消息按钮主题色半透明并随主题切换；附件「提取APK安装包」更名「安装包」；设置新增「个性」自定义 AI 对用户称呼（未设置不添加固定称呼）；补齐系统语音输入与 TTS 语音播报；单测 73/73；真机未测",
   "now": {
-    "task": "v0.1.90 发光圆点/回到最新消息/思考链完整展开/自动标题与项目名 + 状态一致性检查；模拟器验证、打包、提交推送、发布测试版 Release 并清理 v0.1.89",
-    "started_at": "2026-12-23T15:00:41+08:00",
+    "task": "v0.1.91 称呼清洗/回底按钮主题半透明/安装包更名/个性设置/语音输入与播报 + 文档与版本提交推送发布测试版",
+    "started_at": "2026-12-23T16:32:00+08:00",
     "files_touched": [
-      "app/src/main/res/drawable/ic_notif_glow_dot.xml（新增；删除 ic_notif_arrow_right.xml）",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoLiveActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ConversationTitler.kt（新增）",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ReplyTextSanitizer.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/ai/VoiceTextPreparer.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoVoice.kt（新增）",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPersonaScreen.kt（新增）",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/Navigation.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/assets/docs/guide/overview.md",
+      "app/src/main/assets/docs/guide/chat.md",
       "app/build.gradle.kts",
-      "app/src/test/java/com/muyun/miao/core/ai/ConversationTitlerTest.kt（新增）",
-      "app/src/test/java/com/muyun/miao/core/dev/DevWorkspaceRenameTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/ai/ReplyTextSanitizerTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/ai/VoiceTextPreparerTest.kt（新增）",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
@@ -33,13 +37,12 @@
       ".handoff/STATE.json",
       ".handoff/FEATURES.md"
     ],
-    "note": "0.1.90 / versionCode 91；ic_notif_glow_dot 径向渐变光晕+白芯替代箭头；ChatScreen showJumpToLatest/jumpToLatest（剩余距离 animateScrollBy+精确贴底）、发送恢复贴底；ReasoningStrip expanded/userToggled 展开收起与完整全文（active 可展开、结束仅未操作才自动收）、工具思考链不截断；ConversationTitler 标题/项目名规则 + titleAuto/projectAuto 持久化 + renameProjectIfEmpty + 主题切换守卫 + 手动命名保护；离线 compileDebugKotlin/testDebugUnitTest 64/64/assembleDebug 通过；API34 模拟器临时种子页验证思考链展开收起/回到底部按钮与定位/发光圆点可加载，最终 APK 不含 DebugSeedActivity；APK 49,533,921 字节 sha256 2dbed4bba2ed78baf24b291df86916238a132d6a3363975028b5dc519066ddf5；归档 a沐云杪AI-v0.1.90-20261223测试版.apk；真机未测"
+    "note": "0.1.91 / versionCode 92；ReplyTextSanitizer 清洗旧默认称呼「朋友」与句首前缀（流式/落盘/旧消息/菜单预览）；回到最新消息 pill 改 palette.primary 78% 透明 + onPrimary；附件入口与选择页更名「安装包」；SettingsPersonaScreen + Screen.SettingsPersona + 设置中心「个性」入口 + setPersonaAlias/系统提示独立注入；语音输入（RecognizerIntent 回填）+ 回复语音播报（系统 TTS + VoiceTextPreparer）；离线 compileDebugKotlin / testDebugUnitTest 73/73 / assembleDebug 通过；APK 49,554,849 字节 sha256 c30ad37c0227c587ce3a0b5bf74c4ec544b7ded861d5006be54ae01f00b4f108；归档 e开发产物/测试版/a沐云杪AI-v0.1.91-20261223测试版.apk；真机未测"
   },
   "next": [
-    "真机验收 v0.1.90：Android 16/厂商灵动岛看发光圆点效果；上滑离开最新消息出现「回到最新消息」按钮并平滑滚动定位；思考过程点击展开/收起且展开显示完整思考链；发送「开发可以搜索桌面上应用的APP」会话标题与项目目录均为「搜索桌面应用APP开发」，泛化标题随对话细化、手动改名不被覆盖、已有文件项目名保持稳定",
-    "真机验收 v0.1.89：通知游标（现为发光圆点）、APK 交付优先展示、安装失败可复制弹窗、APK 行一键安装",
-    "真机验收 v0.1.88 及历史项：Root/Shizuku 静默安装、arm64 Android 环境构建与 Gradle 编译、通知/灵动岛进度总结、RAG 检索相关性等",
-    "维护 docs/待开发.md：后续推进真机验收、云端 Key 联调、MNN 本地推理、语音、MCP OAuth/stdio；神经网络语义 embedding 尚未接入"
+    "真机验收 v0.1.91：语音输入识别回填与 TTS 播报（无引擎/语音包提示）；主题切换后「回到最新消息」半透明主色同步；设置「个性」保存/清空称呼与 AI 按配置称呼；旧「朋友」前缀消息与流式输出清洗；「安装包」入口更名",
+    "真机验收 v0.1.90 及历史项：发光圆点游标、回到最新消息、思考链展开收起、自动标题/项目改名、APK 交付安装等",
+    "维护 docs/待开发.md：后续推进真机验收、云端 Key 联调、MNN 本地推理、MCP OAuth/stdio、神经网络语义 embedding"
   ],
   "blockers": [
     {
@@ -51,15 +54,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.90 :app:testDebugUnitTest 64/64 通过）",
-    "run": "ok-emulator（API34 qyra34 种子会话 UI 验证：思考链展开收起、回到最新消息、发光圆点 drawable；真机未测）",
-    "last_checked": "2026-12-23T15:25:00+08:00"
+    "test": "ok（v0.1.91 :app:testDebugUnitTest 73/73 通过）",
+    "run": "ok-emulator（v0.1.91 仅离线编译/单测/打包；未实机/未模拟器 UI 验证）",
+    "last_checked": "2026-12-23T16:40:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（41/41 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（73/73 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",

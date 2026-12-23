@@ -162,7 +162,9 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.ai.ReplyTextSanitizer
 import com.muyun.miao.core.device.ApkInstaller
+import com.muyun.miao.core.device.MiaoVoice
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevProject
@@ -449,6 +451,32 @@ fun ChatScreen(
         }
     }
 
+    // v0.1.91：语音输入（补齐「语音输入」未完成功能）——调用系统语音识别界面，结果追加到输入框
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.trim().orEmpty()
+            if (heard.isNotBlank()) {
+                val merged = if (input.isBlank()) heard else input.trimEnd() + " " + heard
+                input = merged.take(4000)
+                vm.chatDraft = input
+            } else {
+                vm.notify("没有识别到语音内容，请再试一次")
+            }
+        }
+    }
+    fun startVoiceInput() {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
+        }
+        val started = runCatching { speechLauncher.launch(intent) }.isSuccess
+        if (!started) vm.notify("当前设备没有可用的语音识别服务")
+    }
     // v0.1.90：贴底跟随状态提前声明，发送消息时恢复跟随并回到最新消息（避免上滑看历史时发送后停在中途）
     var followBottom by remember { mutableStateOf(true) }
     fun sendCurrent() {
@@ -757,20 +785,23 @@ fun ChatScreen(
                         .padding(bottom = 6.dp),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
+                    val pillShape = RoundedCornerShape(999.dp)
                     Row(
                         modifier = Modifier
                             .shadow(
-                                elevation = 6.dp,
-                                shape = RoundedCornerShape(999.dp),
+                                elevation = 5.dp,
+                                shape = pillShape,
                                 clip = false,
-                                ambientColor = palette.primary.copy(alpha = 0.28f),
-                                spotColor = palette.primary.copy(alpha = 0.22f),
+                                ambientColor = palette.primary.copy(alpha = 0.20f),
+                                spotColor = palette.primary.copy(alpha = 0.16f),
                             )
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.primary)
+                            .clip(pillShape)
+                            // v0.1.91：跟随主题主色（palette.primary/onPrimary），默认半透明玻璃效果，透出背后消息与主题背景
+                            .background(palette.primary.copy(alpha = 0.78f))
+                            .border(1.dp, palette.onPrimary.copy(alpha = 0.18f), pillShape)
                             .pressable(
                                 onClick = { jumpToLatest() },
-                                shape = RoundedCornerShape(999.dp),
+                                shape = pillShape,
                                 scaleDown = 0.94f,
                             )
                             .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -779,13 +810,13 @@ fun ChatScreen(
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = palette.onPrimary.copy(alpha = 0.95f),
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(2.dp))
                         Text(
                             text = "回到最新消息",
-                            color = Color.White,
+                            color = palette.onPrimary.copy(alpha = 0.96f),
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -813,6 +844,7 @@ fun ChatScreen(
                     hideImeForSheet()
                     attachOpen = true
                 },
+                onVoice = { startVoiceInput() },
                 onOptimize = { startOptimizePrompt() },
                 onOptimizeLong = {
                     if (state.promptOptimizing || promptCanRevert) startOptimizePrompt()
@@ -881,7 +913,7 @@ fun ChatScreen(
             )
         }
 
-        // —— 提取已安装 APK 选择层（加号 → 提取APK安装包） ——
+        // —— 提取已安装 APK 选择层（加号 → 安装包） ——
         if (apkSheetOpen) {
             Box(
                 modifier = Modifier
@@ -934,9 +966,9 @@ fun ChatScreen(
                                         input = "请逆向分析这个 APK（签名、权限、组件与关键代码），并整理分析报告。"
                                     }
                                     apkSheetOpen = false
-                                    vm.notify("已提取 APK 到 $rel，已加入引用；直接发送即可让 AI 逆向分析")
+                                    vm.notify("已提取安装包到 $rel，已加入引用；直接发送即可让 AI 逆向分析")
                                 }.onFailure { e ->
-                                    vm.notify("提取 APK 失败：${e.message ?: "未知错误"}")
+                                    vm.notify("提取安装包失败：${e.message ?: "未知错误"}")
                                 }
                             }
                         }
@@ -1484,8 +1516,8 @@ private fun AttachmentBottomSheet(
         )
         AttachmentSheetRow(
             icon = MiaoIcons.Shield,
-            title = "提取APK安装包",
-            desc = "从已安装应用提取 APK 到 Mychangwu，直接交给 AI 逆向分析",
+            title = "安装包",
+            desc = "从已安装应用提取安装包到 Mychangwu，直接交给 AI 逆向分析",
             onClick = onExtractApk,
         )
     }
@@ -1528,7 +1560,7 @@ private fun AttachmentSheetRow(
     }
 }
 
-/** 已安装应用的 APK 信息（用于加号面板「提取APK安装包」）。 */
+/** 已安装应用的 APK 信息（用于加号面板「安装包」）。 */
 private data class InstalledApkInfo(
     val packageName: String,
     val label: String,
@@ -1596,9 +1628,9 @@ private fun ApkPickerSheet(
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("提取APK安装包", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("安装包", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "选择已安装应用，提取 APK 到 Mychangwu/应用 并加入引用，发送后 AI 可直接逆向分析",
+                    text = "选择已安装应用，提取安装包到 Mychangwu/应用 并加入引用，发送后 AI 可直接逆向分析",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -1873,8 +1905,9 @@ private fun MessageActionOverlay(
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val isAi = message.role != "user"
-    val preview = remember(message.id) {
-        messageMenuPreview(message.content.ifBlank { message.reasoning }).take(260).ifBlank { "（无正文）" }
+    val preview = remember(message.id, message.content, message.pending) {
+        val shown = if (message.role == "assistant") ReplyTextSanitizer.stripLeadingFriendPrefix(message.content, streaming = message.pending) else message.content
+        messageMenuPreview(shown.ifBlank { message.reasoning }).take(260).ifBlank { "（无正文）" }
     }
     val actions = remember(isAi) {
         if (isAi) listOf(MessageAction.COPY, MessageAction.QUOTE, MessageAction.REGENERATE, MessageAction.SUPPLEMENT, MessageAction.SELECT)
@@ -3222,20 +3255,25 @@ private fun AssistantCard(
     onExitSelection: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
     val hasSkill = message.skillName.isNotBlank()
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
-    val hasContent = message.content.isNotBlank()
+    // v0.1.91：显示层同样清洗开头「朋友」称呼前缀（流式阶段只隐藏不完整前缀，最终内容落盘也已清洗）
+    val displayContent = remember(message.content, message.pending) {
+        ReplyTextSanitizer.stripLeadingFriendPrefix(message.content, streaming = message.pending)
+    }
+    val hasContent = displayContent.isNotBlank()
     val hasFiles = message.files.isNotEmpty()
     // v0.1.65：出错回复拆分正文与报错段，只有报错段显示红色
-    val (bodyText, errorText) = remember(message.content, message.error) {
-        if (!message.error) message.content to "" else splitAssistantError(message.content)
+    val (bodyText, errorText) = remember(displayContent, message.error) {
+        if (!message.error) displayContent to "" else splitAssistantError(displayContent)
     }
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
     if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !message.pending && !message.error) return
 
     // 思考是否仍在流式进行（还没开始输出正文）
-    val thinkingActive = message.pending && message.content.isBlank()
+    val thinkingActive = message.pending && displayContent.isBlank()
 
     // 纯思考中间步骤（工具调用前）：只显示一行紧凑思考条
     if (!hasContent && !hasFiles && !message.pending && !message.error && hasReasoning) {
@@ -3317,7 +3355,7 @@ private fun AssistantCard(
                 }
                 errorText.isNotBlank() -> Unit
                 else -> Text(
-                    text = message.content.ifBlank { "（空响应）" },
+                    text = displayContent.ifBlank { "（空响应）" },
                     color = if (message.error) palette.danger else palette.textSub,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -3332,6 +3370,43 @@ private fun AssistantCard(
                     lineHeight = 17.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+        // v0.1.91：系统 TTS 语音播报（补齐「语音播报」未完成功能）——点击朗读当前回复正文
+        if (hasContent && !message.pending && !message.error) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
+                Row(
+                    modifier = Modifier
+                        .pressable(
+                            onClick = {
+                                MiaoVoice.speak(context, displayContent) { err ->
+                                    android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(999.dp),
+                            scaleDown = 0.95f,
+                        )
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.primary.copy(alpha = 0.08f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .semantics { contentDescription = "语音播报当前回复" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    Text(
+                        text = "语音播报",
+                        color = palette.primary,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
         if (message.error && !message.pending) {
@@ -3979,6 +4054,7 @@ private fun Composer(
     onRemoveSkill: () -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
+    onVoice: () -> Unit,
     onOptimize: () -> Unit,
     onOptimizeLong: (() -> Unit)? = null,
     promptCanRevert: Boolean = false,
@@ -4172,6 +4248,11 @@ private fun Composer(
                             onLongClick = onOptimizeLong,
                             tint = if (optimizing || promptCanRevert) palette.primary else null,
                             loading = optimizing,
+                        )
+                        ComposerRoundButton(
+                            icon = MiaoIcons.Mic,
+                            contentDescription = "语音输入（系统语音识别，转成文字填入输入框）",
+                            onClick = onVoice,
                         )
                         ComposerRoundButton(
                             icon = Icons.Rounded.Add,
