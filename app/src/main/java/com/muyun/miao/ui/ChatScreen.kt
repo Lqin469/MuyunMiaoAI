@@ -4116,7 +4116,7 @@ private fun InlineMeteredEnvPrompt(
         }
         Spacer(Modifier.height(5.dp))
         Text(
-            text = "开发环境体积较大，是否允许在后台自动下载安装？WiFi 下会自动安装；暂不安装仍可使用离线开发环境、内置终端与 JS 引擎。",
+            text = "开发环境体积较大，是否允许在后台自动下载安装？WiFi 且充电时会自动安装；暂不安装仍可使用离线开发环境、Alpine 容器终端与 JS 引擎。",
             color = palette.textSub,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,

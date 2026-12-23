@@ -187,3 +187,9 @@
 | `org.mozilla:rhino:1.7.14`（Maven） | Mozilla Rhino — https://github.com/mozilla/rhino | MPL-2.0 | 作为库直接依赖（Maven Central 拉取并缓存），在 APK 内离线执行 JavaScript；未修改源码 |
 | `core/dev/JsRuntime.kt`（新增） | 基于 Rhino 公共 API 自写封装 | — | ContextFactory 指令计数超时、print/console 收集、表达式结果输出 |
 | `core/device/PhoneAgent.kt` `observe` / `find` / `wait(text)` / `scroll` / 自动 OCR 补充 | 参考 `wangzan101/Mika`（Apache-2.0）的 `phone_observe` / `phone_find` / `phone_wait` / `phone_scroll` 提示词与 `a11y` 交互设计（`ScreenAccessibility.kt`、`prompts/tools/phone_*.md`） | Apache-2.0（仅参考设计思路） | 独立实现：控件树+OCR 双视图、滚动节点优先再手势回退并检测文本变化、文字出现/消失等待、滚动查找不点击；未复制其源码 |
+
+## v0.1.84 补充（2026-12-23）
+
+| 项 | 来源（参考） | 使用方式 |
+|---|---|---|
+| 容器低功耗/健壮性优化（有界行读取/头尾限幅输出/TZ 与 git safe.directory 环境/直接信号回收/终端单一初始化入口/充电门控思路） | Aiqyll V2.22 `feature/agent/domain/container/{LinuxContainerEngine,ContainerInstaller,BoundedOutput}.kt`、`core/util/BoundedLineReader.kt`、`assets/aiqyll/{provision.sh,lib/env-common.sh}`（GPL-3.0） | 仅参考设计思路与参数口径；`BoundedStream.kt`、`LinuxEnv.kt`、`DevEnvironment.kt`、`TerminalScreen.kt` 均为自有 Kotlin 实现，未复制 Aiqyll 源码；项目整体同为 GPL-3.0 |

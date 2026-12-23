@@ -805,7 +805,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             onBack = { back() },
                             onOpen = { push(it) },
                         )
-                        Screen.Terminal -> TerminalScreen(state = state, vm = vm, onBack = { back() })
+                        Screen.Terminal -> TerminalScreen(onBack = { back() })
                         Screen.Tavern -> TavernScreen(
                             state = state,
                             vm = vm,

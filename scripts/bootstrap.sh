@@ -71,7 +71,7 @@ check_assets() {
       if [ -s "$ROOT/$f" ]; then ok "$f ($(wc -c < "$ROOT/$f" | tr -d ' ') bytes)"; else miss "$f（缺失或为空）"; missing=1; fi
     done < <("$PY" -c 'import json,sys; [print(x) for x in json.loads(sys.argv[1])]' "$list" | tr -d '\r')
   else
-    for f in app/src/main/assets/container/alpine-rootfs-arm64.bin app/src/main/assets/container/alpine-rootfs-x86_64.bin app/src/main/assets/models.json app/src/main/assets/config/model_sources.json app/src/main/jniLibs/arm64-v8a/libproot.so app/src/main/jniLibs/x86_64/libproot.so; do
+    for f in app/src/main/assets/container/alpine-rootfs-arm64.bin app/src/main/assets/container/alpine-rootfs-x86_64.bin app/src/main/assets/models.json app/src/main/assets/config/model_sources.json app/src/main/jniLibs/arm64-v8a/libproot.so app/src/main/jniLibs/arm64-v8a/libproot-loader.so app/src/main/jniLibs/arm64-v8a/libproot-loader32.so app/src/main/jniLibs/arm64-v8a/libtalloc.so app/src/main/jniLibs/arm64-v8a/libandroid-shmem.so app/src/main/jniLibs/x86_64/libproot.so app/src/main/jniLibs/x86_64/libproot-loader.so app/src/main/jniLibs/x86_64/libproot-loader32.so app/src/main/jniLibs/x86_64/libtalloc.so app/src/main/jniLibs/x86_64/libandroid-shmem.so; do
       if [ -s "$ROOT/$f" ]; then ok "$f"; else miss "$f（缺失或为空）"; missing=1; fi
     done
   fi

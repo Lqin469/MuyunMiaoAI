@@ -4,12 +4,16 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import java.io.File
 import java.io.InputStream
+import java.io.InputStreamReader
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
@@ -316,6 +320,17 @@ object LinuxEnv {
         }.getOrNull()
     }
 
+    /** v0.1.84：容器内存在 bash 时优先 bash（更贴近 Aiqyll 终端体验），否则回退 BusyBox sh。 */
+    private fun shellFor(rootfs: File): String = if (File(rootfs, "bin/bash").exists()) "/bin/bash" else "/bin/sh"
+
+    /** v0.1.84（借鉴 Aiqyll）：注入跟随手机时区的 TZ；精简镜像缺 zoneinfo 时退化为 POSIX 偏移写法。 */
+    private fun containerTimeZone(rootfs: File): String {
+        val tz = TimeZone.getDefault()
+        if (File(rootfs, "usr/share/zoneinfo/${tz.id}").isFile) return tz.id
+        val minutes = tz.getOffset(System.currentTimeMillis()) / 60_000
+        return posixTimeZoneFor(minutes)
+    }
+
     fun run(
         context: Context,
         workspaceRoot: File?,
@@ -376,7 +391,7 @@ object LinuxEnv {
             argv.add("-w")
             argv.add(workdir)
         }
-        argv.add("/bin/sh")
+        argv.add(shellFor(rootfs))
         argv.add("-c")
         argv.add(command)
 
@@ -395,6 +410,11 @@ object LinuxEnv {
             put("TMPDIR", "/tmp")
             put("TERM", "dumb")
             put("LANG", "C.UTF-8")
+            // v0.1.84（借鉴 Aiqyll）：容器时间跟随手机；共享存储仓库属主与容器 euid 不同时避免 git dubious ownership
+            put("TZ", containerTimeZone(rootfs))
+            put("GIT_CONFIG_COUNT", "1")
+            put("GIT_CONFIG_KEY_0", "safe.directory")
+            put("GIT_CONFIG_VALUE_0", "*")
             extraEnv.forEach { (k, v) -> put(k, v) }
         }
         val process = try {
@@ -419,51 +439,48 @@ object LinuxEnv {
                 }
             }
         }
-        fun signalPid(pid: Long, sig: String) {
-            runCatching {
-                val p = ProcessBuilder("/system/bin/kill", sig, pid.toString())
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null")))
-                    .start()
-                if (!p.waitFor(200, TimeUnit.MILLISECONDS)) p.destroyForcibly()
-            }
+        // v0.1.84（低功耗）：直接 Os.kill 系统调用发信号，不再为每个后代节点 fork /system/bin/kill 进程
+        fun signalPid(pid: Long, signal: Int) {
+            if (pid in 1..Int.MAX_VALUE.toLong()) runCatching { Os.kill(pid.toInt(), signal) }
         }
         fun killProcessTree() {
             val rootPid = processPidOf(process)
             if (rootPid != null) {
                 collectTree(rootPid)
                 // 1) 优雅终止：先让 proot 正常收到 TERM 执行 --kill-on-exit，后代一并 TERM
-                signalPid(rootPid, "-TERM")
-                descendants.toList().asReversed().forEach { signalPid(it, "-TERM") }
+                signalPid(rootPid, OsConstants.SIGTERM)
+                descendants.toList().asReversed().forEach { signalPid(it, OsConstants.SIGTERM) }
                 runCatching { process.destroy() }
                 runCatching { process.waitFor(250, TimeUnit.MILLISECONDS) }
                 // 2) 宽限期后重新收集（期间可能新派生后代），整棵树 SIGKILL，最后强杀 proot 主进程
                 collectTree(rootPid)
-                descendants.toList().asReversed().forEach { signalPid(it, "-KILL") }
-                signalPid(rootPid, "-KILL")
+                descendants.toList().asReversed().forEach { signalPid(it, OsConstants.SIGKILL) }
+                signalPid(rootPid, OsConstants.SIGKILL)
             }
             runCatching { process.destroyForcibly() }
             runCatching { process.outputStream.close() }
             runCatching { process.errorStream.close() }
             runCatching { process.inputStream.close() }
         }
-        val queue = LinkedBlockingQueue<String>()
+        // 有界队列形成背压：进程狂刷输出（如 yes）时不会无限堆积字符串撑爆内存；读取线程按行限幅防超长单行 OOM
+        val queue = LinkedBlockingQueue<String>(512)
         val reader = Thread({
             runCatching {
-                process.inputStream.bufferedReader(Charsets.UTF_8).use { br ->
+                BoundedLineReader(InputStreamReader(process.inputStream, Charsets.UTF_8)).use { br ->
                     while (true) {
                         val line = br.readLine() ?: break
-                        queue.offer(line)
+                        val text = if (line.truncated) "${line.text}\n$STREAM_LINE_TRUNCATED_NOTE" else line.text
+                        queue.put(text)
                     }
                 }
             }
         }, "linux-run-out").apply { isDaemon = true; start() }
 
-        val out = StringBuilder()
+        // v0.1.84（低功耗）：头尾限幅累积，替代反复 delete 中段的 StringBuilder，降低长命令 CPU/GC
+        val out = BoundedOutput(headLimit = 16_000, tailLimit = 24_000)
         fun appendLine(line: String) {
-            if (out.isNotEmpty()) out.append('\n')
             out.append(line)
-            if (out.length > 400_000) out.delete(40_000, out.length - 160_000)
+            out.append("\n")
         }
         var cancelled = false
         var timedOut = false
@@ -475,22 +492,14 @@ object LinuxEnv {
                     killProcessTree()
                     break
                 }
-                val line = queue.poll(20, TimeUnit.MILLISECONDS)
+                // 100ms 轮询（原 20ms）：长命令期间减少 5 倍无效唤醒，取消响应仍 <0.1s，更省电
+                val line = queue.poll(100, TimeUnit.MILLISECONDS)
                 if (line != null) {
                     appendLine(line)
                     runCatching { onOutput(line) }
                     continue
                 }
-                if (!process.isAlive) {
-                    // 进程已退出：等待输出线程把管道剩余内容排空
-                    reader.join(300)
-                    while (true) {
-                        val tail = queue.poll() ?: break
-                        appendLine(tail)
-                        runCatching { onOutput(tail) }
-                    }
-                    break
-                }
+                if (!process.isAlive) break
                 if (System.nanoTime() > deadline) {
                     timedOut = true
                     killProcessTree()
@@ -499,15 +508,21 @@ object LinuxEnv {
             }
         } finally {
             if (!process.isAlive) runCatching { process.waitFor(200, TimeUnit.MILLISECONDS) }
-            runCatching { reader.join(200) }
+            // 边排空边等读取线程结束（有界队列下线程可能阻塞在 put，直接 join 会超时丢尾部输出）
+            val drainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
             while (true) {
-                val tail = queue.poll() ?: break
-                appendLine(tail)
-                runCatching { onOutput(tail) }
+                val tail = queue.poll(50, TimeUnit.MILLISECONDS)
+                if (tail != null) {
+                    appendLine(tail)
+                    runCatching { onOutput(tail) }
+                    continue
+                }
+                if (!reader.isAlive && queue.isEmpty()) break
+                if (System.nanoTime() > drainDeadline) break
             }
         }
         val code = runCatching { process.exitValue() }.getOrDefault(-1)
-        val text = out.toString().trimEnd()
+        val text = out.build().trimEnd()
         return when {
             cancelled -> Result(
                 false,

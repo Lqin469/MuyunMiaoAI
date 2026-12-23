@@ -14,7 +14,7 @@ sealed interface Screen {
     data object AllFeatures : Screen
     /** 使用手册（参考 Aiqyll 离线手册：分组目录 + 搜索 + 正文阅读）。 */
     data object Manual : Screen
-    /** 内置终端（沙盒 / Root）。 */
+    /** 容器终端（Alpine Linux PRoot 容器）。 */
     data object Terminal : Screen
     /** 酒馆（角色卡扮演）。 */
     data object Tavern : Screen

@@ -267,8 +267,8 @@ object SpotlightTour {
         ),
         TourStep(
             id = "terminal",
-            title = "内置终端与运行模式",
-            desc = "顶部胶囊可在内置沙箱、Alpine Linux 容器与 Root 模式之间切换，并附快捷命令（help / pwd / ls / uname -a / df / clear）；下方终端区执行命令并显示输出。",
+            title = "Alpine 容器终端",
+            desc = "终端直接连接真实 Alpine Linux（PRoot）容器，工作目录 /root/workspace（宿主 Mychangwu）；未初始化会自动离线释放 rootfs，顶部提供 help / pwd / ls / uname -a / df / clear 快捷命令。",
             screen = Screen.Terminal,
             anchor = "terminal.modes",
             target = TourTarget(0.03f, 0.14f, 0.97f, 0.28f),

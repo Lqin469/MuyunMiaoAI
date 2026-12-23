@@ -31,14 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.muyun.miao.MiaoUiState
-import com.muyun.miao.MiaoViewModel
-import com.muyun.miao.core.dev.BuiltinShell
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LinuxEnv
-import com.muyun.miao.core.device.PhoneControl
-import com.muyun.miao.core.device.PrivilegedShell
-import com.muyun.miao.core.device.ShizukuSupport
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.PillChip
@@ -49,43 +43,39 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 内置终端（v0.1.59，参考 Aiqyll 终端与沙箱体验）：
- * - 默认使用「内置沙箱」：纯 Kotlin 实现的即时终端，安装 App 后立刻可用，无需下载、无需加载 rootfs；
- * - 可选「Linux 容器」（Alpine PRoot，就绪后可用完整 Linux 命令）与「Root」（已授权时 su 执行）。
+ * 容器终端（v0.1.84）：只连接应用内唯一维护的真实 Alpine Linux（PRoot）容器（LinuxEnv）。
+ * 旧的内置伪 shell 沙箱与 Root 终端模式已清理，避免多套执行环境导致工作区/路径/行为不一致。
+ * 首次进入若基础环境未释放会自动离线初始化（与 Aiqyll 终端引擎唯一初始化入口一致）。
  */
 @Composable
 fun TerminalScreen(
-    state: MiaoUiState,
-    vm: MiaoViewModel,
     onBack: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val features = state.features
-    var rootReady by remember { mutableStateOf(false) }
     var linuxReady by remember { mutableStateOf(false) }
-    var shellKind by remember { mutableStateOf("builtin") }
-    var cwdVirtual by remember { mutableStateOf("") }
-    var command by remember { mutableStateOf("") }
+    var initializing by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
+    var command by remember { mutableStateOf("") }
     var lines by remember { mutableStateOf(listOf<String>()) }
     val scroll = rememberScrollState()
 
     LaunchedEffect(Unit) {
-        val (hasRoot, ready) = withContext(Dispatchers.IO) {
-            PhoneControl.hasRoot() to LinuxEnv.isInstalled(context)
+        val (root, ready) = withContext(Dispatchers.IO) {
+            val workspace = DevWorkspace.resolveRoot(context).first
+            if (!LinuxEnv.isInstalled(context)) {
+                runCatching { LinuxEnv.ensureInstalled(context) }
+            }
+            workspace to LinuxEnv.isInstalled(context)
         }
-        rootReady = hasRoot
         linuxReady = ready
-        shellKind = "builtin"
-        val (root, _) = withContext(Dispatchers.IO) { DevWorkspace.resolveRoot(context) }
         lines = listOf(
-            "沐云杪AI 内置终端 · 立即就绪（无需下载 / 无需加载）",
-            "工作区：${root.absolutePath}（沙箱内路径 /）",
-            "输入 help 查看命令；支持 ls / cd / cat / echo > 文件 / mkdir / rm / cp / mv / grep / find / head / tail / wc / tree / js / df 与管道 |",
-            if (ready) "Alpine Linux 容器已就绪：可切换「Linux 容器」执行 apk add / node / python3 / java 等完整 Linux 命令"
-            else "完整 Linux 环境在后台自动准备，就绪前可直接使用内置沙箱与 js 引擎",
+            "沐云杪AI 容器终端 · Alpine Linux（PRoot，无 Root）",
+            "工作区：${root.absolutePath} ↔ 容器 /root/workspace",
+            if (ready) "容器已就绪：输入 Linux 命令执行（apk / sh / java / node / python3 等），每条命令在 /root/workspace 下运行。"
+            else "容器尚未就绪：请确认 APK 含 PRoot 原生库与 Alpine rootfs 资产，然后点击上方「初始化容器」重试。",
+            "输入 help 查看说明，clear 清屏。",
         )
     }
 
@@ -93,72 +83,64 @@ fun TerminalScreen(
         scroll.animateScrollTo(scroll.maxValue)
     }
 
-    fun switchShell(kind: String) {
-        shellKind = kind
-        val label = when (kind) {
-            "linux" -> "已切换到 Alpine Linux 容器（工作区 /root/workspace）"
-            "root" -> "已切换到 Root shell（su）"
-            else -> "已切换到内置沙箱（免下载免加载，立即可用）"
+    fun initContainer() {
+        if (initializing || running) return
+        initializing = true
+        lines = lines + "正在释放内置 Alpine Linux 基础环境（离线，无需联网）…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { LinuxEnv.ensureInstalled(context) }.getOrNull()
+            }
+            linuxReady = LinuxEnv.isInstalled(context)
+            lines = lines + (result?.output ?: "初始化失败：未知错误")
+            initializing = false
         }
-        lines = lines + label
     }
 
     fun runCommand(raw: String) {
         val cmd = raw.trim()
-        if (cmd.isEmpty() || running) return
+        if (cmd.isEmpty() || running || initializing) return
         command = ""
         if (cmd == "clear") {
             lines = emptyList()
             return
         }
-        if (cmd == "help" && shellKind != "builtin") {
+        if (cmd == "help") {
             lines = lines + listOf(
                 "$ $cmd",
-                when (shellKind) {
-                    "root" -> "Root 模式：执行完整 sh 命令（ls/cat/mkdir/echo/rm/pwd 等）"
-                    else -> "Alpine Linux 容器：可执行任意 Linux 命令（apk add / node -v / python3 --version / java -version / ls /root/workspace 等）；输入 模式 切回内置沙箱"
-                },
+                "当前终端直接运行在真实 Alpine Linux（PRoot 伪 root）容器内：",
+                "· 工作目录：/root/workspace（宿主机 Mychangwu）；共享存储：/sdcard；工具目录：/root/env",
+                "· 可执行完整 Linux 命令（ls/cat/grep/sed/apk/sh/java/node/python3/gradle 等）",
+                "· 每条命令独立执行，工作目录固定 /root/workspace；需要切换目录可写 `cd ... && 命令`",
+                "· 内置环境（逆向/编译/快速/Android）可在「设置 → 内置环境」查看与安装",
+                "· 输入 clear 清屏",
             )
-            return
-        }
-        if (cmd == "模式") {
-            when {
-                shellKind == "builtin" && linuxReady -> switchShell("linux")
-                shellKind == "linux" && rootReady -> switchShell("root")
-                else -> switchShell("builtin")
-            }
             return
         }
         lines = lines + "$ $cmd"
         running = true
         scope.launch {
-            var nextCwd: String? = null
+            val (root, ready) = withContext(Dispatchers.IO) {
+                val workspace = DevWorkspace.resolveRoot(context).first
+                var installed = LinuxEnv.isInstalled(context)
+                if (!installed) {
+                    val init = runCatching { LinuxEnv.ensureInstalled(context) }.getOrNull()
+                    installed = init?.ok == true && LinuxEnv.isInstalled(context)
+                }
+                workspace to installed
+            }
+            linuxReady = ready
+            if (!ready) {
+                lines = lines + "错误：Alpine Linux 容器尚未就绪，无法执行命令"
+                running = false
+                return@launch
+            }
             val output = withContext(Dispatchers.IO) {
                 runCatching {
-                    when (shellKind) {
-                        "root" -> {
-                            val shell = PrivilegedShell.run(context, cmd, "root", 25_000L)
-                            if (shell.ok) shell.output.ifBlank { "（无输出）" } else "错误：${shell.output}"
-                        }
-                        "linux" -> {
-                            if (!LinuxEnv.isInstalled(context)) {
-                                "错误：Linux 容器尚未就绪，请切回内置沙箱（无需加载）"
-                            } else {
-                                val (root, _) = DevWorkspace.resolveRoot(context)
-                                val r = LinuxEnv.run(context, root, cmd, timeoutSec = 180L)
-                                if (r.ok) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
-                            }
-                        }
-                        else -> {
-                            val (root, _) = DevWorkspace.resolveRoot(context)
-                            val r = BuiltinShell.run(root, cwdVirtual, cmd)
-                            nextCwd = r.cwd
-                            if (r.ok || r.output.isNotBlank()) r.output.ifBlank { "（无输出）" } else "错误：${r.output}"
-                        }
-                    }
+                    val r = LinuxEnv.run(context, root, cmd, timeoutSec = 180L)
+                    if (r.ok) r.output.ifBlank { "（无输出）" } else "错误（退出码 ${r.exitCode}）：${r.output}"
                 }.getOrElse { "执行失败：${it.message ?: "未知错误"}" }
             }
-            nextCwd?.let { cwdVirtual = it }
             lines = lines + output
             running = false
         }
@@ -172,16 +154,12 @@ fun TerminalScreen(
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
             title = "终端",
-            subtitle = when {
-                shellKind == "root" -> "Root 模式 · su shell"
-                shellKind == "linux" -> "Alpine Linux 容器 · 工作区 /root/workspace"
-                else -> "内置沙箱终端 · 免下载免加载 · Mychangwu"
-            },
+            subtitle = "Alpine Linux 容器 · 工作区 /root/workspace",
             onBack = onBack,
         )
         Spacer(Modifier.height(10.dp))
 
-        // 快捷命令与模式切换
+        // 快捷命令与容器状态（保留 tourAnchor 供聚光灯定位）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,26 +167,14 @@ fun TerminalScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            PillChip(
-                text = "内置沙箱",
-                selected = shellKind == "builtin",
-                onClick = { if (shellKind != "builtin") switchShell("builtin") },
-            )
-            if (linuxReady) {
+            if (!linuxReady) {
                 PillChip(
-                    text = "Linux 容器",
-                    selected = shellKind == "linux",
-                    onClick = { if (shellKind != "linux") switchShell("linux") },
+                    text = if (initializing) "初始化中…" else "初始化容器",
+                    selected = !initializing,
+                    onClick = { initContainer() },
                 )
             }
-            if (rootReady) {
-                PillChip(
-                    text = "Root",
-                    selected = shellKind == "root",
-                    onClick = { if (shellKind != "root") switchShell("root") },
-                )
-            }
-            listOf("help", "pwd", "ls", "uname -a", "df", "clear").forEach { label ->
+            listOf("help", "pwd", "ls", "uname -a", "df -h /root/workspace", "clear").forEach { label ->
                 PillChip(
                     text = label,
                     selected = false,
@@ -232,7 +198,7 @@ fun TerminalScreen(
         ) {
             lines.forEach { line ->
                 val isPrompt = line.startsWith("$")
-                val isError = line.startsWith("错误：") || line.startsWith("执行失败")
+                val isError = line.startsWith("错误") || line.startsWith("执行失败")
                 Text(
                     text = line,
                     color = when {
@@ -245,9 +211,9 @@ fun TerminalScreen(
                     fontFamily = FontFamily.Monospace,
                 )
             }
-            if (running) {
+            if (running || initializing) {
                 Text(
-                    text = "… 执行中",
+                    text = if (initializing) "… 正在初始化容器" else "… 执行中",
                     color = Color(0xFF94A3B8),
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
@@ -261,11 +227,7 @@ fun TerminalScreen(
                 value = command,
                 onValueChange = { if (it.length <= 2000) command = it },
                 modifier = Modifier.weight(1f),
-                placeholder = when (shellKind) {
-                    "root" -> "输入 shell 命令，如 ls /sdcard…"
-                    "linux" -> "输入 Linux 命令，如 node -v / ls /root/workspace…"
-                    else -> if (cwdVirtual.isBlank()) "输入命令，如 ls / cat 应用/xxx.html / js \"1+1\"…" else "输入命令，当前 /$cwdVirtual"
-                },
+                placeholder = "输入 Linux 命令，如 ls /root/workspace / node -v / apk --version…",
                 singleLine = true,
                 minHeight = 46.dp,
                 shape = RoundedCornerShape(16.dp),
@@ -278,19 +240,15 @@ fun TerminalScreen(
             )
             Spacer(Modifier.width(8.dp))
             PillChip(
-                text = if (running) "运行中…" else "运行",
+                text = if (running) "运行中…" else if (initializing) "初始化中…" else "运行",
                 selected = true,
-                onClick = { if (!running) runCommand(command) },
+                onClick = { if (!running && !initializing) runCommand(command) },
             )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = when {
-                shellKind == "root" -> "Root 已授权：命令以 su 执行，请谨慎操作系统文件。"
-                shellKind == "linux" -> "当前在 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace。"
-                features.phoneMode == "shizuku" && ShizukuSupport.hasPermission() && shellKind != "builtin" -> "Shizuku 已授权：命令以 Shizuku 身份执行。"
-                else -> "内置沙箱终端：安装后即可使用，无需下载或加载任何环境；支持管道 | 与重定向 > >>；js 命令可离线运行 JavaScript。"
-            },
+            text = "当前在真实 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；" +
+                "PRoot 不是安全隔离边界，请只运行可信命令。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

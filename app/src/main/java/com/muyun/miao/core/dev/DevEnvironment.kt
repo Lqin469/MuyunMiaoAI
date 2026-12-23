@@ -1,9 +1,12 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.provider.DocumentsContract
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -821,6 +824,30 @@ java -version 2>&1 | head -n 1
     fun hasPendingBuiltinInstalls(context: Context): Boolean =
         builtinEnvs.any { !isBuiltinReady(context, it.key) }
 
+    /**
+     * v0.1.84（低功耗，借鉴 Aiqyll 不自动装包的初始化策略）：
+     * 设备是否正在充电/已充满（读取系统粘性电池广播，无需权限）。
+     * 未充电时启动阶段不自动下载/解压大体积内置环境，避免 WiFi 待机持续耗电；
+     * 用户手动安装或 AI 调用 env_call 按需补齐仍照常进行。
+     */
+    fun isCharging(context: Context): Boolean = runCatching {
+        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+        val prop = runCatching { bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) ?: -1 }.getOrDefault(-1)
+        if (prop == BatteryManager.BATTERY_STATUS_CHARGING || prop == BatteryManager.BATTERY_STATUS_FULL) return true
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val intent = if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(null, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            context.registerReceiver(null, filter)
+        } ?: return false
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+        status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL ||
+            plugged != 0
+    }.getOrDefault(false)
+
     @Volatile
     private var autoInstallingKey: String? = null
 
@@ -839,6 +866,9 @@ java -version 2>&1 | head -n 1
         if (!hasActiveNetwork(context)) return installed
         // WiFi 自动安装；移动数据只有在用户明确允许（allowMetered=true）时才安装
         if (!allowMetered && isMeteredNetwork(context)) return installed
+        // 低功耗门控：未充电时不做大体积后台自动安装（reverse/compile/quick/android），避免待机持续下载与 CPU 占用；
+        // 用户明确允许移动数据安装（allowMetered=true）视为手动授权，或手动安装/ env_call 按需补齐不受此限。
+        if (!allowMetered && !isCharging(context)) return installed
         // 先装体积较小、最常用的逆向与编译环境，再装快速开发，最后装体积最大的 Android 构建环境
         val order = listOf("reverse", "compile", "quick", "android")
         for (key in order) {

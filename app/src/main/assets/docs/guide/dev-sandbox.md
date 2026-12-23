@@ -38,11 +38,12 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - 调用兼容：`<DEV_CALL>...</DEV_CALL>`、`<<DEV_CALL>>` 等等价但尖括号数量不同的标签同样会被识别并从正文中剥离；误写成 `shell_exec` 时统一经 `ToolRegistry` 映射为 `device_shell`（容器内命令请用 `env_call`）。内置能力不再使用 MCP，误用 `MCP_CALL` 调内置工具会被纠偏并改用 `DEV_CALL` 重试。
 - 统一工具封装（v0.1.50）：所有工具调用统一走 `ToolRegistry.execute`（别名归一 → 环境缺失/可用性前置检测 → 执行 → 异常降级提示）；未知工具只给出近似建议，不再刷大段白名单；同一轮内完全相同的失败调用会被缓存跳过，避免反复触发同一工具导致不可用。
 
-## 内置终端
+## 容器终端
 
 - 入口：更多功能 → 终端。
-- 默认运行沙盒基础命令；在「设置 → 设备控制与权限」启用 Root 后切换为 Root shell（需设备已 Root 且授权）。
-- 输入 `help` 查看可用命令，`clear` 清屏。
+- 终端直接连接应用内唯一维护的真实 Alpine Linux（PRoot）容器（与 AI 的 `env_call` 共用同一环境与工作区）：首次进入自动离线释放 rootfs，工作目录 `/root/workspace`（宿主机 Mychangwu），可执行完整 Linux 命令（`apk` / `sh` / `java` / `node` / `python3` / `gradle` 等）。
+- 旧的内置伪 shell 沙箱与 Root 终端模式已移除；需要设备级 shell（Root/Shizuku）请使用 AI 工具 `device_shell`。
+- 输入 `help` 查看说明，`clear` 清屏；每条命令独立执行，需要切换目录可写 `cd ... && 命令`。
 
 ## 权限
 
@@ -65,12 +66,11 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - **默认环境自动加载（无需手动安装）**：`lite`（BusyBox Shell + 内置 JS 引擎 js_run + 文件/逆向工具）离线即时就绪，已从「内置环境」安装列表与「已安装与已登记」列表移除；`reverse`（逆向分析）、`compile`（编译）、`quick`（快速开发）、`android`（APK 构建）在启动后按顺序在后台自动安装（已就绪跳过，进度显示在进度卡），无需用户手动点安装。AI 可直接 `env_call name=lite` / `js_run`；其余环境就绪后直接 `env_call`，安装中会返回「正在后台自动安装中」。
 - **内置环境检测信息收缩展开**：内置环境页的检测信息默认收起为一行摘要（「检测信息 · 展开 ▾」），点击标题栏展开/收起完整日志；报错时标题变红并保留「点击复制报错原因」。
 
-## v0.1.59 断点续传 / 清理未完成下载 / 内置即时终端
+## v0.1.59 断点续传 / 清理未完成下载
 
 - **下载中断保留断点**：环境安装或工具下载被取消/失败/断网时不再清理已下载内容（apk 缓存、kotlinc/jadx/apktool/gradle/Android SDK 压缩包与半成品目录、`.part` 文件全部保留），再次 `env_install` 自动从断点续传/复用已下载文件。
 - **清理未完成下载**：内置环境页新增「清理未完成下载」按钮，只有点击它才会删除保留的未完成压缩包、SDK 半成品、`.part` 与 apk 包缓存，并提示释放的空间。
 - **开发环境 lite 仍默认就绪**；其余四种环境（逆向/编译/快速/Android）启动后按网络自动安装（WiFi 自动 / 流量询问）。
-- **内置即时终端（免下载免加载）**：终端页默认进入「内置沙箱」纯 Kotlin 终端，安装后立即可用；支持 `ls/cd/cat/echo > 文件/>> 追加/mkdir/touch/rm/cp/mv/grep/find/head/tail/wc/tree/uname/whoami/id/date/df/ps/env/which/js/help`、引号、管道 `|` 与重定向 `>`/`>>`；`js` 调用内置 Rhino 引擎离线运行 JavaScript。Alpine Linux 容器或 Root 就绪后可切换标签使用完整 Linux 命令。
 
 ## 安全确认与边界（v0.1.60）
 - **高危工具需用户逐次确认**：`device_shell`（系统命令）、`app_send_message`、`delete_file`、`env_install`/`env_remove`/`env_call`、`js_run`、`run`、`subagent`、`device_ui` 的发消息/输入/意图/剪贴板写入等动作，以及外部 MCP 工具，执行前会弹出确认框；点「拒绝」则本次不执行并在工具行显示拒绝结果。
@@ -78,3 +78,4 @@ AI 通过 `<<<DEV_CALL>>>` 标记调用以下本地工具：
 - **内置 JS 运行时已隔离 Java 桥**：`js_run` 使用 Rhino 安全标准对象并禁止访问任何 Java 类（`Packages`/`java` 等全部不可用），只能运行纯 JavaScript 与 `print`/`console.log`。
 - **内置浏览器边界**：单次读取最多 2 MB、仅接受网页类 Content-Type，并拦截 `localhost`、`127.*`、`10.*`、`192.168.*`、`172.16-31.*`、`169.254.*`、`::1` 等本机/内网地址。
 - **PRoot 不是安全沙箱**：内置 Alpine/PRoot 容器共享并可读写已授权的 `/sdcard` 等目录，请只运行可信命令。
+- **v0.1.84 容器统一与低功耗优化**：清理旧内置伪 shell 沙箱（BuiltinShell）与外部 Termux 部署脚本，仅保留应用内 Alpine/PRoot 容器；容器输出改为按行限幅 + 头尾限幅累积（防超长单行/刷屏输出 OOM）；超时/取消改用 `Os.kill` 直接发信号（不再 fork kill 进程）、轮询 20ms→100ms；容器注入跟随手机的 TZ 与 git safe.directory；未充电时启动不再自动后台安装大体积环境（充电 + WiFi 才自动装，手动/env_call 按需不受限）。
