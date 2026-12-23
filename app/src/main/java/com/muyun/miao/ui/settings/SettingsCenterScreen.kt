@@ -119,26 +119,44 @@ fun SettingsScreen(
     val notifySummary = "通知${if (features.notifyEnabled) "已开启" else "已关闭"} · 完成/出错/确认/提问 · 实时活动${if (features.liveActivity) "开" else "关"}"
     val storageSummary = "细粒度存储占用与逐项清理 · 对话/笔记/附件/缓存/统一数据(MuyunData)/产物"
     val personaAlias = ReplyTextSanitizer.sanitizeNickname(state.userMemory.nickname)
-    val personaSummary = if (personaAlias.isBlank()) "未设置称呼 · AI 不添加固定称呼" else "AI 称呼你为「$personaAlias」"
+    val speechLabel = when (features.speechEngine) {
+        "builtin" -> "内置转写"
+        "system" -> "系统识别"
+        else -> "自动识别"
+    }
+    val personaSummary = (if (personaAlias.isBlank()) "未设置称呼" else "称呼「$personaAlias」") +
+        " · 语音播报/识别（$speechLabel）· 默认提示词"
+    val conversationSummary = "记忆${if (state.memoryEnabled) "已开启" else "已关闭"} · 思考过程${if (state.showReasoning) "显示" else "隐藏"}"
+    val overlaySummary = if (features.floatingBall || state.features.floatingBall) "已开启 · 任务时显示状态气泡" else "已关闭 · 小鲸鱼悬浮球"
+    val antiBurnSummary = if (features.burnInProtection) "已开启 · 防烧屏保护" else "已关闭 · 扫描线/黑屏保护"
+    val envSummary = "真实 Alpine Linux · Android / 快速开发 / 逆向 / 编译环境与工具目录"
 
-    val entries = remember(aiSummary, localSummary, skillSummary, mcpSummary, themeName, modeLabel, personaSummary, state.memoryEnabled, state.showReasoning, phoneSummary, notifySummary, storageSummary) {
+    val entries = remember(
+        aiSummary, localSummary, skillSummary, mcpSummary, themeName, modeLabel, personaSummary,
+        conversationSummary, overlaySummary, antiBurnSummary, phoneSummary, notifySummary, storageSummary,
+        features,
+    ) {
         listOf(
-            SettingEntry(Icons.Rounded.Build, "AI 设置", aiSummary, "AI 与扩展", Screen.SettingsAi, "api key 供应商 模型 参数 温度"),
-            SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "AI 与扩展", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文"),
-            SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "AI 与扩展", Screen.SettingsSkills, "插件 skills 技能 导入"),
-            SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "AI 与扩展", Screen.SettingsMcp, "mcp 工具 服务器"),
-            SettingEntry(MiaoIcons.Shield, "设备控制与权限", phoneSummary, "AI 与扩展", Screen.SettingsPhoneControl, "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器 后台 运行 保活 电池优化 自启动 看门狗 唤醒锁 前台服务"),
-            SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
-            SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
-            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 功能引导 教学 聚光灯"),
-            SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "个性化", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),
-            SettingEntry(MiaoIcons.Spark, "个性", personaSummary, "个性化", Screen.SettingsPersona, "个性 称呼 昵称 叫我 名字 称呼用户 人设 persona nickname"),
-            SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "个性化", Screen.Memory, "用户记忆 画像 微调"),
-            SettingEntry(Icons.Rounded.List, "使用统计", "Token、余额消耗、启动次数、使用时长超级详情", "数据", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长 启动 超级详情 余额 消耗 统计 刷新"),
-            SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 待办 记忆 日志 内置环境 linux"),
-            SettingEntry(MiaoIcons.FileDoc, "备份与恢复", "本地备份对话、知识库、设置与记忆，可恢复或导入", "数据", Screen.SettingsBackup, "备份 恢复 还原 导入 导出 backup restore zip 迁移"),
-            SettingEntry(Icons.Rounded.Build, "运行日志", "实时运行与崩溃日志 · 可复制定位，排查闪退与报错", "数据", Screen.RunLog, "运行日志 日志 log 崩溃 闪退 报错 bug 调试 复制 定位 异常"),
-            SettingEntry(Icons.Rounded.Info, "关于", "版本 ${com.muyun.miao.BuildConfig.VERSION_NAME} · 检测更新 · 免责声明", "数据", Screen.SettingsAbout, "版本 关于 许可 开源 更新 检查更新 免责声明"),
+            SettingEntry(Icons.Rounded.Build, "AI 设置", aiSummary, "模型与对话", Screen.SettingsAi, "api key 供应商 模型 参数 温度 路由 token 缓存"),
+            SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "模型与对话", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文 本地模型"),
+            SettingEntry(Icons.Rounded.List, "对话与记忆", conversationSummary, "模型与对话", Screen.SettingsConversation, "记忆功能 知识库 思考过程 显示思考 对话"),
+            SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "模型与对话", Screen.SettingsSkills, "插件 skills 技能 导入"),
+            SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "模型与对话", Screen.SettingsMcp, "mcp 工具 服务器"),
+            SettingEntry(MiaoIcons.Spark, "个性与语音", personaSummary, "语音与个性", Screen.SettingsPersona, "个性 语音 称呼 昵称 叫我 名字 称呼用户 人设 persona nickname 语音识别 转写 asr whisper 播报 声音 提示词"),
+            SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "语音与个性", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),
+            SettingEntry(Icons.Rounded.Person, "记忆库", "按使用习惯生成，可进入微调", "语音与个性", Screen.Memory, "用户记忆 画像 微调"),
+            SettingEntry(MiaoIcons.Shield, "设备控制与权限", phoneSummary, "设备与扩展", Screen.SettingsPhoneControl, "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器 后台 运行 保活 电池优化 自启动 看门狗 唤醒锁 前台服务"),
+            SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "设备与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
+            SettingEntry(MiaoIcons.CircleOutline, "悬浮球", overlaySummary, "设备与扩展", Screen.SettingsOverlay, "悬浮球 悬浮窗 小鲸鱼 气泡 桌面 助手 状态"),
+            SettingEntry(Icons.Rounded.Refresh, "防烧屏", antiBurnSummary, "设备与扩展", Screen.SettingsAntiBurn, "防烧屏 扫描线 黑屏 烧屏 amoled 屏幕保护"),
+            SettingEntry(MiaoIcons.Layers, "内置环境", envSummary, "设备与扩展", Screen.SettingsEnv, "内置环境 alpine linux android 快速开发 逆向 编译 工具 统一目录"),
+            SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的功能：终端、产物、导出、浏览器、酒馆、子代理、后台任务", "设备与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 后台 导出源码 搜索 产物"),
+            SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "设备与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 功能引导 教学 聚光灯"),
+            SettingEntry(Icons.Rounded.List, "使用统计", "Token、余额消耗、上下文与缓存、启动次数、使用时长", "数据与关于", Screen.SettingsUsage, "使用统计 token 金额 时间 应用时长 启动 超级详情 余额 消耗 统计 刷新 缓存 上下文"),
+            SettingEntry(Icons.Rounded.Delete, "存储空间", storageSummary, "数据与关于", Screen.SettingsData, "数据管理 存储 空间 清理 缓存 待办 记忆 日志 内置环境 linux"),
+            SettingEntry(MiaoIcons.FileDoc, "备份与恢复", "本地备份对话、知识库、设置与记忆，可恢复或导入", "数据与关于", Screen.SettingsBackup, "备份 恢复 还原 导入 导出 backup restore zip 迁移"),
+            SettingEntry(Icons.Rounded.Build, "运行日志", "仅记录报错与异常 · 可复制定位，排查闪退与报错", "数据与关于", Screen.RunLog, "运行日志 日志 log 崩溃 闪退 报错 bug 调试 复制 定位 异常"),
+            SettingEntry(Icons.Rounded.Info, "关于", "版本 ${com.muyun.miao.BuildConfig.VERSION_NAME} · 检测更新 · 免责声明", "数据与关于", Screen.SettingsAbout, "版本 关于 许可 开源 更新 检查更新 免责声明"),
         )
     }
 
@@ -158,7 +176,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
             title = "设置",
-            subtitle = "AI 与扩展 · 外观 · 数据",
+            subtitle = "模型与对话 · 语音与个性 · 设备与数据",
             onBack = onBack,
         )
         Spacer(Modifier.height(14.dp))

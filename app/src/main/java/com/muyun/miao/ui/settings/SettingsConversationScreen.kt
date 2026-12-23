@@ -32,7 +32,7 @@ fun SettingsConversationScreen(
     val palette = MiaoColors.current
     SettingsPage(
         title = "对话与记忆",
-        subtitle = "记忆与思考过程",
+        subtitle = "记忆功能与思考过程（同类设置统一在此）",
         onBack = onBack,
     ) {
         GlassCard(
@@ -46,7 +46,7 @@ fun SettingsConversationScreen(
                     Text(text = "记忆功能", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "开启后对话会参考记忆库与知识库最近 5 条摘要；可在「记忆库」中微调",
+                        text = "开启后对话会参考用户记忆与知识库节选；可在「记忆库」中微调，称呼/语音在「个性与语音」中设置",
                         color = palette.textFaint,
                         fontSize = 12.sp,
                         lineHeight = 17.sp,

@@ -76,7 +76,7 @@ private data class FeatureGroup(val title: String, val cells: List<FeatureCell>)
 
 /**
  * 更多功能（原「全部功能」改名，v0.1.23）：
- * - 只保留设置页之外的功能（设置已有的 AI 设置/技能/设备控制/通知/使用手册/外观/记忆/用量/存储等不在此重复）；
+ * - 只保留设置页之外的功能（v0.1.94：设备控制/悬浮球/防烧屏/内置环境/运行日志等设置类入口统一归入设置中心，不在此重复）；
  * - 去除对话详情；常用功能（终端/产出的文件/内置环境/导出项目源码/浏览器/悬浮球/防烧屏/后台运行）排前面；
  * - 顶部搜索框按标题/副标题/关键词实时过滤。
  */
@@ -123,17 +123,6 @@ fun AllFeaturesScreen(
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.Workspace) },
                 ),
                 FeatureCell(
-                    key = "env", icon = MiaoIcons.Layers, title = "内置环境", subtitle = "真实 Alpine Linux · Android / 快速开发 / 逆向 / 编译",
-                    keywords = "内置环境 android 开发 逆向 编译 apk 工具 统一目录 linux 下载 ai 环境",
-                    tint = palette.primary, onClick = { onOpen(Screen.SettingsEnv) },
-                ),
-                FeatureCell(
-                    key = "locamcp", icon = MiaoIcons.Shield, title = "设备控制与权限",
-                    subtitle = "缺少权限检测 · 直连内置工具（按权限可用）",
-                    keywords = "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 控制 网络 部署 站点 服务器",
-                    tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.SettingsPhoneControl) },
-                ),
-                FeatureCell(
                     key = "exportSource", icon = MiaoIcons.FileDoc, title = "导出项目源码", subtitle = "选择项目打包为 zip 到 Mychangwu/导出",
                     keywords = "导出 源码 zip 项目 打包 下载 备份",
                     tint = Color(0xFFD97706), onClick = { showExportDialog = true },
@@ -142,20 +131,6 @@ fun AllFeaturesScreen(
                     key = "browser", icon = MiaoIcons.Layers, title = "浏览器", subtitle = "内置浏览器，AI 可直接调用",
                     keywords = "浏览器 网页 搜索 网址 browse",
                     tint = Color(0xFF2563EB), onClick = { onOpen(Screen.Browser("")) },
-                ),
-                FeatureCell(
-                    key = "ball", icon = MiaoIcons.CircleOutline, title = "悬浮球",
-                    subtitle = if (overlayEnabled) "已开启 · 任务时显示小鲸鱼状态气泡" else "已关闭 · 点此进入悬浮窗助手",
-                    keywords = "悬浮球 悬浮窗 小鲸鱼 气泡 桌面 助手 状态",
-                    tint = palette.primary, toggle = true, toggleOn = overlayEnabled,
-                    onClick = { onOpen(Screen.SettingsOverlay) },
-                ),
-                FeatureCell(
-                    key = "burn", icon = Icons.Rounded.Refresh, title = "防烧屏",
-                    subtitle = antiBurnSubtitle,
-                    keywords = "防烧屏 扫描线 黑屏 烧屏 amoled 屏幕保护",
-                    tint = Color(0xFF0F766E), toggle = true, toggleOn = antiBurnMode != AntiBurnInSettingsRepository.MODE_OFF,
-                    onClick = { onOpen(Screen.SettingsAntiBurn) },
                 ),
             ),
         ),
@@ -181,11 +156,6 @@ fun AllFeaturesScreen(
                     key = "tasks", icon = Icons.Rounded.List, title = "后台任务", subtitle = "查看输出、子代理与停止",
                     keywords = "后台 任务 子代理 输出 停止",
                     tint = palette.primaryDeep, onClick = { onOpen(Screen.BackgroundTasks) },
-                ),
-                FeatureCell(
-                    key = "runlog", icon = MiaoIcons.FileDoc, title = "运行日志", subtitle = "实时记录报错与崩溃堆栈 · 一键复制定位",
-                    keywords = "运行日志 日志 log 崩溃 闪退 报错 bug 定位 复制",
-                    tint = Color(0xFFD97706), onClick = { onOpen(Screen.RunLog) },
                 ),
             ),
         ),
@@ -213,7 +183,7 @@ fun AllFeaturesScreen(
         ScreenTitleRow(title = "更多功能", onBack = onBack)
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "设置之外的功能，也都在这里",
+            text = "设置之外的功能：终端、产物、导出、浏览器、酒馆、子代理、后台任务（设置类入口已统一归入「设置」）",
             color = palette.textFaint,
             fontSize = 12.sp,
             modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),

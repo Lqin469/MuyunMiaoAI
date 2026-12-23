@@ -324,6 +324,10 @@ class MainActivity : ComponentActivity() {
             ),
         )
         super.onCreate(savedInstanceState)
+        // v0.1.94：禁用系统自动填充（聊天输入框长按不再弹出自动填充/密码建议；长按手势专用于语音输入）
+        runCatching {
+            window.decorView.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         // 悬浮窗「打开会话」（冷启动）
         consumeOverlayIntent(intent)
         // 防烧屏模式变化立即启停服务：始终模式无需再次手动切换；关闭模式立即停止（Aiqyll 移植）

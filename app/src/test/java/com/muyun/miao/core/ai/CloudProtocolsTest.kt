@@ -80,4 +80,15 @@ class CloudProtocolsTest {
         assertEquals(20, usage.outputTokens)
         assertEquals(128, usage.cachedTokens)
     }
+
+    @Test
+    fun anthropicRequestMarksSystemForPromptCache() {
+        val codec = Codecs.forProvider(CloudProvider.ANTHROPIC)
+        val config = AiConfig(provider = CloudProvider.ANTHROPIC, baseUrl = "https://api.anthropic.com", apiKey = "test", model = "claude-test", maxTokens = 1024)
+        val req = codec.chatRequest(config, "stable system prompt", listOf(ChatTurn("user", "你好")))
+        val body = req.body?.let { okio.Buffer().also { buf -> it.writeTo(buf) }.readUtf8() }.orEmpty()
+        val system = JSONObject(body).getJSONArray("system")
+        assertEquals(1, system.length())
+        assertEquals("ephemeral", system.getJSONObject(0).getJSONObject("cache_control").getString("type"))
+    }
 }

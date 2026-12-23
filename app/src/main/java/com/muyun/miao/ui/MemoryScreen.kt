@@ -82,9 +82,9 @@ fun MemoryScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (state.memoryEnabled) {
-                            "已开启：AI 直接遵守下方记忆，并按置顶 + 相关度注入最多 12 条知识全文；对话中的长期线索会自动记录"
+                            "已开启：AI 直接遵守下方记忆，并按置顶 + 相关度注入最相关知识；开关已统一到「设置 → 对话与记忆」"
                         } else {
-                            "已关闭：对话不参考用户记忆与知识库"
+                            "已关闭：对话不参考用户记忆与知识库；可在「设置 → 对话与记忆」开启"
                         },
                         color = palette.textFaint,
                         fontSize = 12.sp,
@@ -92,7 +92,12 @@ fun MemoryScreen(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                MiaoSwitch(checked = state.memoryEnabled, onCheckedChange = { vm.setMemoryEnabled(it) })
+                Text(
+                    text = if (state.memoryEnabled) "已开启" else "已关闭",
+                    color = if (state.memoryEnabled) palette.primary else palette.textSub,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
         }
         Spacer(Modifier.height(16.dp))

@@ -186,6 +186,8 @@ data class MiaoUiState(
     val lastTurnCost: TurnCost? = null,
     /** v0.1.93：当前运行中的 Prompt Cache 命中率（cached tokens / prompt tokens，0..1；null=尚未拿到 usage）。 */
     val cacheHitRate: Double? = null,
+    /** v0.1.94：按真实 usage 校准的 token/字符比例（0=未校准，回退默认 1/1.6）。 */
+    val tokenPerChar: Float = 0f,
     /** 每次保存 AI 设置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
     val configVersion: Int = 0,
     /** 提示词优化请求进行中（输入框优化按钮转圈）。 */
@@ -1276,6 +1278,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val clean = simpleModel.trim().take(80)
         updateFeatures { it.copy(modelRouteEnabled = enabled, modelRouteSimple = clean) }
         toast(ModelRouter.describe(enabled, clean))
+    }
+
+    /** v0.1.94：保存内置语音识别配置（系统优先/内置录音转写/接口地址/Key/模型）。 */
+    fun setSpeechConfig(engine: String, baseUrl: String, apiKey: String, model: String) {
+        val cleanEngine = engine.trim().lowercase().let { if (it == "builtin" || it == "system") it else "auto" }
+        val cleanBase = baseUrl.trim().take(240)
+        val cleanKey = apiKey.trim().take(240)
+        val cleanModel = model.trim().take(80)
+        updateFeatures {
+            it.copy(
+                speechEngine = cleanEngine,
+                asrBaseUrl = cleanBase,
+                asrApiKey = cleanKey,
+                asrModel = cleanModel,
+            )
+        }
+        toast(
+            when (cleanEngine) {
+                "system" -> "已保存：仅使用系统语音识别"
+                "builtin" -> if (cleanBase.isNotBlank() && cleanKey.isNotBlank()) "已保存：始终使用内置录音转写" else "已切换为内置识别，请填写转写接口与 Key"
+                else -> "已保存：系统优先，失败自动切换内置语音识别"
+            },
+        )
     }
 
     fun hasRootAccess(): Boolean = PhoneControl.hasRoot()
@@ -3457,6 +3482,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         dynamicContext = knowledgeContext,
                         config = requestCfg,
                         systemChars = system.length,
+                        tokenPerChar = _ui.value.tokenPerChar,
                     )
                     val pendingNudge = autoNudge
                     if (pendingNudge != null) autoNudge = null
@@ -3534,7 +3560,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     val liveIn = maxOf(inputTok, chunk.inputTokens)
                                     if (liveIn > 0) {
                                         val rate = (maxOf(cachedTok, chunk.cachedTokens).toDouble() / liveIn).coerceIn(0.0, 1.0)
-                                        _ui.update { it.copy(cacheHitRate = rate) }
+                                        // v0.1.94：按真实 prompt token / 输入字符校准上下文预算（参考 Aiqyll calibrated）
+                                        val calibrated = (liveIn.toFloat() / inflightInputChars.coerceAtLeast(1))
+                                            .coerceIn(0.08f, 1.5f)
+                                        _ui.update { it.copy(cacheHitRate = rate, tokenPerChar = calibrated) }
                                     }
                                 }
                                 // 记录结束原因：仅正常结束（stop / end_turn / tool_calls 等）才算本轮输出完整
@@ -4622,12 +4651,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         dynamicContext: String = "",
         config: AiConfig = _ui.value.config,
         systemChars: Int = 0,
+        tokenPerChar: Float = 0f,
     ): List<ChatTurn> {
-        val plan = ContextWindowPolicy.plan(messages, systemChars, config)
+        val plan = ContextWindowPolicy.plan(messages, systemChars, config, tokenPerChar = tokenPerChar)
         val kept = plan.kept
         val lastUserIndex = kept.indexOfLast { it.role == "user" && it.content.isNotBlank() }
         val toolIndices = kept.withIndex().filter { it.value.role == "tool" && it.value.content.isNotBlank() }.map { it.index }
-        val fullToolIndices = toolIndices.takeLast(3).toSet()
+        // v0.1.94：只完整保留最近 2 条工具结果，更早折叠，降低每轮输入的重复工具输出 Token
+        val fullToolIndices = toolIndices.takeLast(2).toSet()
         val dynamic = listOf(plan.summary, dynamicContext).filter { it.isNotBlank() }.joinToString("\n\n")
         val turns = kept.mapIndexedNotNull { index, m ->
             when {
@@ -4648,11 +4679,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return if (lastUserIndex < 0 && dynamic.isNotBlank()) turns + ChatTurn("user", dynamic) else turns
     }
 
-    /** 较早的工具输出折叠为短摘要（v0.1.93：上限 480 字，完整最近 3 条保留）。 */
+    /** 较早的工具输出折叠为短摘要（v0.1.94：上限 240 字，完整最近 2 条保留）。 */
     private fun foldOldToolContent(m: ChatMessage): String {
         val text = m.content.trim()
-        if (text.length <= 520) return text
-        val head = text.take(480).trimEnd()
+        if (text.length <= 280) return text
+        val head = text.take(240).trimEnd()
         val tool = m.toolName.takeIf { it.isNotBlank() }?.let { "（工具 $it）" }.orEmpty()
         return "$head\n…（较早工具输出已折叠$tool，原长 ${text.length} 字符；需要细节请重新调用工具或 read_file 查看）…"
     }

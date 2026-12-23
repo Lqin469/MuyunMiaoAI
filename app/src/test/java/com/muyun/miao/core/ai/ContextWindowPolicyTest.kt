@@ -58,4 +58,17 @@ class ContextWindowPolicyTest {
         assertFalse(plan.summary.contains("zzzzzz"))
         assertEquals(listOf("再帮我改一下标题颜色"), plan.kept.map { it.content })
     }
+
+    @Test
+    fun calibratedTokenRatioShrinksBudget() {
+        val msgs = (1..5).flatMap { i ->
+            listOf(user(i * 10L, "第${i}轮需求"), assistant(i * 10L + 1, "说明 " + "x".repeat(1200)))
+        }
+        // 未校准（1.6 字符/token）时窗口足够；校准为 1 字符/token 后触发压缩
+        val loose = ContextWindowPolicy.plan(msgs, systemChars = 200, config = AiConfig(contextTokens = 8_000, maxTokens = 1024), tokenPerChar = 0f)
+        val tight = ContextWindowPolicy.plan(msgs, systemChars = 200, config = AiConfig(contextTokens = 8_000, maxTokens = 1024), tokenPerChar = 1.0f)
+        assertFalse(loose.compressed)
+        assertTrue(tight.compressed)
+        assertTrue(ContextWindowPolicy.estimateTokensFor(1600, 1.0f) == 1600)
+    }
 }

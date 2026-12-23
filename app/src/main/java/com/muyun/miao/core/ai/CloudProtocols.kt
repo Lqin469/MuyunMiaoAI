@@ -490,7 +490,19 @@ private object AnthropicCodec : ProtocolCodec {
         } else if (config.temperature >= 0f) {
             body.put("temperature", config.temperature.coerceIn(0f, 1f))
         }
-        if (system.isNotBlank()) body.put("system", system)
+        if (system.isNotBlank()) {
+            // v0.1.94：Prompt Caching —— 稳定系统提示打 ephemeral 断点，后续轮次命中缓存显著降低输入 Token 计费；
+            // OpenAI/DeepSeek 系由服务端按相同前缀自动缓存（无需显式字段）。
+            body.put(
+                "system",
+                JSONArray().put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", system)
+                        .put("cache_control", JSONObject().put("type", "ephemeral")),
+                ),
+            )
+        }
 
         return Request.Builder()
             .url(url)

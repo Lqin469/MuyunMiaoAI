@@ -296,9 +296,9 @@ object ToolRegistry {
             )
         }
         // v0.1.93：确定性压缩工具输出（保留错误行/路径/关键标记，头尾各 2000 字上限）
-        val condensed = ToolOutputCondenser.condense(rawResult.output, tool)
-        val withDigest = if (!rawResult.ok && rawResult.output.length > 600) {
-            val digest = ToolOutputCondenser.failFastDigest(rawResult.output, 6)
+        val condensed = ToolOutputCondenser.project(tool, rawResult.output, rawResult.ok)
+        val withDigest = if (!rawResult.ok && rawResult.output.length > 500) {
+            val digest = ToolOutputCondenser.failFastDigest(rawResult.output, 5)
             if (digest.isNotBlank()) "【失败摘要】\n$digest\n---\n$condensed" else condensed
         } else condensed
         return rawResult.copy(output = withDigest)

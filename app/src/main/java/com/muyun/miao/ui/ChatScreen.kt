@@ -170,6 +170,7 @@ import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.PersonaConfig
 import com.muyun.miao.core.ai.ReplyTextSanitizer
 import com.muyun.miao.core.device.ApkInstaller
+import com.muyun.miao.core.device.MiaoSpeech
 import com.muyun.miao.core.device.MiaoVoice
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
@@ -458,8 +459,7 @@ fun ChatScreen(
         }
     }
 
-    // v0.1.91：语音输入（系统语音识别）——v0.1.93 增加 SpeechRecognizer 兜底、录音权限申请与无服务设置引导
-    var speechRecognizer by remember { mutableStateOf<android.speech.SpeechRecognizer?>(null) }
+    // v0.1.94：内置语音识别（系统优先，失败/不可用时自动切换应用内录音转写；解决「错误码 5」与无语音服务）
     var recordGranted by remember {
         mutableStateOf(
             context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -467,6 +467,9 @@ fun ChatScreen(
         )
     }
     var pendingSpeechAfterPermission by remember { mutableStateOf(false) }
+    var voiceActive by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf("") }
+    var voicePartial by remember { mutableStateOf("") }
     fun appendVoiceText(heardRaw: String) {
         val heard = heardRaw.trim()
         if (heard.isNotBlank()) {
@@ -477,116 +480,70 @@ fun ChatScreen(
             vm.notify("没有识别到语音内容，请再试一次")
         }
     }
-    fun startSpeechRecognizerDirect() {
-        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
-        }
-        val started = runCatching {
-            runCatching { speechRecognizer?.destroy() }
-            val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(context)
-            speechRecognizer = sr
-            sr.setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onReadyForSpeech(params: android.os.Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
-                override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
-                override fun onResults(results: android.os.Bundle?) {
-                    val list = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                    appendVoiceText(list?.firstOrNull().orEmpty())
-                    runCatching { speechRecognizer?.destroy() }
-                    speechRecognizer = null
+    fun startVoiceNow() {
+        val asrCfg = MiaoSpeech.resolveConfig(state.features, state.config)
+        voiceActive = true
+        voicePartial = ""
+        voiceStatus = "正在启动语音识别…"
+        MiaoSpeech.start(
+            context = context,
+            cfg = asrCfg,
+            listener = object : MiaoSpeech.Listener {
+                override fun onStatus(text: String) {
+                    if (voiceActive) voiceStatus = text
                 }
-                override fun onError(error: Int) {
-                    runCatching { speechRecognizer?.destroy() }
-                    speechRecognizer = null
-                    val msg = when (error) {
-                        android.speech.SpeechRecognizer.ERROR_NO_MATCH -> "没有识别到语音内容，请再试一次"
-                        android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有检测到说话声，请重试"
-                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "缺少录音权限，请在系统设置允许麦克风权限后重试"
-                        android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                            "语音识别网络不可用（离线语音服务未安装或未联网）"
-                        else -> "语音识别不可用（错误码 $error），请在系统设置启用语音服务"
-                    }
-                    vm.notify(msg)
+
+                override fun onPartial(text: String) {
+                    if (voiceActive) voicePartial = text.take(120)
                 }
-            })
-            sr.startListening(intent)
-        }.isSuccess
-        if (started) vm.notify("正在聆听，请说话…")
-        else vm.notify("语音识别启动失败，请检查系统语音服务是否已启用")
+
+                override fun onFinal(text: String) {
+                    appendVoiceText(text)
+                }
+
+                override fun onError(message: String) {
+                    vm.notify(message)
+                }
+
+                override fun onEnd() {
+                    voiceActive = false
+                    voiceStatus = ""
+                    voicePartial = ""
+                }
+            },
+        )
     }
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         recordGranted = granted
         if (granted && pendingSpeechAfterPermission) {
             pendingSpeechAfterPermission = false
-            startSpeechRecognizerDirect()
+            startVoiceNow()
         } else if (!granted) {
             pendingSpeechAfterPermission = false
             vm.notify("未授予录音权限，无法使用语音识别；可在系统设置中开启麦克风权限")
         }
     }
-    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull().orEmpty()
-            appendVoiceText(heard)
-        }
-    }
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { speechRecognizer?.destroy() }
-            speechRecognizer = null
-        }
+        onDispose { runCatching { MiaoSpeech.cancel() } }
     }
     fun startVoiceInput() {
-        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
-        }
-        // 1) 优先系统识别界面（有可用 Activity 时；识别界面自带录音权限）
-        val hasActivity = runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
-        if (hasActivity) {
-            val started = runCatching { speechLauncher.launch(intent) }.isSuccess
-            if (started) return
-        }
-        // 2) 兜底：SpeechRecognizer 服务（部分机型没有识别 Activity，但有识别服务）
-        if (android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
-            if (!recordGranted) {
-                pendingSpeechAfterPermission = true
-                val requested = runCatching {
-                    recordPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                }.isSuccess
-                if (requested) return
-            }
-            startSpeechRecognizerDirect()
+        if (voiceActive) {
+            // 再次长按/点击状态条：停止录音并开始识别（系统识别则请求最终结果）
+            MiaoSpeech.stop()
             return
         }
-        // 3) 设备完全没有任何语音识别服务：给可读提示并打开系统语音输入设置页，避免只报错
-        vm.notify("当前设备未启用系统语音识别服务，正在打开语音输入设置")
-        val opened = runCatching {
-            context.startActivity(
-                android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }.isSuccess || runCatching {
-            context.startActivity(
-                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }.isSuccess
-        if (!opened) vm.notify("无法打开系统语音设置，请手动安装/启用语音识别服务（如系统语音服务或 Google 语音服务）")
+        if (!recordGranted) {
+            pendingSpeechAfterPermission = true
+            val requested = runCatching {
+                recordPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            }.isSuccess
+            if (!requested) {
+                pendingSpeechAfterPermission = false
+                vm.notify("无法请求录音权限，请在系统设置中手动开启麦克风权限")
+            }
+            return
+        }
+        startVoiceNow()
     }
     // v0.1.90：贴底跟随状态提前声明，发送消息时恢复跟随并回到最新消息（避免上滑看历史时发送后停在中途）
     var followBottom by remember { mutableStateOf(true) }
@@ -875,6 +832,17 @@ fun ChatScreen(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 4.dp),
+                )
+            }
+            // v0.1.94：语音输入状态条（录音中可点击停止；识别中显示进度与实时片段）
+            if (voiceActive || voiceStatus.isNotBlank() || voicePartial.isNotBlank()) {
+                VoiceInputStatusBar(
+                    status = voiceStatus.ifBlank { "正在聆听…" },
+                    partial = voicePartial,
+                    onStop = { MiaoSpeech.stop() },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 6.dp),
                 )
             }
             // v0.1.90：离开最新消息位置时显示「回到最新消息」浮动按钮，点击平滑滚动并定位到最新消息
@@ -2281,6 +2249,10 @@ private fun MessageBubble(
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
+    // v0.1.94：语音播报状态（播放中显示停止图标，点击立即停止）
+    val playingVoiceKey by MiaoVoice.playingKey.collectAsState()
+    val voiceKey = "msg-${message.id}"
+    val isVoicePlaying = playingVoiceKey == voiceKey
     if (message.role == "tool") {
         val isDevTool = message.toolName.isNotBlank() ||
             message.files.isNotEmpty() ||
@@ -2440,21 +2412,35 @@ private fun MessageBubble(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = {
-                                            val cleaned = ReplyTextSanitizer.sanitizeAssistantReply(message.content)
-                                            MiaoVoice.speak(context, cleaned, voicePersona) { err ->
-                                                android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                            if (isVoicePlaying) {
+                                                MiaoVoice.stop()
+                                            } else {
+                                                val cleaned = ReplyTextSanitizer.sanitizeAssistantReply(message.content)
+                                                MiaoVoice.speak(context, cleaned, voicePersona, key = voiceKey) { err ->
+                                                    android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                                }
                                             }
                                         },
                                     )
-                                    .semantics { contentDescription = "语音播报当前回复" },
+                                    .semantics { contentDescription = if (isVoicePlaying) "停止语音播报" else "语音播报当前回复" },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(13.dp),
-                                )
+                                if (isVoicePlaying) {
+                                    // 播放中：显示停止图标（实心小方块），点击立即停止
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(palette.danger),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -5557,6 +5543,62 @@ private fun EnvProgressInline(
     }
 }
 
+
+@Composable
+private fun VoiceInputStatusBar(
+    status: String,
+    partial: String,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(18.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.primary.copy(alpha = 0.12f))
+            .border(1.dp, palette.primary.copy(alpha = 0.28f), shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(palette.primary),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = status,
+                color = palette.text,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (partial.isNotBlank()) {
+                Text(
+                    text = partial,
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        PillChip(
+            text = "停止",
+            selected = true,
+            onClick = onStop,
+        )
+    }
+}
+
 /**
  * v0.1.92：输入框长按监听——只在 Initial 阶段观察事件、不消费事件，
  * 因此不会影响正常点击聚焦、光标移动与文字选择；长按达到系统阈值后触发语音输入。
@@ -5578,9 +5620,10 @@ private fun Modifier.longPressVoice(onLongPress: () -> Unit): Modifier = compose
             }
             if (releasedInTime == null) {
                 latest()
-                // 等待手指抬起，避免按住期间重复触发
+                // v0.1.94：长按已触发语音输入，消费后续指针事件避免输入框继续触发长按自动填充/选词
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
                     if (event.changes.none { it.pressed }) break
                 }
             }

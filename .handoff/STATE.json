@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T22:28:00+08:00",
+  "updated_at": "2026-12-23T23:20:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,38 +9,50 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.93：回底 1000dp；长按余额设置；语音服务三级兜底+RECORD_AUDIO；顶栏固定常规|AI + 运行中缓存命中率；Token 治理（工具输出压缩 4k、上下文 70% 摘要/6 轮窗口/阶段切换、动态尾+稳定前缀 Prompt Cache、模型路由、build.sh 强制、按需 schema、12 步/600s、失败摘要）；全屏输入滚动；edit_file 别名与 ARM build-tools 自动修复；单测 87/87；真机未测",
+  "phase": "v0.1.94：内置语音识别（系统优先→错误5重试→应用内录音转写接口）；播报可停止；禁用自动填充；参考 Aiqyll/dsh-Go 省 Token（工具投影 2400、最近4轮、240字折叠、usage 校准、Anthropic cache_control）；设置归并四分区；个性与语音配置；上下文/缓存可视化；单测 96/96；真机未测",
   "now": {
-    "task": "v0.1.93 交互+Token工程改造+报错修复；测试/打包/推送/发布",
-    "started_at": "2026-12-23T22:13:00+08:00",
+    "task": "v0.1.94 语音/自动填充/省 Token/设置归并/上下文可视化 + 文档/测试/打包/推送/发布",
+    "started_at": "2026-12-23T23:01:00+08:00",
     "files_touched": [
-      "core/ai/ToolOutputCondenser.kt（新增）",
-      "core/ai/ContextWindowPolicy.kt（新增）",
-      "core/ai/ModelRouter.kt（新增）",
-      "core/dev/BuildScriptGuard.kt（新增）",
-      "core/ai/CloudProtocols.kt",
-      "core/dev/ToolRegistry.kt",
-      "core/dev/DevSandbox.kt",
-      "core/dev/DevEnvironment.kt",
-      "core/model/Models.kt",
-      "core/data/MiaoStore.kt",
-      "MiaoViewModel.kt",
-      "MainActivity.kt",
-      "ui/ChatScreen.kt",
-      "ui/WhaleBalance.kt",
-      "ui/settings/SettingsAiScreen.kt",
-      "AndroidManifest.xml",
-      "build.gradle.kts",
-      "test: ToolOutputCondenserTest/ContextWindowPolicyTest/ModelRouterTest/BuildScriptGuardTest/CloudProtocolsTest",
-      "docs 开发日志/功能日志/开发过程恢复/手册",
-      ".handoff/STATE.md/STATE.json/FEATURES.md"
+      "app/src/main/java/com/muyun/miao/core/device/MiaoSpeech.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/device/SpeechUtils.kt（新增）",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoVoice.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ToolOutputCondenser.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ContextWindowPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPersonaScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/build.gradle.kts",
+      "app/src/main/assets/docs/guide/chat.md",
+      "app/src/main/assets/docs/guide/overview.md",
+      "app/src/test/java/com/muyun/miao/core/device/SpeechUtilsTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/ai/ToolOutputCondenserTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/ContextWindowPolicyTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
+      "docs/开发日志.md",
+      "docs/功能日志.md",
+      "docs/开发过程恢复.md",
+      "docs/待开发.md",
+      ".handoff/STATE.md",
+      ".handoff/STATE.json",
+      ".handoff/FEATURES.md"
     ],
-    "note": "0.1.93/versionCode 94；阈值：condenser 4000(head2000+tail2000)、context 默认64k*70%、最近6轮、摘要1800、max_steps 12/墙钟600s、回底1000dp；APK 49,635,805 字节 sha256 78710a20f08eaa0a5d298ef8aae7b7cb5979ad0fff75e5540a9ec1f4049b8db2；未实机"
+    "note": "0.1.94 / versionCode 95；MiaoSpeech 三模式（auto/builtin/system）内置录音转写；MiaoVoice.playingKey 停止切换；窗口 importantForAutofill=NO_EXCLUDE_DESCENDANTS；ToolOutputCondenser.project（文件成功≤360、列表36行、失败1400、总2400）；ContextWindowPolicy 最近4轮、摘要1400、tokenPerChar 校准；CloudProtocols Anthropic cache_control；设置四分区；APK 49,674,401 字节 sha256 34d5133e1fa544cfad95cf6bd5669a339d73ea97b80e4703ab5b718117d1dcd7；未实机"
   },
   "next": [
-    "真机验收 v0.1.93：语音三级兜底与录音权限、长按余额弹窗、1000dp 回底、全屏输入长文滚动、顶栏固定与缓存命中率、模型路由真实请求、aapt2 自动修复 ARM 工具",
-    "真机验收 v0.1.92/0.1.91 及历史项",
-    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding"
+    "真机验收 v0.1.94：内置语音识别（系统不可用/错误5时自动录音转写，SiliconFlow SenseVoice 或 OpenAI whisper 接口）、播报停止、长按输入框不弹自动填充、设置归并页面、上下文/缓存卡片、工具投影与预算校准",
+    "真机验收 v0.1.93/v0.1.92/v0.1.91 及历史项",
+    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding、完全离线 ASR"
   ],
   "blockers": [
     {
@@ -52,9 +64,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.93 :app:testDebugUnitTest 87/87 通过）",
-    "run": "ok-emulator（v0.1.93 仅离线编译/单测/打包；未实机/未模拟器）",
-    "last_checked": "2026-12-23T22:28:00+08:00"
+    "test": "ok（v0.1.94 :app:testDebugUnitTest 96/96 通过）",
+    "run": "ok-emulator（v0.1.94 仅离线编译/单测/打包；未实机/未模拟器）",
+    "last_checked": "2026-12-23T23:20:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

@@ -420,6 +420,12 @@ data class FeatureSettings(
     /** v0.1.93：模型路由开关（简单任务/日志分诊/错误归类 → 轻量小模型；复杂推理 → 当前云端大模型）。 */
     val modelRouteEnabled: Boolean = false,
     val modelRouteSimple: String = "",
+    /** v0.1.94：语音识别方式 auto=系统优先失败切内置 / builtin=始终内置录音转写 / system=仅系统。 */
+    val speechEngine: String = "auto",
+    /** v0.1.94：内置语音识别转写接口（兼容 OpenAI /audio/transcriptions；留空复用当前云端配置）。 */
+    val asrBaseUrl: String = "",
+    val asrApiKey: String = "",
+    val asrModel: String = "",
 )
 
 /** v0.1.92：「个性」内置默认提示词（可在设置中修改，留空使用本默认值）。 */

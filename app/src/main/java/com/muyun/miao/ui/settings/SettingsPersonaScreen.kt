@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.device.MiaoSpeech
 import com.muyun.miao.core.device.MiaoVoice
 import com.muyun.miao.core.model.DEFAULT_PERSONA_PROMPT
 import com.muyun.miao.core.ui.GlassCard
@@ -90,9 +91,26 @@ fun SettingsPersonaScreen(
     var promptDraft by remember(persona.basePrompt) { mutableStateOf(savedPrompt) }
     val promptDirty = promptDraft.trim() != savedPrompt.trim()
 
+    // v0.1.94：内置语音识别配置（系统优先失败自动切换录音转写 / 始终内置 / 仅系统）
+    var speechEngine by remember(state.features.speechEngine) {
+        mutableStateOf(state.features.speechEngine.ifBlank { MiaoSpeech.ENGINE_AUTO })
+    }
+    var asrBase by remember(state.features.asrBaseUrl) { mutableStateOf(state.features.asrBaseUrl) }
+    var asrKey by remember(state.features.asrApiKey) { mutableStateOf(state.features.asrApiKey) }
+    var asrModel by remember(state.features.asrModel) { mutableStateOf(state.features.asrModel) }
+    val draftResolved = MiaoSpeech.resolveConfig(
+        state.features.copy(
+            speechEngine = speechEngine,
+            asrBaseUrl = asrBase,
+            asrApiKey = asrKey,
+            asrModel = asrModel,
+        ),
+        state.config,
+    )
+
     SettingsPage(
-        title = "个性",
-        subtitle = "称呼 · 语音播报声音 · 默认提示词",
+        title = "个性与语音",
+        subtitle = "称呼 · 语音识别 · 语音播报 · 默认提示词",
         onBack = onBack,
     ) {
         // —— 称呼 ——
@@ -186,6 +204,123 @@ fun SettingsPersonaScreen(
                 text = if (pending.isBlank()) "保存（不设置称呼）" else "保存个性",
                 icon = Icons.Rounded.Check,
                 onClick = { vm.setPersonaAlias(alias) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // —— 语音识别（内置） ——
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Text(
+                text = "语音识别（内置）",
+                color = palette.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "系统语音服务不可用（如错误码 5）时，使用应用内录音并调用兼容 OpenAI 的 /audio/transcriptions 转写接口（SiliconFlow SenseVoice、OpenAI whisper、Groq 等），不依赖系统语音服务。",
+                color = palette.textFaint,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PillChip(
+                    text = "自动",
+                    selected = speechEngine == MiaoSpeech.ENGINE_AUTO,
+                    onClick = { speechEngine = MiaoSpeech.ENGINE_AUTO },
+                )
+                PillChip(
+                    text = "仅内置转写",
+                    selected = speechEngine == MiaoSpeech.ENGINE_BUILTIN,
+                    onClick = { speechEngine = MiaoSpeech.ENGINE_BUILTIN },
+                )
+                PillChip(
+                    text = "仅系统",
+                    selected = speechEngine == MiaoSpeech.ENGINE_SYSTEM,
+                    onClick = { speechEngine = MiaoSpeech.ENGINE_SYSTEM },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            MiaoInput(
+                value = asrBase,
+                onValueChange = { if (it.length <= 240) asrBase = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "转写接口地址，如 https://api.siliconflow.cn/v1（留空复用当前 AI 配置）",
+                singleLine = true,
+                minHeight = 44.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.surface.copy(alpha = 0.72f),
+            )
+            Spacer(Modifier.height(8.dp))
+            MiaoInput(
+                value = asrKey,
+                onValueChange = { if (it.length <= 240) asrKey = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "转写接口 API Key（留空复用当前 AI Key）",
+                singleLine = true,
+                minHeight = 44.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.surface.copy(alpha = 0.72f),
+            )
+            Spacer(Modifier.height(8.dp))
+            MiaoInput(
+                value = asrModel,
+                onValueChange = { if (it.length <= 80) asrModel = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "转写模型（留空自动：SiliconFlow=FunAudioLLM/SenseVoiceSmall，其它=whisper-1）",
+                singleLine = true,
+                minHeight = 44.dp,
+                shape = RoundedCornerShape(14.dp),
+                containerColor = palette.surface.copy(alpha = 0.72f),
+            )
+            Spacer(Modifier.height(8.dp))
+            val statusShape = RoundedCornerShape(14.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(statusShape)
+                    .background(palette.primary.copy(alpha = 0.07f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.16f), statusShape)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = when (speechEngine) {
+                        MiaoSpeech.ENGINE_BUILTIN -> "当前：始终使用内置录音转写"
+                        MiaoSpeech.ENGINE_SYSTEM -> "当前：仅使用系统语音识别"
+                        else -> "当前：系统优先，系统不可用时自动切换内置录音转写"
+                    },
+                    color = palette.primary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (draftResolved.builtInReady) {
+                        "内置转写已就绪：${MiaoSpeech.asrEndpoint(draftResolved.baseUrl)} · 模型 ${draftResolved.model}"
+                    } else {
+                        "内置转写未就绪：请填写支持 /audio/transcriptions 的接口地址与 Key（DeepSeek 文本接口不支持语音转写）"
+                    },
+                    color = if (draftResolved.builtInReady) palette.textSub else palette.danger,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            PrimaryButton(
+                text = "保存语音识别设置",
+                icon = Icons.Rounded.Check,
+                onClick = { vm.setSpeechConfig(speechEngine, asrBase, asrKey, asrModel) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -395,7 +530,7 @@ fun SettingsPersonaScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "称呼独立于「记忆功能」开关生效；语音声音与默认提示词仅保存在本机，不会上传。",
+            text = "称呼独立于「记忆功能」开关生效；语音声音、默认提示词与语音识别配置仅保存在本机（转写时才会把录音发送到你配置的转写接口）。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 17.sp,

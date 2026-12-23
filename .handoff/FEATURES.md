@@ -740,3 +740,13 @@
 | Token 治理：工具输出压缩 + 上下文窗口 + Prompt Cache + 模型路由 + 工程约束 | ai, dev, vm, data | done | `ToolOutputCondenser.kt`、`ContextWindowPolicy.kt`、`ModelRouter.kt`、`BuildScriptGuard.kt`、`ToolRegistry`、`MiaoViewModel.buildSystemPrompt/buildTurns/sendMessage`、`SettingsAiScreen` | v0.1.93；阈值见开发日志；单测 87/87 |
 | 全屏输入长文本滚动 | ui | done | `ChatScreen.kt` `FullScreenInputDialog`（verticalScroll + heightIn 240dp） | v0.1.93 |
 | edit_file 别名与 aapt2 架构自动修复 | dev | done | `DevSandbox.editFileImpl/runApkBuildTool`、`DevEnvironment.repairAndroidArmTools` | v0.1.93；命中架构错误自动修 ARM build-tools 并重试一次 |
+
+## v0.1.94 追加（2026-12-23，versionCode 95）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 内置语音识别（系统优先→应用内录音转写） | device, ui, data | done | `core/device/MiaoSpeech.kt`、`SpeechUtils.kt`（新增）、`ChatScreen.kt`、`SettingsPersonaScreen.kt`、`Models.FeatureSettings`、`MiaoStore`、`MiaoViewModel.setSpeechConfig` | v0.1.94；auto/builtin/system；SiliconFlow SenseVoice / OpenAI whisper / Groq；单测 SpeechUtilsTest(4) |
+| 语音播报播放中显示停止并可点击停止 | ui, device | done | `MiaoVoice.kt` `playingKey/toggle/stop`、`ChatScreen.MessageBubble` | v0.1.94；时间旁按钮播放/停止切换 |
+| 长按输入框不触发自动填充 | ui | done | `MainActivity.onCreate`（importantForAutofill=no）、`ChatScreen.longPressVoice` 消费事件 | v0.1.94 |
+| 省 Token：工具输出投影 + 校准预算 + Prompt Cache | ai, dev, ui | done | `ToolOutputCondenser.project`、`ToolRegistry`、`ContextWindowPolicy`、`MiaoViewModel.tokenPerChar/折叠 240`、`CloudProtocols` Anthropic cache_control、`SettingsUsageScreen` 上下文卡片 | v0.1.94；参考 Aiqyll ModelProjection/ModelContextPolicy 与 dsh-Go compact history；单测新增 5 项 |
+| 设置同类项归并 + 更多功能去重 | ui | done | `SettingsCenterScreen.kt`（四分区/新入口）、`AllFeaturesScreen.kt`、`MemoryScreen.kt`、`SettingsConversationScreen.kt` | v0.1.94 |

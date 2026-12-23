@@ -8,6 +8,7 @@ import com.muyun.miao.core.model.ChatMessage
  *
  * 策略：
  * - 只保留最近 [recentRounds] 轮完整对话（user/assistant/tool）；更早历史压缩为确定性摘要；
+ * - v0.1.94（参考 Aiqyll 校准估算 + dsh-Go compact history）：按实际 usage 校准 token/字符比例，预算更保守；
  * - 当估算上下文达到窗口的 [TRIGGER_RATIO]（70%）或上一阶段任务已完成时触发摘要压缩；
  * - 摘要只保留关键决策、文件改动与用户目标，丢弃原始工具输出；
  * - 摘要从原始消息实时生成、绝不把旧摘要再次喂入摘要器（避免“对摘要再摘要”）；
@@ -15,9 +16,9 @@ import com.muyun.miao.core.model.ChatMessage
  * - 若压缩后仍超窗口，则继续收缩完整轮数，最终只保留摘要 + 最近 1 轮。
  */
 object ContextWindowPolicy {
-    const val RECENT_ROUNDS = 6
+    const val RECENT_ROUNDS = 4
     const val TRIGGER_RATIO = 0.70
-    const val MAX_SUMMARY_CHARS = 1800
+    const val MAX_SUMMARY_CHARS = 1400
     const val DEFAULT_CONTEXT_TOKENS = 64_000
 
     data class Plan(
@@ -31,13 +32,26 @@ object ContextWindowPolicy {
         val compressed: Boolean,
     )
 
-    /** 约 1 token ≈ 1.6 字符（与原工程 contextBudgetChars 口径一致）。 */
-    private fun availableChars(config: AiConfig, systemChars: Int): Int {
+    /** 估算一段文本的 token 数：未校准按 1.6 字符/token，校准后按真实 usage 比例。 */
+    fun estimateTokensFor(chars: Int, tokenPerChar: Float = 0f): Int {
+        if (chars <= 0) return 0
+        return if (tokenPerChar > 0.05f) (chars * tokenPerChar).toInt() else (chars / 1.6f).toInt()
+    }
+
+    /**
+     * 可用字符预算：默认 1 token ≈ 1.6 字符；拿到真实 usage 后按校准后的 token/字符比换算（更保守，避免超窗）。
+     */
+    private fun availableChars(config: AiConfig, systemChars: Int, tokenPerChar: Float = 0f): Int {
         val ctxTokens = config.contextTokens.takeIf { it > 0 } ?: DEFAULT_CONTEXT_TOKENS
         val inputCap = config.inputTokens.takeIf { it > 0 }?.coerceAtMost(ctxTokens) ?: ctxTokens
         val outReserve = config.maxTokens.coerceAtLeast(0).coerceAtMost(ctxTokens / 4)
         val tokens = (inputCap - outReserve).coerceAtLeast((ctxTokens / 5).coerceAtLeast(1024))
-        return (tokens * 1.6).toInt() - systemChars.coerceAtLeast(0) - 512
+        val chars = if (tokenPerChar > 0.05f) {
+            (tokens / tokenPerChar).toInt()
+        } else {
+            (tokens * 1.6).toInt()
+        }
+        return chars - systemChars.coerceAtLeast(0) - 512
     }
 
     private fun summarizeOld(messages: List<ChatMessage>): String {
@@ -97,9 +111,15 @@ object ContextWindowPolicy {
     /**
      * 生成压缩计划。注意 summary 不参与后续压缩输入（只读取原始历史消息）。
      */
-    fun plan(messages: List<ChatMessage>, systemChars: Int, config: AiConfig, recentRounds: Int = RECENT_ROUNDS): Plan {
+    fun plan(
+        messages: List<ChatMessage>,
+        systemChars: Int,
+        config: AiConfig,
+        recentRounds: Int = RECENT_ROUNDS,
+        tokenPerChar: Float = 0f,
+    ): Plan {
         if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false)
-        val budget = availableChars(config, systemChars).coerceAtLeast(4096)
+        val budget = availableChars(config, systemChars, tokenPerChar).coerceAtLeast(4096)
         val totalChars = systemChars + charsOf(messages)
         val oldBoundary = recentStartIndex(messages, recentRounds)
         val oldMessages = if (oldBoundary > 0) messages.subList(0, oldBoundary) else emptyList()

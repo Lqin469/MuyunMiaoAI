@@ -48,4 +48,30 @@ class ToolOutputCondenserTest {
         assertTrue(digest.contains("FATAL boom"))
         assertFalse(digest.contains("another info"))
     }
+
+    @Test
+    fun projectCompactsFileWriteSuccess() {
+        val raw = "已写入 应用/Demo/index.html（2.1 KB）\n校验通过\n" + "回显正文".repeat(300)
+        val out = ToolOutputCondenser.project("write_file", raw, ok = true)
+        assertTrue(out.contains("已写入"))
+        assertTrue(out.length <= 380)
+        assertFalse(out.contains("回显正文".repeat(20)))
+    }
+
+    @Test
+    fun projectKeepsSearchHeadAndElidesRest() {
+        val lines = (1..120).joinToString("\n") { "src/File$it.kt:$it: 命中内容" }
+        val out = ToolOutputCondenser.project("search_files", lines, ok = true)
+        assertTrue(out.contains("src/File1.kt"))
+        assertTrue(out.contains("已省略") || out.contains("截断"))
+        assertTrue(out.length < lines.length / 3)
+    }
+
+    @Test
+    fun projectFailureKeepsErrorLinesWithinTighterCap() {
+        val raw = "INFO start\n" + "normal log line\n".repeat(200) + "ERROR build failed: cannot resolve symbol\n"
+        val out = ToolOutputCondenser.project("env_call", raw, ok = false)
+        assertTrue(out.contains("ERROR build failed"))
+        assertTrue(out.length <= 1500)
+    }
 }

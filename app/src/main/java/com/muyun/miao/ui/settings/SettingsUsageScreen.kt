@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.muyun.miao.BuildConfig
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.ai.ContextWindowPolicy
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.UsageRecord
 import com.muyun.miao.core.net.WebcatManager
@@ -127,6 +128,17 @@ fun SettingsUsageScreen(
         state.config.model,
         state.effectiveProvider?.name.orEmpty(),
     ).any { it.contains("deepseek", true) }
+    // v0.1.94：上下文与 Prompt Cache 可视（参考 dsh-Go context ring / Aiqyll usage）
+    val contextWindow = state.config.contextTokens.takeIf { it > 0 } ?: ContextWindowPolicy.DEFAULT_CONTEXT_TOKENS
+    val currentConvChars = state.currentConversation?.messages?.sumOf { it.content.length + it.reasoning.length + 16 } ?: 0
+    val estimatedContextTokens = ContextWindowPolicy.estimateTokensFor(currentConvChars, state.tokenPerChar)
+    val contextPercent = ((estimatedContextTokens * 100f) / contextWindow.coerceAtLeast(1)).coerceIn(0f, 100f)
+    val cacheRateText = state.cacheHitRate?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+    val calibratedText = if (state.tokenPerChar > 0.05f) {
+        String.format(Locale.US, "%.2f token/字符", state.tokenPerChar)
+    } else {
+        "默认 1 token ≈ 1.6 字符（收到 usage 后自动校准）"
+    }
     val alertLow = state.features.balanceAlertLow
     var alertText by remember(alertLow) {
         mutableStateOf(
@@ -579,6 +591,43 @@ fun SettingsUsageScreen(
                 color = palette.textFaint,
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
+            )
+        }
+        // v0.1.94：上下文/缓存可视化与省 Token 策略说明
+        Spacer(Modifier.height(16.dp))
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = 5.dp,
+            contentPadding = PaddingValues(18.dp),
+        ) {
+            Text(
+                text = "上下文与缓存（省 Token）",
+                color = palette.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "当前会话估算上下文：约 $estimatedContextTokens tokens / 窗口 $contextWindow tokens（${contextPercent.roundToInt()}%）· 上次缓存命中率 $cacheRateText",
+                color = palette.primary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "预算校准：$calibratedText。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要。",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "省 Token 策略（参考 Aiqyll / dsh-Go）：工具输出按类型投影并限制长度（错误行/路径保留、重复日志折叠）；稳定系统提示与基础工具 schema 放前缀（Prompt Cache），知识库/摘要/按需工具放动态尾；Anthropic 自动打缓存断点；简单任务可在 AI 设置启用轻量模型路由。",
+                color = palette.textFaint,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
             )
         }
         if (isDeepSeek) {
