@@ -536,7 +536,7 @@ if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
   ARM_TAG=""
   ARM_BIN=""
   for tag in 36.0.0 35.0.2 34.0.3; do
-    if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break; fi
+    if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1 && [ -x "§ARM_DIR/§tag/adb" ]; then ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break; fi
     echo "== 下载 ARM Android SDK 工具包 §tag（静态编译，断点续传） =="
     ARM_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/§tag/android-sdk-tools-static-aarch64.zip"
     if ! curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/armtools.zip "§ARM_URL"; then
@@ -558,6 +558,8 @@ if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
           chmod +x "§ARM_DIR/§tag/§bn" 2>/dev/null || true
         done
       fi
+      ARM_ADB="§(find /tmp/armtools -type f -name adb 2>/dev/null | head -n 1)"
+      if [ -n "§ARM_ADB" ]; then cp -f "§ARM_ADB" "§ARM_DIR/§tag/adb"; chmod +x "§ARM_DIR/§tag/adb"; fi
       if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then
         ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break
       fi
