@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T18:55:00+08:00",
+  "updated_at": "2026-12-23T18:57:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "4bbd7d6",
+    "commit": "66c2f1a",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
@@ -76,11 +76,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.91",
-    "tag": "v0.1.91",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.91",
-    "asset": "MuyunMiaoAI-v0.1.91-test.apk",
-    "size": 49554849,
-    "sha256": "c30ad37c0227c587ce3a0b5bf74c4ec544b7ded861d5006be54ae01f00b4f108"
+    "version": "0.1.92",
+    "tag": "v0.1.92",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.92",
+    "asset": "MuyunMiaoAI-v0.1.92-test.apk",
+    "size": 50235631,
+    "sha256": "428b87c8de7ce54ff047b32db755d5c2fc0010db2543100679b03742f663a88a"
   }
 }
