@@ -681,3 +681,12 @@
 | 交付 APK 预校验 + 静默安装 + PackageInstaller 会话安装 | device, ui | done | `ApkInstaller.kt`/`ApkInstallReceiver.kt`、`ChatScreen.installDeliveredFile`、Manifest receiver | v0.1.88；Root/Shizuku：复制 `/data/local/tmp` + `pm install -r -d`，回退 `-S` 流式；普通：PackageInstaller 会话 + 未知来源引导；模拟器验证普通安装成功，静默真机待验 |
 | 通知/灵动岛开发进度总结与显示优化 | device, ui, vm | done | `MiaoLiveActivity.kt`（Content.summary、shortCriticalText/SubText/BigText/进度总结）、`MiaoNotificationCenter.notifyTask`（summary/sessionId/强调色）、`MiaoViewModel` live 统计 + `MiaoUiState.liveSummary`、`ChatScreen.StreamingStatusPill` | v0.1.88；模拟器通知内容验证通过 |
 | 本地轻量 RAG（知识库检索） | ai | done | `core/ai/KnowledgeRetriever.kt`、`MiaoViewModel.selectKnowledgeForPrompt`、`KnowledgeRetrieverTest` 6 项 | v0.1.88；BM25 + 字符 2-gram 哈希向量余弦 + 时效；非神经网络语义向量 |
+
+
+## v0.1.89 追加（2026-12-23，versionCode 90）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 消息通知/灵动岛进度游标改为水平向右箭头 | ui, device | done | `res/drawable/ic_notif_arrow_right.xml`、`MiaoLiveActivity` `ProgressStyle.setProgressTrackerIcon` | v0.1.89；Android 16+ 提升通知；替代系统默认斜向纸飞机游标 |
+| APK 已生成但交付显示 py 脚本修复 | ai, vm | done | `TaskDeliveryPolicy.deliveryDisplayFiles`（含 apk 只展示 apk）、`MiaoViewModel.findProjectApk` 补进 turnFiles、系统提示禁止诊断脚本当交付 | v0.1.89；单测 `prefersApkOverDiagnosticScriptsOnContinuationTurn` |
+| 安装失败原因弹窗（可滚动/可复制）与 APK 交付行一键安装 | ui, device | done | `ApkInstaller.InstallIssue/issue/reportIssue`、`ApkInstallReceiver` 失败上报、`ChatScreen.DeliveredFilesCard` AlertDialog+复制+去设置、APK 行主色安装按钮 | v0.1.89；取消系统安装不弹窗 |

@@ -193,6 +193,25 @@ class TaskDeliveryPolicyTest {
     }
 
     @Test
+    fun deliveryDisplayFiles_prefersApkOverDiagnosticScriptsOnContinuationTurn() {
+        // v0.1.89：续修轮次用户消息不含「开发 APP」，交付集合里有 APK 与 mkmanifest.py 时只展示 APK
+        val files = linkedSetOf(
+            "代码/项目_1227/tools/mkmanifest.py",
+            "应用/项目_1227/app-debug.apk",
+        )
+        assertEquals(
+            listOf("应用/项目_1227/app-debug.apk"),
+            TaskDeliveryPolicy.deliveryDisplayFiles("继续修复这个项目的问题", files, apkBuilt = false, devTurn = true),
+        )
+        // 明确要网页/文档时仍按对应形态展示，不被 APK 抢占
+        val mixed = linkedSetOf("应用/项目_1227/app-debug.apk", "文档/报告.md")
+        assertEquals(
+            listOf("文档/报告.md"),
+            TaskDeliveryPolicy.deliveryDisplayFiles("帮我写一份项目报告 md 文档", mixed, apkBuilt = false, devTurn = true),
+        )
+    }
+
+    @Test
     fun deliveryDisplayFiles_showsHtmlForWebRequestAndAllForGeneric() {
         val web = linkedSetOf(
             "应用/官网/style.css",

@@ -319,6 +319,10 @@ object MiaoLiveActivity {
             val progressStyle = Notification.ProgressStyle()
                 .setProgressSegments(segments)
                 .apply {
+                    // v0.1.89：自定义进度游标为水平向右箭头（系统默认游标是斜向纸飞机/箭头，指向右上）
+                    runCatching {
+                        setProgressTrackerIcon(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_notif_arrow_right))
+                    }
                     if (total > 0) {
                         setProgress(done)
                         setProgressIndeterminate(false)

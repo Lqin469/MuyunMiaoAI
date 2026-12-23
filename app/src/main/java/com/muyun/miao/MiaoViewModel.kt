@@ -2897,7 +2897,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
         sb.append("\n- 开发任务直接落盘完整产物：逐个 write_file 写入/覆盖，较大文件分段写入后 read_file 校验；HTML/Java 等界面可 run preview 预览。不要把整份源码贴在回复正文里。")
         sb.append("\n- 长内容分段落盘（防中断丢失，v0.1.80）：报告/长代码/大文件必须先用 write_file 写入带章节骨架的开头，再用 append_file 分批追加（每批约 ≤300 行），每检查完一批就把结果落盘；不要等全部想完再一次性输出（单次输出被长度上限截断会丢失未写出的内容）。")
-        sb.append("\n- 一次性开发 APP 并交付 APK（v0.1.80，apk_build）：用户说「开发一个…APP / 做一个…应用并编译成 APK / 给我 APK」时，不要反问确认、不要只给方案或源码，一次对话直接做完：①用 write_file 把应用写入当前项目（最简单可靠：写单文件 index.html，HTML+CSS+JS 全内联，界面完整可直接使用；需要原生时再写 AndroidManifest.xml + src/<包路径>/MainActivity.java + res/…）；②调用 apk_build（project=当前项目名，可带 app_name=应用名、package=包名）；工具会用 android 环境 aapt2+javac+d8+zipalign+apksigner 离线生成已签名 app-debug.apk 并作为交付文件返回（无需 Gradle 下载依赖，快且稳定）；③失败按报错修正文件后再次调用 apk_build；成功后简短说明 APK 路径与安装方式。禁止把流程拖成多轮询问或只输出代码不构建。禁止用脚本手工拼二进制 AndroidManifest.xml/AXML 或手工打包 APK（会导致 apk_info 无法解析、安装提示「安装包已损坏」）；apk_build 内部已用 aapt2 link 生成合规二进制 Manifest 并在交付前用 apksigner verify + aapt2 dump badging 校验；若构建失败必须按报错修正后用 apk_build 重试，不得绕过它自造 APK。")
+        sb.append("\n- 一次性开发 APP 并交付 APK（v0.1.80，apk_build）：用户说「开发一个…APP / 做一个…应用并编译成 APK / 给我 APK」时，不要反问确认、不要只给方案或源码，一次对话直接做完：①用 write_file 把应用写入当前项目（最简单可靠：写单文件 index.html，HTML+CSS+JS 全内联，界面完整可直接使用；需要原生时再写 AndroidManifest.xml + src/<包路径>/MainActivity.java + res/…）；②调用 apk_build（project=当前项目名，可带 app_name=应用名、package=包名）；工具会用 android 环境 aapt2+javac+d8+zipalign+apksigner 离线生成已签名 app-debug.apk 并作为交付文件返回（无需 Gradle 下载依赖，快且稳定）；③失败按报错修正文件后再次调用 apk_build；成功后简短说明 APK 路径与安装方式。禁止把流程拖成多轮询问或只输出代码不构建。禁止用脚本手工拼二进制 AndroidManifest.xml/AXML 或手工打包 APK（会导致 apk_info 无法解析、安装提示「安装包已损坏」）；apk_build 内部已用 aapt2 link 生成合规二进制 Manifest 并在交付前用 apksigner verify + aapt2 dump badging 校验；若构建失败必须按报错修正后用 apk_build 重试，不得绕过它自造 APK。交付文件只放最终成品：APK 已存在时交付应用/<项目>/*.apk，禁止把 mkmanifest.py 等检查/诊断脚本当作交付物；APK 解析失败时先定位并修复再用 apk_build 重新产出可安装 APK。")
         sb.append("\n- 任务完成与交付铁律（v0.1.81，v0.1.85 补充文档）：写入文件成功 ≠ 任务完成；必须完成用户要求的全部功能、修复报错并产出所需成品（开发 APP/应用必须 apk_build 成功生成已签名 APK；网页必须交付完整 .html 并校验；文档/报告/表格必须用 write_file 把完整文档落盘成 .md/.txt/.docx 等文件）后再输出完成总结。禁止只回复一句计划、预告或开场白（如「开始…：先确认…」）就结束本轮，也不要宣称已完成或已交付；遇到阻塞先换参数/换工具重试（同一调用失败 2 次系统会警告，不要原样重复），全部完成后再简短总结交付物与安装/打开方式。")
         sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
@@ -4036,6 +4036,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             val convNow = _ui.value.conversations.firstOrNull { it.id == convId }
                             val project = projectOf(convNow, _ui.value.folders)
                             turnFiles.addAll(collectTurnDeliverables(root, project, turnStartMs - 1_000L))
+                            // v0.1.89：APK 已生成（本轮或项目内已有）但本轮只写了诊断脚本时，也必须把 APK 放进交付集合
+                            if (!TaskDeliveryPolicy.requiresWebProduct(text) && !TaskDeliveryPolicy.requiresDocumentProduct(text)) {
+                                val existingApk = findProjectApk(root, project)
+                                if (existingApk != null) {
+                                    val mentionsApk = turnApkBuilt || TaskDeliveryPolicy.requiresApkProduct(text) ||
+                                        turnFiles.any { it.endsWith(".apk", ignoreCase = true) } ||
+                                        devRounds > 0 || listOf("apk", "安装包", "构建", "编译", "打包").any { text.lowercase().contains(it) }
+                                    if (mentionsApk) turnFiles.add(existingApk)
+                                }
+                            }
                         }
                     }
                     // v0.1.81：交付文件只在任务真正通过校验后挂到最终回复，未完成时不再展示「已交付」误导结束
@@ -4527,6 +4537,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         "kt", "sh", "ts",
     )
     private val TURN_SCAN_SKIP_DIRS = setOf("build", "node_modules", "__pycache__", ".gradle", ".git", "tmp", "temp")
+
+    /** v0.1.89：在当前会话绑定项目的 应用/<项目>/（或同名子目录）内找最新的 APK 成品。 */
+    private fun findProjectApk(root: File, project: String): String? {
+        val safe = project.trim().let { name ->
+            if (name.isBlank()) "" else DevWorkspace.sanitizeSegment(name).takeIf { it != "未命名" }.orEmpty()
+        }
+        if (safe.isBlank()) return null
+        val apks = runCatching { DevWorkspace.listFiles(root, null) }.getOrDefault(emptyList())
+            .filter { it.name.endsWith(".apk", ignoreCase = true) }
+            .filter { it.relPath.startsWith("应用/$safe/") || it.relPath.contains("/$safe/") }
+        return apks.maxByOrNull { it.lastModified }?.relPath
+    }
 
     /**
      * v0.1.85：扫描项目目录中本轮新写入/修改的交付文件（md/文档/APK/网页等），用于补齐非 write_file 工具产出的交付物。

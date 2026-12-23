@@ -212,6 +212,14 @@ object TaskDeliveryPolicy {
             val docs = files.filter { isDocFile(it) }
             return docs.sortedWith(compareBy<String> { docPriority(it) }.thenBy { it })
         }
+        // v0.1.89：续修/自检类轮次（用户消息不含「开发 APP」字样）只要交付集合里有 APK，就只展示 APK，
+        // 过滤掉 mkmanifest.py 等诊断/辅助脚本，避免「APK 已生成却只交付 py」。
+        val apks = files.filter { it.endsWith(".apk", ignoreCase = true) }
+        if (apks.isNotEmpty()) {
+            return apks.sortedWith(
+                compareBy<String> { !it.substringAfterLast('/').startsWith("app-") }.thenBy { it },
+            )
+        }
         return files.toList()
     }
 

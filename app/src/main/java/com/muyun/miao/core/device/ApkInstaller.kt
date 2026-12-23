@@ -14,6 +14,9 @@ import rikka.shizuku.Shizuku
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * v0.1.88：APK 安装器
@@ -33,6 +36,28 @@ object ApkInstaller {
         val backend: String = "",
         val pendingUserAction: Boolean = false,
     )
+
+    /** v0.1.89：安装失败/不可安装的详细原因（聊天页用可滚动 + 可复制的弹窗展示）。 */
+    data class InstallIssue(
+        val title: String,
+        val detail: String,
+        val openUnknownSources: Boolean = false,
+        val ts: Long = System.currentTimeMillis(),
+    )
+
+    private val _issue = MutableStateFlow<InstallIssue?>(null)
+    val issue: StateFlow<InstallIssue?> = _issue.asStateFlow()
+
+    @Volatile
+    private var pendingInstallName: String = ""
+
+    fun reportIssue(title: String, detail: String, openUnknownSources: Boolean = false) {
+        _issue.value = InstallIssue(title, detail.trim().ifBlank { "安装失败（系统未返回原因）" }, openUnknownSources)
+    }
+
+    fun clearIssue() {
+        _issue.value = null
+    }
 
     /** 当前可用的静默安装后端：Root 优先，其次 Shizuku；空串表示无提权权限。 */
     fun silentBackend(): String = runCatching {
@@ -117,6 +142,7 @@ object ApkInstaller {
 
     /** 标准用户确认安装：走 PackageInstaller 会话，结果由 [ApkInstallReceiver] 回传。 */
     fun installWithSession(context: Context, file: File): Result {
+        pendingInstallName = file.name
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setSize(file.length())

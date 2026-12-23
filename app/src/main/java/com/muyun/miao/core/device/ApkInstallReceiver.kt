@@ -37,9 +37,18 @@ class ApkInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> {
                 Toast.makeText(context, "应用安装成功", Toast.LENGTH_SHORT).show()
             }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // 用户主动取消系统确认页：不当作安装失败弹窗打扰
+            }
             else -> {
                 val raw = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty().trim()
-                Toast.makeText(context, "安装失败：${friendlyInstallError(status, raw)}", Toast.LENGTH_LONG).show()
+                val reason = friendlyInstallError(status, raw)
+                // v0.1.89：失败原因写入全局 issue，由聊天页交付卡片用可复制弹窗展示（不再只弹 Toast）
+                ApkInstaller.reportIssue("无法安装 APK", buildString {
+                    appendLine("原因：$reason")
+                    if (raw.isNotBlank() && !reason.contains(raw)) appendLine("系统原始信息：$raw")
+                    append("可在「应用信息 / apk_info」查看 APK 的 Manifest 与签名诊断；若为解析失败，请让 AI 重新用 apk_build 构建。")
+                })
             }
         }
     }

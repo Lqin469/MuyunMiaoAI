@@ -2661,6 +2661,10 @@ private fun DeliveredFilesCard(
     var expanded by remember(files) { mutableStateOf(false) }
     // v0.1.61：长按交付文件弹出「分享 / 用其他应用打开」
     var actionTarget by remember(files) { mutableStateOf<String?>(null) }
+    // v0.1.89：安装失败/无法安装原因用可滚动、可复制的弹窗展示；同时接收系统安装器回调的失败原因
+    var localIssue by remember(files) { mutableStateOf<ApkInstaller.InstallIssue?>(null) }
+    val globalIssue by ApkInstaller.issue.collectAsState()
+    val clipboard = LocalClipboardManager.current
     val collapsible = files.size > 4
     val shown = if (collapsible && !expanded) files.take(4) else files
     Column(
@@ -2715,7 +2719,7 @@ private fun DeliveredFilesCard(
                             val target = root?.let { r -> File(r, rel) }
                             // v0.1.82：APK 交付行点击直接唤起系统安装器；其他文件打开预览
                             if (name.endsWith(".apk", ignoreCase = true) && target != null && target.isFile) {
-                                installDeliveredFile(context, target)
+                                installDeliveredFile(context, target) { issue -> localIssue = issue }
                             } else {
                                 onOpenFile(rel)
                             }
@@ -2749,12 +2753,29 @@ private fun DeliveredFilesCard(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (name.endsWith(".apk", ignoreCase = true)) "安装 ›" else "预览 ›",
-                    color = palette.primary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    // v0.1.89：APK 直接呈现为可点击安装按钮（不做额外检测步骤，点按即安装）
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.primary)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "安装",
+                            color = Color.White,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "预览 ›",
+                        color = palette.primary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
         if (collapsible) {
@@ -2801,6 +2822,56 @@ private fun DeliveredFilesCard(
             )
         }
     }
+    // v0.1.89：无法安装原因弹窗（可滚动查看 + 一键复制全部原因）
+    val issue = localIssue ?: globalIssue
+    if (issue != null) {
+        var copied by remember(issue.ts) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = {
+                localIssue = null
+                ApkInstaller.clearIssue()
+            },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(issue.title, color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        text = issue.detail,
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(issue.detail))
+                    copied = true
+                }) {
+                    Text(if (copied) "已复制 ✓" else "复制内容", color = palette.primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (issue.openUnknownSources) {
+                        TextButton(onClick = { ApkInstaller.openUnknownSourcesSettings(context) }) {
+                            Text("去设置", color = palette.primary)
+                        }
+                    }
+                    TextButton(onClick = {
+                        localIssue = null
+                        ApkInstaller.clearIssue()
+                    }) {
+                        Text("关闭", color = palette.textSub)
+                    }
+                }
+            },
+        )
+    }
 }
 
 /** v0.1.61：交付文件经 FileProvider 生成可授权给其他应用的 content:// 地址（按工作区所在位置自动匹配）。 */
@@ -2830,14 +2901,18 @@ private fun shareDeliveredFile(context: Context, file: File) {
 
 /**
  * v0.1.82：点击交付 APK 直接唤起系统安装器。
- * v0.1.88：先校验 APK 可解析（坏包直接说明「Manifest 结构异常/文件损坏」而不是丢给系统报「安装包已损坏」）；
- * 有 Root / Shizuku 权限时自动静默安装（失败回退系统安装）；否则走 PackageInstaller 会话安装。
+ * v0.1.88：先校验 APK 可解析（坏包直接说明原因）；有 Root / Shizuku 权限时自动静默安装。
+ * v0.1.89：无法安装的完整原因用聊天页可复制弹窗展示；APK 交付行点击即安装，不再有额外检测步骤。
  */
-private fun installDeliveredFile(context: Context, file: File) {
+private fun installDeliveredFile(
+    context: Context,
+    file: File,
+    onIssue: (ApkInstaller.InstallIssue) -> Unit,
+) {
     val ctx = context.applicationContext
     val problem = ApkInstaller.validate(ctx, file)
     if (problem != null) {
-        android.widget.Toast.makeText(ctx, "无法安装：$problem", android.widget.Toast.LENGTH_LONG).show()
+        onIssue(ApkInstaller.InstallIssue("无法安装 ${file.name}", problem))
         return
     }
     val backend = ApkInstaller.silentBackend()
@@ -2849,21 +2924,32 @@ private fun installDeliveredFile(context: Context, file: File) {
                 if (r.ok) {
                     android.widget.Toast.makeText(ctx, r.message, android.widget.Toast.LENGTH_SHORT).show()
                 } else {
-                    android.widget.Toast.makeText(ctx, "${r.message}，改为系统安装", android.widget.Toast.LENGTH_LONG).show()
-                    startSystemApkInstall(ctx, file)
+                    // 静默安装失败：回退系统确认安装；若系统路径也失败，则弹窗显示完整原因
+                    startSystemApkInstall(ctx, file, onIssue, silentFailure = r.message)
                 }
             }
         }, "miao-silent-install").start()
         return
     }
-    startSystemApkInstall(ctx, file)
+    startSystemApkInstall(ctx, file, onIssue)
 }
 
-private fun startSystemApkInstall(context: Context, file: File) {
+private fun startSystemApkInstall(
+    context: Context,
+    file: File,
+    onIssue: (ApkInstaller.InstallIssue) -> Unit,
+    silentFailure: String = "",
+) {
     val ctx = context.applicationContext
+    val prefix = if (silentFailure.isNotBlank()) "静默安装失败：$silentFailure\n" else ""
     if (ApkInstaller.needsUnknownSourcesPermission(ctx)) {
-        android.widget.Toast.makeText(ctx, "请先允许沐云杪AI「安装未知应用」，返回后再次点击安装", android.widget.Toast.LENGTH_LONG).show()
-        ApkInstaller.openUnknownSourcesSettings(ctx)
+        onIssue(
+            ApkInstaller.InstallIssue(
+                title = "无法安装 ${file.name}",
+                detail = prefix + "未允许「安装未知应用」权限。\n请在系统设置 → 应用 → 沐云杪AI → 安装未知应用 中开启后重试；已开启 Root/Shizuku 时可直接静默安装。",
+                openUnknownSources = true,
+            ),
+        )
         return
     }
     val result = ApkInstaller.installWithSession(ctx, file)
@@ -2871,7 +2957,7 @@ private fun startSystemApkInstall(context: Context, file: File) {
     // 回退：部分定制系统 PackageInstaller 会话不可用时，仍用 FileProvider + ACTION_VIEW 拉起系统安装器
     val uri = deliveredFileUri(ctx, file)
     if (uri == null) {
-        android.widget.Toast.makeText(ctx, result.message, android.widget.Toast.LENGTH_LONG).show()
+        onIssue(ApkInstaller.InstallIssue("无法安装 ${file.name}", prefix + result.message))
         return
     }
     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
@@ -2881,7 +2967,13 @@ private fun startSystemApkInstall(context: Context, file: File) {
     }
     val opened = runCatching { ctx.startActivity(intent) }.isSuccess
     if (!opened) {
-        android.widget.Toast.makeText(ctx, "${result.message}；请在系统设置中允许安装未知应用后重试", android.widget.Toast.LENGTH_LONG).show()
+        onIssue(
+            ApkInstaller.InstallIssue(
+                title = "无法安装 ${file.name}",
+                detail = prefix + result.message + "\n系统安装器也未成功启动，请确认已允许安装未知应用且系统包安装程序可用。",
+                openUnknownSources = true,
+            ),
+        )
     }
 }
 
