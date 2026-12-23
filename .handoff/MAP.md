@@ -266,3 +266,11 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 容器沙箱唯一化 / 终端 | `ui/TerminalScreen.kt`（仅 Alpine 容器终端、自动离线初始化）、`core/dev/LinuxEnv.kt`、`core/dev/DevEnvironment.kt`、`core/dev/DevSandbox.kt` | v0.1.84；旧 BuiltinShell/scripts/termux 已删除 |
 | 容器输出限幅/低功耗 | `core/dev/BoundedStream.kt`（BoundedLineReader/BoundedOutput/posixTimeZoneFor）、`LinuxEnv.run`（有界队列/Os.kill/100ms 轮询/TZ/git/bash）、`DevEnvironment.isCharging`/`autoInstallDefaults` | v0.1.84；单测 `BoundedStreamTest` |
 | 依赖完整性 / 对标分析 | `dev-env.json` `requiredAssets`、`scripts/bootstrap.sh --verify-assets`、`docs/Aiqyll沙箱对比与优化.md`、`FUSION/PROVENANCE.md` | v0.1.84；14/14 资产 OK |
+
+## v0.1.85 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改自动续跑/只回一段就结束 | `MiaoViewModel.kt` `devContextBefore`/`looksLikeActionRequest`/`looksLikeActionPreview`/`needsAutoContinue`（循环内 `taskLike`/`pendingStop`） | v0.1.85；会话开发上下文/行动预告/空回复/反问继续均续跑 |
+| 改 md 等文档交付 | `core/ai/TaskDeliveryPolicy.kt`（`requiresDocumentProduct`/`isDocFile`/`deliveryDisplayFiles`）、`DevSandbox.contentWarningItems`（`PROSE_DOC_EXTS`）、`MiaoViewModel.collectTurnDeliverables` | v0.1.85；文档不误报省略告警、只展示文档成品、补扫 run/env_call 写出的交付文件 |
+| 跑单测 | `TaskDeliveryPolicyTest`（13）、`DevSandboxTest`（11）、`BoundedStreamTest`（5）、`CloudProtocolsTest`（3） | v0.1.85；共 32 项通过 |
