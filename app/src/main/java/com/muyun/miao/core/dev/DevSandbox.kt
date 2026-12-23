@@ -1779,7 +1779,19 @@ public class MainActivity extends Activity {
             val scriptFile = File(stageRoot, "build.sh")
             scriptFile.writeText(script, Charsets.UTF_8)
             val cmd = "sh \"/root/workspace/${DevWorkspace.relPathOf(root, scriptFile)}\""
-            val res = DevEnvironment.call(context, root, "android", cmd, onOutput = onOutput, timeoutSec = 600L)
+            var res = DevEnvironment.call(context, root, "android", cmd, onOutput = onOutput, timeoutSec = 600L)
+            // v0.1.93（修复截图 aapt2 架构不匹配反复失败）：首次失败且命中 Exec format/架构错误时，
+            // 自动在容器内修复 ARM build-tools 并重跑一次（不要求模型再手动 env_install）
+            val archBroken = !res.ok && (res.message.contains("aapt2 无法执行") ||
+                res.message.contains("Exec format error") || res.message.contains("cannot execute binary file"))
+            if (archBroken) {
+                runCatching { onOutput("检测到 aapt2 架构不匹配，自动修复 ARM build-tools 后重试…") }
+                val repaired = DevEnvironment.repairAndroidArmTools(context, root)
+                if (repaired.ok) {
+                    runCatching { apkOut.delete() }
+                    res = DevEnvironment.call(context, root, "android", cmd, onOutput = onOutput, timeoutSec = 600L)
+                }
+            }
             val built = apkOut.isFile && apkOut.length() > 0L
             if (res.ok && built) {
                 val rel = DevWorkspace.relPathOf(root, apkOut)
@@ -1918,8 +1930,11 @@ public class MainActivity extends Activity {
         args: JSONObject,
     ): DevToolResult {
         if (rawPath.isBlank()) return DevToolResult(false, tool, title, "", "edit_file 需要 path 参数")
-        val oldS = args.optString("old_string").ifBlank { args.optString("old") }.ifBlank { args.optString("find") }
-        val newS = args.optString("new_string").ifBlank { args.optString("new") }.ifBlank { args.optString("replace") }
+        // v0.1.93：兼容模型常见驼峰/别名参数，避免报「edit_file 需要 old_string」（截图报错）
+        val oldS = listOf("old_string", "oldString", "old_text", "oldText", "old", "find", "search", "from")
+            .asSequence().map { args.optString(it) }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val newS = listOf("new_string", "newString", "new_text", "newText", "new", "replace", "replacement", "to", "content")
+            .asSequence().map { args.optString(it) }.firstOrNull { it.isNotEmpty() }.orEmpty()
         if (oldS.isEmpty()) {
             return DevToolResult(false, tool, title, rawPath, "edit_file 需要 old_string（要替换的原文本）与 new_string（新文本；可为空表示删除）")
         }

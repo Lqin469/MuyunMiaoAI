@@ -458,18 +458,92 @@ fun ChatScreen(
         }
     }
 
-    // v0.1.91：语音输入（补齐「语音输入」未完成功能）——调用系统语音识别界面，结果追加到输入框
+    // v0.1.91：语音输入（系统语音识别）——v0.1.93 增加 SpeechRecognizer 兜底、录音权限申请与无服务设置引导
+    var speechRecognizer by remember { mutableStateOf<android.speech.SpeechRecognizer?>(null) }
+    var recordGranted by remember {
+        mutableStateOf(
+            context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var pendingSpeechAfterPermission by remember { mutableStateOf(false) }
+    fun appendVoiceText(heardRaw: String) {
+        val heard = heardRaw.trim()
+        if (heard.isNotBlank()) {
+            val merged = if (input.isBlank()) heard else input.trimEnd() + " " + heard
+            input = merged.take(4000)
+            vm.chatDraft = input
+        } else {
+            vm.notify("没有识别到语音内容，请再试一次")
+        }
+    }
+    fun startSpeechRecognizerDirect() {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
+        }
+        val started = runCatching {
+            runCatching { speechRecognizer?.destroy() }
+            val sr = android.speech.SpeechRecognizer.createSpeechRecognizer(context)
+            speechRecognizer = sr
+            sr.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) = Unit
+                override fun onPartialResults(partialResults: android.os.Bundle?) = Unit
+                override fun onResults(results: android.os.Bundle?) {
+                    val list = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                    appendVoiceText(list?.firstOrNull().orEmpty())
+                    runCatching { speechRecognizer?.destroy() }
+                    speechRecognizer = null
+                }
+                override fun onError(error: Int) {
+                    runCatching { speechRecognizer?.destroy() }
+                    speechRecognizer = null
+                    val msg = when (error) {
+                        android.speech.SpeechRecognizer.ERROR_NO_MATCH -> "没有识别到语音内容，请再试一次"
+                        android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "没有检测到说话声，请重试"
+                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "缺少录音权限，请在系统设置允许麦克风权限后重试"
+                        android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                            "语音识别网络不可用（离线语音服务未安装或未联网）"
+                        else -> "语音识别不可用（错误码 $error），请在系统设置启用语音服务"
+                    }
+                    vm.notify(msg)
+                }
+            })
+            sr.startListening(intent)
+        }.isSuccess
+        if (started) vm.notify("正在聆听，请说话…")
+        else vm.notify("语音识别启动失败，请检查系统语音服务是否已启用")
+    }
+    val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        recordGranted = granted
+        if (granted && pendingSpeechAfterPermission) {
+            pendingSpeechAfterPermission = false
+            startSpeechRecognizerDirect()
+        } else if (!granted) {
+            pendingSpeechAfterPermission = false
+            vm.notify("未授予录音权限，无法使用语音识别；可在系统设置中开启麦克风权限")
+        }
+    }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             val heard = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()?.trim().orEmpty()
-            if (heard.isNotBlank()) {
-                val merged = if (input.isBlank()) heard else input.trimEnd() + " " + heard
-                input = merged.take(4000)
-                vm.chatDraft = input
-            } else {
-                vm.notify("没有识别到语音内容，请再试一次")
-            }
+                ?.firstOrNull().orEmpty()
+            appendVoiceText(heard)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { speechRecognizer?.destroy() }
+            speechRecognizer = null
         }
     }
     fun startVoiceInput() {
@@ -481,8 +555,38 @@ fun ChatScreen(
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
             putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "请说出你的问题")
         }
-        val started = runCatching { speechLauncher.launch(intent) }.isSuccess
-        if (!started) vm.notify("当前设备没有可用的语音识别服务")
+        // 1) 优先系统识别界面（有可用 Activity 时；识别界面自带录音权限）
+        val hasActivity = runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
+        if (hasActivity) {
+            val started = runCatching { speechLauncher.launch(intent) }.isSuccess
+            if (started) return
+        }
+        // 2) 兜底：SpeechRecognizer 服务（部分机型没有识别 Activity，但有识别服务）
+        if (android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
+            if (!recordGranted) {
+                pendingSpeechAfterPermission = true
+                val requested = runCatching {
+                    recordPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                }.isSuccess
+                if (requested) return
+            }
+            startSpeechRecognizerDirect()
+            return
+        }
+        // 3) 设备完全没有任何语音识别服务：给可读提示并打开系统语音输入设置页，避免只报错
+        vm.notify("当前设备未启用系统语音识别服务，正在打开语音输入设置")
+        val opened = runCatching {
+            context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess || runCatching {
+            context.startActivity(
+                android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+        if (!opened) vm.notify("无法打开系统语音设置，请手动安装/启用语音识别服务（如系统语音服务或 Google 语音服务）")
     }
     // v0.1.90：贴底跟随状态提前声明，发送消息时恢复跟随并回到最新消息（避免上滑看历史时发送后停在中途）
     var followBottom by remember { mutableStateOf(true) }
@@ -617,8 +721,8 @@ fun ChatScreen(
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
         }
     }
-    // v0.1.92：上滑超过一定距离（200dp）才显示「回到最新消息」，避免轻微上移就出现按钮
-    val jumpThresholdPx = with(density) { 200.dp.toPx() }
+    // v0.1.93：上滑超过 1000dp 才显示「回到最新消息」，避免轻微上移就出现按钮
+    val jumpThresholdPx = with(density) { 1000.dp.toPx() }
     val jumpBottomPadPx = with(density) { (if (state.streaming) 222.dp else 184.dp).toPx() }
     val showJumpToLatest by remember {
         derivedStateOf {
@@ -734,6 +838,7 @@ fun ChatScreen(
                 state = state,
                 onDismissCost = { vm.dismissTurnCost() },
                 onRefreshBalance = { vm.refreshBalance() },
+                onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
                 envProgress = envProgress.takeIf { it.active },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp).tourAnchor("chat.balance"),
             )
@@ -1416,6 +1521,7 @@ private fun ComposerTopRow(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
     onRefreshBalance: () -> Unit = {},
+    onSaveBalanceAlert: (Double) -> Unit = {},
     envProgress: com.muyun.miao.core.dev.EnvInstallProgress? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -1439,6 +1545,7 @@ private fun ComposerTopRow(
                         state = state,
                         onDismissCost = onDismissCost,
                         onRefreshBalance = onRefreshBalance,
+                        onSaveBalanceAlert = onSaveBalanceAlert,
                         modifier = Modifier.weight(0.48f),
                     )
                 }
@@ -1448,6 +1555,7 @@ private fun ComposerTopRow(
                         state = state,
                         onDismissCost = onDismissCost,
                         onRefreshBalance = onRefreshBalance,
+                        onSaveBalanceAlert = onSaveBalanceAlert,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -5254,22 +5362,28 @@ private fun FullScreenInputDialog(
                     tint = if (value.isNotBlank()) SendVividGreen else palette.textFaint,
                 )
             }
+            // v0.1.93（修复长文本无法下拉/不随字体扩展）：文本区放入纵向滚动容器，
+            // 输入框高度随字数/字体自然增长，整块内容可滚动查看，不再被 fillMaxSize 锁死。
+            val inputScroll = rememberScrollState()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 6.dp),
+                    .padding(top = 6.dp)
+                    .verticalScroll(inputScroll),
             ) {
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .heightIn(min = 240.dp)
                         .focusRequester(focusRequester),
                     textStyle = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, color = palette.text),
                     cursorBrush = SolidColor(palette.primary),
+                    maxLines = Int.MAX_VALUE,
                     decorationBox = { inner ->
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
                             if (value.isEmpty()) {
                                 Text(
                                     text = "输入长消息内容…",
@@ -5283,6 +5397,7 @@ private fun FullScreenInputDialog(
                     },
                 )
             }
+            // 输入内容变化时保持滚动可用（不强行跳底，用户可自由下拉）；字数显示在顶部栏。
         }
         LaunchedEffect(Unit) {
             runCatching { focusRequester.requestFocus() }

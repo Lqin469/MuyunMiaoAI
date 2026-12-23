@@ -30,6 +30,10 @@ import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,11 +43,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
+import com.muyun.miao.core.ai.ModelRouter
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
+import com.muyun.miao.core.ui.MiaoInput
+import com.muyun.miao.core.ui.MiaoSwitch
+import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.ui.manual.tourAnchor
 import com.muyun.miao.core.ui.pressable
 
@@ -169,6 +177,77 @@ fun SettingsAiScreen(
                         )
                     }
                 }
+            }
+
+            // v0.1.93：模型路由（省 Token）：简单任务/日志分诊/错误归类 → 轻量小模型；复杂推理/开发 → 云端大模型
+            Spacer(Modifier.height(18.dp))
+            SettingsGroupLabel("模型路由（省 Token）")
+            var simpleModelDraft by remember(state.features.modelRouteSimple) {
+                mutableStateOf(state.features.modelRouteSimple)
+            }
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                elevation = 4.dp,
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "按任务复杂度分层调用",
+                            color = palette.text,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = ModelRouter.describe(state.features.modelRouteEnabled, state.features.modelRouteSimple),
+                            color = palette.textFaint,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    MiaoSwitch(
+                        checked = state.features.modelRouteEnabled,
+                        onCheckedChange = { vm.setModelRoute(it, simpleModelDraft) },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                MiaoInput(
+                    value = simpleModelDraft,
+                    onValueChange = { if (it.length <= 80) simpleModelDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "轻量小模型 ID（如 deepseek-chat / qwen2.5:3b / llama3.2:3b）",
+                    singleLine = true,
+                    minHeight = 44.dp,
+                    shape = RoundedCornerShape(14.dp),
+                    containerColor = palette.surface.copy(alpha = 0.72f),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillChip(
+                        text = "保存轻量模型",
+                        selected = true,
+                        onClick = { vm.setModelRoute(state.features.modelRouteEnabled, simpleModelDraft) },
+                    )
+                    PillChip(
+                        text = if (state.features.modelRouteEnabled) "关闭路由" else "开启路由",
+                        selected = state.features.modelRouteEnabled,
+                        onClick = { vm.setModelRoute(!state.features.modelRouteEnabled, simpleModelDraft) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "规则：短问答/翻译/总结/分类/日志分诊/错误归类走轻量模型；开发、调试、多步工具调用等复杂推理始终走当前云端大模型。手动开关随时可关闭；本地 1–7B 推理引擎未接入时可填写轻量云端模型 ID。",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                )
             }
         }
     }

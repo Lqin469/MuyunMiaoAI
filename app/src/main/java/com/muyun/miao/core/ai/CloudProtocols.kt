@@ -38,8 +38,8 @@ sealed interface ChatChunk {
     data class Reasoning(val text: String) : ChatChunk
     data class Done(val reason: String) : ChatChunk
     data class Failure(val message: String) : ChatChunk
-    /** 服务商返回的累计 token 用量（用于余额与单轮费用估算）。 */
-    data class Usage(val inputTokens: Int, val outputTokens: Int) : ChatChunk
+    /** 服务商返回的累计 token 用量（用于余额、费用估算与缓存命中率显示）。 */
+    data class Usage(val inputTokens: Int, val outputTokens: Int, val cachedTokens: Int = 0) : ChatChunk
 }
 
 /** 协议编解码契约：三家各自实现请求构造、SSE 解析、模型清单解析。 */
@@ -60,6 +60,8 @@ internal object Codecs {
         CloudProvider.GEMINI -> GeminiCodec
     }
 
+    // org.json 默认不转义非 ASCII（中文按 UTF-8 原文输出，等价 Python json ensure_ascii=False），
+    // 避免 \uXXXX 转义导致中文 Token 膨胀。
     fun jsonBody(obj: JSONObject) = obj.toString().toRequestBody(JSON_TYPE)
 
     /** 把异常安全的 JSON 解析收拢到一处。 */
@@ -307,7 +309,8 @@ private object OpenAiCodec : ProtocolCodec {
                     response?.optJSONObject("usage")?.let { usage ->
                         val input = usage.optInt("input_tokens", 0)
                         val output = usage.optInt("output_tokens", 0)
-                        if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+                        val cached = usage.optJSONObject("input_tokens_details")?.optInt("cached_tokens", 0) ?: 0
+                        if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
                     }
                     // v0.1.28：部分中转只回 completed 整包、不逐片发 output_text.delta；从最终 output 兜底取正文
                     val fullText = runCatching {
@@ -353,7 +356,14 @@ private object OpenAiCodec : ProtocolCodec {
         root.optJSONObject("usage")?.let { usage ->
             val input = usage.optInt("prompt_tokens", 0)
             val output = usage.optInt("completion_tokens", 0)
-            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+            // v0.1.93：命中缓存率 —— OpenAI/DeepSeek/兼容网关常见字段
+            val cached = usage.optJSONObject("prompt_tokens_details")?.optInt("cached_tokens", 0)
+                ?.takeIf { it > 0 }
+                ?: usage.optInt("prompt_cache_hit_tokens", 0).takeIf { it > 0 }
+                ?: usage.optInt("cached_tokens", 0).takeIf { it > 0 }
+                ?: usage.optJSONObject("input_tokens_details")?.optInt("cached_tokens", 0)
+                ?: 0
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
         }
         val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return out
         fun textValue(raw: Any?): String = when (raw) {
@@ -507,7 +517,8 @@ private object AnthropicCodec : ProtocolCodec {
                 val usage = root.optJSONObject("message")?.optJSONObject("usage")
                 val input = usage?.optInt("input_tokens", 0) ?: 0
                 val output = usage?.optInt("output_tokens", 0) ?: 0
-                if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output)) else emptyList()
+                val cached = usage?.optInt("cache_read_input_tokens", 0) ?: 0
+                if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output, cached)) else emptyList()
             }
             "message_delta" -> {
                 val list = mutableListOf<ChatChunk>()
@@ -639,7 +650,8 @@ private object GeminiCodec : ProtocolCodec {
         root.optJSONObject("usageMetadata")?.let { meta ->
             val input = meta.optInt("promptTokenCount", 0)
             val output = meta.optInt("candidatesTokenCount", 0)
-            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output))
+            val cached = meta.optInt("cachedContentTokenCount", 0)
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
         }
         val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return out
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")

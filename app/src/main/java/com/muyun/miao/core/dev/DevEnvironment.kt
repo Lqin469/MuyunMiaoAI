@@ -1233,6 +1233,73 @@ java -version 2>&1 | head -n 1
     }
 
     /**
+     * v0.1.93：仅修复 Android ARM build-tools（不重装整套环境）。
+     * 用于 apk_build 检测到 aapt2/zipalign 架构不匹配时自动替换 /root/android/sdk/build-tools 下各版本二进制。
+     */
+    fun repairAndroidArmTools(context: Context, workspaceRoot: File): EnvOpResult {
+        val base = LinuxEnv.ensureInstalled(context)
+        if (!base.ok) return EnvOpResult(false, "修复 ARM build-tools 失败：基础 Alpine 环境不可用：${base.output.take(400)}")
+        val cmd = sh(
+            """set -e
+SDK=/root/android/sdk
+[ -d "${'§'}SDK/build-tools" ] || { echo "REPAIR_ERROR: 未找到 android build-tools（请先 env_install env=android）"; exit 2; }
+ARM_DIR=/opt/android-arm-tools
+mkdir -p "${'§'}ARM_DIR"
+ARM_BIN=""
+for tag in 36.0.0 35.0.2 34.0.3; do
+  if [ -x "${'§'}ARM_DIR/${'§'}tag/aapt2" ] && "${'§'}ARM_DIR/${'§'}tag/aapt2" version >/dev/null 2>&1; then ARM_BIN="${'§'}ARM_DIR/${'§'}tag"; break; fi
+  echo "== 下载 ARM build-tools ${'§'}tag =="
+  ARM_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/${'§'}tag/android-sdk-tools-static-aarch64.zip"
+  rm -f /tmp/armtools.zip
+  (curl -fL -C - --retry 3 --connect-timeout 20 -o /tmp/armtools.zip "${'§'}ARM_URL" || curl -fL -C - --retry 3 --connect-timeout 20 -o /tmp/armtools.zip "https://gh-proxy.com/${'§'}ARM_URL") || true
+  if unzip -tq /tmp/armtools.zip >/dev/null 2>&1; then
+    rm -rf /tmp/armtools && mkdir -p /tmp/armtools && unzip -q -o /tmp/armtools.zip -d /tmp/armtools
+    A2=${'§'}(find /tmp/armtools -type f -name aapt2 2>/dev/null | head -n 1)
+    if [ -n "${'§'}A2" ]; then
+      SRC=${'§'}(dirname "${'§'}A2"); mkdir -p "${'§'}ARM_DIR/${'§'}tag"
+      cp -f "${'§'}SRC"/* "${'§'}ARM_DIR/${'§'}tag"/ 2>/dev/null || true
+      chmod +x "${'§'}ARM_DIR/${'§'}tag"/* 2>/dev/null || true
+    fi
+    if [ -x "${'§'}ARM_DIR/${'§'}tag/aapt2" ] && "${'§'}ARM_DIR/${'§'}tag/aapt2" version >/dev/null 2>&1; then ARM_BIN="${'§'}ARM_DIR/${'§'}tag"; break; fi
+  fi
+done
+[ -n "${'§'}ARM_BIN" ] || { echo "REPAIR_ERROR: ARM build-tools 下载失败（请检查网络后重试 env_install env=android）"; exit 3; }
+for dir in "${'§'}SDK"/build-tools/*; do
+  [ -d "${'§'}dir" ] || continue
+  for f in "${'§'}ARM_BIN"/*; do
+    [ -f "${'§'}f" ] || continue
+    bn=${'§'}(basename "${'§'}f")
+    case "${'§'}bn" in
+      aapt2|zipalign|aapt|aidl|dexdump|split-select|etc1tool|applypatch)
+        cp -f "${'§'}f" "${'§'}dir/${'§'}bn" 2>/dev/null && chmod +x "${'§'}dir/${'§'}bn" 2>/dev/null || true ;;
+    esac
+  done
+done
+# 同步 Gradle aapt2 覆盖项（保留项目其它属性）
+if [ -x "${'§'}SDK/build-tools/36.0.0/aapt2" ]; then
+  A2PATH=${'§'}SDK/build-tools/36.0.0/aapt2
+  mkdir -p /root/.gradle
+  if [ ! -f /root/.gradle/gradle.properties ]; then touch /root/.gradle/gradle.properties; fi
+  grep -v '^android.aapt2FromMavenOverride=' /root/.gradle/gradle.properties > /tmp/gp.tmp 2>/dev/null || true
+  echo "android.aapt2FromMavenOverride=${'§'}A2PATH" >> /tmp/gp.tmp
+  mv -f /tmp/gp.tmp /root/.gradle/gradle.properties
+fi
+"${'§'}SDK/build-tools/36.0.0/aapt2" version
+"${'§'}SDK/build-tools/36.0.0/zipalign" 2>&1 | head -n 1 || true
+echo "ARM_BUILD_TOOLS_READY"
+""",
+        )
+        val res = LinuxEnv.run(context, workspaceRoot, cmd, timeoutSec = 600L)
+        val ok = res.ok && res.output.contains("ARM_BUILD_TOOLS_READY")
+        return EnvOpResult(
+            ok = ok,
+            message = if (ok) "已自动替换为 ARM 版 aapt2/zipalign（${res.output.lines().lastOrNull { it.isNotBlank() }.orEmpty().take(120)}）" else
+                "自动修复 ARM build-tools 失败：${extractErrorSummary(res.output)}\n${res.output.takeLast(1200)}",
+            log = res.output,
+        )
+    }
+
+    /**
      * 下载工具到统一目录并登记；已存在同来源/同名记录时跳过下载直接复用。
      * v0.1.50：网络异常/5xx/429 自动重试（最多 3 次，指数退避），保留 `.part` 断点并支持 Range 续传；
      * v0.1.59：取消/失败时保留 .part 断点（不删除），点击「清理未完成下载」才清除。

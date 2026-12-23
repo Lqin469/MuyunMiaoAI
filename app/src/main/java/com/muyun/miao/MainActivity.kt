@@ -1,5 +1,6 @@
 package com.muyun.miao
 
+import kotlin.math.roundToInt
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -1411,7 +1412,7 @@ private fun AppTopBar(
         )
         Spacer(Modifier.weight(1f))
         CloudLocalSwitch(
-            engineMode = state.engineMode,
+            state = state,
             onOpenConfig = onAiConfig,
             onLongPress = onToggleEngine,
         )
@@ -1426,33 +1427,11 @@ private fun ModeSwitch(
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
-    // v0.1.65：AI 旁改为对话进行中显示已使用小时数（累计使用时长 + 当前任务实时时长）
-    // v0.1.66：对话结束后保留 3 秒再收缩回「AI」，宽度平滑过渡
-    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    var showHours by remember { mutableStateOf(state.streaming) }
-    var shownHours by remember { mutableStateOf(0.0) }
-    LaunchedEffect(state.streaming) {
-        if (state.streaming) {
-            showHours = true
-            val started = state.taskStartedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                val usedMs = state.appUsage.values.sum() + (nowMs - started).coerceAtLeast(0L)
-                shownHours = usedMs / 3_600_000.0
-                delay(1000L)
-            }
-        } else if (showHours) {
-            delay(3000L)
-            showHours = false
-        }
-    }
-    val aiLabel = if (showHours) "AI·%.1fh".format(java.util.Locale.US, shownHours) else "AI"
+    // v0.1.93（修复长时间不点击后「常规/AI」变成长时间标题栏）：不再把分段文字替换成 AI·x.xh 时长，
+    // 始终固定显示「常规 | AI」两个切换按钮；会话运行信息由输入框上方「思考中」状态框展示。
     Row(
         modifier = Modifier
             .height(42.dp)
-            .animateContentSize(
-                animationSpec = tween(durationMillis = MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-            )
             .shadow(
                 elevation = 6.dp,
                 shape = shape,
@@ -1474,7 +1453,7 @@ private fun ModeSwitch(
         )
         Spacer(Modifier.width(2.dp))
         ModeSegment(
-            text = aiLabel,
+            text = "AI",
             selected = isAi,
             onClick = { onSelect(Screen.Chat) },
         )
@@ -1532,22 +1511,33 @@ private fun ModeSegment(
  */
 @Composable
 private fun CloudLocalSwitch(
-    engineMode: EngineMode,
+    state: MiaoUiState,
     onOpenConfig: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(999.dp)
-    val cloud = engineMode == EngineMode.CLOUD
+    val cloud = state.engineMode == EngineMode.CLOUD
     val dotColor by animateColorAsState(
         targetValue = if (cloud) palette.primary else palette.success,
         animationSpec = tween(MiaoMotion.QUICK_MS),
         label = "engineDot",
     )
+    // v0.1.93：云端对话运行中显示 Prompt Cache 命中率（cached tokens / prompt tokens）
+    val cacheRate = state.cacheHitRate
+    val engineLabel = when {
+        !cloud -> "本地"
+        state.streaming -> if (cacheRate != null) {
+            "云端 · 缓存 ${(cacheRate * 100f).roundToInt().coerceIn(0, 100)}%"
+        } else {
+            "云端 · 缓存 …"
+        }
+        else -> "云端"
+    }
     Row(
         modifier = Modifier
             .height(42.dp)
-            .pointerInput(engineMode) {
+            .pointerInput(state.engineMode, state.streaming, cacheRate) {
                 detectTapGestures(
                     onTap = { onOpenConfig() },
                     onLongPress = { onLongPress() },
@@ -1575,9 +1565,9 @@ private fun CloudLocalSwitch(
         )
         Spacer(Modifier.width(7.dp))
         Text(
-            text = if (cloud) "云端" else "本地",
+            text = engineLabel,
             color = palette.text,
-            fontSize = 13.5.sp,
+            fontSize = if (state.streaming && cloud) 12.sp else 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )

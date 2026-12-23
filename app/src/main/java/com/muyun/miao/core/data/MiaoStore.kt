@@ -575,6 +575,8 @@ class MiaoStore(private val context: Context) {
             .put("thinkingTranslate", features.thinkingTranslate)
             .put("askMode", features.askMode)
             .put("balanceAlertLow", features.balanceAlertLow)
+            .put("modelRouteEnabled", features.modelRouteEnabled)
+            .put("modelRouteSimple", features.modelRouteSimple)
         context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
     }
 
@@ -948,6 +950,8 @@ class MiaoStore(private val context: Context) {
                 if (key == "all" || key == "none" || key == "risk") key else "risk"
             },
             balanceAlertLow = o.optDouble("balanceAlertLow", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
+            modelRouteEnabled = o.optBoolean("modelRouteEnabled", false),
+            modelRouteSimple = o.optString("modelRouteSimple", ""),
         )
     }
 

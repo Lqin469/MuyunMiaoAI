@@ -1,0 +1,160 @@
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.ChatMessage
+
+/**
+ * v0.1.93：上下文滑动窗口与确定性摘要（控制 Token 消耗，且不破坏 Prompt Cache 前缀）。
+ *
+ * 策略：
+ * - 只保留最近 [recentRounds] 轮完整对话（user/assistant/tool）；更早历史压缩为确定性摘要；
+ * - 当估算上下文达到窗口的 [TRIGGER_RATIO]（70%）或上一阶段任务已完成时触发摘要压缩；
+ * - 摘要只保留关键决策、文件改动与用户目标，丢弃原始工具输出；
+ * - 摘要从原始消息实时生成、绝不把旧摘要再次喂入摘要器（避免“对摘要再摘要”）；
+ * - 摘要/知识等动态内容由调用方放在**最后一条用户消息**前（动态尾），稳定系统提示与历史保持在前以命中 Prompt Cache；
+ * - 若压缩后仍超窗口，则继续收缩完整轮数，最终只保留摘要 + 最近 1 轮。
+ */
+object ContextWindowPolicy {
+    const val RECENT_ROUNDS = 6
+    const val TRIGGER_RATIO = 0.70
+    const val MAX_SUMMARY_CHARS = 1800
+    const val DEFAULT_CONTEXT_TOKENS = 64_000
+
+    data class Plan(
+        /** 需要保留原文的消息（recent full turns）。 */
+        val kept: List<ChatMessage>,
+        /** 早期历史的确定性摘要；未触发压缩时为空字符串。 */
+        val summary: String,
+        /** 估算的保留字符数（含 system）。 */
+        val estimatedChars: Int,
+        /** 是否发生了压缩。 */
+        val compressed: Boolean,
+    )
+
+    /** 约 1 token ≈ 1.6 字符（与原工程 contextBudgetChars 口径一致）。 */
+    private fun availableChars(config: AiConfig, systemChars: Int): Int {
+        val ctxTokens = config.contextTokens.takeIf { it > 0 } ?: DEFAULT_CONTEXT_TOKENS
+        val inputCap = config.inputTokens.takeIf { it > 0 }?.coerceAtMost(ctxTokens) ?: ctxTokens
+        val outReserve = config.maxTokens.coerceAtLeast(0).coerceAtMost(ctxTokens / 4)
+        val tokens = (inputCap - outReserve).coerceAtLeast((ctxTokens / 5).coerceAtLeast(1024))
+        return (tokens * 1.6).toInt() - systemChars.coerceAtLeast(0) - 512
+    }
+
+    private fun summarizeOld(messages: List<ChatMessage>): String {
+        if (messages.isEmpty()) return ""
+        val userGoals = messages.asSequence()
+            .filter { it.role == "user" && it.content.isNotBlank() }
+            .map { it.content.lineSequence().firstOrNull().orEmpty().trim().take(90) }
+            .filter { it.isNotBlank() }
+            .toList().takeLast(4)
+        val decisions = messages.asSequence()
+            .filter { it.role == "assistant" && it.content.isNotBlank() && !it.error && !it.pending }
+            .flatMap { it.content.lineSequence().asSequence() }
+            .map { it.trim() }
+            .filter { line ->
+                line.length >= 6 && Regex("(决定|采用|结论|方案|完成|已修复|已构建|已生成|已写入|改造|保留|确认|实现)").containsMatchIn(line)
+            }
+            .map { it.take(110) }
+            .toList().takeLast(6)
+        val files = LinkedHashSet<String>()
+        messages.forEach { m ->
+            m.files.forEach { if (it.isNotBlank()) files.add(it.take(100)) }
+            if (m.role == "tool" && m.toolDetail.isNotBlank()) {
+                val detail = m.toolDetail.trim()
+                if (Regex("[\\w./-]+\\.(kt|java|xml|gradle|kts|sh|js|ts|html|css|json|md|py|apk|dex)", RegexOption.IGNORE_CASE).containsMatchIn(detail)) {
+                    files.add(detail.take(100))
+                }
+            }
+        }
+        val sb = StringBuilder("【早期上下文摘要（系统确定性生成；仅保留决策与文件改动，原始工具输出已丢弃）】")
+        if (userGoals.isNotEmpty()) sb.append("\n- 近期目标：").append(userGoals.joinToString("；"))
+        if (decisions.isNotEmpty()) sb.append("\n- 关键决策/结果：").append(decisions.joinToString("；"))
+        if (files.isNotEmpty()) sb.append("\n- 涉及文件：").append(files.toList().takeLast(12).joinToString("、"))
+        val out = sb.toString().trim()
+        return if (out.length > MAX_SUMMARY_CHARS) out.take(MAX_SUMMARY_CHARS) + "…" else out
+    }
+
+    private fun looksCompletedStage(msg: ChatMessage): Boolean {
+        if (msg.role != "assistant" || msg.pending || msg.error) return false
+        val t = msg.content
+        if (t.isBlank()) return false
+        return Regex("(全部完成|已完成|已交付|已构建|BUILD SUCCESSFUL|任务完成|已修复完成)").containsMatchIn(t)
+    }
+
+    private fun recentStartIndex(messages: List<ChatMessage>, rounds: Int): Int {
+        var seen = 0
+        for (i in messages.indices.reversed()) {
+            if (messages[i].role == "user" && messages[i].content.isNotBlank()) {
+                seen++
+                if (seen >= rounds) return i
+            }
+        }
+        return 0
+    }
+
+    private fun charsOf(messages: List<ChatMessage>): Int = messages.sumOf { it.content.length + it.reasoning.length + 16 }
+
+    /**
+     * 生成压缩计划。注意 summary 不参与后续压缩输入（只读取原始历史消息）。
+     */
+    fun plan(messages: List<ChatMessage>, systemChars: Int, config: AiConfig, recentRounds: Int = RECENT_ROUNDS): Plan {
+        if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false)
+        val budget = availableChars(config, systemChars).coerceAtLeast(4096)
+        val totalChars = systemChars + charsOf(messages)
+        val oldBoundary = recentStartIndex(messages, recentRounds)
+        val oldMessages = if (oldBoundary > 0) messages.subList(0, oldBoundary) else emptyList()
+
+        // v0.1.93：阶段任务完成后（最后一条完成态助手消息之后开始了新的用户请求）→ 立即切换新上下文：
+        // 旧阶段只保留确定性摘要（决策/文件改动），新阶段消息完整保留，避免下一阶段继续重发旧工具输出。
+        val lastUserIdx = messages.indexOfLast { it.role == "user" && it.content.isNotBlank() }
+        val completedBeforeTurn = if (lastUserIdx > 0) {
+            messages.subList(0, lastUserIdx).indexOfLast { looksCompletedStage(it) }
+        } else -1
+        if (completedBeforeTurn >= 0) {
+            val oldStage = messages.subList(0, completedBeforeTurn + 1)
+            val newStage = messages.subList(completedBeforeTurn + 1, messages.size)
+            val newEst = systemChars + charsOf(newStage)
+            if (newEst <= budget * TRIGGER_RATIO) {
+                val stageSummary = summarizeOld(oldStage)
+                return Plan(newStage, stageSummary, newEst + stageSummary.length, true)
+            }
+        }
+
+        // 触发条件：达到窗口 70% 或较早窗口里存在已完成阶段
+        val completedBoundary = oldMessages.isNotEmpty() && oldMessages.any { looksCompletedStage(it) }
+        val shouldCompress = oldMessages.isNotEmpty() && (totalChars > budget * TRIGGER_RATIO || completedBoundary)
+        if (!shouldCompress) {
+            return Plan(messages, "", totalChars, false)
+        }
+        val summary = summarizeOld(oldMessages)
+        // 逐步收缩完整轮数，避免再次对摘要摘要（摘要始终来自 oldMessages 原文）
+        var rounds = recentRounds
+        var kept = messages.subList(oldBoundary, messages.size)
+        while (rounds > 1) {
+            val est = systemChars + summary.length + charsOf(kept)
+            if (est <= budget * 0.92) break
+            rounds = (rounds / 2).coerceAtLeast(1)
+            val newStart = recentStartIndex(messages, rounds)
+            kept = messages.subList(newStart, messages.size)
+        }
+        val finalSummary = if (rounds < recentRounds) summarizeOld(messages.subList(0, messages.size - kept.size)) else summary
+        val finalKept = charBudgetTrim(kept, (budget * 0.92).toInt() - systemChars - finalSummary.length)
+        val est = systemChars + finalSummary.length + charsOf(finalKept)
+        return Plan(finalKept, finalSummary, est, true)
+    }
+
+    /** 极端超长消息兜底：保留最近消息，超长单条按尾部裁剪（仍保留最新用户意图）。 */
+    private fun charBudgetTrim(messages: List<ChatMessage>, budget: Int): List<ChatMessage> {
+        if (budget <= 0) return messages.takeLast(2)
+        var used = 0
+        val out = ArrayList<ChatMessage>()
+        for (m in messages.asReversed()) {
+            val len = m.content.length + 32
+            if (out.isNotEmpty() && used + len > budget) break
+            out.add(m)
+            used += len
+        }
+        out.reverse()
+        return if (out.isEmpty()) messages.takeLast(2) else out
+    }
+}

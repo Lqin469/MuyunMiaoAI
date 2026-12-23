@@ -61,4 +61,23 @@ class CloudProtocolsTest {
         assertTrue(messages.length() > 0)
         assertEquals("user", messages.getJSONObject(0).getString("role"))
     }
+
+    @Test
+    fun openAiUsage_parsesCacheHitTokens() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val payload = JSONObject().apply {
+            put("choices", org.json.JSONArray())
+            put("usage", JSONObject().apply {
+                put("prompt_tokens", 200)
+                put("completion_tokens", 20)
+                put("prompt_cache_hit_tokens", 128)
+            })
+        }.toString()
+        val chunks = codec.decodeFrame(payload, StreamState())
+        val usage = chunks.filterIsInstance<ChatChunk.Usage>().firstOrNull()
+        assertNotNull(usage)
+        assertEquals(200, usage!!.inputTokens)
+        assertEquals(20, usage.outputTokens)
+        assertEquals(128, usage.cachedTokens)
+    }
 }

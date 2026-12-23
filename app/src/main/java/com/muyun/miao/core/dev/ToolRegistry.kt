@@ -1,6 +1,7 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import com.muyun.miao.core.ai.ToolOutputCondenser
 import org.json.JSONObject
 import java.io.File
 
@@ -108,6 +109,74 @@ object ToolRegistry {
 
     val knownToolNames: Set<String> get() = knownTools
 
+    /**
+     * v0.1.93：按需注入工具 schema（不再每轮携带全部工具说明）。
+     * 依据用户请求关键词只返回本轮相关工具的一行说明，稳定顺序便于 Prompt Cache 命中。
+     */
+    private val toolDocs: Map<String, String> = mapOf(
+        "write_file" to "write_file(path, content, project?) 写入/覆盖文件（内容完整，不省略）",
+        "append_file" to "append_file(path, content, project?) 追加写入",
+        "edit_file" to "edit_file(path, old_string, new_string, replace_all?) 替换原文（old_string 必填）",
+        "read_file" to "read_file(path, offset?, limit?) 读文件，默认最多 12000 字",
+        "list_files" to "list_files(category?) 列工作区文件（应用/代码/文档/图片/数据/其他）",
+        "search_files" to "search_files(query, path?, limit?) 搜索文本返回路径:行号",
+        "make_dir" to "make_dir(path) 建目录；delete_file(path) 删除文件/目录",
+        "preview" to "preview(path) 标记可预览文件",
+        "run" to "run(path|command) 预览文件或执行基础命令（管道/sed 等自动交 lite 容器）",
+        "browse" to "browse(action=open|read, url) 内置浏览器（仅用户要求上网时用）",
+        "subagent" to "subagent(role, task) 独立子任务（researcher/coder/reviewer/writer）",
+        "js_run" to "js_run(code|path, timeout_ms?) 离线 Rhino JS 执行",
+        "env_list" to "env_list / env_check 查看环境与检测挂载读写",
+        "env_install" to "env_install(env=quick|compile|reverse|android, name?, url?, path?) 安装内置环境/登记工具",
+        "env_call" to "env_call(name=lite|android|reverse|compile|quick, command, timeout_sec?) 在 Alpine 容器执行命令",
+        "env_remove" to "env_remove(name) 移除环境/工具记录",
+        "data_list" to "data_list 查看 MuyunData 清单与占用",
+        "phone_files" to "phone_files(action=search|stats, query?, ext?, limit?) 手机文件索引",
+        "system_info" to "system_info 读取机型/Android/ABI/权限状态",
+        "app_send_message" to "app_send_message(app, contact, message, send?) 打开应用按联系人发消息",
+        "device_ui" to "device_ui(action=screen|observe|dump|texts|click|type|scroll|find|open|wait|screenshot|intent..., text?, desc?, x?, y?) 设备界面操作",
+        "device_shell" to "device_shell(command, mode?, timeout_ms?) 系统 shell（Root/Shizuku）",
+        "apk_build" to "apk_build(project, app_name?, package?, output?) 连 aapt2/javac/d8/zipalign/apksigner 产出已签名 APK",
+        "apk_info" to "apk_info(path) 包名/版本/权限/组件/签名摘要",
+        "apk_analyze" to "apk_analyze(path) 一键深度分析；apk_verify(path) 签名校验",
+        "axml_dump" to "axml_dump(path) 解析二进制 AndroidManifest.xml",
+        "dex_info" to "dex_info(path)；dex_strings(path, query?)、dex_search(path, query?)",
+    )
+
+    /** 稳定基础工具（固定在系统提示前缀中，跨轮次不变，便于命中 Prompt Cache）。 */
+    private val coreToolNames = listOf(
+        "write_file", "append_file", "edit_file", "read_file", "list_files", "search_files",
+        "make_dir", "preview", "delete_file", "run",
+    )
+
+    fun corePromptGuide(): String =
+        coreToolNames.mapNotNull { name -> toolDocs[name]?.let { "- $it" } }.joinToString("\n")
+
+    /**
+     * v0.1.93：按需工具说明（放入当前用户消息前的动态尾，不进稳定前缀，避免破坏 Prompt Cache）。
+     * 只返回与任务相关且不在 core 中的额外工具。
+     */
+    fun promptGuide(taskText: String, devContext: Boolean = false): String {
+        val t = taskText.lowercase()
+        val picked = LinkedHashSet<String>()
+        val devLike = devContext || Regex("(开发|代码|项目|文件|脚本|修复|编译|构建|运行|终端|命令|环境|html|网页|java|kotlin|python|node|js|gradle|apk|安卓|android|应用|app|测试|排查|继续|优化|文档|报告)").containsMatchIn(t)
+        if (devLike) {
+            picked += listOf("run", "env_list", "env_check", "env_install", "env_call", "env_remove", "js_run", "data_list")
+        }
+        if (devContext || Regex("(apk|安卓|android|应用|app|逆向|签名|反编译|dex|manifest|安装包|打包|编译|项目)").containsMatchIn(t)) {
+            picked += listOf("apk_build", "apk_info", "apk_analyze", "apk_verify", "axml_dump", "dex_info", "dex_strings", "dex_search")
+        }
+        if (Regex("(手机|设备|界面|屏幕|截图|点击|滑动|输入|微信|qq|发消息|联系人|通知|剪贴板|打开应用|无障碍|shizuku|root|系统)").containsMatchIn(t)) {
+            picked += listOf("app_send_message", "device_ui", "device_shell", "system_info")
+        }
+        if (Regex("(文件|搜索|扫描|索引)").containsMatchIn(t)) picked += "phone_files"
+        if (Regex("(网页|网址|http|搜索|查资料|浏览器|最新|资料)").containsMatchIn(t)) {
+            picked += listOf("browse", "subagent")
+        }
+        picked.removeAll(coreToolNames.toSet())
+        return picked.mapNotNull { name -> toolDocs[name]?.let { "- $it" } }.joinToString("\n")
+    }
+
     fun canonical(raw: String): String {
         val key = raw.trim().lowercase().substringAfterLast('.').substringAfterLast('/')
         if (key.isEmpty()) return ""
@@ -210,8 +279,12 @@ object ToolRegistry {
                 tool = ToolRegistry.canonical(mapped.tool).ifBlank { mapped.tool }
             }
         }
+        // v0.1.93：Android/Gradle 构建必须走项目内 build.sh，禁止直接拼接 gradle 命令
+        BuildScriptGuard.rejectDirectGradle(tool, normalized.args)?.let { msg ->
+            return DevToolResult(false, tool, titleOf(tool), detailOf(normalized.args), msg)
+        }
         preflight(root, normalized, context)?.let { return it }
-        return try {
+        val rawResult = try {
             DevSandbox.execute(root, normalized, context, onOutput)
         } catch (e: Exception) {
             DevToolResult(
@@ -222,6 +295,13 @@ object ToolRegistry {
                 output = "工具「${titleOf(tool)}」执行异常，已安全降级：${e.message ?: "未知错误"}。请检查参数、环境状态（env_list）后重试；不要重复原样调用。",
             )
         }
+        // v0.1.93：确定性压缩工具输出（保留错误行/路径/关键标记，头尾各 2000 字上限）
+        val condensed = ToolOutputCondenser.condense(rawResult.output, tool)
+        val withDigest = if (!rawResult.ok && rawResult.output.length > 600) {
+            val digest = ToolOutputCondenser.failFastDigest(rawResult.output, 6)
+            if (digest.isNotBlank()) "【失败摘要】\n$digest\n---\n$condensed" else condensed
+        } else condensed
+        return rawResult.copy(output = withDigest)
     }
 
     fun detailOf(args: JSONObject): String =

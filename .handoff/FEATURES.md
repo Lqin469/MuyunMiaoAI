@@ -728,3 +728,15 @@
 | 运行中「思考中」状态框置顶与回底阈值 | ui | done | `ChatScreen.kt` `StreamingStatusPill`/`showJumpToLatest` | v0.1.92；状态框固定标题「思考中」并位于输入框正上方第一位，回底按钮 200dp 才显示且在其上方 |
 | 余额点击显示已消耗、会话总消耗与 DeepSeek 预警充值 | ui, vm, data | done | `Models.Conversation.totalCost/costCurrency`、`FeatureSettings.balanceAlertLow`、`MiaoStore`、`MiaoViewModel.recordUsage/setBalanceAlertLow`、`WhaleBalance.kt`、`SettingsUsageScreen.kt` | v0.1.92；点击气泡切换已消耗；完成后显示本次 -¥x；DeepSeek 低于阈值点击跳 https://platform.deepseek.com/top_up |
 | 省 Token | ai | done | `MiaoViewModel.buildSystemPrompt`（知识 6 条×420 字）、`buildTurns`/`foldOldToolContent`（完整最近 3 条，较早 480 字） | v0.1.92 |
+
+## v0.1.93 追加（2026-12-23，versionCode 94）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 回底按钮上滑阈值改 1000dp | ui | done | `ChatScreen.kt` `jumpThresholdPx` | v0.1.93；避免轻微上移出现 |
+| 长按余额气泡打开余额设置 | ui, vm | done | `WhaleBalance.kt` 长按 `AlertDialog`（修改预警阈值/关闭）；`SettingsUsageScreen.kt` 同步 | v0.1.93 |
+| 语音服务兜底与录音权限 | ui, device | done | `ChatScreen.kt` `startVoiceInput/startSpeechRecognizerDirect`、`AndroidManifest.xml` RECORD_AUDIO | v0.1.93；系统界面→SpeechRecognizer→系统语音设置 |
+| 顶栏固定「常规|AI」+ 云端缓存命中率 | ui, ai | done | `MainActivity.ModeSwitch/CloudLocalSwitch`、`CloudProtocols.ChatChunk.Usage.cachedTokens`、`MiaoUiState.cacheHitRate` | v0.1.93；移除 AI·时长变形；运行中显示 `云端 · 缓存 xx%` |
+| Token 治理：工具输出压缩 + 上下文窗口 + Prompt Cache + 模型路由 + 工程约束 | ai, dev, vm, data | done | `ToolOutputCondenser.kt`、`ContextWindowPolicy.kt`、`ModelRouter.kt`、`BuildScriptGuard.kt`、`ToolRegistry`、`MiaoViewModel.buildSystemPrompt/buildTurns/sendMessage`、`SettingsAiScreen` | v0.1.93；阈值见开发日志；单测 87/87 |
+| 全屏输入长文本滚动 | ui | done | `ChatScreen.kt` `FullScreenInputDialog`（verticalScroll + heightIn 240dp） | v0.1.93 |
+| edit_file 别名与 aapt2 架构自动修复 | dev | done | `DevSandbox.editFileImpl/runApkBuildTool`、`DevEnvironment.repairAndroidArmTools` | v0.1.93；命中架构错误自动修 ARM build-tools 并重试一次 |

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T18:57:00+08:00",
+  "updated_at": "2026-12-23T22:28:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,46 +9,38 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.92：运行日志仅记报错异常；后台保活迁入设备控制与权限；语音播报改时间旁小播放键；个性支持系统声音/导入音频/默认提示词；长按输入框语音输入；修复 run sed/管道、APK 交付误判、aapt2 架构校验；状态框置顶与 200dp 回底阈值；余额点击显示消耗/会话总消耗/DeepSeek 预警充值；省 Token；单测 74/74；真机未测",
+  "phase": "v0.1.93：回底 1000dp；长按余额设置；语音服务三级兜底+RECORD_AUDIO；顶栏固定常规|AI + 运行中缓存命中率；Token 治理（工具输出压缩 4k、上下文 70% 摘要/6 轮窗口/阶段切换、动态尾+稳定前缀 Prompt Cache、模型路由、build.sh 强制、按需 schema、12 步/600s、失败摘要）；全屏输入滚动；edit_file 别名与 ARM build-tools 自动修复；单测 87/87；真机未测",
   "now": {
-    "task": "v0.1.92 8 项功能/报错修复 + 省 Token + 文档/版本/测试/打包/推送/发布",
-    "started_at": "2026-12-23T18:40:00+08:00",
+    "task": "v0.1.93 交互+Token工程改造+报错修复；测试/打包/推送/发布",
+    "started_at": "2026-12-23T22:13:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/util/FileLogger.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/RunLogScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundKeepAliveSection.kt（新增）",
-      "app/src/main/java/com/muyun/miao/ui/BackgroundTasksScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPhoneControlScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoVoice.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPersonaScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/TaskDeliveryPolicy.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/TaskDeliveryPolicyTest.kt",
-      "app/build.gradle.kts",
-      "app/src/main/assets/docs/guide/overview.md",
-      "app/src/main/assets/docs/guide/chat.md",
-      "docs/开发日志.md",
-      "docs/功能日志.md",
-      "docs/开发过程恢复.md",
-      "docs/待开发.md",
-      ".handoff/STATE.md",
-      ".handoff/STATE.json",
-      ".handoff/FEATURES.md"
+      "core/ai/ToolOutputCondenser.kt（新增）",
+      "core/ai/ContextWindowPolicy.kt（新增）",
+      "core/ai/ModelRouter.kt（新增）",
+      "core/dev/BuildScriptGuard.kt（新增）",
+      "core/ai/CloudProtocols.kt",
+      "core/dev/ToolRegistry.kt",
+      "core/dev/DevSandbox.kt",
+      "core/dev/DevEnvironment.kt",
+      "core/model/Models.kt",
+      "core/data/MiaoStore.kt",
+      "MiaoViewModel.kt",
+      "MainActivity.kt",
+      "ui/ChatScreen.kt",
+      "ui/WhaleBalance.kt",
+      "ui/settings/SettingsAiScreen.kt",
+      "AndroidManifest.xml",
+      "build.gradle.kts",
+      "test: ToolOutputCondenserTest/ContextWindowPolicyTest/ModelRouterTest/BuildScriptGuardTest/CloudProtocolsTest",
+      "docs 开发日志/功能日志/开发过程恢复/手册",
+      ".handoff/STATE.md/STATE.json/FEATURES.md"
     ],
-    "note": "0.1.92 / versionCode 93；日志仅 W/E/CRASH；后台保活迁移至设备控制；语音播报时间旁 18dp 播放键与时间对齐；个性支持系统声音/导入音频/默认提示词 persona_json；输入框长按 longPressVoice 语音输入；run 自动转交 lite；TaskDeliveryPolicy 修复提示词软件开发误判；LinuxEnv aapt2 ELF 架构校验；StreamingStatusPill 固定标题思考中并置于输入框正上方第一位；Jump 阈值 200dp；Conversation.totalCost 与余额点击已消耗、DeepSeek 预警跳转 platform.deepseek.com/top_up；知识库 6×420 + 工具 3 条/480 字；离线 compileDebugKotlin / testDebugUnitTest 74/74 / assembleDebug 通过；APK 50,235,631 字节 sha256 428b87c8de7ce54ff047b32db755d5c2fc0010db2543100679b03742f663a88a；归档 e开发产物/测试版/a沐云杪AI-v0.1.92-20261223测试版.apk；未实机"
+    "note": "0.1.93/versionCode 94；阈值：condenser 4000(head2000+tail2000)、context 默认64k*70%、最近6轮、摘要1800、max_steps 12/墙钟600s、回底1000dp；APK 49,635,805 字节 sha256 78710a20f08eaa0a5d298ef8aae7b7cb5979ad0fff75e5540a9ec1f4049b8db2；未实机"
   },
   "next": [
-    "真机验收 v0.1.92：系统 TTS 声音选择/导入音频播放、长按输入框语音识别、DeepSeek 余额预警与充值页跳转、run→lite 转交、android 环境 ARM build-tools 重装、状态框/回底按钮/余额点击消耗显示",
-    "真机验收 v0.1.91/v0.1.90 及历史项：个性称呼、安装包入口、发光圆点、回到最新消息、思考链展开收起、自动标题/项目改名、APK 交付安装等",
-    "维护 docs/待开发.md：后续推进真机验收、云端 Key 联调、MNN 本地推理、MCP OAuth/stdio、神经网络语义 embedding"
+    "真机验收 v0.1.93：语音三级兜底与录音权限、长按余额弹窗、1000dp 回底、全屏输入长文滚动、顶栏固定与缓存命中率、模型路由真实请求、aapt2 自动修复 ARM 工具",
+    "真机验收 v0.1.92/0.1.91 及历史项",
+    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding"
   ],
   "blockers": [
     {
@@ -60,9 +52,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.92 :app:testDebugUnitTest 74/74 通过）",
-    "run": "ok-emulator（v0.1.92 仅离线编译/单测/打包；未实机/未模拟器 UI 验证）",
-    "last_checked": "2026-12-23T18:55:00+08:00"
+    "test": "ok（v0.1.93 :app:testDebugUnitTest 87/87 通过）",
+    "run": "ok-emulator（v0.1.93 仅离线编译/单测/打包；未实机/未模拟器）",
+    "last_checked": "2026-12-23T22:28:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

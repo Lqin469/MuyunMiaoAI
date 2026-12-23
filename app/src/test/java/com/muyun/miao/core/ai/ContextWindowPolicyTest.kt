@@ -1,0 +1,61 @@
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.model.AiConfig
+import com.muyun.miao.core.model.ChatMessage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** v0.1.93：上下文滑动窗口 / 摘要压缩 / 阶段切换新上下文。 */
+class ContextWindowPolicyTest {
+    private fun user(id: Long, text: String) = ChatMessage(id = id, role = "user", content = text)
+    private fun assistant(id: Long, text: String, error: Boolean = false) =
+        ChatMessage(id = id, role = "assistant", content = text, error = error)
+    private fun tool(id: Long, text: String, files: List<String> = emptyList()) =
+        ChatMessage(id = id, role = "tool", content = text, toolName = "read_file", toolDetail = files.firstOrNull().orEmpty(), files = files)
+
+    @Test
+    fun shortConversationIsNotCompressed() {
+        val msgs = listOf(user(1, "你好"), assistant(2, "你好呀"))
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 64_000))
+        assertFalse(plan.compressed)
+        assertEquals(msgs, plan.kept)
+        assertEquals("", plan.summary)
+    }
+
+    @Test
+    fun manyRoundsKeepRecentSixAndSummarizeOld() {
+        val msgs = mutableListOf<ChatMessage>()
+        var id = 1L
+        for (i in 1..12) {
+            msgs += user(id++, "第${i}轮目标：修复页面样式")
+            msgs += tool(id++, "原始工具输出 " + "x".repeat(500), files = listOf("应用/Demo/page$i.html"))
+            msgs += assistant(id++, if (i == 3) "已修复完成，结论：保留现有布局" else "第${i}轮说明")
+        }
+        // 给一个小窗口迫使触发 70% 压缩
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 2000, config = AiConfig(contextTokens = 8_000, maxTokens = 2048))
+        assertTrue(plan.compressed)
+        assertTrue(plan.summary.contains("早期上下文摘要"))
+        assertTrue(plan.summary.contains("第1轮目标") || plan.summary.contains("涉及文件"))
+        assertFalse(plan.summary.contains("原始工具输出 xxxx"))
+        // 最近一轮必须完整保留
+        assertTrue(plan.kept.any { it.content.contains("第12轮说明") })
+        assertTrue(plan.kept.size < msgs.size)
+    }
+
+    @Test
+    fun completedStageSwitchesNewContextKeepingSummary() {
+        val msgs = listOf(
+            user(1, "开发一个记事本页面"),
+            tool(2, "写入大量原始日志 " + "z".repeat(2000), files = listOf("应用/记事本/index.html")),
+            assistant(3, "全部完成，已交付应用/记事本/index.html"),
+            user(4, "再帮我改一下标题颜色"),
+        )
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 64_000))
+        assertTrue(plan.compressed)
+        assertTrue(plan.summary.contains("应用/记事本/index.html"))
+        assertFalse(plan.summary.contains("zzzzzz"))
+        assertEquals(listOf("再帮我改一下标题颜色"), plan.kept.map { it.content })
+    }
+}

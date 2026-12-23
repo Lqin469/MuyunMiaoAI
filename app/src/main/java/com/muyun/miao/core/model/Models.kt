@@ -417,6 +417,9 @@ data class FeatureSettings(
     val askMode: String = "risk",
     /** v0.1.92：DeepSeek 余额预警阈值（<=0 关闭；余额低于该值时点击余额可跳转官方充值页）。 */
     val balanceAlertLow: Double = 0.0,
+    /** v0.1.93：模型路由开关（简单任务/日志分诊/错误归类 → 轻量小模型；复杂推理 → 当前云端大模型）。 */
+    val modelRouteEnabled: Boolean = false,
+    val modelRouteSimple: String = "",
 )
 
 /** v0.1.92：「个性」内置默认提示词（可在设置中修改，留空使用本默认值）。 */

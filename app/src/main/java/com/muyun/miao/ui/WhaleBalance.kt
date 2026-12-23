@@ -20,9 +20,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.R
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoMotion
@@ -98,6 +102,7 @@ fun WhaleBalanceBar(
     state: MiaoUiState,
     onDismissCost: () -> Unit,
     onRefreshBalance: () -> Unit = {},
+    onSaveBalanceAlert: (Double) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val local = state.engineMode == EngineMode.LOCAL
@@ -141,9 +146,11 @@ fun WhaleBalanceBar(
         costLabel = defaultCostLabel,
         local = local,
         lowBalance = lowBalance,
+        lowThreshold = alertLow,
         bubbleLines = bubbleLines,
         onTapAction = onDismissCost,
         onRefreshAction = onRefreshBalance,
+        onSaveBalanceAlert = onSaveBalanceAlert,
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -155,9 +162,11 @@ private fun WhaleBalancePet(
     costLabel: String?,
     local: Boolean,
     lowBalance: Boolean,
+    lowThreshold: Double,
     bubbleLines: List<String>,
     onTapAction: () -> Unit,
     onRefreshAction: () -> Unit,
+    onSaveBalanceAlert: (Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
@@ -165,6 +174,7 @@ private fun WhaleBalancePet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var showSpent by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     // 余额气泡 Q 弹缩放（点击刷新余额时：先压缩再弹性回弹）
     val bubbleBounce = remember { Animatable(1f) }
     fun playBubbleBounce() {
@@ -361,7 +371,7 @@ private fun WhaleBalancePet(
                 )
                 .onSizeChanged { capSize = it }
                 .pointerInput(lowBalance) {
-                    detectTapGestures(onTap = {
+                    detectTapGestures(onLongPress = { settingsOpen = true }, onTap = {
                         playBubbleBounce()
                         if (lowBalance) {
                             // DeepSeek 余额低于预警值：点击跳转官方充值页面
@@ -508,6 +518,67 @@ private fun WhaleBalancePet(
             }
         }
     }
+        // v0.1.93：长按余额气泡进入余额设置（修改 DeepSeek 预警阈值；点击仍为查看已消耗/刷新）
+        if (settingsOpen) {
+            var draft by remember(lowThreshold) {
+                mutableStateOf(
+                    if (lowThreshold > 0.0) String.format(java.util.Locale.US, "%.2f", lowThreshold).trimEnd('0').trimEnd('.') else "",
+                )
+            }
+            AlertDialog(
+                onDismissRequest = { settingsOpen = false },
+                containerColor = palette.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("余额设置", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column {
+                        Text(
+                            text = "当前余额：$balanceLabel" + (costLabel?.let { " · $it" } ?: ""),
+                            color = palette.textSub,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "DeepSeek 余额预警阈值（元）：低于该值时点击余额气泡会跳转官方充值页；填 0 或留空关闭预警。",
+                            color = palette.textFaint,
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        MiaoInput(
+                            value = draft,
+                            onValueChange = { v ->
+                                if (v.length <= 10 && v.all { it.isDigit() || it == '.' }) draft = v
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "例如 10（0 = 关闭预警）",
+                            singleLine = true,
+                            minHeight = 44.dp,
+                            shape = RoundedCornerShape(14.dp),
+                            containerColor = palette.surface.copy(alpha = 0.72f),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val value = draft.trim().toDoubleOrNull() ?: 0.0
+                        onSaveBalanceAlert(value)
+                        settingsOpen = false
+                    }) { Text("保存", color = palette.primary, fontWeight = FontWeight.SemiBold) }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            draft = ""
+                            onSaveBalanceAlert(0.0)
+                            settingsOpen = false
+                        }) { Text("关闭预警", color = palette.textSub) }
+                        TextButton(onClick = { settingsOpen = false }) { Text("取消", color = palette.textSub) }
+                    }
+                },
+            )
+        }
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawHeart(center: Offset, size: Float, color: Color) {
