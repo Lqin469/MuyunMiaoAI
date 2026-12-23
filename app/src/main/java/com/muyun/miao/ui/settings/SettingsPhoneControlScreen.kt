@@ -54,6 +54,7 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.ui.BackgroundKeepAliveSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -292,7 +293,7 @@ fun SettingsPhoneControlScreen(
 
     SettingsPage(
         title = "设备控制与权限",
-        subtitle = "总开关 · 权限与模式 · 缺少权限检测 · 内置能力分组（权限满足自动开启）",
+        subtitle = "权限与模式 · 缺少权限检测 · 后台运行与保活 · 内置能力分组",
         onBack = onBack,
         tourAnchor = "settings.permissions",
     ) {
@@ -516,6 +517,11 @@ fun SettingsPhoneControlScreen(
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+
+        // —— 3.5 后台运行与保活（v0.1.92：由原独立页面迁入） ——
+        SettingsGroupLabel("后台运行与保活")
+        BackgroundKeepAliveSection(state = state, vm = vm)
         Spacer(Modifier.height(14.dp))
 
         // —— 4. 直连能力分组与权限要求（无 MCP 开关，按权限自动可用） ——

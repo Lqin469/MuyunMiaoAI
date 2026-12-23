@@ -85,9 +85,10 @@ object TaskDeliveryPolicy {
         if (low.contains("apk") && (actionVerbs + listOf("成品", "完整", "能安装", "可安装")).any { low.contains(it) }) return true
         if (low.contains("安装包") && actionVerbs.any { low.contains(it) }) return true
         if (low.contains("安卓") || low.contains("android")) return actionVerbs.any { low.contains(it) }
-        // v0.1.81：只写「开发一个 APP / 应用 / 软件」而未出现 APK 字样，同样要求交付可安装 APK；
-        // 排除明确非安卓的脚本/网页/小程序/命令行需求，避免误伤。
-        val appNoun = Regex("(开发|制作|做|写|实现|构建|生成|搭建)[^\\n，。,;；]{0,20}(app|应用|软件|程序|安装包)").containsMatchIn(low)
+        // v0.1.81：只写「开发一个 APP / 应用」而未出现 APK 字样，同样要求交付可安装 APK；
+        // v0.1.92（修复截图误判）：去掉过宽的「软件/程序」与「应用」动词用法（应用于/应用到/应用场景），
+        // 避免「开发一个提示词软件开发优化工具」这类普通工具/网页需求被误判为必须构建 APK，导致自动续跑 12 次耗尽 Token。
+        val appNoun = Regex("(开发|制作|做|写|实现|构建|生成|搭建)[^\\n，。,;；]{0,14}(app|(?<![的中在到于])应用(?!到|于|场景|在|开发)|安卓|android|安装包)").containsMatchIn(low)
         if (appNoun) {
             val nonAndroid = listOf(
                 "python", "脚本", "命令行", "cli", "小程序", "控制台", "网页", "网站", "前端",

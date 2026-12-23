@@ -78,6 +78,8 @@ import com.muyun.miao.core.model.TurnCost
 import com.muyun.miao.core.model.UsageRecord
 import com.muyun.miao.core.util.FileLogger
 import com.muyun.miao.core.model.UserMemory
+import com.muyun.miao.core.model.PersonaConfig
+import com.muyun.miao.core.model.DEFAULT_PERSONA_PROMPT
 import com.muyun.miao.core.model.WallpaperConfig
 import com.muyun.miao.core.ai.CloudProvider
 import kotlinx.coroutines.CancellationException
@@ -174,6 +176,8 @@ data class MiaoUiState(
     val modelsLoading: Boolean = false,
     val modelsError: String = "",
     val userMemory: UserMemory = UserMemory(),
+    /** v0.1.92：「个性」语音播报/导入声音/默认提示词。 */
+    val persona: PersonaConfig = PersonaConfig(),
     val balance: Balance? = null,
     val balanceLoading: Boolean = false,
     val balanceError: String = "",
@@ -429,6 +433,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastScreen = stored.lastScreen,
                 daysUsed = daysUsed,
                 userMemory = stored.userMemory,
+                persona = stored.persona,
                 engineMode = if (stored.engineMode == "local") EngineMode.LOCAL else EngineMode.CLOUD,
                 wallpaper = if (stored.wallpaper.path.isNotBlank() && File(stored.wallpaper.path).exists()) {
                     stored.wallpaper
@@ -1253,6 +1258,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { FeatureServices.sync(getApplication(), next) }
     }
 
+    /** v0.1.92：设置 DeepSeek 余额预警阈值（<=0 关闭预警）；余额低于阈值时点击余额气泡跳转官方充值页。 */
+    fun setBalanceAlertLow(amount: Double) {
+        val clean = if (amount.isFinite() && amount > 0.0) amount.coerceAtMost(1_000_000.0) else 0.0
+        updateFeatures { it.copy(balanceAlertLow = clean) }
+        toast(if (clean <= 0.0) "已关闭 DeepSeek 余额预警" else "余额低于 ¥${String.format(Locale.US, "%.2f", clean)} 时提醒")
+    }
+
     fun hasRootAccess(): Boolean = PhoneControl.hasRoot()
 
     // ---------------- 酒馆（角色卡） ----------------
@@ -1790,6 +1802,81 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(userMemory = next) }
         persist { store.saveUserMemory(next) }
         toast(if (clean.isBlank()) "已清除称呼：AI 不再添加固定称呼" else "已保存个性称呼「$clean」")
+    }
+
+    /** v0.1.92：更新「个性」配置并持久化。 */
+    private fun updatePersona(transform: (PersonaConfig) -> PersonaConfig) {
+        val next = transform(_ui.value.persona)
+        if (next == _ui.value.persona) return
+        _ui.update { it.copy(persona = next) }
+        persist { store.savePersona(next) }
+    }
+
+    /** 设置系统语音播报声音（TTS voice.name；空 = 跟随系统简体中文）。 */
+    fun setPersonaVoice(name: String) {
+        val clean = name.trim().take(160)
+        updatePersona { it.copy(voiceName = clean) }
+        toast(if (clean.isBlank()) "已恢复跟随系统播报声音" else "已设置播报声音")
+    }
+
+    /** 保存修改后的内置默认提示词（空 = 恢复内置默认）。 */
+    fun setPersonaPrompt(text: String) {
+        val clean = text.trim().take(6000)
+        val normalized = if (clean == DEFAULT_PERSONA_PROMPT) "" else clean
+        updatePersona { it.copy(basePrompt = normalized) }
+        toast(if (normalized.isBlank()) "已恢复内置默认提示词" else "已保存默认提示词")
+    }
+
+    /** 导入自定义播报声音文件（复制到应用私有目录，替换系统 TTS 合成播放）。 */
+    fun importPersonaVoice(uri: Uri, displayName: String) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val result = runCatching {
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val cr = app.contentResolver
+                    val rawName = displayName.trim().ifBlank { "voice" }
+                    val ext = rawName.substringAfterLast('.', "").lowercase()
+                        .takeIf { it.matches(Regex("[a-z0-9]{1,5}")) } ?: "mp3"
+                    val dir = java.io.File(app.filesDir, "persona").apply { mkdirs() }
+                    val dest = java.io.File(dir, "voice_${System.currentTimeMillis()}.$ext")
+                    val input = cr.openInputStream(uri) ?: error("无法读取所选文件")
+                    input.use { ins ->
+                        dest.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = ins.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > 30L * 1024 * 1024) error("音频文件不能超过 30MB")
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    if (dest.length() <= 0L) {
+                        dest.delete()
+                        error("所选文件为空")
+                    }
+                    val old = _ui.value.persona.importedVoicePath
+                    if (old.isNotBlank() && old != dest.absolutePath) runCatching { java.io.File(old).delete() }
+                    dest.absolutePath to rawName.take(60)
+                }
+            }
+            result.onSuccess { (path, name) ->
+                updatePersona { it.copy(importedVoicePath = path, importedVoiceName = name) }
+                toast("已导入播报声音：$name")
+            }.onFailure { e ->
+                toast("导入播报声音失败：${e.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 清除导入的播报声音，恢复系统 TTS 合成。 */
+    fun clearImportedPersonaVoice() {
+        val path = _ui.value.persona.importedVoicePath
+        updatePersona { it.copy(importedVoicePath = "", importedVoiceName = "") }
+        if (path.isNotBlank()) runCatching { java.io.File(path).delete() }
+        toast("已清除导入声音，恢复系统播报")
     }
 
     // ---------------- 知识库（原笔记） ----------------
@@ -2879,7 +2966,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildSystemPrompt(forcedSkill: String? = null, userQuery: String = ""): String {
         val state = _ui.value
         val sb = StringBuilder()
-        sb.append("你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。直接以正文开头，未配置称呼时不要使用任何泛称或称呼前缀。")
+        // v0.1.92：默认提示词可在「设置 → 个性」中修改（留空回退内置默认）
+        sb.append(state.persona.basePrompt.trim().ifBlank { DEFAULT_PERSONA_PROMPT })
         // ---------- 会话上下文：绑定项目 / 模式 ----------
         val boundProject = projectOf(state.currentConversation, state.folders)
         if (boundProject.isNotBlank()) {
@@ -3008,11 +3096,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (m.notes.isNotBlank()) sb.append("\n- 其他长期备注与自动记录：").append(m.notes)
             }
             if (state.knowledge.isNotEmpty()) {
-                val picked = selectKnowledgeForPrompt(state.knowledge, userQuery, 12)
+                // v0.1.92 省 Token：知识库注入由 12 条×900 字收紧为 6 条×420 字（最多约 2.5k 字），
+                // 足够覆盖最相关条目，避免每轮请求把上万字知识库全部计费。
+                val picked = selectKnowledgeForPrompt(state.knowledge, userQuery, 6)
                 sb.append("\n\n## 知识库（共 ${state.knowledge.size} 条，以下为置顶与最相关的 ${picked.size} 条；直接作为事实依据使用）")
                 sb.append("\n使用规则：与当前问题相关的条目要直接引用并应用（结论可概括来源标题），置顶条目优先参考；与问题无关的不要硬扯；知识库没有的内容不要编造。")
                 picked.forEachIndexed { idx, n ->
-                    val body = n.body.trim().replace(Regex("\\n{3,}"), "\n\n").take(900)
+                    val body = n.body.trim().replace(Regex("\\n{3,}"), "\n\n").take(420)
                     sb.append("\n### [${idx + 1}] ").append(n.title.ifBlank { "无标题" })
                     sb.append("（标签：").append(n.tag.ifBlank { "未分类" })
                     if (n.pinned) sb.append(" · 置顶")
@@ -3455,6 +3545,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 is ChatChunk.Failure -> {
                                     turnFailed = true
+                                    FileLogger.e("Chat", "流式请求失败：${chunk.message}")
                                     updateMessage(currentAiId) { msg ->
                                         val shown = if (msg.content.isBlank()) {
                                             "请求失败：${chunk.message}"
@@ -3470,6 +3561,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         throw e
                     } catch (e: Exception) {
                         turnFailed = true
+                        FileLogger.e("Chat", "流式请求异常", e)
                         updateMessage(currentAiId) { msg ->
                             msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                         }
@@ -4099,6 +4191,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         recordUsage(
+                            convId = convId,
                             model = cfg.model,
                             inputTokens = totalInputTok,
                             outputTokens = totalOutputTok,
@@ -4233,6 +4326,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 记录一次 AI 轮次的使用情况（Token / 金额 / 使用时长），供「使用统计」按日聚合。 */
     private fun recordUsage(
+        convId: Long,
         model: String,
         inputTokens: Int,
         outputTokens: Int,
@@ -4252,7 +4346,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         )
         // 只保留最近 2000 条，避免 DataStore 无限增长
         val list = (_ui.value.usageRecords + rec).takeLast(2000)
-        _ui.update { it.copy(usageRecords = list) }
+        _ui.update { st ->
+            // v0.1.92：累计本会话总消耗（随会话持久化，完成后余额气泡显示「本次 -¥x」）
+            val convs = if (cost > 0.0) {
+                st.conversations.map { c ->
+                    if (c.id == convId) c.copy(totalCost = c.totalCost + cost, costCurrency = currency) else c
+                }
+            } else st.conversations
+            st.copy(usageRecords = list, conversations = convs)
+        }
         persist { store.saveUsageRecords(list) }
     }
 
@@ -4515,7 +4617,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val toolIndices = messages.withIndex()
             .filter { it.value.role == "tool" && it.value.content.isNotBlank() }
             .map { it.index }
-        val fullToolIndices = toolIndices.takeLast(4).toSet()
+        // v0.1.92 省 Token：完整工具结果只保留最近 3 条，较早结果收紧到 480 字摘要
+        val fullToolIndices = toolIndices.takeLast(3).toSet()
         return messages.mapIndexedNotNull { index, m ->
             when {
                 m.role == "user" && m.content.isNotBlank() ->
@@ -4535,8 +4638,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.79（B4）：较早的工具输出折叠为开头摘要，仅保留足够上下文，降低每轮上下文体积与模型首字延迟。 */
     private fun foldOldToolContent(m: ChatMessage): String {
         val text = m.content.trim()
-        if (text.length <= 900) return text
-        val head = text.take(700).trimEnd()
+        if (text.length <= 520) return text
+        val head = text.take(480).trimEnd()
         val tool = m.toolName.takeIf { it.isNotBlank() }?.let { "（工具 $it）" }.orEmpty()
         return "$head\n…（较早的工具输出已折叠$tool，原长 ${text.length} 字符；需要细节请重新调用工具或 read_file 查看）…"
     }

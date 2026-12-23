@@ -20,6 +20,7 @@ import com.muyun.miao.core.model.CustomThemeColors
 import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.Note
+import com.muyun.miao.core.model.PersonaConfig
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
@@ -63,6 +64,8 @@ data class StoredState(
     val lastScreen: String = "chat",
     val firstUseAt: Long = 0L,
     val userMemory: UserMemory = UserMemory(),
+    /** v0.1.92：「个性」语音播报声音/导入声音/默认提示词。 */
+    val persona: PersonaConfig = PersonaConfig(),
     val wallpaper: WallpaperConfig = WallpaperConfig(),
     /** 图片主题配色（从背景图/所选图片提取）。 */
     val imageTheme: ImageThemeColors = ImageThemeColors(),
@@ -100,6 +103,7 @@ class MiaoStore(private val context: Context) {
         val LAST_SCREEN = stringPreferencesKey("last_screen")
         val FIRST_USE = longPreferencesKey("first_use_at")
         val USER_MEMORY = stringPreferencesKey("user_memory_json")
+        val PERSONA = stringPreferencesKey("persona_json")
         val AI_PROVIDERS = stringPreferencesKey("ai_providers_json")
         val ACTIVE_PROVIDER = longPreferencesKey("active_provider_id")
         val AI_TEMPERATURE = doublePreferencesKey("ai_temperature")
@@ -232,6 +236,7 @@ class MiaoStore(private val context: Context) {
             lastScreen = prefs[Keys.LAST_SCREEN]?.takeIf { it.isNotBlank() } ?: "chat",
             firstUseAt = prefs[Keys.FIRST_USE] ?: 0L,
             userMemory = runCatching { decodeUserMemory(prefs[Keys.USER_MEMORY].orEmpty()) }.getOrDefault(UserMemory()),
+            persona = runCatching { decodePersona(prefs[Keys.PERSONA].orEmpty()) }.getOrDefault(PersonaConfig()),
             wallpaper = WallpaperConfig(
                 path = prefs[Keys.WALLPAPER_PATH].orEmpty(),
                 enabled = prefs[Keys.WALLPAPER_ENABLED] == "1",
@@ -334,6 +339,8 @@ class MiaoStore(private val context: Context) {
                 .put("model", c.model)
                 .put("reasoningEffort", c.reasoningEffort)
                 .put("tavernCardId", c.tavernCardId)
+                .put("totalCost", c.totalCost)
+                .put("costCurrency", c.costCurrency)
                 .put("messages", encodeMessages(c.messages))
             arr.put(obj)
         }
@@ -567,7 +574,29 @@ class MiaoStore(private val context: Context) {
             .put("autoPruneModels", features.autoPruneModels)
             .put("thinkingTranslate", features.thinkingTranslate)
             .put("askMode", features.askMode)
+            .put("balanceAlertLow", features.balanceAlertLow)
         context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
+    }
+
+    /** v0.1.92：保存「个性」语音/提示词配置。 */
+    suspend fun savePersona(config: PersonaConfig) {
+        val obj = JSONObject()
+            .put("voiceName", config.voiceName)
+            .put("importedVoicePath", config.importedVoicePath)
+            .put("importedVoiceName", config.importedVoiceName)
+            .put("basePrompt", config.basePrompt)
+        context.miaoDataStore.edit { it[Keys.PERSONA] = obj.toString() }
+    }
+
+    private fun decodePersona(json: String): PersonaConfig {
+        if (json.isBlank()) return PersonaConfig()
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return PersonaConfig()
+        return PersonaConfig(
+            voiceName = o.optString("voiceName"),
+            importedVoicePath = o.optString("importedVoicePath"),
+            importedVoiceName = o.optString("importedVoiceName"),
+            basePrompt = o.optString("basePrompt"),
+        )
     }
 
     suspend fun saveTavernCards(cards: List<TavernCard>) {
@@ -731,6 +760,8 @@ class MiaoStore(private val context: Context) {
                 model = o.optString("model"),
                 reasoningEffort = o.optString("reasoningEffort"),
                 tavernCardId = o.optLong("tavernCardId", 0L),
+                totalCost = o.optDouble("totalCost", 0.0),
+                costCurrency = o.optString("costCurrency", "CNY").ifBlank { "CNY" },
             )
         }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
     }
@@ -916,6 +947,7 @@ class MiaoStore(private val context: Context) {
             askMode = o.optString("askMode", "risk").let { key ->
                 if (key == "all" || key == "none" || key == "risk") key else "risk"
             },
+            balanceAlertLow = o.optDouble("balanceAlertLow", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
         )
     }
 

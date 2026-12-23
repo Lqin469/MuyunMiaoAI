@@ -1,5 +1,7 @@
 package com.muyun.miao.ui.settings
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -37,6 +40,7 @@ import com.muyun.miao.core.net.WebcatManager
 import com.muyun.miao.core.net.WebcatStore
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
@@ -118,6 +122,17 @@ fun SettingsUsageScreen(
     val avgTokens = if (records.isNotEmpty()) totalTokens / records.size else 0
     val avgDurationMs = if (records.isNotEmpty()) totalDurationMs / records.size else 0L
     val balanceText = state.balance?.let { CostEstimator.formatBalance(it.amount, it.currency) } ?: "未获取"
+    val isDeepSeek = listOf(
+        state.config.baseUrl,
+        state.config.model,
+        state.effectiveProvider?.name.orEmpty(),
+    ).any { it.contains("deepseek", true) }
+    val alertLow = state.features.balanceAlertLow
+    var alertText by remember(alertLow) {
+        mutableStateOf(
+            if (alertLow > 0.0) String.format(Locale.US, "%.2f", alertLow).trimEnd('0').trimEnd('.') else "",
+        )
+    }
 
     SettingsPage(
         title = "使用统计",
@@ -565,6 +580,81 @@ fun SettingsUsageScreen(
                 fontSize = 11.sp,
                 lineHeight = 17.sp,
             )
+        }
+        if (isDeepSeek) {
+            Spacer(Modifier.height(16.dp))
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                elevation = 5.dp,
+                contentPadding = PaddingValues(18.dp),
+            ) {
+                Text(
+                    text = "DeepSeek 余额预警",
+                    color = palette.text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (alertLow > 0.0) {
+                        "当前预警值 ${CostEstimator.formatBalance(alertLow, "CNY")}：余额低于该值时，聊天页余额气泡提示「低于预警 · 点击充值」，点击直接打开 DeepSeek 官方充值页。"
+                    } else {
+                        "设置一个预警金额：余额低于该值时，点击聊天页余额气泡可跳转 DeepSeek 官方充值页（留空或关闭表示不启用）。"
+                    },
+                    color = palette.textFaint,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MiaoInput(
+                        value = alertText,
+                        onValueChange = { v ->
+                            if (v.length <= 12 && v.all { it.isDigit() || it == '.' }) alertText = v
+                        },
+                        modifier = Modifier.weight(1f),
+                        placeholder = "预警值（元），例如 10",
+                        singleLine = true,
+                        minHeight = 44.dp,
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = palette.surface.copy(alpha = 0.72f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    PillChip(
+                        text = "保存预警",
+                        selected = true,
+                        onClick = {
+                            val value = alertText.trim().toDoubleOrNull()
+                            if (value == null && alertText.isNotBlank()) {
+                                Toast.makeText(context, "请输入正确的金额", Toast.LENGTH_SHORT).show()
+                            } else {
+                                vm.setBalanceAlertLow(value ?: 0.0)
+                            }
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillChip(
+                        text = "关闭预警",
+                        selected = alertLow <= 0.0,
+                        onClick = { vm.setBalanceAlertLow(0.0) },
+                    )
+                    PillChip(
+                        text = "打开 DeepSeek 充值页",
+                        selected = false,
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }.onFailure { Toast.makeText(context, "无法打开充值页", Toast.LENGTH_SHORT).show() }
+                        },
+                    )
+                }
+            }
         }
     }
 }

@@ -4,8 +4,8 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.91 称呼与个性/交互升级：全局移除 AI 输出与展示文本中的固定称呼前缀「朋友」（`core/ai/ReplyTextSanitizer.kt`：旧默认称呼按未设置处理，系统提示不再注入固定称呼；流式展示、最终落盘、旧消息加载、菜单预览统一清洗句首前缀；`MiaoStore` 旧 `user_memory` 迁移为空）；「回到最新消息」浮动按钮改为**主题色半透明**（`palette.primary.copy(alpha=0.78f)` + `onPrimary` 文案/图标 + 主色阴影描边，随 `MiaoColors.current` 主题切换同步更新）；加号附件「提取APK安装包」更名为**「安装包」**并同步选择页/提示语/手册；设置新增**「个性」**（`SettingsPersonaScreen.kt` + `Screen.SettingsPersona` + 设置中心入口，自定义 AI 对用户称呼、清空、效果预览，`setPersonaAlias` 持久化，独立于记忆开关注入系统提示，未设置时不添加固定称呼）；补齐未完成功能**语音输入**（系统语音识别回填输入框）与**回复语音播报**（系统 TTS，`MiaoVoice.kt` + `VoiceTextPreparer.kt`）；离线 compileDebugKotlin / testDebugUnitTest **73/73** / assembleDebug 通过；APK 49,554,849 字节；真机未测
-- **正在做**：已提交 `4bbd7d6` 并推送 main；已发布 v0.1.91 测试版 Release（旧 v0.1.90 Release/tag 已清理）；待真机验收 v0.1.91
+- **阶段**：v0.1.92 交互/日志/稳定性升级：运行日志改为**仅记录报错与异常**（`FileLogger.d/i` 只写 Logcat，W/E/CRASH 才落盘；参考 Aiqyll 分级日志）；**「后台运行与保活」迁入「设备控制与权限」**（`BackgroundKeepAliveSection` 共享组件，设置中心移除独立入口）；语音播报改为**时间左侧小播放键**并与时间对齐；**「个性」**新增系统 TTS 声音选择、导入自定义播报音频、修改内置默认提示词（`PersonaConfig`/`persona_json`）；**移除输入框麦克风按钮，改为长按输入框触发系统语音识别回填**；修复 5 张截图报错：run 的 sed/管道/多命令自动转交 lite 容器、收紧 APK 交付判定避免「提示词软件开发优化工具」误判自动续跑 12 次、android 环境校验 aapt2 ELF 架构使 `env_install env=android` 真正重装 ARM build-tools；运行中输入框正上方第一位固定显示「思考中」状态框，回底按钮等在其上方，回底按钮上滑阈值 200dp；会话累计消耗持久化，点击余额显示已消耗、会话完成显示本次总消耗；DeepSeek 可设余额预警，低于阈值点击余额跳转官方充值页；省 Token：知识库 6 条×420 字、旧工具结果只留最近 3 条完整且更早折叠 480 字；离线 compileDebugKotlin / testDebugUnitTest **74/74** / assembleDebug 通过；APK 50,235,631 字节；真机未测
+- **正在做**：v0.1.92 待提交/推送与测试版 Release 发布
 - **v0.1.89（已发布）**：通知箭头改向右、交付优先展示 APK、安装失败可复制弹窗与 APK 行一键安装；单测 50/50；模拟器启动冒烟；APK 49,512,596 字节
 - **v0.1.88（已发布）**：修复 APK 安装失败与 AXML 解析（属性偏移/属性名映射/apk_info 兜底/apk_build 交付校验）+ ApkInstaller（预校验、静默安装、PackageInstaller 会话）+ 通知/灵动岛进度总结 + 本地轻量 RAG；单测 49/49；模拟器 API34 验证通过；APK 49,499,393 字节
 - **v0.1.87（已发布）**：修复手机端 Android 环境构建失败（腾讯云镜像 + ARM 静态 build-tools/platform-tools + aapt2FromMavenOverride）+ 写入内容展开/加载动画/思考链/终止键归位；APK 49,872,151 字节
@@ -87,6 +87,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-23 18:55 — v0.1.92：日志仅异常/后台保活迁入/语音播放键与个性声音提示词/长按语音/截图报错修复/状态框与回底阈值/余额与预警/省Token（versionCode 93）
+- 需求（附 5 图）：① 运行日志只记报错异常（参考 Aiqyll）；② 后台运行与保活迁入设备控制与权限；③ 语音播报改时间旁小播放键；④ 个性支持设置/导入播报声音与修改默认提示词；⑤ 移除语音按钮改长按输入框语音输入；⑥ 修复截图报错（run sed/管道、交付误判 APK、aapt2 架构不匹配）；⑦ 运行中固定「思考中」状态框且位于输入框上方第一位、其他按钮在上方；⑧ 回底按钮上滑阈值、优化 Token、余额点击显示消耗/完成后显示总消耗/DeepSeek 余额预警跳充值页；继续补齐未完成功能。
+- 改动：`FileLogger.kt`/`RunLogScreen.kt`、`BackgroundKeepAliveSection.kt`（新增）/`BackgroundTasksScreen`/`SettingsPhoneControlScreen`/`SettingsCenterScreen`、`ChatScreen.kt`（时间旁播放键、长按语音、状态框顺序、200dp 阈值）、`MiaoVoice.kt`（`PersonaConfig`/`queryVoices`/导入音频 MediaPlayer）、`SettingsPersonaScreen.kt`（声音/导入/默认提示词）、`Models.kt`/`MiaoStore.kt`/`MiaoViewModel.kt`（`PersonaConfig`、`totalCost`、`balanceAlertLow`、`recordUsage`、`setBalanceAlertLow`）、`WhaleBalance.kt`、`SettingsUsageScreen.kt`、`DevSandbox.kt`（run→lite）、`TaskDeliveryPolicy.kt`（appNoun 收紧）、`LinuxEnv.kt`（aapt2 ELF 校验）、省 Token（知识 6×420、工具 3 条+480 折叠）。
+- 验证：离线 compileDebugKotlin / testDebugUnitTest 74/74 / assembleDebug 通过；APK 50,235,631 字节 sha256 `428b87c8de7ce54ff047b32db755d5c2fc0010db2543100679b03742f663a88a`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.92-20261223测试版.apk`；未实机。
 
 ### 2026-12-23 16:40 — v0.1.91：移除固定称呼前缀 / 回到最新消息主题半透明 / 安装包更名 / 设置个性 / 语音输入与播报（versionCode 92）
 - 需求（用户附 2 图）：① 全局移除 AI 输出及展示文本固定前缀「朋友」；② 回到最新消息按钮改主题色半透明并随主题切换；③ APK 安装包资源更名「安装包」并更新引用；④ 设置新增「个性」自定义 AI 对用户称呼，未设置不添加固定称呼；⑤ 检查补齐未完成/占位功能。

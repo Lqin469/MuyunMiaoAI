@@ -712,3 +712,19 @@
 | 加号附件「提取APK安装包」更名为「安装包」 | ui, docs | done | `ChatScreen.kt`（`AttachmentBottomSheet`/`ApkPickerSheet`/提取提示语）、`assets/docs/guide/chat.md` | v0.1.91；同步更新引用文案 |
 | 设置新增「个性」自定义 AI 对用户的称呼 | ui, vm, data, ai | done | `ui/settings/SettingsPersonaScreen.kt`（新增）、`SettingsCenterScreen.kt`「个性」入口、`Screen.SettingsPersona`、`MainActivity` 路由、`MiaoViewModel.setPersonaAlias`/`buildSystemPrompt` 独立注入 | v0.1.91；独立于记忆开关；留空不添加固定称呼；输入框含清空/效果预览 |
 | 补齐未完成功能：系统语音输入与回复语音播报 | chat, core, device | done | `ChatScreen.kt`（麦克风按钮 + 识别结果回填、回复下方「语音播报」）、`core/device/MiaoVoice.kt`、`core/ai/VoiceTextPreparer.kt` | v0.1.91；单测 `VoiceTextPreparerTest` 4 项；无可用引擎/识别服务给可读提示 |
+
+## v0.1.92 追加（2026-12-23，versionCode 93）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 运行日志仅记录报错与异常 | tool, ui | done | `core/util/FileLogger.kt`（d/i 只写 Logcat，W/E/CRASH 落盘）、`RunLogScreen.kt` | v0.1.92；参考 Aiqyll 分级；正常发消息等不再记录 |
+| 「后台运行与保活」迁入「设备控制与权限」 | ui | done | `ui/BackgroundKeepAliveSection.kt`（新增）、`SettingsPhoneControlScreen.kt`、`SettingsCenterScreen.kt`、`BackgroundTasksScreen.kt` | v0.1.92；保活状态卡与后台模式切换共享复用；设置中心独立入口移除 |
+| 语音播报改时间旁小播放键 | ui | done | `ChatScreen.kt`（时间 Row 18dp 播放键，`MiaoVoice.speak`） | v0.1.92；移除回复下大胶囊，与时间垂直对齐 |
+| 个性：语音播报声音 / 导入声音 / 默认提示词 | ui, vm, data, core | done | `SettingsPersonaScreen.kt`、`MiaoVoice.kt`（`queryVoices`/导入音频 MediaPlayer）、`Models.PersonaConfig`/`DEFAULT_PERSONA_PROMPT`、`MiaoStore.savePersona`、`MiaoViewModel.setPersonaVoice/importPersonaVoice/clearImportedPersonaVoice/setPersonaPrompt` | v0.1.92；`persona_json` 持久化；导入音频替换 TTS |
+| 长按输入框语音输入（移除麦克风按钮） | ui | done | `ChatScreen.kt` `Composer`（`longPressVoice` 非消费监听）/`startVoiceInput` | v0.1.92；长按触发系统识别回填，不影响点击/选词 |
+| 修复 run 不支持 sed/管道/多命令 | dev | done | `DevSandbox.kt` `runInSandbox`/`runViaLite` | v0.1.92；自动转交 lite 容器执行，输出限 12000 字 |
+| 修复 APK 交付误判（提示词软件开发）自动续跑 12 次 | ai | done | `TaskDeliveryPolicy.kt` `requiresApkProduct` | v0.1.92；去掉软件/程序、收紧应用用法；新增 3 个反例单测 |
+| 修复 aapt2 架构不匹配 env_install 不重装 | dev | done | `LinuxEnv.kt` `verifyInstalledFiles`（ELF 架构校验 `elfMachine`/`expectedElfMachine`） | v0.1.92；x86_64 残留时 android 环境判未就绪，env_install 重装 ARM build-tools |
+| 运行中「思考中」状态框置顶与回底阈值 | ui | done | `ChatScreen.kt` `StreamingStatusPill`/`showJumpToLatest` | v0.1.92；状态框固定标题「思考中」并位于输入框正上方第一位，回底按钮 200dp 才显示且在其上方 |
+| 余额点击显示已消耗、会话总消耗与 DeepSeek 预警充值 | ui, vm, data | done | `Models.Conversation.totalCost/costCurrency`、`FeatureSettings.balanceAlertLow`、`MiaoStore`、`MiaoViewModel.recordUsage/setBalanceAlertLow`、`WhaleBalance.kt`、`SettingsUsageScreen.kt` | v0.1.92；点击气泡切换已消耗；完成后显示本次 -¥x；DeepSeek 低于阈值点击跳 https://platform.deepseek.com/top_up |
+| 省 Token | ai | done | `MiaoViewModel.buildSystemPrompt`（知识 6 条×420 字）、`buildTurns`/`foldOldToolContent`（完整最近 3 条，较早 480 字） | v0.1.92 |

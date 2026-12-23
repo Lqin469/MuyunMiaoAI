@@ -41,8 +41,8 @@ import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.util.FileLogger
 
 /**
- * 运行日志（v0.1.74）：
- * - 实时展示 FileLogger 最近写入的运行日志（含工具报错、引导切步、环境导入导出与未捕获崩溃堆栈）；
+ * 运行日志（v0.1.74；v0.1.92 参考 Aiqyll 日志分级改为只记录报错与异常）：
+ * - 实时展示 FileLogger 写入的报错/异常与未捕获崩溃堆栈；正常发消息、记忆、引导、环境导入导出等操作不再记录；
  * - 每次写入自动刷新，无需手动刷新；支持按「全部 / 错误 / 崩溃」筛选；
  * - 一键复制全部运行日志（持久化文件尾部 + 当前会话）交给开发者定位修复，支持清空（二次确认）。
  */
@@ -66,7 +66,7 @@ fun RunLogScreen(onBack: () -> Unit) {
 
     val filtered = remember(lines, filter) {
         when (filter) {
-            "错误" -> lines.filter { it.contains(" E/") || it.contains("CRASH") || it.contains("Exception") || it.contains("Error") }
+            "错误" -> lines.filter { it.contains(" E/") || it.contains(" W/") || it.contains("CRASH") || it.contains("Exception") || it.contains("Error") }
             "崩溃" -> lines.filter { it.contains("CRASH") || it.contains("Exception") || it.contains("FATAL") }
             else -> lines
         }
@@ -76,7 +76,7 @@ fun RunLogScreen(onBack: () -> Unit) {
 
     SettingsPage(
         title = "运行日志",
-        subtitle = "实时记录运行与崩溃日志 · 随时复制定位分析",
+        subtitle = "仅记录报错与异常 · 支持一键复制",
         onBack = onBack,
     ) {
         GlassCard(
@@ -88,14 +88,14 @@ fun RunLogScreen(onBack: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "实时日志 · 最近 ${lines.size} 条",
+                        text = "异常日志 · 最近 ${lines.size} 条",
                         color = palette.text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "错误 $errorCount 条 · 崩溃 $crashCount 条；未捕获异常闪退前会自动写入完整堆栈。",
+                        text = "错误 $errorCount 条 · 崩溃 $crashCount 条；只记录报错/异常，正常聊天等操作不记录；闪退前自动写入完整堆栈。",
                         color = palette.textFaint,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
@@ -141,7 +141,7 @@ fun RunLogScreen(onBack: () -> Unit) {
         ) {
             if (filtered.isEmpty()) {
                 Text(
-                    text = if (lines.isEmpty()) "暂无运行日志。使用应用、触发报错或崩溃后可在此查看；点击「复制全部」复制给开发者定位。" else "当前筛选条件下没有日志",
+                    text = if (lines.isEmpty()) "暂无异常日志。发生报错、异常或崩溃后会在这里记录；正常操作不会写入，点击「复制全部」可复制给开发者定位。" else "当前筛选条件下没有日志",
                     color = palette.textSub,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -153,7 +153,7 @@ fun RunLogScreen(onBack: () -> Unit) {
                         .horizontalScroll(rememberScrollState()),
                 ) {
                     filtered.forEach { line ->
-                        val isError = line.contains(" E/") || line.contains("CRASH") || line.contains("Exception")
+                        val isError = line.contains(" E/") || line.contains(" W/") || line.contains("CRASH") || line.contains("Exception")
                         Text(
                             text = line,
                             color = if (isError) palette.danger else palette.textSub,

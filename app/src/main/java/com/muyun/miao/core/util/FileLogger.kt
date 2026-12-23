@@ -20,6 +20,8 @@ import java.util.Locale
  * Modified: 沐云杪AI v0.1.60 起同时写入 Logcat 与滚动文件（filesDir/logs/miao.log，单文件 512KB，保留 2 个备份）；
  * v0.1.74 起额外维护内存环形缓冲（最近 600 条，含完整堆栈）与 version StateFlow，供「运行日志」页实时展示、
  * 一键复制全部日志定位问题；安装全局未捕获异常处理器，App 闪退前把完整堆栈同步落盘到 miao.log。
+ * v0.1.92（参考 Aiqyll 的分级日志策略）：运行日志只记录报错与异常（WARN/ERROR/CRASH），
+ * 正常操作（发消息、记忆、引导、环境导入导出等 INFO/DEBUG）只写 Logcat，不写入运行日志面板与文件。
  * 请勿传入 API Key 等敏感内容。
  */
 object FileLogger {
@@ -144,19 +146,17 @@ object FileLogger {
         }
     }
 
+    /** v0.1.92：调试日志只写 Logcat，不进入运行日志（仅保留报错/异常）。 */
     fun d(tag: String, message: String) {
         runCatching { Log.d(tag, message) }
-        write("D", tag, message, null)
     }
 
     fun i(tag: String, message: String) {
         runCatching { Log.i(tag, message) }
-        write("I", tag, message, null)
     }
 
     fun i(tag: String, message: String, throwable: Throwable?) {
         runCatching { Log.i(tag, message, throwable) }
-        write("I", tag, message, throwable)
     }
 
     fun w(tag: String, message: String) {

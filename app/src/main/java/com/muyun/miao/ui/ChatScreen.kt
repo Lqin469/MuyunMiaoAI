@@ -36,6 +36,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -114,6 +116,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -141,6 +144,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -162,6 +167,7 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.model.PersonaConfig
 import com.muyun.miao.core.ai.ReplyTextSanitizer
 import com.muyun.miao.core.device.ApkInstaller
 import com.muyun.miao.core.device.MiaoVoice
@@ -193,6 +199,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -610,10 +617,25 @@ fun ChatScreen(
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
         }
     }
-    // v0.1.90：上滑浏览历史离开最新消息位置（停止贴底跟随且仍可向下滚动）时，显示快速回到最新消息按钮
+    // v0.1.92：上滑超过一定距离（200dp）才显示「回到最新消息」，避免轻微上移就出现按钮
+    val jumpThresholdPx = with(density) { 200.dp.toPx() }
+    val jumpBottomPadPx = with(density) { (if (state.streaming) 222.dp else 184.dp).toPx() }
     val showJumpToLatest by remember {
         derivedStateOf {
-            state.messages.isNotEmpty() && !followBottom && listState.canScrollForward
+            if (state.messages.isEmpty() || followBottom || !listState.canScrollForward) {
+                false
+            } else {
+                val info = listState.layoutInfo
+                val anchor = info.visibleItemsInfo.firstOrNull { it.index == info.totalItemsCount - 1 }
+                if (anchor == null) {
+                    // 底部锚点完全滚出屏幕，说明已上滑较远
+                    true
+                } else {
+                    // 贴底时锚点位于 viewportEnd - bottomPad - anchor.size；差值即已上滑距离
+                    val baseline = info.viewportEndOffset - jumpBottomPadPx - anchor.size
+                    (baseline - anchor.offset) > jumpThresholdPx
+                }
+            }
         }
     }
     fun jumpToLatest() {
@@ -690,6 +712,7 @@ fun ChatScreen(
                         selectionActive = selectingMessageId == message.id,
                         onEnterSelection = { msg -> selectingMessageId = msg.id },
                         onExitSelection = { selectingMessageId = null },
+                        voicePersona = state.persona,
                     )
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
@@ -749,25 +772,6 @@ fun ChatScreen(
                         .padding(bottom = 4.dp),
                 )
             }
-            // 流式生成状态条（参考视频底部悬浮条）：生成中显示，可直接插话；v0.1.67 固定在输入框正上方第一位
-            // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
-            val showStreamingTourDemo = tourStepId == "streaming" && !state.streaming
-            if (state.streaming || showStreamingTourDemo) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 4.dp),
-                ) {
-                    // 锚点放在内层紧贴状态条本体，聚光灯高亮框与状态条等宽等高
-                    Box(modifier = Modifier.fillMaxWidth().tourAnchor("chat.streaming")) {
-                        StreamingStatusPill(
-                            state = state,
-                            preview = showStreamingTourDemo,
-                        )
-                    }
-                }
-            }
             // v0.1.90：离开最新消息位置时显示「回到最新消息」浮动按钮，点击平滑滚动并定位到最新消息
             AnimatedVisibility(
                 visible = showJumpToLatest,
@@ -820,6 +824,25 @@ fun ChatScreen(
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            // v0.1.92：会话运行（生成/工具/优化提示词）时固定显示「思考中」状态框，且始终位于输入框上方第一位（最靠近输入框）
+            // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
+            val showStreamingTourDemo = tourStepId == "streaming" && !state.streaming
+            if (state.streaming || state.promptOptimizing || showStreamingTourDemo) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 4.dp),
+                ) {
+                    // 锚点放在内层紧贴状态条本体，聚光灯高亮框与状态条等宽等高
+                    Box(modifier = Modifier.fillMaxWidth().tourAnchor("chat.streaming")) {
+                        StreamingStatusPill(
+                            state = state,
+                            preview = showStreamingTourDemo,
                         )
                     }
                 }
@@ -2145,9 +2168,11 @@ private fun MessageBubble(
     selectionActive: Boolean = false,
     onEnterSelection: (ChatMessage) -> Unit = {},
     onExitSelection: () -> Unit = {},
+    voicePersona: PersonaConfig = PersonaConfig(),
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
     if (message.role == "tool") {
         val isDevTool = message.toolName.isNotBlank() ||
             message.files.isNotEmpty() ||
@@ -2269,25 +2294,69 @@ private fun MessageBubble(
                     )
                 }
                 Spacer(Modifier.height(3.dp))
-                Text(
-                    text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts)),
-                    color = palette.textFaint,
-                    fontSize = 9.5.sp,
-                    modifier = if (isUser) {
-                        Modifier.padding(horizontal = 4.dp)
-                    } else {
-                        // 长按时间打开消息操作弹层（正文长按留给文字选择复制）
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {},
-                                onLongClick = { onLongPress(message) },
-                            )
-                            .padding(horizontal = 4.dp)
-                    },
-                )
+                val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
+                val timeModifier = if (isUser) {
+                    Modifier.padding(horizontal = 4.dp)
+                } else {
+                    // 长按时间打开消息操作弹层（正文长按留给文字选择复制）
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                            onLongClick = { onLongPress(message) },
+                        )
+                        .padding(horizontal = 4.dp)
+                }
+                if (isUser) {
+                    Text(
+                        text = timeText,
+                        color = palette.textFaint,
+                        fontSize = 9.5.sp,
+                        modifier = timeModifier,
+                    )
+                } else {
+                    // v0.1.92：语音播报改为时间旁的小播放键，与时间垂直对齐
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (!message.pending && !message.error && message.content.isNotBlank()) {
+                            val playShape = RoundedCornerShape(999.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(playShape)
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            val cleaned = ReplyTextSanitizer.sanitizeAssistantReply(message.content)
+                                            MiaoVoice.speak(context, cleaned, voicePersona) { err ->
+                                                android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                    )
+                                    .semantics { contentDescription = "语音播报当前回复" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = timeText,
+                            color = palette.textFaint,
+                            fontSize = 9.5.sp,
+                            modifier = timeModifier,
+                        )
+                    }
+                }
             }
         }
     }
@@ -3255,7 +3324,6 @@ private fun AssistantCard(
     onExitSelection: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
-    val context = LocalContext.current
     val hasSkill = message.skillName.isNotBlank()
     val hasReasoning = showReasoning && message.reasoning.isNotBlank()
     // v0.1.91：显示层同样清洗开头「朋友」称呼前缀（流式阶段只隐藏不完整前缀，最终内容落盘也已清洗）
@@ -3370,43 +3438,6 @@ private fun AssistantCard(
                     lineHeight = 17.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-        }
-        // v0.1.91：系统 TTS 语音播报（补齐「语音播报」未完成功能）——点击朗读当前回复正文
-        if (hasContent && !message.pending && !message.error) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                Row(
-                    modifier = Modifier
-                        .pressable(
-                            onClick = {
-                                MiaoVoice.speak(context, displayContent) { err ->
-                                    android.widget.Toast.makeText(context, err, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                            scaleDown = 0.95f,
-                        )
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.primary.copy(alpha = 0.08f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                        .semantics { contentDescription = "语音播报当前回复" },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = palette.primary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = "语音播报",
-                        color = palette.primary,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
             }
         }
         if (message.error && !message.pending) {
@@ -3878,8 +3909,8 @@ private fun StreamingStatusPill(
     val started = if (preview) now - 12_000L else (state.taskStartedAt.takeIf { it > 0L } ?: now)
     val secs = ((now - started) / 1000L).coerceAtLeast(0L)
     val latest = state.currentConversation?.messages?.lastOrNull()
-    val phase = when {
-        preview -> "思考中"
+    val actualPhase = when {
+        preview -> ""
         state.promptOptimizing -> "优化提示词中"
         latest?.role == "tool" && latest.pending -> "执行工具中"
         latest?.content.isNullOrBlank() -> "思考中"
@@ -3896,7 +3927,10 @@ private fun StreamingStatusPill(
         label = "streamDot",
     )
     val shape = RoundedCornerShape(999.dp)
-    val summaryText = if (preview) "" else state.liveSummary.trim()
+    val summaryText = if (preview) "" else listOf(
+        actualPhase.takeIf { it.isNotBlank() && it != "思考中" }.orEmpty(),
+        state.liveSummary.trim(),
+    ).filter { it.isNotBlank() }.joinToString(" · ")
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -3924,7 +3958,7 @@ private fun StreamingStatusPill(
         // v0.1.88：状态条除阶段外展示 AI 开发进度总结（写入文件数 / 工具次数 / APK 产物），与灵动岛/通知一致
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = phase,
+                text = "思考中",
                 color = palette.text,
                 fontSize = 11.5.sp,
                 lineHeight = 14.sp,
@@ -4157,35 +4191,38 @@ private fun Composer(
             LaunchedEffect(input) {
                 if (fieldValue.text != input) fieldValue = TextFieldValue(input, TextRange(input.length))
             }
-            BasicTextField(
-                value = fieldValue,
-                onValueChange = { fv ->
-                    fieldValue = fv
-                    if (fv.text != input) onInputChange(fv.text)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                textStyle = textStyle,
-                cursorBrush = SolidColor(palette.primary),
-                maxLines = 6,
-                decorationBox = { inner ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 42.dp)
-                            .padding(top = 4.dp),
-                    ) {
-                        if (input.isEmpty()) {
-                            Text(
-                                text = "输入消息，与 AI 对话…",
-                                color = palette.textSub,
-                                fontSize = 15.sp,
-                                lineHeight = 21.sp,
-                            )
+            // v0.1.92：移除语音输入按钮，改为长按输入框进入语音输入模式（不拦截点击/选词，仅监听长按）
+            Box(modifier = Modifier.fillMaxWidth().longPressVoice(onVoice)) {
+                BasicTextField(
+                    value = fieldValue,
+                    onValueChange = { fv ->
+                        fieldValue = fv
+                        if (fv.text != input) onInputChange(fv.text)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = textStyle,
+                    cursorBrush = SolidColor(palette.primary),
+                    maxLines = 6,
+                    decorationBox = { inner ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp)
+                                .padding(top = 4.dp),
+                        ) {
+                            if (input.isEmpty()) {
+                                Text(
+                                    text = "输入消息，与 AI 对话…（长按语音输入）",
+                                    color = palette.textSub,
+                                    fontSize = 15.sp,
+                                    lineHeight = 21.sp,
+                                )
+                            }
+                            inner()
                         }
-                        inner()
-                    }
-                },
-            )
+                    },
+                )
+            }
             // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸
             // v0.1.67：多行输入（出现全屏展开键）时底排改为底部对齐，左侧 30dp 占位与右侧发送行同高居中，避免左下角按钮悬空错位
@@ -4248,11 +4285,6 @@ private fun Composer(
                             onLongClick = onOptimizeLong,
                             tint = if (optimizing || promptCanRevert) palette.primary else null,
                             loading = optimizing,
-                        )
-                        ComposerRoundButton(
-                            icon = MiaoIcons.Mic,
-                            contentDescription = "语音输入（系统语音识别，转成文字填入输入框）",
-                            onClick = onVoice,
                         )
                         ComposerRoundButton(
                             icon = Icons.Rounded.Add,
@@ -5407,5 +5439,36 @@ private fun EnvProgressInline(
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * v0.1.92：输入框长按监听——只在 Initial 阶段观察事件、不消费事件，
+ * 因此不会影响正常点击聚焦、光标移动与文字选择；长按达到系统阈值后触发语音输入。
+ */
+private fun Modifier.longPressVoice(onLongPress: () -> Unit): Modifier = composed {
+    val latest by rememberUpdatedState(onLongPress)
+    pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val releasedInTime = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis.toLong()) {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull false
+                    if (!change.pressed) return@withTimeoutOrNull false
+                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeoutOrNull false
+                }
+                @Suppress("UNREACHABLE_CODE")
+                false
+            }
+            if (releasedInTime == null) {
+                latest()
+                // 等待手指抬起，避免按住期间重复触发
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.none { it.pressed }) break
+                }
+            }
+        }
     }
 }

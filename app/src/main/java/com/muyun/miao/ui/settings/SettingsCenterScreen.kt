@@ -117,24 +117,18 @@ fun SettingsScreen(
     val features = state.features
     val phoneSummary = "缺少权限检测 · 直连内置工具与权限状态（权限模式 ${features.phoneMode}）"
     val notifySummary = "通知${if (features.notifyEnabled) "已开启" else "已关闭"} · 完成/出错/确认/提问 · 实时活动${if (features.liveActivity) "开" else "关"}"
-    val backgroundSummary = when {
-        !features.backgroundRun -> "未开启 · 可设为完全允许后台操作"
-        features.backgroundFull -> "完全允许后台操作 · 3 分钟看门狗 · 开机自启"
-        else -> "标准保活 · 可切换完全允许后台操作"
-    }
     val storageSummary = "细粒度存储占用与逐项清理 · 对话/笔记/附件/缓存/统一数据(MuyunData)/产物"
     val personaAlias = ReplyTextSanitizer.sanitizeNickname(state.userMemory.nickname)
     val personaSummary = if (personaAlias.isBlank()) "未设置称呼 · AI 不添加固定称呼" else "AI 称呼你为「$personaAlias」"
 
-    val entries = remember(aiSummary, localSummary, skillSummary, mcpSummary, themeName, modeLabel, personaSummary, state.memoryEnabled, state.showReasoning, phoneSummary, notifySummary, backgroundSummary, storageSummary) {
+    val entries = remember(aiSummary, localSummary, skillSummary, mcpSummary, themeName, modeLabel, personaSummary, state.memoryEnabled, state.showReasoning, phoneSummary, notifySummary, storageSummary) {
         listOf(
             SettingEntry(Icons.Rounded.Build, "AI 设置", aiSummary, "AI 与扩展", Screen.SettingsAi, "api key 供应商 模型 参数 温度"),
             SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "AI 与扩展", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文"),
             SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "AI 与扩展", Screen.SettingsSkills, "插件 skills 技能 导入"),
             SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "AI 与扩展", Screen.SettingsMcp, "mcp 工具 服务器"),
-            SettingEntry(MiaoIcons.Shield, "设备控制与权限", phoneSummary, "AI 与扩展", Screen.SettingsPhoneControl, "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器"),
+            SettingEntry(MiaoIcons.Shield, "设备控制与权限", phoneSummary, "AI 与扩展", Screen.SettingsPhoneControl, "权限 检测 缺少 手机控制 设备 无障碍 shizuku root 文件 逆向 分析 apk dex elf 反编译 签名 shell 系统 网络 部署 站点 服务器 后台 运行 保活 电池优化 自启动 看门狗 唤醒锁 前台服务"),
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "AI 与扩展", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),
-            SettingEntry(MiaoIcons.Spark, "后台运行与保活", backgroundSummary, "AI 与扩展", Screen.BackgroundTasks, "后台 运行 保活 完全允许 省电 电池优化 自启动 看门狗 唤醒锁 前台服务"),
             SettingEntry(MiaoIcons.Grid, "更多功能", "设置之外的：终端、内置环境、悬浮球、防烧屏、导出源码等", "AI 与扩展", Screen.AllFeatures, "更多功能 全部功能 扩展 终端 浏览器 酒馆 子代理 悬浮球 防烧屏 后台 导出源码 搜索 内置环境"),
             SettingEntry(MiaoIcons.FileDoc, "使用手册", "离线图文手册 · ${ManualCatalog.all.size} 篇 · 支持搜索", "AI 与扩展", Screen.Manual, "使用手册 手册 帮助 教程 指南 文档 manual 功能引导 教学 聚光灯"),
             SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "个性化", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),

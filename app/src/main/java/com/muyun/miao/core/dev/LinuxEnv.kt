@@ -75,6 +75,35 @@ object LinuxEnv {
      * rootfs 里的绝对/相对符号链接是 Linux 视角，宿主机 File.exists 会把绝对链接解析到宿主机根，
      * 这里逐级在 rootfs 内解析链接，避免 python3/java 等符号链接被误判为缺失。
      */
+    /** v0.1.92：读取 ELF e_machine（小端序）用于判断容器内二进制是否匹配手机 CPU 架构。 */
+    private fun elfMachine(file: File): Int? = runCatching {
+        if (!file.isFile) return null
+        val head = ByteArray(20)
+        file.inputStream().use { ins ->
+            var off = 0
+            while (off < head.size) {
+                val n = ins.read(head, off, head.size - off)
+                if (n <= 0) break
+                off += n
+            }
+            if (off < head.size) return null
+        }
+        if (head[0] != 0x7f.toByte() || head[1] != 'E'.code.toByte() || head[2] != 'L'.code.toByte() || head[3] != 'F'.code.toByte()) return null
+        (head[18].toInt() and 0xFF) or ((head[19].toInt() and 0xFF) shl 8)
+    }.getOrNull()
+
+    /** 当前设备 ABI 对应的 ELF 机器码（未知架构返回 null，不拦截）。 */
+    private fun expectedElfMachine(): Int? {
+        val abi = android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty().lowercase()
+        return when {
+            abi.contains("arm64") || abi.contains("aarch64") -> 0xB7
+            abi.startsWith("armeabi") -> 0x28
+            abi.contains("x86_64") || abi.contains("amd64") -> 0x3E
+            abi.contains("x86") -> 0x03
+            else -> null
+        }
+    }
+
     private fun verifyInstalledFiles(context: Context, key: String): Boolean {
         val r = rootfsDir(context)
         fun normalize(rel: String): String {
@@ -116,15 +145,24 @@ object LinuxEnv {
             "quick" -> exists("usr/bin/node") && exists("usr/bin/npm") && exists("usr/bin/python3") && exists("usr/bin/git")
             "compile" -> anyJvm("javac", "java") && exists("usr/local/bin/kotlinc")
             "reverse" -> anyJvm("java") && exists("usr/local/bin/apktool") && resolve("opt/jadx/bin/jadx")?.isFile == true
-            "android" -> exists("root/android/sdk/platform-tools/adb") &&
-                dir("root/android/sdk/platforms/android-36") &&
-                dir("root/android/sdk/platforms/android-35") &&
-                dir("root/android/sdk/platforms/android-34") &&
-                dir("root/android/sdk/build-tools/36.0.0") &&
-                dir("root/android/sdk/build-tools/35.0.0") &&
-                dir("root/android/sdk/build-tools/34.0.0") &&
-                exists("usr/local/bin/gradle") &&
-                anyJvm("javac")
+            "android" -> {
+                // v0.1.92（修复截图 aapt2 架构不匹配反复失败）：旧版只检查 build-tools 目录存在，
+                // 导致 x86_64 aapt2 残留时也判定「已安装」，env_install 直接复用不重装；
+                // 这里校验 aapt2 真实存在且 ELF 架构与当前手机一致（arm64 需 AArch64 版）。
+                val aapt2 = resolve("root/android/sdk/build-tools/36.0.0/aapt2")
+                val expected = expectedElfMachine()
+                val aapt2Ok = aapt2?.isFile == true && (expected == null || elfMachine(aapt2) == expected)
+                exists("root/android/sdk/platform-tools/adb") &&
+                    dir("root/android/sdk/platforms/android-36") &&
+                    dir("root/android/sdk/platforms/android-35") &&
+                    dir("root/android/sdk/platforms/android-34") &&
+                    dir("root/android/sdk/build-tools/36.0.0") &&
+                    dir("root/android/sdk/build-tools/35.0.0") &&
+                    dir("root/android/sdk/build-tools/34.0.0") &&
+                    aapt2Ok &&
+                    exists("usr/local/bin/gradle") &&
+                    anyJvm("javac")
+            }
             else -> true
         }
     }

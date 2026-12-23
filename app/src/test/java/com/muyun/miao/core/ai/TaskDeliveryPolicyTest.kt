@@ -28,6 +28,14 @@ class TaskDeliveryPolicyTest {
     }
 
     @Test
+    fun promptOrToolDevelopmentRequest_isNotMisclassifiedAsApk() {
+        // v0.1.92（修复截图自动续跑 12 次）：项目名/需求里的「软件开发」「提示词」不是安卓 APP 请求
+        assertFalse(TaskDeliveryPolicy.requiresApkProduct("帮我开发一个提示词软件开发优化工具"))
+        assertFalse(TaskDeliveryPolicy.requiresApkProduct("优化提示词在软件开发中的应用"))
+        assertFalse(TaskDeliveryPolicy.requiresApkProduct("做一个提示词优化工具并交付"))
+    }
+
+    @Test
     fun deliveryIssues_blocksHtmlOnlyWhenAppRequested() {
         val issues = TaskDeliveryPolicy.deliveryIssues(
             userText = "帮我开发一个记事本APP",

@@ -12,6 +12,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +57,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +102,8 @@ fun WhaleBalanceBar(
 ) {
     val local = state.engineMode == EngineMode.LOCAL
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
+    val sessionCost = state.currentConversation?.totalCost ?: 0.0
+    val sessionCurrency = state.currentConversation?.costCurrency ?: "CNY"
     val balanceLabel = when {
         local -> "本地 · 免消耗"
         !state.config.isConfigured -> "¥ —"
@@ -106,9 +112,23 @@ fun WhaleBalanceBar(
         state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency)
         else -> "¥ —"
     }
-    val costLabel = turnCost?.let {
-        "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}"
+    // v0.1.92：点击余额气泡显示已消耗；会话完成后固定显示本次会话总消耗；DeepSeek 余额低于预警值时点击跳转官方充值页
+    val spentLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
+    val sessionLabel = if (!local && sessionCost > 0.0) "本次 -${CostEstimator.formatCost(sessionCost, sessionCurrency)}" else null
+    val turnCostLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" }
+    val defaultCostLabel = when {
+        !state.streaming && sessionLabel != null -> sessionLabel
+        turnCostLabel != null -> turnCostLabel
+        sessionLabel != null -> sessionLabel
+        else -> null
     }
+    val isDeepSeek = listOf(
+        state.config.baseUrl,
+        state.config.model,
+        state.effectiveProvider?.name.orEmpty(),
+    ).any { it.contains("deepseek", true) }
+    val alertLow = state.features.balanceAlertLow
+    val lowBalance = isDeepSeek && alertLow > 0.0 && state.balance != null && state.balance.amount <= alertLow
     val bubbleLines = when {
         local -> listOf("本地引擎不花钱哦～", "大肥鱼：本地模式启动！", "噗噜～我先在本地陪着你")
         !state.config.isConfigured -> listOf("点右上角云端胶囊去配置吧～", "大肥鱼：还没有 API Key 呢", "配好之后我帮你盯余额～")
@@ -117,8 +137,10 @@ fun WhaleBalanceBar(
 
     WhaleBalancePet(
         balanceLabel = balanceLabel,
-        costLabel = costLabel,
+        spentLabel = spentLabel,
+        costLabel = defaultCostLabel,
         local = local,
+        lowBalance = lowBalance,
         bubbleLines = bubbleLines,
         onTapAction = onDismissCost,
         onRefreshAction = onRefreshBalance,
@@ -129,16 +151,20 @@ fun WhaleBalanceBar(
 @Composable
 private fun WhaleBalancePet(
     balanceLabel: String,
+    spentLabel: String,
     costLabel: String?,
     local: Boolean,
+    lowBalance: Boolean,
     bubbleLines: List<String>,
     onTapAction: () -> Unit,
     onRefreshAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    var showSpent by remember { mutableStateOf(false) }
     // 余额气泡 Q 弹缩放（点击刷新余额时：先压缩再弹性回弹）
     val bubbleBounce = remember { Animatable(1f) }
     fun playBubbleBounce() {
@@ -320,6 +346,11 @@ private fun WhaleBalancePet(
         )
 
         // ② 余额气泡（缩小版）：底部右对齐，宽度随文字自适应
+        val shownBalance = if (showSpent && !lowBalance) spentLabel else balanceLabel
+        val shownCost = when {
+            lowBalance && !showSpent -> "低于预警 · 点击充值"
+            else -> costLabel
+        }
         val capsuleShape = RoundedCornerShape(999.dp)
         Box(
             modifier = Modifier
@@ -329,9 +360,24 @@ private fun WhaleBalancePet(
                     animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
                 )
                 .onSizeChanged { capSize = it }
-                .pointerInput(Unit) {
+                .pointerInput(lowBalance) {
                     detectTapGestures(onTap = {
                         playBubbleBounce()
+                        if (lowBalance) {
+                            // DeepSeek 余额低于预警值：点击跳转官方充值页面
+                            val opened = runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }.isSuccess
+                            if (!opened) {
+                                Toast.makeText(context, "无法打开充值页，请手动访问 platform.deepseek.com/top_up", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            // 点击余额气泡切换显示「已消耗多少」
+                            showSpent = !showSpent
+                        }
                         onRefreshAction()
                     })
                 }
@@ -358,18 +404,23 @@ private fun WhaleBalancePet(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    text = balanceLabel,
-                    color = if (local) palette.success else palette.text,
+                    text = shownBalance,
+                    color = when {
+                        local -> palette.success
+                        lowBalance && !showSpent -> palette.danger
+                        showSpent -> palette.primary
+                        else -> palette.text
+                    },
                     fontSize = 11.5.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (costLabel != null) {
+                if (shownCost != null) {
                     Text(
-                        text = costLabel,
-                        color = palette.danger,
+                        text = shownCost,
+                        color = if (lowBalance && !showSpent) palette.danger else palette.danger,
                         fontSize = 9.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Medium,

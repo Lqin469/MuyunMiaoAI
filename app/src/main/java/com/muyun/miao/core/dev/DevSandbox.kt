@@ -1075,7 +1075,7 @@ object DevSandbox {
                     removedChars = if (ok) removedChars else 0,
                 )
             }
-            "run" -> runInSandbox(root, tool, title, rawPath, project, args)
+            "run" -> runInSandbox(root, tool, title, rawPath, project, args, context, onOutput)
             "data_list" -> {
                 val dataRoot = if (context != null) DataWorkspace.resolveRoot(context).first else DataWorkspace.rootNear(root)
                 val entries = DataWorkspace.listItems(dataRoot)
@@ -2135,6 +2135,8 @@ public class MainActivity extends Activity {
         rawPath: String,
         project: String,
         args: JSONObject,
+        context: Context? = null,
+        onOutput: (String) -> Unit = {},
     ): DevToolResult {
         // 1) run path：运行/预览已有文件
         if (rawPath.isNotBlank()) {
@@ -2191,12 +2193,27 @@ public class MainActivity extends Activity {
         // v0.1.80（自检报告 P2-1/P3-2）：管道/分号/&&/重定向（echo > 除外）直接说明不支持，并引导 env_call lite；不再提 shell_exec 内部词
         val hasShellSyntax = Regex("[|;&`]|\\$\\(").containsMatchIn(cmdOne) ||
             (anyHead != "echo" && Regex("[<>]").containsMatchIn(cmdOne))
+        // v0.1.92（修复截图报错）：带管道/重定向/多命令或 sed/head/grep 等容器命令直接转交已就绪的 lite 容器执行，
+        // 不再先报「不支持」再让模型重试（既减少报错卡也省 Token）；无 Context 时保留原提示。
+        fun runViaLite(): DevToolResult? {
+            val ctx = context ?: return null
+            val res = runCatching {
+                DevEnvironment.call(ctx, root, "lite", cmdOne, onOutput = onOutput, timeoutSec = 120L)
+            }.getOrNull() ?: return null
+            val rawOut = res.message.trim().ifBlank { if (res.ok) "（命令执行完成，无输出）" else "命令执行失败" }
+            val out = if (rawOut.length > 12000) rawOut.takeLast(12000) + "\n…（输出过长已截断）" else rawOut
+            return DevToolResult(
+                res.ok, tool, title, detail, out,
+                log = rawOut.takeLast(6000),
+            )
+        }
         if (hasShellSyntax) {
+            runViaLite()?.let { return it }
             val escaped = cmdOne.replace("\\", "\\\\").replace("\"", "\\\"")
             return DevToolResult(
                 false, tool, title, detail,
-                "内置 run 仅支持单条基础命令（ls/cat/echo/mkdir/rm/pwd），不支持管道 `|`、分号 `;`、`&&`、重定向或命令替换。\n" +
-                    "请改用已就绪的 BusyBox 执行：env_call name=lite command=\"$escaped\"（支持管道/重定向/多命令）；或拆成多条单条内置命令。",
+                "内置 run 仅支持单条基础命令（ls/cat/echo/mkdir/rm/pwd），当前环境无法转交容器执行。\n" +
+                    "请改用 env_call name=lite command=\"$escaped\"（支持管道/重定向/多命令）；或拆成多条单条内置命令。",
             )
         }
         val parts = cmdOne.split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -2303,12 +2320,16 @@ public class MainActivity extends Activity {
                 val ok = DevWorkspace.delete(root, file)
                 DevToolResult(ok, tool, title, detail, if (ok) "已删除 $relOut" else "删除失败（不能删除目录或越界路径）：$relOut")
             }
-            else -> DevToolResult(
-                ok = false, tool = tool, title = title, detail = detail,
-                output = "内置运行器（run）仅支持单条基础命令：pwd / ls / cat / echo（> 写入）/ mkdir / rm 与 HTML/JS/CSS 预览；当前命令「$head」不支持。\n" +
-                    "请在真实 Alpine 容器内执行：env_call name=lite command=\"$cmdOne\"（lite 默认就绪，支持管道/重定向/多命令）；" +
-                    "需要 java/node/python/gradle 等请用 env_call name=compile/quick/android 等对应环境。",
-            )
+            else -> {
+                // v0.1.92：sed/awk/grep/head 等容器命令自动用 lite 执行（修复截图「当前命令 sed 不支持」反复失败）
+                runViaLite()?.let { return it }
+                DevToolResult(
+                    ok = false, tool = tool, title = title, detail = detail,
+                    output = "内置运行器（run）仅支持单条基础命令：pwd / ls / cat / echo（> 写入）/ mkdir / rm 与 HTML/JS/CSS 预览；当前命令「$head」不支持。\n" +
+                        "请在真实 Alpine 容器内执行：env_call name=lite command=\"$cmdOne\"（lite 默认就绪，支持管道/重定向/多命令）；" +
+                        "需要 java/node/python/gradle 等请用 env_call name=compile/quick/android 等对应环境。",
+                )
+            }
         }
     }
 }

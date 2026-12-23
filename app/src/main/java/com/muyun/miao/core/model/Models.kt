@@ -81,6 +81,9 @@ data class Conversation(
     val reasoningEffort: String = "",
     /** 酒馆角色卡 id（0 = 普通对话；非 0 时系统提示注入角色扮演设定）。 */
     val tavernCardId: Long = 0L,
+    /** 本会话累计消耗（v0.1.92：会话完成后显示本次会话总消耗）。 */
+    val totalCost: Double = 0.0,
+    val costCurrency: String = "CNY",
 )
 
 /** 会话文件夹（侧边栏「移动文件夹」目标）。 */
@@ -412,6 +415,23 @@ data class FeatureSettings(
     val thinkingTranslate: Boolean = false,
     /** 询问模式（v0.1.62）：risk=按风险询问（默认）/ all=调用和执行都需要询问 / none=全部无需询问。 */
     val askMode: String = "risk",
+    /** v0.1.92：DeepSeek 余额预警阈值（<=0 关闭；余额低于该值时点击余额可跳转官方充值页）。 */
+    val balanceAlertLow: Double = 0.0,
+)
+
+/** v0.1.92：「个性」内置默认提示词（可在设置中修改，留空使用本默认值）。 */
+const val DEFAULT_PERSONA_PROMPT =
+    "你是沐云杪AI，一个安静、可靠的个人 AI 助手。使用简体中文回复，结论先行、表达精简；不编造未验证的结果，不把计划或承诺当作已完成。直接以正文开头，未配置称呼时不要使用任何泛称或称呼前缀。"
+
+/** v0.1.92：「个性」设置：称呼之外的自定义项（语音播报声音、导入声音、默认提示词覆盖）。 */
+data class PersonaConfig(
+    /** 系统 TTS 声音名称（空 = 自动简体中文/系统默认）。 */
+    val voiceName: String = "",
+    /** 导入的自定义播报音频路径（空 = 使用系统 TTS 合成）。 */
+    val importedVoicePath: String = "",
+    val importedVoiceName: String = "",
+    /** 覆盖内置默认提示词（空 = 使用内置默认）。 */
+    val basePrompt: String = "",
 )
 
 /** 酒馆角色卡（SillyTavern 风格：名称、人设、开场白、场景）。 */
