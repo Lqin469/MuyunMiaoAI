@@ -1763,6 +1763,16 @@ public class MainActivity extends Activity {
                 "${'§'}BT/apksigner" sign --ks "${'§'}KS" --ks-pass pass:android --key-pass pass:android --out "${'§'}BUILD/signed.apk" "${'§'}BUILD/aligned.apk"
                 mkdir -p "$(dirname "${'§'}OUT_APK")"
                 cp -f "${'§'}BUILD/signed.apk" "${'§'}OUT_APK"
+                # v0.1.88：交付前校验签名与 Manifest/资源可被 aapt2 解析，杜绝交付「签名成功但系统无法解析」的坏 APK
+                if ! "${'§'}BT/apksigner" verify --min-sdk-version 26 "${'§'}OUT_APK" >/dev/null 2>&1; then
+                  echo "APK_BUILD_ERROR: 签名校验失败（apksigner verify）"; rm -f "${'§'}OUT_APK"; exit 4
+                fi
+                if ! "${'§'}AAPT2" dump badging "${'§'}OUT_APK" > "${'§'}BUILD/badging.txt" 2>&1; then
+                  echo "APK_BUILD_ERROR: aapt2 无法解析生成的 APK（Manifest/资源异常）"; cat "${'§'}BUILD/badging.txt"; rm -f "${'§'}OUT_APK"; exit 4
+                fi
+                if ! grep -q "^package: name=" "${'§'}BUILD/badging.txt"; then
+                  echo "APK_BUILD_ERROR: APK 缺少有效 Manifest（package 信息）"; cat "${'§'}BUILD/badging.txt"; rm -f "${'§'}OUT_APK"; exit 4
+                fi
                 echo "APK_BUILD_SUCCESS ${'§'}OUT_APK"
                 ls -l "${'§'}OUT_APK"
             """.trimIndent().replace('§', '$')

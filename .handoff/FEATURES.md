@@ -670,3 +670,14 @@
 | 手机端 Gradle 构建 aapt2 覆盖 | dev, build | done | `DevEnvironment.gradleAccelerateStep()`（幂等写入 `android.aapt2FromMavenOverride=<最新 build-tools>/aapt2`） | v0.1.87（未实机）；本地模拟验证幂等 |
 | 写入文件/工具条目展开显示实际内容 + 执行加载动画 + 当前工具/思考链 | ui, vm, data | done | `Models.ChatMessage.toolInput`、`MiaoStore` encode/decode、`MiaoViewModel.toolCallInputPreview`/工具消息 `reasoning` 快照、`ChatScreen.DevToolMessage`/`ToolDetailBlock` | v0.1.87（未实机）；写入内容优先于「已写入」状态；执行中 spinner +「写入中/执行中」脉冲；展开显示 AI 当前调用/调用参数/AI 思考链/输出 |
 | 移除 @ 旁终止键，终止键统一到发送键位置 | ui | done | `ChatScreen.Composer`（删除独立停止键）、`SendButton`（无输入红色停止；有输入绿色插话，长按停止） | v0.1.87（未实机）；`onStop -> vm.stopGeneration()` |
+
+
+## v0.1.88 追加（2026-12-23，versionCode 89）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 修复 APK 解析/安装：AXML 解析器重写 + apk_info 兜底 | dev | done | `ApkInspector.kt`（属性偏移 dataType@+15/data@+16、UTF-8/UTF-16 字符串池、resource map→android:* 属性名、CDATA、诊断；`parseAxmlManifestOnly`） | v0.1.88；单测 `ApkInspectorAxmlTest` 2 项 + 模拟器实测 |
+| apk_build 交付前校验 + 禁止手工拼 Manifest 提示 | dev, ai | done | `DevSandbox.runApkBuildTool`（apksigner verify + aapt2 dump badging + package 校验）、`MiaoViewModel.buildSystemPrompt` | v0.1.88；坏包不交付并输出原因 |
+| 交付 APK 预校验 + 静默安装 + PackageInstaller 会话安装 | device, ui | done | `ApkInstaller.kt`/`ApkInstallReceiver.kt`、`ChatScreen.installDeliveredFile`、Manifest receiver | v0.1.88；Root/Shizuku：复制 `/data/local/tmp` + `pm install -r -d`，回退 `-S` 流式；普通：PackageInstaller 会话 + 未知来源引导；模拟器验证普通安装成功，静默真机待验 |
+| 通知/灵动岛开发进度总结与显示优化 | device, ui, vm | done | `MiaoLiveActivity.kt`（Content.summary、shortCriticalText/SubText/BigText/进度总结）、`MiaoNotificationCenter.notifyTask`（summary/sessionId/强调色）、`MiaoViewModel` live 统计 + `MiaoUiState.liveSummary`、`ChatScreen.StreamingStatusPill` | v0.1.88；模拟器通知内容验证通过 |
+| 本地轻量 RAG（知识库检索） | ai | done | `core/ai/KnowledgeRetriever.kt`、`MiaoViewModel.selectKnowledgeForPrompt`、`KnowledgeRetrieverTest` 6 项 | v0.1.88；BM25 + 字符 2-gram 哈希向量余弦 + 时效；非神经网络语义向量 |

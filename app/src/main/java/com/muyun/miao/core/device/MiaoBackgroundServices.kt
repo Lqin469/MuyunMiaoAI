@@ -142,21 +142,51 @@ object MiaoNotificationCenter {
             )
             .build()
 
-    /** 回复完成 / 出错时发送系统通知（调用方已按 feature 开关过滤；后台时调用）。 */
-    fun notifyTask(context: Context, title: String, text: String, error: Boolean = false) {
+    /**
+     * 回复完成 / 出错时发送系统通知（调用方已按 feature 开关过滤；后台时调用）。
+     * v0.1.88：支持附带「开发进度总结」——折叠态优先显示进度总结，展开态显示总结 + 回复正文，
+     * 并按成功/失败区分强调色；点击通知可带会话 id 直达对应会话。
+     */
+    fun notifyTask(
+        context: Context,
+        title: String,
+        text: String,
+        error: Boolean = false,
+        summary: String = "",
+        sessionId: String? = null,
+    ) {
         if (!canPostNotifications(context)) return
         ensureChannels(context)
+        val cleanSummary = summary.trim().take(200)
+        val cleanText = text.trim().take(600)
+        val collapsed = cleanSummary.ifBlank { cleanText }.take(140).ifBlank { title }
+        val bigText = buildList {
+            if (cleanSummary.isNotBlank()) add("开发进度：$cleanSummary")
+            if (cleanText.isNotBlank()) add(cleanText)
+        }.joinToString("\n").ifBlank { collapsed }
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (!sessionId.isNullOrBlank()) {
+                putExtra(com.muyun.miao.core.device.overlay.AgentOverlayService.EXTRA_OPEN_SESSION_ID, sessionId)
+            }
+        }
+        val accent = if (error) 0xFFE5484D.toInt() else 0xFF12C46A.toInt()
         val n = base(context, CHANNEL_TASK)
+            .setColor(accent)
             .setContentTitle(title)
-            .setContentText(text.take(120))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text.take(400)))
+            .setContentText(collapsed)
+            .setSubText(if (cleanSummary.isNotBlank()) "开发进度总结" else null)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(if (error) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setContentIntent(
                 android.app.PendingIntent.getActivity(
                     context,
-                    1,
-                    Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    if (error) 2 else 1,
+                    openIntent,
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
                 ),
             )

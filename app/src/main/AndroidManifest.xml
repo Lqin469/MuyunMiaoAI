@@ -72,6 +72,11 @@
             </intent-filter>
         </activity>
 
+        <!-- v0.1.88：PackageInstaller 会话回调（拉起系统确认页 / 提示安装结果） -->
+        <receiver
+            android:name=".core.device.ApkInstallReceiver"
+            android:exported="false" />
+
         <!-- 后台运行保活服务（参考 dsh-Go 后台任务保持在线；划掉任务不随任务停止） -->
         <service
             android:name=".core.device.MiaoKeepAliveService"

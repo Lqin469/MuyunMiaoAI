@@ -166,6 +166,8 @@ data class MiaoUiState(
     val daysUsed: Int = 1,
     val engineMode: EngineMode = EngineMode.CLOUD,
     val streaming: Boolean = false,
+    /** v0.1.88：当前任务开发进度总结（已写入文件 / 工具次数 / 失败 / APK），聊天页状态条与灵动岛共用。 */
+    val liveSummary: String = "",
     val models: List<String> = emptyList(),
     val modelsLoading: Boolean = false,
     val modelsError: String = "",
@@ -351,6 +353,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val AUTO_CONTINUE_MAX = 12
     /** 灵动岛步数进度条基准总步数（按工具调用累计，多调用批次自动扩展）。 */
     private val LIVE_STEP_BASELINE = 8
+    /** v0.1.88：最近一轮任务的开发进度总结（写入文件 / 工具次数 / 失败数 / APK 产物），供通知展示。 */
+    @Volatile private var lastTurnProgressSummary: String = ""
 
     /** 用户消息是否像需要多步操作的任务（用于判断「接下来…」停顿时自动续跑）。 */
     private fun looksLikeActionRequest(text: String): Boolean {
@@ -2832,21 +2836,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
 
     /** 按置顶、与当前用户问题的关键词重合度、最近更新时间挑选要注入提示词的知识条目。 */
-    private fun selectKnowledgeForPrompt(list: List<Note>, query: String, limit: Int): List<Note> {
-        val tokens = query.lowercase()
-            .split(Regex("[\\s，。,.!?！？；;：:、/\\\\()（）\\[\\]【】]+"))
-            .filter { it.length >= 2 }
-            .distinct()
-            .take(16)
-        return list.sortedWith(
-            compareByDescending<Note> { it.pinned }
-                .thenByDescending { n ->
-                    val hay = (n.title + "\n" + n.tag + "\n" + n.body).lowercase()
-                    tokens.count { hay.contains(it) }
-                }
-                .thenByDescending { it.updatedAt },
-        ).take(limit)
-    }
+    private fun selectKnowledgeForPrompt(list: List<Note>, query: String, limit: Int): List<Note> =
+        com.muyun.miao.core.ai.KnowledgeRetriever.select(list, query, limit)
 
     /**
      * 内置系统提示（v0.1.50，输出格式与 dsh-Go / Aiqyll 对齐）：
@@ -2906,7 +2897,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 涉及代码或文件的任务，先读相关文件确认现状，再实施修改；能执行就实际构建/运行/读取校验，不能验证时明确说明未验证部分。")
         sb.append("\n- 开发任务直接落盘完整产物：逐个 write_file 写入/覆盖，较大文件分段写入后 read_file 校验；HTML/Java 等界面可 run preview 预览。不要把整份源码贴在回复正文里。")
         sb.append("\n- 长内容分段落盘（防中断丢失，v0.1.80）：报告/长代码/大文件必须先用 write_file 写入带章节骨架的开头，再用 append_file 分批追加（每批约 ≤300 行），每检查完一批就把结果落盘；不要等全部想完再一次性输出（单次输出被长度上限截断会丢失未写出的内容）。")
-        sb.append("\n- 一次性开发 APP 并交付 APK（v0.1.80，apk_build）：用户说「开发一个…APP / 做一个…应用并编译成 APK / 给我 APK」时，不要反问确认、不要只给方案或源码，一次对话直接做完：①用 write_file 把应用写入当前项目（最简单可靠：写单文件 index.html，HTML+CSS+JS 全内联，界面完整可直接使用；需要原生时再写 AndroidManifest.xml + src/<包路径>/MainActivity.java + res/…）；②调用 apk_build（project=当前项目名，可带 app_name=应用名、package=包名）；工具会用 android 环境 aapt2+javac+d8+zipalign+apksigner 离线生成已签名 app-debug.apk 并作为交付文件返回（无需 Gradle 下载依赖，快且稳定）；③失败按报错修正文件后再次调用 apk_build；成功后简短说明 APK 路径与安装方式。禁止把流程拖成多轮询问或只输出代码不构建。")
+        sb.append("\n- 一次性开发 APP 并交付 APK（v0.1.80，apk_build）：用户说「开发一个…APP / 做一个…应用并编译成 APK / 给我 APK」时，不要反问确认、不要只给方案或源码，一次对话直接做完：①用 write_file 把应用写入当前项目（最简单可靠：写单文件 index.html，HTML+CSS+JS 全内联，界面完整可直接使用；需要原生时再写 AndroidManifest.xml + src/<包路径>/MainActivity.java + res/…）；②调用 apk_build（project=当前项目名，可带 app_name=应用名、package=包名）；工具会用 android 环境 aapt2+javac+d8+zipalign+apksigner 离线生成已签名 app-debug.apk 并作为交付文件返回（无需 Gradle 下载依赖，快且稳定）；③失败按报错修正文件后再次调用 apk_build；成功后简短说明 APK 路径与安装方式。禁止把流程拖成多轮询问或只输出代码不构建。禁止用脚本手工拼二进制 AndroidManifest.xml/AXML 或手工打包 APK（会导致 apk_info 无法解析、安装提示「安装包已损坏」）；apk_build 内部已用 aapt2 link 生成合规二进制 Manifest 并在交付前用 apksigner verify + aapt2 dump badging 校验；若构建失败必须按报错修正后用 apk_build 重试，不得绕过它自造 APK。")
         sb.append("\n- 任务完成与交付铁律（v0.1.81，v0.1.85 补充文档）：写入文件成功 ≠ 任务完成；必须完成用户要求的全部功能、修复报错并产出所需成品（开发 APP/应用必须 apk_build 成功生成已签名 APK；网页必须交付完整 .html 并校验；文档/报告/表格必须用 write_file 把完整文档落盘成 .md/.txt/.docx 等文件）后再输出完成总结。禁止只回复一句计划、预告或开场白（如「开始…：先确认…」）就结束本轮，也不要宣称已完成或已交付；遇到阻塞先换参数/换工具重试（同一调用失败 2 次系统会警告，不要原样重复），全部完成后再简短总结交付物与安装/打开方式。")
         sb.append("\n- 多步骤任务持续推进：未完成时继续发起工具调用；只有全部必要文件已真实写入并校验通过、需要构建的已构建完成，才在最终回复中明确说明「全部完成」并列出交付文件位置、功能要点与验证结果。")
         sb.append("\n- 系统只在最终回复完整生成并成功持久化后判定本轮完成；输出被截断、中断或未落盘时不要声称完成。")
@@ -3159,6 +3150,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.56：灵动岛/实时活动显示具体任务进度与操作步数进度条（dsh-Go LiveContent 状态口径 + 步数分段进度）
         var liveCompleted = 0
         var liveTotal = LIVE_STEP_BASELINE
+        // v0.1.88：AI 开发进度统计（供灵动岛短标签、通知副标题与完成通知的「开发进度总结」使用）
+        val liveFilesWritten = LinkedHashSet<String>()
+        var liveToolsDone = 0
+        var liveToolsFailed = 0
+        var liveApkReady = false
+        lastTurnProgressSummary = ""
+        fun liveProgressSummary(): String {
+            val parts = ArrayList<String>(4)
+            if (liveFilesWritten.isNotEmpty()) parts += "已写入 ${liveFilesWritten.size} 个文件"
+            if (liveToolsDone > 0) parts += "工具 $liveToolsDone 次"
+            if (liveToolsFailed > 0) parts += "失败 $liveToolsFailed 次"
+            if (liveApkReady) parts += "APK 已生成"
+            return parts.joinToString(" · ")
+        }
         fun publishLive(
             chip: String,
             text: String,
@@ -3167,7 +3172,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             kind: String = "running",
             phase: String = "",
             detail: String = "",
+            summary: String? = null,
         ) {
+            val progressSummary = summary ?: liveProgressSummary()
+            lastTurnProgressSummary = progressSummary
+            if (_ui.value.liveSummary != progressSummary) {
+                _ui.update { it.copy(liveSummary = progressSummary) }
+            }
             if (!liveEnabled) return
             runCatching {
                 MiaoLiveActivity.update(
@@ -3190,6 +3201,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             else -> "OpenAI"
                         },
                         queued = queuedCount(),
+                        summary = progressSummary,
                     ),
                 )
             }
@@ -3639,6 +3651,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     result.files.forEach { f -> turnWarnings.remove(f) }
                                 }
                                 if (!turnApkBuilt && TaskDeliveryPolicy.isApkProductOutput(canonTool, result)) turnApkBuilt = true
+                                // v0.1.88：累计开发进度（写入文件数 / 工具次数 / 失败 / APK 产物），供灵动岛与通知总结展示
+                                liveToolsDone++
+                                if (!result.ok) liveToolsFailed++
+                                if (result.ok && canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build")) {
+                                    liveFilesWritten.addAll(result.files)
+                                }
+                                if (result.ok && (canonTool == "apk_build" || result.files.any { it.endsWith(".apk", ignoreCase = true) })) {
+                                    liveApkReady = true
+                                }
                                 liveCompleted++
                                 if (liveTotal < liveCompleted + 1) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 1)
                                 publishLive(
@@ -4665,13 +4686,31 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             .firstOrNull { it.id == aiId }
         val content = msg?.content.orEmpty().trim()
         val app = getApplication<Application>()
+        // v0.1.88：开发进度总结（工具/文件/APK 统计 + 本轮交付文件 + 用时），随通知一起展示
+        val summary = buildString {
+            val progress = lastTurnProgressSummary.trim()
+            if (progress.isNotBlank()) append(progress)
+            val files = msg?.files.orEmpty()
+            if (files.isNotEmpty()) {
+                if (isNotBlank()) append(" · ")
+                append("交付 ${files.size} 个文件")
+            }
+            val secs = _ui.value.lastTaskDurationMs / 1000
+            if (secs > 0) {
+                if (isNotBlank()) append(" · ")
+                append(if (secs >= 60) "用时 ${secs / 60}m${secs % 60}s" else "用时 ${secs}s")
+            }
+        }
+        val sessionId = _ui.value.conversations
+            .firstOrNull { c -> c.messages.any { it.id == aiId } }
+            ?.id?.takeIf { it != 0L }?.toString()
         when {
-            stopped && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "已停止生成 · 沐云杪AI", content.take(120).ifBlank { "生成已停止" }, error = true)
-            msg?.error == true && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "生成出错 · 沐云杪AI", content.take(120), error = true)
+            stopped && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "已停止生成 · 沐云杪AI", content.take(120).ifBlank { "生成已停止" }, error = true, summary = summary, sessionId = sessionId)
+            msg?.error == true && features.notifyError -> MiaoNotificationCenter.notifyTask(app, "生成出错 · 沐云杪AI", content.take(120), error = true, summary = summary, sessionId = sessionId)
             features.notifyAsk && (content.endsWith("?") || content.endsWith("？")) ->
-                MiaoNotificationCenter.notifyTask(app, "AI 向你提问 · 沐云杪AI", content.take(140))
+                MiaoNotificationCenter.notifyTask(app, "AI 向你提问 · 沐云杪AI", content.take(140), summary = summary, sessionId = sessionId)
             features.notifyConfirm && (content.contains("请确认") || content.contains("是否继续") || content.contains("需要批准") || content.contains("是否执行")) ->
-                MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140))
+                MiaoNotificationCenter.notifyTask(app, "等你确认 · 沐云杪AI", content.take(140), summary = summary, sessionId = sessionId)
             features.notifyComplete -> {
                 // v0.1.50：必须最终输出完整生成且已持久化，并且正文明确声明完成，才发「回复完成」
                 val done = completed && TurnContinuationPolicy.isExplicitlyDone(content)
@@ -4679,6 +4718,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     app,
                     if (done) "回复完成 · 沐云杪AI" else "本轮结束 · 沐云杪AI",
                     content.take(140).ifBlank { if (done) "AI 已完成本轮回复" else "AI 已结束本轮输出" },
+                    summary = summary,
+                    sessionId = sessionId,
                 )
             }
         }

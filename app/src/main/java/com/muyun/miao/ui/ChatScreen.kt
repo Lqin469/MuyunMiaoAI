@@ -160,6 +160,7 @@ import com.muyun.miao.MiaoViewModel
 import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.device.ApkInstaller
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevProject
@@ -2827,20 +2828,60 @@ private fun shareDeliveredFile(context: Context, file: File) {
     }
 }
 
-/** v0.1.82：点击交付 APK 直接唤起系统安装器（FileProvider + application/vnd.android.package-archive）。 */
+/**
+ * v0.1.82：点击交付 APK 直接唤起系统安装器。
+ * v0.1.88：先校验 APK 可解析（坏包直接说明「Manifest 结构异常/文件损坏」而不是丢给系统报「安装包已损坏」）；
+ * 有 Root / Shizuku 权限时自动静默安装（失败回退系统安装）；否则走 PackageInstaller 会话安装。
+ */
 private fun installDeliveredFile(context: Context, file: File) {
-    val uri = deliveredFileUri(context, file)
+    val ctx = context.applicationContext
+    val problem = ApkInstaller.validate(ctx, file)
+    if (problem != null) {
+        android.widget.Toast.makeText(ctx, "无法安装：$problem", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    val backend = ApkInstaller.silentBackend()
+    if (backend.isNotBlank()) {
+        android.widget.Toast.makeText(ctx, "正在通过 $backend 静默安装…", android.widget.Toast.LENGTH_SHORT).show()
+        Thread({
+            val r = ApkInstaller.silentInstall(ctx, file)
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (r.ok) {
+                    android.widget.Toast.makeText(ctx, r.message, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    android.widget.Toast.makeText(ctx, "${r.message}，改为系统安装", android.widget.Toast.LENGTH_LONG).show()
+                    startSystemApkInstall(ctx, file)
+                }
+            }
+        }, "miao-silent-install").start()
+        return
+    }
+    startSystemApkInstall(ctx, file)
+}
+
+private fun startSystemApkInstall(context: Context, file: File) {
+    val ctx = context.applicationContext
+    if (ApkInstaller.needsUnknownSourcesPermission(ctx)) {
+        android.widget.Toast.makeText(ctx, "请先允许沐云杪AI「安装未知应用」，返回后再次点击安装", android.widget.Toast.LENGTH_LONG).show()
+        ApkInstaller.openUnknownSourcesSettings(ctx)
+        return
+    }
+    val result = ApkInstaller.installWithSession(ctx, file)
+    if (result.ok) return
+    // 回退：部分定制系统 PackageInstaller 会话不可用时，仍用 FileProvider + ACTION_VIEW 拉起系统安装器
+    val uri = deliveredFileUri(ctx, file)
     if (uri == null) {
-        android.widget.Toast.makeText(context, "无法读取 APK 文件（文件可能已删除）", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(ctx, result.message, android.widget.Toast.LENGTH_LONG).show()
         return
     }
     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
         setDataAndType(uri, deliveredMime(file.name))
+        clipData = android.content.ClipData.newRawUri("apk", uri)
         addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    val opened = runCatching { context.startActivity(intent) }.isSuccess
+    val opened = runCatching { ctx.startActivity(intent) }.isSuccess
     if (!opened) {
-        android.widget.Toast.makeText(context, "无法启动安装器：请在系统设置中允许安装未知应用后重试", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(ctx, "${result.message}；请在系统设置中允许安装未知应用后重试", android.widget.Toast.LENGTH_LONG).show()
     }
 }
 
@@ -3529,10 +3570,11 @@ private fun StreamingStatusPill(
         label = "streamDot",
     )
     val shape = RoundedCornerShape(999.dp)
+    val summaryText = if (preview) "" else state.liveSummary.trim()
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(36.dp)
+            .heightIn(min = 36.dp)
             .shadow(
                 elevation = 4.dp,
                 shape = shape,
@@ -3543,7 +3585,7 @@ private fun StreamingStatusPill(
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.94f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 10.dp, vertical = if (summaryText.isNotBlank()) 5.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -3552,16 +3594,29 @@ private fun StreamingStatusPill(
             tint = palette.primary.copy(alpha = dotAlpha),
             modifier = Modifier.size(13.dp),
         )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = phase,
-            color = palette.text,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Spacer(Modifier.width(6.dp))
+        // v0.1.88：状态条除阶段外展示 AI 开发进度总结（写入文件数 / 工具次数 / APK 产物），与灵动岛/通知一致
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = phase,
+                color = palette.text,
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (summaryText.isNotBlank()) {
+                Text(
+                    text = summaryText,
+                    color = palette.textSub,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Text(
             text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
             color = palette.textSub,

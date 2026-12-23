@@ -72,6 +72,8 @@ object MiaoLiveActivity {
         val provider: String = "",
         /** v0.1.64：排队等待发送的消息数（有则显示在副标题）。 */
         val queued: Int = 0,
+        /** v0.1.88：AI 开发进度总结（已写入文件数 / 工具次数 / 失败数 / APK 产物等），通知与灵动岛显示。 */
+        val summary: String = "",
     )
 
     /** 实时活动可用性快照（设置页展示与引导用）。 */
@@ -270,9 +272,9 @@ object MiaoLiveActivity {
         )
         val total = c.totalSteps.coerceIn(0, 12)
         val done = c.step.coerceIn(0, if (total > 0) total else 0)
-        // v0.1.64：扩展灵动岛/实时活动信息——阶段、步骤详情、模型/供应商、步数与排队数
-        val phase = c.phase.trim().take(10)
-        val chipText = (phase.ifBlank { c.chip.orEmpty() }).take(12)
+        // v0.1.88：更清晰的信息层级：阶段/步骤 → 当前动作 → 开发进度总结 → 模型/排队
+        val phase = c.phase.trim().take(12)
+        val summaryLine = c.summary.trim().take(120)
         val stepLine = if (total > 0) "第 $done/$total 步" else ""
         val modelLine = buildString {
             val m = c.model.trim().take(24)
@@ -282,13 +284,31 @@ object MiaoLiveActivity {
             if (m.isNotBlank()) append(m)
         }
         val extraLine = listOf(stepLine, if (c.queued > 0) "排队 ${c.queued}" else "").filter { it.isNotBlank() }.joinToString(" · ")
-        val subLine = listOf(modelLine, extraLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val metaLine = listOf(modelLine, extraLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val phaseLine = listOf(phase, stepLine).filter { it.isNotBlank() }.joinToString(" · ")
+        val detail = c.detail.trim()
+        val headLine = listOf(phaseLine, c.text.trim()).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "正在执行…" }
         val bodyText = buildString {
-            if (phase.isNotBlank()) append("$phase · ")
-            append(c.text)
-            val detail = c.detail.trim()
-            if (detail.isNotBlank() && !c.text.contains(detail)) append("\n").append(detail.take(80))
+            append(headLine)
+            if (summaryLine.isNotBlank() && !headLine.contains(summaryLine) && !c.text.contains(summaryLine)) {
+                append("\n进度总结：").append(summaryLine)
+            }
+            if (detail.isNotBlank() && !headLine.contains(detail) && !summaryLine.contains(detail)) {
+                append("\n").append(detail.take(90))
+            }
+            if (metaLine.isNotBlank()) append("\n").append(metaLine)
         }
+        // 系统灵动岛/状态栏短关键文字：阶段 + 步数（限制 18 字符，避免被系统截断成省略号）
+        val islandText = buildString {
+            val base = phase.ifBlank { c.chip?.trim().orEmpty().take(12) }
+            if (base.isNotBlank()) append(base)
+            if (total > 0) {
+                if (base.isNotBlank()) append(" ")
+                append("$done/$total")
+            }
+            if (isEmpty() && summaryLine.isNotBlank()) append(summaryLine.take(16))
+        }.take(18)
+        val subLine = listOf(summaryLine, metaLine).filter { it.isNotBlank() }.joinToString(" · ").take(120)
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             // 步数进度条：每个操作一步一段；未知总步数时回退不确定进度条
             val segments = if (total > 0) {
@@ -311,7 +331,7 @@ object MiaoLiveActivity {
                 .setSmallIcon(R.drawable.ic_stat_miao)
                 .setColor(ACCENT)
                 .setContentTitle(c.title)
-                .setContentText(bodyText)
+                .setContentText(headLine.take(96))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
@@ -324,7 +344,7 @@ object MiaoLiveActivity {
                 .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
                 .setStyle(progressStyle)
             if (subLine.isNotBlank()) builder.setSubText(subLine)
-            if (chipText.isNotBlank()) builder.setShortCriticalText(chipText)
+            if (islandText.isNotBlank()) builder.setShortCriticalText(islandText)
             val built = builder.build()
             // 结构自检：样式 / ongoing / contentTitle / 已请求提升；不满足时系统会静默降级为普通通知
             val promotable = runCatching { built.hasPromotableCharacteristics() }.getOrDefault(false)
@@ -339,9 +359,9 @@ object MiaoLiveActivity {
                 .setSmallIcon(R.drawable.ic_stat_miao)
                 .setColor(ACCENT)
                 .setContentTitle(c.title)
-                .setContentText(bodyText)
+                .setContentText(headLine.take(120))
                 .setSubText(subLine.takeIf { it.isNotBlank() })
-                .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(bodyText, subLine).filter { it.isNotBlank() }.joinToString("\n")))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
