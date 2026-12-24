@@ -340,3 +340,12 @@
   - `apk_build` 接入当前工作目录：沙盒项目默认以项目根为源码目录、APK 输出回项目根，显式 `dir/path` 根外返回 outside_workspace；本地目录项目明确提示暂不支持（容器只挂载 Mychangwu）；收尾交付补扫与已有 APK 查找兼容沙盒项目根。
 - **代价**：首次使用 Vosk 需要等待模型解压/加载，若松手过早会提示说话时间太短/模型未就绪需重试；长按 60s 上限仍会强制收尾；apk_build 本地目录项目仍不可直接构建；非当前会话绑定不再切换当前会话。
 - **证据**：`ChatScreen.kt`、`MiaoSpeech.kt`、`MiaoViewModel.kt`、`DevSandbox.kt`、`ProjectScopedSandboxTest.kt`、单测 116/116
+
+## D-030 模拟器测试发现的绑定面板返回键与侧栏层级问题修复（v0.1.98）
+
+- **状态**：accepted（用户 2026-12-24 16:16 指令：模拟器测试功能操作 bug 并修复）
+- **决定**：
+  - 输入框项目按钮面板（`ChatScreen` 的 `projectSheetOpen`）与侧栏长按绑定面板（`MainActivity` 的 `bindConv`）各注册 `BackHandler`，打开时系统返回键只关闭面板；`projectSheetOpen` 关闭后不再落入主页「再按一次返回桌面」拦截。
+  - 侧栏长按「更改项目绑定」时先 `drawerOpen = false` 再显示 `ProjectBindOverlay`，避免面板叠在未收起的抽屉上导致遮罩从 64dp 开始断层、层级混乱；关闭面板后停留在当前会话页面。
+- **代价**：从侧栏绑定非当前会话后抽屉已关闭，需要重新打开侧栏查看该会话；其余交互路径不变。
+- **证据**：模拟器 qyra34（API34）实测修复前后对比：chat 面板返回键由出现「再按一次返回桌面」提示变为直接收起；侧栏绑定面板由抽屉+面板叠层变为仅面板、返回键可关闭；主页双击返回仍可退出；`ChatScreen.kt`、`MainActivity.kt`、单测 116/116

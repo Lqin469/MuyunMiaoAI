@@ -299,3 +299,10 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改语音长按说话/松手结束 | `ui/ChatScreen.kt`（`startVoiceInput`/`finishVoiceInput`、Composer EditText 长按+`setOnTouchListener`）、`core/device/MiaoSpeech.kt`（持续录音仅松手或 60s 结束） | v0.1.97；长按阈值后开始，ACTION_UP/CANCEL 收尾；权限授予后不自动开录 |
 | 改项目绑定按钮显示/防重叠 | `ui/ChatScreen.kt` `showProjectBind = state.messages.isEmpty()` + Composer 独立一行 chip、`ProjectBindOverlay` 占位 `Conversation(0L)`、`MiaoViewModel.bindConversationDir/bindSandboxProject/createSandboxProject` | v0.1.97；新会话显示、已有对话隐藏（侧栏长按绑定） |
 | 改沙盒项目 apk_build/收尾交付 | `core/dev/DevSandbox.kt` `apk_build` + `runApkBuildTool(..., scopedBase, scopedProjectName)`、`MiaoViewModel.collectTurnDeliverables(scope)`/`findProjectApk` | v0.1.97；沙盒项目根源码与 APK 输出，本地目录项目暂不支持 |
+
+## v0.1.98 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改项目绑定面板返回键 | `ui/ChatScreen.kt`（`projectSheetOpen` 的 `BackHandler`）、`MainActivity.kt`（`bindConv` 的 `BackHandler`） | v0.1.98；面板打开时返回键先关闭，不再触发双击退出提示 |
+| 改侧栏长按绑定层级 | `MainActivity.kt` `ConversationActionSheet.onBindDir`（`drawerOpen = false`） | v0.1.98；先收侧栏再展示 `ProjectBindOverlay`，关闭/绑定后回到当前会话 |

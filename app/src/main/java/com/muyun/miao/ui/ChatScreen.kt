@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -332,6 +333,8 @@ fun ChatScreen(
     DisposableEffect(Unit) {
         onDispose { SheetDimState.visible.value = false }
     }
+    // v0.1.98：项目绑定面板打开时拦截返回键，先收起面板（原先会穿透到「再按一次返回桌面」）
+    BackHandler(enabled = projectSheetOpen) { projectSheetOpen = false }
 
     // 提示词优化结果回填输入框（一次性消费）
     LaunchedEffect(state.optimizedPrompt) {

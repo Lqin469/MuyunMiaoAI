@@ -779,3 +779,11 @@
 | 语音输入长按说话松手结束 | ui, device | done | `ui/ChatScreen.kt` `startVoiceInput/finishVoiceInput`、Composer EditText 长按开始 + `setOnTouchListener` ACTION_UP/CANCEL 结束；`core/device/MiaoSpeech.kt` 移除静音/无语音自动结束 | v0.1.97；按住持续录音直到松手或 60s 上限；权限授予后提示重新长按；未实机 |
 | 项目绑定按钮仅新会话显示且不与占位文字重叠 | ui, vm | done | `ui/ChatScreen.kt` `showProjectBind = state.messages.isEmpty()`、Composer 独立一行 chip、`ProjectBindOverlay` 占位 `Conversation(0L)`；`MiaoViewModel.bindConversationDir` 支持无会话先建档；侧栏长按入口保持 | v0.1.97；已有对话页面隐藏按钮，改侧栏长按；未实机 |
 | 沙盒项目 apk_build 与交付补扫 | dev, vm | done | `core/dev/DevSandbox.kt` `apk_build` scoped 分支 + `runApkBuildTool(scopedBase, scopedProjectName)`、`MiaoViewModel.collectTurnDeliverables(scope)`、`findProjectApk` 沙盒项目根；`ProjectScopedSandboxTest` 新增本地目录拒绝断言 | v0.1.97；仅沙盒项目根可构建（本地目录明确提示暂不支持）；总单测 116/116 |
+
+## v0.1.98 追加（2026-12-24，versionCode 99）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 项目绑定面板返回键收起 | ui | done | `ui/ChatScreen.kt` `BackHandler(enabled = projectSheetOpen)`；`MainActivity.kt` `BackHandler(enabled = bindConv != null)` | v0.1.98；修复输入框面板返回穿透「再按一次返回桌面」、侧栏面板返回无效；模拟器复测通过 |
+| 侧栏绑定入口先收抽屉 | ui | done | `MainActivity.kt` `ConversationActionSheet.onBindDir`（`drawerOpen = false`） | v0.1.98；面板不再叠在侧栏之上、遮罩不再断层 |
+| 模拟器功能回归（API34 qyra34） | qa | done | 测试项与结果见 `docs/开发日志.md` v0.1.98 | v0.1.98；项目按钮显示/隐藏与不遮挡、SAF 本地绑定/解除、沙盒新建报错与 slug 冲突、快选置顶、侧栏继承、重启/覆盖安装恢复、长按说话松手结束均实测通过，无崩溃；真机未做 |

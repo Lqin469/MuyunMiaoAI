@@ -658,6 +658,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             workbenchOpen = false
         }
     }
+    // v0.1.98：侧栏长按打开的项目绑定面板，返回键先关闭面板（原先落在双击返回拦截之外导致返回无效）
+    BackHandler(enabled = bindConv != null) { bindConv = null }
     // v0.1.70：防误触返回手机桌面——主页/对话页根层级返回需在 2 秒内连按两次才退出，首次轻提示
     var lastBackAt by remember { mutableStateOf(0L) }
     BackHandler(
@@ -1134,6 +1136,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 onBindDir = {
                     bindConv = actionConv
                     actionConv = null
+                    // v0.1.98：先收起侧栏再展示项目绑定面板，避免抽屉与面板叠层穿透、顶部遮罩断层
+                    drawerOpen = false
                 },
             )
         }
