@@ -245,6 +245,8 @@ fun ChatScreen(
         snapshotFlow { inputState.value }.collect { vm.chatDraft = it }
     }
     var attachOpen by remember { mutableStateOf(false) }
+    // v0.1.96：输入框右上角项目绑定面板（本地目录 / 沙盒项目快选）
+    var projectSheetOpen by remember { mutableStateOf(false) }
     // v0.1.36：从已安装应用直接提取 APK（加号面板入口），加入引用后直接交给 AI 逆向分析
     var apkSheetOpen by remember { mutableStateOf(false) }
     var apkQuery by remember { mutableStateOf("") }
@@ -315,11 +317,12 @@ fun ChatScreen(
     }
 
     // v0.1.28：底部弹层打开时联动顶部栏一起变暗
-    val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || actionMessage != null
+    val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || actionMessage != null || projectSheetOpen
     SideEffect {
         SheetDimState.visible.value = anyBottomSheetOpen
         SheetDimState.onDismiss = when {
             actionMessage != null -> { { actionMessage = null } }
+            projectSheetOpen -> { { projectSheetOpen = false } }
             attachOpen -> { { attachOpen = false } }
             apkSheetOpen -> { { apkSheetOpen = false } }
             refSheetOpen -> { { refSheetOpen = false } }
@@ -952,8 +955,31 @@ fun ChatScreen(
                 onExpand = { fullScreenOpen = true },
                 askMode = state.features.askMode,
                 onAskModeChange = { vm.setAskMode(it) },
+                // v0.1.96：第一次对话后在输入框内右上角显示项目绑定按钮
+                showProjectBind = state.messages.isNotEmpty(),
+                projectLabel = state.currentConversation?.let { it.projectName.ifBlank { it.boundDirName } }.orEmpty(),
+                onProjectClick = {
+                    hideImeForSheet()
+                    projectSheetOpen = true
+                },
             )
             Spacer(Modifier.height(6.dp))
+        }
+
+        // —— v0.1.96：项目绑定面板（本地目录 / 沙盒项目新建 + 一键快选） ——
+        if (projectSheetOpen) {
+            val conv = state.currentConversation
+            if (conv != null) {
+                ProjectBindOverlay(
+                    conversation = conv,
+                    sandboxProjects = state.sandboxProjects,
+                    onDismiss = { projectSheetOpen = false },
+                    onBindLocal = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
+                    onCreateSandbox = { name -> vm.createSandboxProject(conv.id, name) },
+                    onBindSandbox = { project -> vm.bindSandboxProject(conv.id, project.slug) },
+                    onUnbind = { vm.unbindConversationProject(conv.id) },
+                )
+            }
         }
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
@@ -4191,6 +4217,9 @@ private fun Composer(
     onExpand: () -> Unit,
     askMode: String,
     onAskModeChange: (String) -> Unit,
+    showProjectBind: Boolean = false,
+    projectLabel: String = "",
+    onProjectClick: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val input = inputState.value
@@ -4292,7 +4321,9 @@ private fun Composer(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 androidx.compose.ui.viewinterop.AndroidView(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = if (showProjectBind) 76.dp else 0.dp),
                     factory = { ctx ->
                         android.widget.EditText(ctx).apply {
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -4344,6 +4375,40 @@ private fun Composer(
                         }
                     },
                 )
+                // v0.1.96：输入框内右上角项目绑定按钮（第一次对话后显示）；布局上给右侧留出 76dp 避免遮挡输入文字
+                if (showProjectBind) {
+                    val chipShape = RoundedCornerShape(999.dp)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 1.dp)
+                            .height(26.dp)
+                            .pressable(onClick = onProjectClick, shape = chipShape, scaleDown = 0.93f)
+                            .clip(chipShape)
+                            .background(palette.primary.copy(alpha = 0.10f))
+                            .border(1.dp, palette.primary.copy(alpha = 0.24f), chipShape)
+                            .padding(horizontal = 8.dp)
+                            .semantics { contentDescription = "绑定项目目录" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = MiaoIcons.Folder,
+                            contentDescription = null,
+                            tint = palette.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = projectLabel.ifBlank { "项目" }.take(8),
+                            color = palette.primary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 58.dp),
+                        )
+                    }
+                }
             }
             // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸

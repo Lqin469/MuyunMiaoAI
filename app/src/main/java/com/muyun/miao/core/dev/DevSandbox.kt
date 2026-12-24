@@ -839,14 +839,69 @@ object DevSandbox {
     fun runCommand(root: File, command: String): DevToolResult =
         execute(root, DevCall("run", JSONObject().put("command", command)))
 
-    /** 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。 */
-    fun execute(root: File, call: DevCall, context: Context? = null, onOutput: (String) -> Unit = {}): DevToolResult {
+    /** v0.1.96：绑定会话项目后，按当前工作目录解析的基础文件/目录工具。 */
+    private val SCOPED_FILE_TOOLS = setOf(
+        "write_file", "create_file", "append_file", "read_file", "list_files", "make_dir", "preview",
+        "delete_file", "run", "edit_file", "search_files",
+        "apk_info", "apk_analyze", "apk_verify", "apk_verify_v2", "axml_dump", "dex_info", "dex_strings", "dex_search",
+        "js_run", "run_js", "eval_js",
+    )
+
+    /** 解析 scoped 路径；失败时返回可直接回填的 DevToolResult（outside_workspace 不写入）。 */
+    private fun resolveScopedOrFail(
+        tool: String,
+        title: String,
+        base: File,
+        rawPath: String,
+        allowBlank: Boolean = false,
+    ): Pair<File?, DevToolResult?> {
+        return when (val r = ProjectWorkspace.resolve(base, rawPath, allowBlank)) {
+            is ScopedPathResult.Ok -> r.file to null
+            is ScopedPathResult.Outside -> null to DevToolResult(
+                false, tool, title, rawPath,
+                ProjectWorkspace.outsideMessage(rawPath, base),
+            )
+            is ScopedPathResult.Invalid -> null to DevToolResult(
+                false, tool, title, rawPath,
+                "${r.message}：$rawPath",
+            )
+        }
+    }
+
+    /** scoped 文件在文件列表/预览中的路径：工作区内用 Mychangwu 相对路径（兼容预览/交付），本地目录用绝对路径。 */
+    private fun scopedFileRef(root: File, base: File, file: File): String =
+        if (isUnderRoot(root, file)) DevWorkspace.relPathOf(root, file) else file.absolutePath
+
+    /**
+     * 在沙盒工作区内执行一次工具调用。所有读写都限制在 root 内；env_* 需要 context 调用内置 Linux 环境。
+     * v0.1.96：传入 [scope] 时，基础文件/目录工具只按 projectDir + projectType 解析当前工作目录：
+     * sandbox 基准根 Mychangwu/projects/<slug>/，local 为本地目录；根外绝对路径返回 outside_workspace。
+     */
+    fun execute(
+        root: File,
+        call: DevCall,
+        context: Context? = null,
+        onOutput: (String) -> Unit = {},
+        scope: ProjectScope? = null,
+    ): DevToolResult {
         // v0.1.55：统一展开嵌套 arguments 并归一字段别名（recipient→contact、content→message 等）
         val args = LegacyMcpBridge.normalizeArgs(call.args)
         val tool = normalizeTool(call.tool)
         val title = titleOf(tool)
         val rawPath = firstString(args, "path", "file", "file_path", "filePath", "filename", "file_name", "target")
         val project = args.optString("project").trim()
+        val activeScope = scope?.takeIf { it.isActive }
+        val scopedBase: File? = when (activeScope?.type) {
+            ProjectScope.TYPE_SANDBOX -> ProjectWorkspace.sandboxBase(root, activeScope)
+            ProjectScope.TYPE_LOCAL -> DevWorkspace.resolveLocalProjectRoot(activeScope.dir)
+            else -> null
+        }
+        if (activeScope != null && scopedBase == null && tool in SCOPED_FILE_TOOLS) {
+            return DevToolResult(
+                false, tool, title, rawPath.ifBlank { activeScope.dir },
+                "当前工作目录不可用（${activeScope.type}）：${activeScope.dir}。请重新绑定项目目录（本地目录需为可访问的本机目录）后再试。",
+            )
+        }
         return when (tool) {
             "write_file", "create_file", "append_file" -> {
                 val content = firstStringRaw(args, "content", "text", "code", "body")
@@ -861,12 +916,21 @@ object DevSandbox {
                     args.optString("mode").equals("append", true) ||
                     args.optString("action").equals("append", true) ||
                     args.optString("append").equals("true", true)
-                writeFileImpl(root, tool, title, rawPath, project, context, content, append)
+                writeFileImpl(root, tool, title, rawPath, project, context, content, append, scopedBase)
             }
             "read_file" -> {
-                val file = resolveAnyFile(root, rawPath, project)
-                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在或不可读：$rawPath")
-                val rel = displayPath(root, file)
+                val file: File
+                val rel: String
+                if (scopedBase != null) {
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    if (err != null) return err
+                    file = resolved!!
+                    rel = scopedFileRef(root, scopedBase, file)
+                } else {
+                    file = resolveAnyFile(root, rawPath, project)
+                        ?: return DevToolResult(false, tool, title, rawPath, "文件不存在或不可读：$rawPath")
+                    rel = displayPath(root, file)
+                }
                 // v0.1.80（自检报告 P1-1）：二进制文件禁止按文本读，避免 APK 乱码撑爆上下文
                 if (looksBinaryFile(file)) {
                     return DevToolResult(
@@ -944,6 +1008,9 @@ object DevSandbox {
                 )
             }
             "list_files" -> {
+                if (scopedBase != null) {
+                    return listScopedFiles(scopedBase, tool, title, args)
+                }
                 val sharedDir = firstString(args, "path", "dir", "directory", "folder").trim()
                 if (sharedDir.isNotBlank() && isAbsoluteLike(sharedDir)) {
                     val dir = resolveSharedFile(root, sharedDir)
@@ -1042,25 +1109,68 @@ object DevSandbox {
             }
             "make_dir" -> {
                 if (rawPath.isBlank()) return DevToolResult(false, tool, title, "（缺少 path）", "make_dir 需要 path 参数")
+                if (scopedBase != null) {
+                    val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    if (err != null) return err
+                    if (dir!!.exists() && !dir.isDirectory) {
+                        return DevToolResult(false, tool, title, rawPath, "目标已存在且不是目录：$rawPath")
+                    }
+                    if (!dir.exists() && !dir.mkdirs()) {
+                        return DevToolResult(false, tool, title, rawPath, "无法创建目录：$rawPath")
+                    }
+                    val rel = ProjectWorkspace.displayRel(scopedBase, dir)
+                    return DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
+                }
                 val dir = DevWorkspace.mkdir(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "目录路径不合法：$rawPath")
                 val rel = DevWorkspace.relPathOf(root, dir)
                 DevToolResult(true, tool, title, rel, "已创建目录 $rel\n位置：${dir.absolutePath}")
             }
             "preview" -> {
-                val file = resolveAnyFile(root, rawPath, project)
-                    ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
-                if (!isUnderRoot(root, file)) {
-                    return DevToolResult(false, tool, title, rawPath, "共享存储文件不能直接预览；请复制到 Mychangwu 工作区后再 preview：$rawPath")
+                val file: File
+                val rel: String
+                if (scopedBase != null) {
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    if (err != null) return err
+                    file = resolved!!
+                    if (!file.exists()) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                    rel = ProjectWorkspace.displayRel(scopedBase, file)
+                } else {
+                    file = resolveAnyFile(root, rawPath, project)
+                        ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                    rel = DevWorkspace.relPathOf(root, file)
                 }
-                val rel = DevWorkspace.relPathOf(root, file)
+                if (!isUnderRoot(root, file)) {
+                    return DevToolResult(false, tool, title, rawPath, "当前本地目录不在 Mychangwu 工作区，暂不支持直接预览；可复制到工作区后再 preview：$rawPath")
+                }
+                val fileRef = if (scopedBase != null) DevWorkspace.relPathOf(root, file) else rel
                 val kind = DevWorkspace.previewKind(file.name)
                 if (kind == "binary") {
                     return DevToolResult(false, tool, title, rel, "该文件类型不支持直接预览：$rel")
                 }
-                DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(rel), previewFile = rel)
+                DevToolResult(true, tool, title, rel, "已准备预览 $rel（${DevWorkspace.sizeLabel(file.length())}）", files = listOf(fileRef), previewFile = fileRef)
             }
             "delete_file" -> {
+                if (scopedBase != null) {
+                    val (file, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    if (err != null) return err
+                    if (!file!!.exists()) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+                    val baseCanon = runCatching { scopedBase.canonicalFile }.getOrNull()
+                    val fileCanon = runCatching { file.canonicalFile }.getOrNull()
+                    if (baseCanon != null && fileCanon == baseCanon) {
+                        return DevToolResult(false, tool, title, rawPath, "不能删除当前工作目录根：$rawPath")
+                    }
+                    val rel = ProjectWorkspace.displayRel(scopedBase, file)
+                    val removedChars = runCatching { file.length().coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }.getOrDefault(0)
+                    val ok = runCatching {
+                        if (file.isDirectory) file.deleteRecursively() else file.delete()
+                    }.getOrDefault(false)
+                    return DevToolResult(
+                        ok, tool, title, rel,
+                        if (ok) "已删除 $rel\n变更：删减 $removedChars 字" else "删除失败：$rel",
+                        removedChars = if (ok) removedChars else 0,
+                    )
+                }
                 val file = resolveAnyFile(root, rawPath, project)
                     ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                 if (isAbsoluteLike(rawPath)) {
@@ -1075,7 +1185,13 @@ object DevSandbox {
                     removedChars = if (ok) removedChars else 0,
                 )
             }
-            "run" -> runInSandbox(root, tool, title, rawPath, project, args, context, onOutput)
+            "run" -> {
+                if (scopedBase != null) {
+                    runScopedSandbox(root, scopedBase, tool, title, rawPath, args, context, onOutput)
+                } else {
+                    runInSandbox(root, tool, title, rawPath, project, args, context, onOutput)
+                }
+            }
             "data_list" -> {
                 val dataRoot = if (context != null) DataWorkspace.resolveRoot(context).first else DataWorkspace.rootNear(root)
                 val entries = DataWorkspace.listItems(dataRoot)
@@ -1305,8 +1421,8 @@ object DevSandbox {
                 )
             }
             // v0.1.55：编辑文件（Aiqyll EditFileTool 思路：old_string → new_string 精确替换 + 变更字数）
-            "edit_file" -> editFileImpl(root, tool, title, rawPath, project, context, args)
-            "search_files" -> searchFilesImpl(root, tool, title, args)
+            "edit_file" -> editFileImpl(root, tool, title, rawPath, project, context, args, scopedBase)
+            "search_files" -> searchFilesImpl(root, tool, title, args, scopedBase)
             "system_info" -> {
                 val ctx = context ?: return DevToolResult(false, tool, title, "", "system_info 需要 Android Context")
                 DevToolResult(true, tool, title, "本机系统与权限", systemInfoImpl(ctx, root))
@@ -1314,8 +1430,21 @@ object DevSandbox {
             // v0.1.55：逆向分析直连工具（原生解析 APK / DEX / AXML，无需 MCP）
             "apk_info", "apk_analyze", "apk_verify", "apk_verify_v2", "axml_dump", "dex_info", "dex_strings", "dex_search" -> {
                 // v0.1.80（自检报告 P2-2）：/data/app 私有目录 APK 先用 Shizuku/Root 临时复制到工作区再分析，用完删除
-                val (stagePath, stagedCopy) = stagePrivateAppFile(context, root, rawPath)
-                val file = resolveAnyFile(root, stagePath, project)
+                val (stagePath, stagedCopy) = if (scopedBase == null) {
+                    stagePrivateAppFile(context, root, rawPath)
+                } else {
+                    rawPath to null
+                }
+                val file: File? = if (scopedBase != null) {
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, stagePath)
+                    if (err != null) {
+                        runCatching { stagedCopy?.delete() }
+                        return err
+                    }
+                    resolved?.takeIf { it.exists() && it.isFile }
+                } else {
+                    resolveAnyFile(root, stagePath, project)
+                }
                 if (file == null) {
                     runCatching { stagedCopy?.delete() }
                     return DevToolResult(
@@ -1336,7 +1465,11 @@ object DevSandbox {
                         "dex_search" -> ApkInspector.dexSearch(file, args.optString("query"), args.optInt("limit", 60))
                         else -> ""
                     }
-                    val detailText = if (stagedCopy != null) "$rawPath（已自动复制分析）" else displayPath(root, file)
+                    val detailText = when {
+                        stagedCopy != null -> "$rawPath（已自动复制分析）"
+                        scopedBase != null -> ProjectWorkspace.displayRel(scopedBase, file)
+                        else -> displayPath(root, file)
+                    }
                     // v0.1.82（第四轮 P3-B/P3-7）：分析到本应用旧版本副本时明确提醒，避免用旧包得出过时结论并提示清理
                     var outWithNotice = out
                     if (ctx != null && (tool.startsWith("apk_") || tool.startsWith("dex_") || tool == "axml_dump")) {
@@ -1365,7 +1498,17 @@ object DevSandbox {
                 val code = firstStringRaw(args, "code", "script", "source", "js").ifBlank {
                     val p = args.optString("path").trim()
                     if (p.isNotBlank()) {
-                        val f = resolveAnyFile(root, p, project)
+                        val f = if (scopedBase != null) {
+                            when (val r = ProjectWorkspace.resolve(scopedBase, p)) {
+                                is ScopedPathResult.Ok -> r.file
+                                is ScopedPathResult.Outside -> return DevToolResult(
+                                    false, tool, title, p, ProjectWorkspace.outsideMessage(p, scopedBase),
+                                )
+                                is ScopedPathResult.Invalid -> null
+                            }
+                        } else {
+                            resolveAnyFile(root, p, project)
+                        }
                         if (f != null) runCatching { f.readText() }.getOrNull().orEmpty() else ""
                     } else ""
                 }
@@ -1866,25 +2009,39 @@ public class MainActivity extends Activity {
         context: Context?,
         content: String,
         append: Boolean,
+        scopedBase: File? = null,
     ): DevToolResult {
-        val abs = isAbsoluteLike(rawPath)
+        val abs = scopedBase == null && isAbsoluteLike(rawPath)
         val target: File
         val rel: String
-        if (abs) {
+        val shownRel: String
+        if (scopedBase != null) {
+            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+            if (err != null) return err
+            target = resolved!!
+            rel = scopedFileRef(root, scopedBase, target)
+            shownRel = ProjectWorkspace.displayRel(scopedBase, target)
+        } else if (abs) {
             sharedWriteDenied(context)?.let { return DevToolResult(false, tool, title, rawPath, it) }
             target = resolveSharedFile(root, rawPath)
                 ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出可访问范围（禁止 Android/data、Android/obb）：$rawPath")
             rel = target.absolutePath
+            shownRel = rel
         } else {
             target = DevWorkspace.resolveTarget(root, rawPath, project)
                 ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出工作区：$rawPath")
             rel = DevWorkspace.relPathOf(root, target)
+            shownRel = rel
         }
         val existedBefore = target.exists()
         val oldText = if (existedBefore) runCatching {
             if (target.length() <= 2_000_000L) target.readText() else null
         }.getOrNull() else null
-        val writeOk = if (abs) runCatching {
+        val writeOk = if (scopedBase != null) runCatching {
+            target.parentFile?.mkdirs()
+            if (append) target.appendText(content, Charsets.UTF_8) else target.writeText(content, Charsets.UTF_8)
+            true
+        }.getOrDefault(false) else if (abs) runCatching {
             target.parentFile?.mkdirs()
             if (append) target.appendText(content, Charsets.UTF_8) else target.writeText(content, Charsets.UTF_8)
             true
@@ -1892,11 +2049,15 @@ public class MainActivity extends Activity {
         if (!writeOk) {
             return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
         }
-        val cat = if (abs) "共享存储" else DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
+        val cat = when {
+            scopedBase != null -> "当前工作目录"
+            abs -> "共享存储"
+            else -> DevCategories.firstOrNull { rel.startsWith(it.dir + "/") }?.label ?: "其他"
+        }
         val action = if (append) {
-            if (existedBefore) "已追加 $rel" else "已新建并写入 $rel"
+            if (existedBefore) "已追加 $shownRel" else "已新建并写入 $shownRel"
         } else {
-            "已写入 $rel"
+            "已写入 $shownRel"
         }
         val combinedForCheck = if (append) ((oldText ?: "") + content) else content
         val warnItems = if (combinedForCheck.length <= 600_000) contentWarningItems(target.name, combinedForCheck) else emptyList()
@@ -1907,13 +2068,14 @@ public class MainActivity extends Activity {
             oldText != null -> DiffStats.between(oldText, content)
             else -> content.length to 0
         }
+        val previewRef = if (abs || rel.startsWith("/")) "" else rel.takeIf {
+            DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui", "xml", "markdown")
+        }.orEmpty()
         return DevToolResult(
-            ok = true, tool = tool, title = title, detail = rel,
+            ok = true, tool = tool, title = title, detail = shownRel,
             output = "$action\n变更：新增 $addedChars 字 · 删减 $removedChars 字\n分类：$cat · 大小：${DevWorkspace.sizeLabel(target.length())} · 本次 ${content.length} 字符 · 共 $lineCount 行\n位置：${target.absolutePath}$warn",
             files = listOf(rel),
-            previewFile = if (abs) "" else rel.takeIf {
-                DevWorkspace.previewKind(target.name) in setOf("web", "image", "svg", "java", "codeui", "xml", "markdown")
-            }.orEmpty(),
+            previewFile = previewRef,
             addedChars = addedChars,
             removedChars = removedChars,
             warnings = warnItems,
@@ -1928,6 +2090,7 @@ public class MainActivity extends Activity {
         project: String,
         context: Context?,
         args: JSONObject,
+        scopedBase: File? = null,
     ): DevToolResult {
         if (rawPath.isBlank()) return DevToolResult(false, tool, title, "", "edit_file 需要 path 参数")
         // v0.1.93：兼容模型常见驼峰/别名参数，避免报「edit_file 需要 old_string」（截图报错）
@@ -1938,32 +2101,49 @@ public class MainActivity extends Activity {
         if (oldS.isEmpty()) {
             return DevToolResult(false, tool, title, rawPath, "edit_file 需要 old_string（要替换的原文本）与 new_string（新文本；可为空表示删除）")
         }
-        val abs = isAbsoluteLike(rawPath)
-        val file = resolveAnyFile(root, rawPath, project)
-            ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+        val abs = scopedBase == null && isAbsoluteLike(rawPath)
+        val file: File
+        val shownRel: String
+        if (scopedBase != null) {
+            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+            if (err != null) return err
+            file = resolved!!
+            if (!file.isFile) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+            shownRel = ProjectWorkspace.displayRel(scopedBase, file)
+        } else {
+            file = resolveAnyFile(root, rawPath, project)
+                ?: return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
+            shownRel = displayPath(root, file)
+        }
         if (abs) sharedWriteDenied(context)?.let { return DevToolResult(false, tool, title, rawPath, it) }
         val oldText = runCatching { file.readText() }.getOrNull()
             ?: return DevToolResult(false, tool, title, rawPath, "读取失败（文件过大或无权限）：$rawPath")
         val occurrences = Regex(Regex.escape(oldS)).findAll(oldText).count()
         if (occurrences == 0) {
-            return DevToolResult(false, tool, title, displayPath(root, file), "未找到要替换的 old_string（请先 read_file 确认原文、缩进与换行完全一致）")
+            return DevToolResult(false, tool, title, shownRel, "未找到要替换的 old_string（请先 read_file 确认原文、缩进与换行完全一致）")
         }
         val replaceAll = args.optBoolean("replace_all", false) || args.optBoolean("replaceAll", false)
         if (occurrences > 1 && !replaceAll) {
-            return DevToolResult(false, tool, title, displayPath(root, file), "old_string 匹配到 $occurrences 处，请提供更长的唯一片段或传 replace_all=true")
+            return DevToolResult(false, tool, title, shownRel, "old_string 匹配到 $occurrences 处，请提供更长的唯一片段或传 replace_all=true")
         }
         val newText = if (replaceAll) oldText.replace(oldS, newS) else oldText.replaceFirst(oldS, newS)
         val ok = runCatching {
-            if (abs) { file.writeText(newText); true } else DevWorkspace.writeResolved(file, newText, false)
+            if (scopedBase != null || abs) {
+                file.writeText(newText)
+                true
+            } else {
+                DevWorkspace.writeResolved(file, newText, false)
+            }
         }.getOrDefault(false)
         if (!ok) return DevToolResult(false, tool, title, rawPath, "写入失败（磁盘空间或权限不足）：$rawPath")
         val (added, removed) = DiffStats.between(oldText, newText)
-        val rel = displayPath(root, file)
+        val rel = shownRel
+        val fileRef = if (scopedBase != null) scopedFileRef(root, scopedBase, file) else rel
         val warnItems = contentWarningItems(file.name, newText)
         return DevToolResult(
             true, tool, title, rel,
             "已编辑 $rel（替换 $occurrences 处）\n变更：新增 $added 字 · 删减 $removed 字" + contentWarningText(warnItems),
-            files = listOf(rel), addedChars = added, removedChars = removed,
+            files = listOf(fileRef), addedChars = added, removedChars = removed,
             warnings = warnItems,
         )
     }
@@ -2002,12 +2182,44 @@ public class MainActivity extends Activity {
         return f.length() <= 800_000L
     }
 
-    private fun searchFilesImpl(root: File, tool: String, title: String, args: JSONObject): DevToolResult {
+    /** v0.1.96：scoped list_files——相对/空白路径基于当前工作目录，根外绝对路径返回 outside_workspace。 */
+    private fun listScopedFiles(base: File, tool: String, title: String, args: JSONObject): DevToolResult {
+        val rawDir = firstString(args, "path", "dir", "directory", "folder").trim()
+        val (dir, err) = resolveScopedOrFail(tool, title, base, rawDir, allowBlank = true)
+        if (err != null) return err
+        if (!dir!!.exists()) {
+            return DevToolResult(false, tool, title, rawDir, "目录不存在：$rawDir（当前工作目录：${base.absolutePath}）")
+        }
+        if (dir.isFile) {
+            val rel = ProjectWorkspace.displayRel(base, dir)
+            return DevToolResult(true, tool, title, rel, "${dir.name} · ${DevWorkspace.sizeLabel(dir.length())}")
+        }
+        val children = runCatching { dir.listFiles()?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() }) }.getOrNull().orEmpty()
+        val shownDir = ProjectWorkspace.displayRel(base, dir)
+        val out = if (children.isEmpty()) {
+            "（空目录：${shownDir.ifBlank { "." }}）"
+        } else {
+            children.take(200).joinToString("\n") { c ->
+                val rel = ProjectWorkspace.displayRel(base, c)
+                if (c.isDirectory) "$rel/ · 目录" else "$rel · ${DevWorkspace.sizeLabel(c.length())}"
+            } + if (children.size > 200) "\n…（共 ${children.size} 项，已显示前 200 项）" else ""
+        }
+        return DevToolResult(
+            true, tool, title, shownDir.ifBlank { base.absolutePath },
+            "当前工作目录 ${base.absolutePath}${if (shownDir.isNotBlank()) " / $shownDir" else ""}（${children.size} 项）：\n$out",
+        )
+    }
+
+    private fun searchFilesImpl(root: File, tool: String, title: String, args: JSONObject, scopedBase: File? = null): DevToolResult {
         val query = args.optString("query").ifBlank { args.optString("pattern") }.trim()
         if (query.isBlank()) return DevToolResult(false, tool, title, "", "search_files 需要 query 参数")
         val rawPath = args.optString("path").trim()
         val max = args.optInt("limit", args.optInt("max_results", 40)).coerceIn(1, 120)
-        val baseDir: File = when {
+        val baseDir: File = if (scopedBase != null) {
+            val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowBlank = true)
+            if (err != null) return err
+            dir!!
+        } else when {
             rawPath.isNotBlank() && isAbsoluteLike(rawPath) ->
                 resolveSharedFile(root, rawPath) ?: return DevToolResult(false, tool, title, rawPath, "路径不合法或超出可访问范围：$rawPath")
             rawPath.isNotBlank() -> {
@@ -2033,7 +2245,9 @@ public class MainActivity extends Activity {
             }
         }
         if (baseDir.isFile) { if (isTextFile(baseDir)) files += baseDir } else walk(baseDir, 0)
-        files.sortBy { displayPath(root, it) }
+        fun shownPath(f: File): String =
+            if (scopedBase != null) ProjectWorkspace.displayRel(scopedBase, f) else displayPath(root, f)
+        files.sortBy { shownPath(it) }
         val hits = ArrayList<String>()
         var totalHits = 0
         var scanned = 0
@@ -2046,7 +2260,7 @@ public class MainActivity extends Activity {
                 if (line.contains(query, ignoreCase = true)) {
                     totalHits++
                     if (hits.size < max) {
-                        hits += "${displayPath(root, f)}:${idx + 1}: ${line.trim().take(180)}"
+                        hits += "${shownPath(f)}:${idx + 1}: ${line.trim().take(180)}"
                     }
                 }
             }
@@ -2141,6 +2355,204 @@ public class MainActivity extends Activity {
     private fun contentWarningText(items: List<String>): String {
         if (items.isEmpty()) return ""
         return "\n内容校验：⚠ ${items.joinToString("；")} —— 文件可能未写完或被截断，请立即用 append_file 追加剩余完整内容（或重新 write_file 完整内容），并用 read_file 校验；校验通过前不要输出完成总结。"
+    }
+
+    /** v0.1.96：scoped run——pwd/ls/cat/echo/mkdir/rm 与文件预览全部以当前工作目录为基准，根外绝对路径返回 outside_workspace。 */
+    private fun runScopedSandbox(
+        root: File,
+        base: File,
+        tool: String,
+        title: String,
+        rawPath: String,
+        args: JSONObject,
+        context: Context? = null,
+        onOutput: (String) -> Unit = {},
+    ): DevToolResult {
+        if (rawPath.isNotBlank()) {
+            val (file, err) = resolveScopedOrFail(tool, title, base, rawPath)
+            if (err != null) return err
+            val runFile = file ?: return DevToolResult(false, tool, title, rawPath, "要运行的文件不存在：$rawPath")
+            if (!runFile.exists()) {
+                return DevToolResult(false, tool, title, rawPath, "要运行的文件不存在：$rawPath（当前工作目录：${base.absolutePath}）")
+            }
+            val rel = ProjectWorkspace.displayRel(base, runFile)
+            val ref = scopedFileRef(root, base, runFile)
+            val previewRef = if (ref.startsWith("/")) "" else ref
+            val kind = DevWorkspace.previewKind(runFile.name)
+            return when (kind) {
+                "web" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "沙盒已载入 $rel（HTML/CSS/JS 在 WebView 中运行）\n大小：${DevWorkspace.sizeLabel(runFile.length())}\n点击「交付文件」卡片即可打开预览。",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "image", "svg" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已打开图片预览 $rel\n大小：${DevWorkspace.sizeLabel(runFile.length())}",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "java" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 Java 实时预览 $rel（解析界面布局/控件并在内置 WebView 渲染；无界面类显示类结构）。\n大小：${DevWorkspace.sizeLabel(runFile.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "codeui" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入多语言实时 UI 预览 $rel（支持 Python / C / C++ / C# / Kotlin 常见 GUI 框架解析并渲染界面；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(runFile.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "xml" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 XML 实时预览 $rel（Android 布局渲染手机界面，普通 XML 显示标签结构；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(runFile.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "markdown" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已载入 Markdown 实时预览 $rel（标题/列表/表格/代码排版；文件改动自动刷新）。\n大小：${DevWorkspace.sizeLabel(runFile.length())}\n点击「交付文件」卡片可打开预览。",
+                    files = listOf(ref), previewFile = previewRef,
+                )
+                "text" -> DevToolResult(
+                    ok = true, tool = tool, title = title, detail = rel,
+                    output = "已读取 $rel（${DevWorkspace.sizeLabel(runFile.length())}）：\n" + DevWorkspace.readText(runFile, 1500),
+                )
+                else -> DevToolResult(false, tool, title, rel, "该文件类型不支持在沙盒中运行：$rel")
+            }
+        }
+        val command = args.optString("command").ifBlank { args.optString("cmd") }.trim()
+        if (command.isBlank()) {
+            return DevToolResult(false, tool, title, "（缺少 path / command）", "run 需要 path（运行已有文件）或 command（mkdir/ls/cat/echo/pwd/rm）")
+        }
+        val detail = command.replace("\n", " ").take(120)
+        val cmdOne = command.trim()
+        val anyHead = cmdOne.split(Regex("\\s+")).firstOrNull()?.lowercase().orEmpty()
+        val hasShellSyntax = Regex("[|;&`]|\\$\\(").containsMatchIn(cmdOne) ||
+            (anyHead != "echo" && Regex("[<>]").containsMatchIn(cmdOne))
+        fun runViaLite(): DevToolResult? {
+            val ctx = context ?: return null
+            val baseCanon = runCatching { base.canonicalFile }.getOrNull()
+            val rootCanon = runCatching { root.canonicalFile }.getOrNull()
+            val containerDir = if (baseCanon != null && rootCanon != null && baseCanon.path.startsWith(rootCanon.path.trimEnd(File.separatorChar) + File.separator)) {
+                val rel = baseCanon.path.removePrefix(rootCanon.path.trimEnd(File.separatorChar)).trim('/')
+                if (rel.isBlank()) "/root/workspace" else "/root/workspace/$rel"
+            } else {
+                "/root/workspace"
+            }
+            val wrapped = if (containerDir == "/root/workspace") cmdOne else "cd \"$containerDir\" && ($cmdOne)"
+            val res = runCatching {
+                DevEnvironment.call(ctx, root, "lite", wrapped, onOutput = onOutput, timeoutSec = 120L)
+            }.getOrNull() ?: return null
+            val rawOut = res.message.trim().ifBlank { if (res.ok) "（命令执行完成，无输出）" else "命令执行失败" }
+            val out = if (rawOut.length > 12000) rawOut.takeLast(12000) + "\n…（输出过长已截断）" else rawOut
+            return DevToolResult(res.ok, tool, title, detail, out, log = rawOut.takeLast(6000))
+        }
+        if (hasShellSyntax) {
+            runViaLite()?.let { return it }
+            val escaped = cmdOne.replace("\\", "\\\\").replace("\"", "\\\"")
+            return DevToolResult(
+                false, tool, title, detail,
+                "内置 run 仅支持单条基础命令（ls/cat/echo/mkdir/rm/pwd），当前环境无法转交容器执行。\n" +
+                    "请改用 env_call name=lite command=\"$escaped\"（支持管道/重定向/多命令）；或拆成多条单条内置命令。",
+            )
+        }
+        val parts = cmdOne.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val head = parts.firstOrNull()?.lowercase().orEmpty()
+        val rest = parts.drop(1)
+        fun lastArg(): String? = rest.lastOrNull { !it.startsWith("-") }?.trim()?.trim('"')?.trim('\'')
+        fun lsLine(f: File): String {
+            val rel = ProjectWorkspace.displayRel(base, f)
+            return if (f.isDirectory) "$rel/ · 目录" else "$rel · ${DevWorkspace.sizeLabel(f.length())}"
+        }
+        return when (head) {
+            "pwd" -> DevToolResult(true, tool, title, detail, base.absolutePath)
+            "ls", "dir" -> {
+                val target = lastArg()
+                if (target.isNullOrBlank()) {
+                    val children = runCatching { base.listFiles()?.toList() }.getOrNull().orEmpty()
+                        .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                    val out = if (children.isEmpty()) "（工作目录为空：${base.absolutePath}）" else "工作目录 ${base.absolutePath}：\n" + children.joinToString("\n") { lsLine(it) }
+                    DevToolResult(true, tool, title, detail, out)
+                } else {
+                    val (dir, err) = resolveScopedOrFail(tool, title, base, target)
+                    if (err != null) return err
+                    val dirFile = dir ?: return DevToolResult(false, tool, title, detail, "目录不存在：$target")
+                    when {
+                        !dirFile.exists() -> DevToolResult(false, tool, title, detail, "目录不存在：$target（当前工作目录：${base.absolutePath}）")
+                        dirFile.isFile -> DevToolResult(true, tool, title, detail, "${dirFile.name} · ${DevWorkspace.sizeLabel(dirFile.length())}")
+                        else -> {
+                            val children = runCatching { dirFile.listFiles()?.toList() }.getOrNull().orEmpty()
+                                .sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                            DevToolResult(
+                                true, tool, title, detail,
+                                if (children.isEmpty()) "（目录为空：${ProjectWorkspace.displayRel(base, dirFile)}）"
+                                else children.joinToString("\n") { lsLine(it) },
+                            )
+                        }
+                    }
+                }
+            }
+            "mkdir" -> {
+                val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "mkdir 需要目录路径")
+                val (dir, err) = resolveScopedOrFail(tool, title, base, target)
+                if (err != null) return err
+                val dirFile = dir ?: return DevToolResult(false, tool, title, detail, "目录路径不合法：$target")
+                if (dirFile.exists() && !dirFile.isDirectory) return DevToolResult(false, tool, title, detail, "目标已存在且不是目录：$target")
+                if (!dirFile.exists() && !dirFile.mkdirs()) return DevToolResult(false, tool, title, detail, "目录路径不合法或无法创建：$target")
+                DevToolResult(true, tool, title, detail, "已创建目录 ${ProjectWorkspace.displayRel(base, dirFile)}")
+            }
+            "cat", "type" -> {
+                val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "cat 需要文件路径")
+                val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                if (err != null) return err
+                val catFile = file ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                if (!catFile.isFile) return DevToolResult(false, tool, title, detail, "文件不存在：$target（当前工作目录：${base.absolutePath}）")
+                if (looksBinaryFile(catFile)) {
+                    return DevToolResult(false, tool, title, detail, "不能按文本读取二进制文件：$target（${DevWorkspace.sizeLabel(catFile.length())}）。APK 请用 apk_info/apk_analyze。")
+                }
+                DevToolResult(true, tool, title, detail, DevWorkspace.readText(catFile, 6000).ifBlank { "（空文件）" })
+            }
+            "echo" -> {
+                val gt = command.indexOf('>')
+                if (gt < 0) {
+                    DevToolResult(true, tool, title, detail, command.removePrefix("echo").trim().trim('"'))
+                } else {
+                    val text = command.substringAfter("echo").substringBefore('>').trim().trim('"').trim('\'')
+                    val target = command.substring(gt + 1).trim().trim('"').trim('\'')
+                    val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                    if (err != null) return err
+                    val outFile = file ?: return DevToolResult(false, tool, title, detail, "目标路径不合法：$target")
+                    val ok = runCatching {
+                        outFile.parentFile?.mkdirs()
+                        outFile.writeText(text + "\n", Charsets.UTF_8)
+                        true
+                    }.getOrDefault(false)
+                    if (!ok) return DevToolResult(false, tool, title, detail, "目标路径不合法或无法写入：$target")
+                    val rel = ProjectWorkspace.displayRel(base, outFile)
+                    DevToolResult(true, tool, title, detail, "已写入 $rel", files = listOf(scopedFileRef(root, base, outFile)))
+                }
+            }
+            "rm", "del" -> {
+                val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "rm 需要文件路径")
+                val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                if (err != null) return err
+                val rmFile = file ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
+                if (!rmFile.exists()) return DevToolResult(false, tool, title, detail, "文件不存在：$target（当前工作目录：${base.absolutePath}）")
+                val baseCanon = runCatching { base.canonicalFile }.getOrNull()
+                val fileCanon = runCatching { rmFile.canonicalFile }.getOrNull()
+                if (baseCanon != null && fileCanon == baseCanon) {
+                    return DevToolResult(false, tool, title, detail, "rm 不能删除当前工作目录根：$target")
+                }
+                val rel = ProjectWorkspace.displayRel(base, rmFile)
+                val ok = runCatching { if (rmFile.isDirectory) rmFile.deleteRecursively() else rmFile.delete() }.getOrDefault(false)
+                DevToolResult(ok, tool, title, detail, if (ok) "已删除 $rel" else "删除失败：$rel")
+            }
+            else -> {
+                runViaLite()?.let { return it }
+                DevToolResult(
+                    ok = false, tool = tool, title = title, detail = detail,
+                    output = "内置运行器（run）仅支持单条基础命令：pwd / ls / cat / echo（> 写入）/ mkdir / rm 与 HTML/JS/CSS 预览；当前命令「$head」不支持。\n" +
+                        "请在真实 Alpine 容器内执行：env_call name=lite command=\"$cmdOne\"（lite 默认就绪，支持管道/重定向/多命令）。",
+                )
+            }
+        }
     }
 
     private fun runInSandbox(

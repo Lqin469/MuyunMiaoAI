@@ -281,3 +281,13 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 |---|---|---|
 | 改续跑判定（只回一段/多轮工具后仍预告就结束） | `core/ai/TurnContinuationPolicy.kt`（`needsAutoContinue`/`containsCompletionClaim`/`looksLikeActionPreview`/`isExplicitlyDone`）、`MiaoViewModel.kt` 循环内 `pendingStop` 与 nudge | v0.1.86；疑问/否定不算完成声明；行动预告不再限制未用工具；handoff 不续跑 |
 | 跑单测 | `TurnContinuationPolicyTest`（9）、`TaskDeliveryPolicyTest`（13）、`DevSandboxTest`（11）、`BoundedStreamTest`（5）、`CloudProtocolsTest`（3） | v0.1.86；共 41 项通过 |
+
+## v0.1.96 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改项目绑定字段/沙盒项目快选模型 | `core/model/Models.kt`（`Conversation.projectDir/projectType/projectName/projectSlug`、`SandboxProject`）、`core/model/SandboxProjects.kt`、`core/data/MiaoStore.kt`（`sandbox_projects_json`） | v0.1.96；旧 `boundDir/boundDirName` 镜像兼容；重启恢复 |
+| 改输入框绑定按钮/选择面板/快选列表 | `ui/ChatScreen.kt` `Composer`、`ui/ProjectBindSheet.kt` `ProjectBindOverlay`、`MainActivity.kt` 侧栏长按绑定、`MiaoViewModel.bindConversationDir/bindSandboxProject/createSandboxProject/unbindConversationProject` | v0.1.96；按钮在输入框内右上角、首次对话后显示；沙盒新建失败红字报错 |
+| 改工具层当前工作目录/outside_workspace | `core/dev/ProjectWorkspace.kt`（`ProjectScope`/`resolve`）、`core/dev/DevWorkspace.kt`（`createSandboxProjectDir`/`resolveLocalProjectRoot`）、`core/dev/DevSandbox.kt`（scoped 分支、`runScopedSandbox`/`listScopedFiles`）、`core/dev/ToolRegistry.kt`、`MiaoViewModel.executeDevCall/buildSystemPrompt` | v0.1.96；只认 projectType + projectDir；sandbox 基准根 `Mychangwu/projects/<slug>/`；根外绝对路径返回 `outside_workspace` |
+| 改侧栏新建会话继承 | `MiaoViewModel.newConversation`、`SandboxProjects.newConversationInheriting` | v0.1.96；沙盒项目下新建会话继承字段且不建目录 |
+| 跑项目绑定单测 | `app/src/test/java/com/muyun/miao/core/model/SandboxProjectsTest.kt`、`core/dev/ProjectWorkspaceTest.kt`、`core/dev/ProjectScopedSandboxTest.kt` | v0.1.96；总 115/115 |

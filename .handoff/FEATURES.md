@@ -761,3 +761,13 @@
 | 更多功能与设置归位；移除后台任务入口 | ui | done | `SettingsCenterScreen.kt`、`AllFeaturesScreen.kt` | v0.1.95；内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志在更多功能；设置不再重复 |
 | 个性三分类（个性/记忆/语音） | ui | done | `SettingsPersonaScreen.kt`（重写）、`MemoryScreen.MemoryContent` | v0.1.95；记忆库与语音设置整合；语音页本地模型解压/清除与 TTS |
 | 使用统计分页 | ui | done | `SettingsUsageScreen.kt`（重写） | v0.1.95；概览/用量明细/时长统计/上下文缓存/余额预警 |
+
+## v0.1.96 追加（2026-12-24，versionCode 97）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 输入框首次绑定项目按钮 + 双来源绑定面板 | ui, vm | done | `ui/ChatScreen.kt` `Composer`（右上角按钮，首次对话后显示）、`ui/ProjectBindSheet.kt` `ProjectBindOverlay`、`MainActivity.kt` 侧栏长按入口 | v0.1.96；本地 SAF 沿用现有流程；沙盒新建 + 快选；未实机 |
+| 会话项目字段 + 沙盒项目持久化 | data, model | done | `Models.kt` `Conversation.projectDir/projectType/projectName/projectSlug` + `SandboxProject`、`SandboxProjects.kt`、`MiaoStore.kt` `sandbox_projects_json`/`saveSandboxProjects`/会话编解码兼容 | v0.1.96；重启后列表与绑定恢复；单测 `SandboxProjectsTest` 6 项 |
+| 沙盒项目新建与一键快选 | vm, ui | done | `MiaoViewModel.createSandboxProject/bindSandboxProject`、`DevWorkspace.requirePublicRoot/existingProjectDirs/createSandboxProjectDir`、`ProjectBindSheet.kt` | v0.1.96；非空/重名校验；slug 仅冲突追加 -2/-3；失败报错不回退；createdAt 倒序 + lastUsedAt 置顶 |
+| 工具层当前工作目录（projectDir + projectType） | dev, vm | done | `core/dev/ProjectWorkspace.kt`、`DevWorkspace.resolveLocalProjectRoot`、`DevSandbox.execute(scope)`（write/read/list/make_dir/preview/delete/edit/search/run/apk_*/js_run）、`ToolRegistry.execute` scope、`MiaoViewModel.executeDevCall/buildSystemPrompt` | v0.1.96；sandbox 基准根 Mychangwu/projects/<slug>/；local 绝对路径/SAF；根外绝对路径 outside_workspace 不写入；单测 `ProjectScopedSandboxTest` 8 项 + `ProjectWorkspaceTest` 5 项 |
+| 侧栏沙盒项目会话继承 | vm | done | `MiaoViewModel.newConversation` → `SandboxProjects.newConversationInheriting` | v0.1.96；仅 sandbox 继承 projectType/projectSlug/projectDir/projectName，不重复建目录 |

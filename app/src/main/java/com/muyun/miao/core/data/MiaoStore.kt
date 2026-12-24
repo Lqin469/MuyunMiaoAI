@@ -21,6 +21,8 @@ import com.muyun.miao.core.model.FeatureSettings
 import com.muyun.miao.core.model.ImageThemeColors
 import com.muyun.miao.core.model.Note
 import com.muyun.miao.core.model.PersonaConfig
+import com.muyun.miao.core.model.SandboxProject
+import com.muyun.miao.core.model.SandboxProjects
 import com.muyun.miao.core.model.TodoItem
 import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
@@ -45,6 +47,8 @@ data class StoredState(
     val todos: List<TodoItem> = emptyList(),
     val conversations: List<Conversation> = emptyList(),
     val folders: List<ChatFolder> = emptyList(),
+    /** v0.1.96：沙盒项目快选列表（与 conversations 同文件平级持久化）。 */
+    val sandboxProjects: List<SandboxProject> = emptyList(),
     val currentConversationId: Long = 0L,
     val config: AiConfig = AiConfig(),
     val providers: List<AiProvider> = emptyList(),
@@ -94,6 +98,7 @@ class MiaoStore(private val context: Context) {
         val CHAT = stringPreferencesKey("chat_json")               // 旧版单会话消息（迁移用）
         val CONVERSATIONS = stringPreferencesKey("conversations_json")
         val CHAT_FOLDERS = stringPreferencesKey("chat_folders_json")
+        val SANDBOX_PROJECTS = stringPreferencesKey("sandbox_projects_json")
         val CURRENT_CONV = longPreferencesKey("current_conversation_id")
         val CONFIG = stringPreferencesKey("config_json")
         val THEME = stringPreferencesKey("theme_id")
@@ -207,6 +212,9 @@ class MiaoStore(private val context: Context) {
             todos = runCatching { decodeTodos(prefs[Keys.TODOS].orEmpty()) }.getOrDefault(emptyList()),
             conversations = conversations,
             folders = runCatching { decodeChatFolders(prefs[Keys.CHAT_FOLDERS].orEmpty()) }.getOrDefault(emptyList()),
+            sandboxProjects = runCatching {
+                SandboxProjects.sortedForPicker(decodeSandboxProjects(prefs[Keys.SANDBOX_PROJECTS].orEmpty()))
+            }.getOrDefault(emptyList()),
             currentConversationId = currentId,
             config = legacyConfig,
             providers = providers,
@@ -334,6 +342,10 @@ class MiaoStore(private val context: Context) {
                 .put("folderId", c.folderId)
                 .put("boundDir", c.boundDir)
                 .put("boundDirName", c.boundDirName)
+                .put("projectDir", c.projectDir)
+                .put("projectType", c.projectType)
+                .put("projectName", c.projectName)
+                .put("projectSlug", c.projectSlug ?: JSONObject.NULL)
                 .put("projectAuto", c.projectAuto)
                 .put("providerId", c.providerId)
                 .put("model", c.model)
@@ -362,6 +374,21 @@ class MiaoStore(private val context: Context) {
             )
         }
         context.miaoDataStore.edit { it[Keys.CHAT_FOLDERS] = arr.toString() }
+    }
+
+    /** v0.1.96：持久化沙盒项目列表（与 conversations 同文件平级键 sandbox_projects_json）。 */
+    suspend fun saveSandboxProjects(projects: List<SandboxProject>) {
+        val arr = JSONArray()
+        SandboxProjects.sortedForPicker(projects).forEach { p ->
+            val obj = JSONObject()
+                .put("name", p.name)
+                .put("slug", p.slug)
+                .put("dir", p.dir)
+                .put("createdAt", p.createdAt)
+            if (p.lastUsedAt != null) obj.put("lastUsedAt", p.lastUsedAt)
+            arr.put(obj)
+        }
+        context.miaoDataStore.edit { it[Keys.SANDBOX_PROJECTS] = arr.toString() }
     }
 
     suspend fun saveConfig(config: AiConfig) {
@@ -750,6 +777,15 @@ class MiaoStore(private val context: Context) {
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val msgs = o.optJSONArray("messages")?.let { decodeMessages(it) } ?: emptyList()
+            val legacyBoundDir = o.optString("boundDir")
+            val legacyBoundName = o.optString("boundDirName")
+            val projectType = o.optString("projectType").trim()
+            // v0.1.96：旧数据没有 projectDir/projectName 时从 boundDir/boundDirName 回填；projectType 保持空走旧逻辑
+            val projectDir = o.optString("projectDir").ifBlank { legacyBoundDir }
+            val projectName = o.optString("projectName").ifBlank { legacyBoundName }.ifBlank {
+                if (legacyBoundDir.startsWith("content://")) "" else legacyBoundDir
+            }
+            val projectSlug = if (o.isNull("projectSlug")) null else o.optString("projectSlug").trim().takeIf { it.isNotBlank() }
             Conversation(
                 id = o.optLong("id"),
                 title = o.optString("title", "新对话").ifBlank { "新对话" },
@@ -759,8 +795,12 @@ class MiaoStore(private val context: Context) {
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 pinned = o.optBoolean("pinned", false),
                 folderId = o.optLong("folderId", 0L),
-                boundDir = o.optString("boundDir"),
-                boundDirName = o.optString("boundDirName"),
+                boundDir = legacyBoundDir,
+                boundDirName = legacyBoundName,
+                projectDir = projectDir,
+                projectType = projectType,
+                projectName = projectName,
+                projectSlug = projectSlug,
                 projectAuto = o.optBoolean("projectAuto", false),
                 providerId = o.optLong("providerId", 0L),
                 model = o.optString("model"),
@@ -786,6 +826,25 @@ class MiaoStore(private val context: Context) {
                 boundProject = o.optString("boundProject").trim(),
             )
         }.sortedBy { it.createdAt }
+    }
+
+    private fun decodeSandboxProjects(json: String): List<SandboxProject> {
+        if (json.isBlank()) return emptyList()
+        val arr = JSONArray(json)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.optString("name").trim()
+            val slug = o.optString("slug").trim()
+            if (name.isBlank() || slug.isBlank()) return@mapNotNull null
+            val dir = o.optString("dir").trim().ifBlank { SandboxProjects.dirOf(slug) }
+            SandboxProject(
+                name = name,
+                slug = slug,
+                dir = dir,
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                lastUsedAt = if (o.isNull("lastUsedAt")) null else o.optLong("lastUsedAt", 0L).takeIf { it > 0L },
+            )
+        }.sortedWith(compareByDescending<SandboxProject> { it.createdAt }.thenBy { it.slug })
     }
 
     private fun decodeNotes(json: String): List<Note> {

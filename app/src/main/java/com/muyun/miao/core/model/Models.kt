@@ -71,6 +71,14 @@ data class Conversation(
     val boundDir: String = "",
     /** 绑定目录显示名（仅用于列表展示）。 */
     val boundDirName: String = "",
+    /** v0.1.96：项目目录：本地为绝对路径/SAF URI，沙盒为 projects/<slug>/。 */
+    val projectDir: String = "",
+    /** v0.1.96：项目来源：local / sandbox；空 = 未绑定（旧数据 legacy 绑定也保持空以走旧逻辑）。 */
+    val projectType: String = "",
+    /** v0.1.96：项目显示名；本地默认目录名，沙盒必填。 */
+    val projectName: String = "",
+    /** v0.1.96：沙盒项目 slug（仅 sandbox 类型有值，local 为 null）。 */
+    val projectSlug: String? = null,
     /** v0.1.90：项目名是否随自动标题生成/更新（用户手动绑定项目后置 false，不再自动改名）。 */
     val projectAuto: Boolean = false,
     /** 当前会话覆盖的供应商配置 id（0 = 跟随全局默认供应商）。 */
@@ -93,6 +101,18 @@ data class ChatFolder(
     val createdAt: Long = System.currentTimeMillis(),
     /** 绑定的开发项目名：文件夹内会话默认继续开发该项目（对应 Mychangwu 项目文件夹）。 */
     val boundProject: String = "",
+)
+
+/**
+ * v0.1.96：沙盒项目（DataStore 与 conversations 同文件平级持久化，作为快选来源）。
+ * dir 固定为相对 Mychangwu 的 `projects/<slug>/`；lastUsedAt 为空表示从未选用。
+ */
+data class SandboxProject(
+    val name: String,
+    val slug: String,
+    val dir: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastUsedAt: Long? = null,
 )
 
 /**

@@ -1138,12 +1138,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             )
         }
 
-        // 绑定目录
+        // v0.1.96：项目绑定（本地目录 / 沙盒项目新建 + 一键快选，与输入框右上角共用同一面板）
         bindConv?.let { conv ->
-            BindDirectoryDialog(
+            com.muyun.miao.ui.ProjectBindOverlay(
                 conversation = conv,
+                sandboxProjects = state.sandboxProjects,
                 onDismiss = { bindConv = null },
-                onBind = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
+                onBindLocal = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
+                onCreateSandbox = { name -> vm.createSandboxProject(conv.id, name) },
+                onBindSandbox = { project -> vm.bindSandboxProject(conv.id, project.slug) },
+                onUnbind = { vm.unbindConversationProject(conv.id) },
             )
         }
         // 批量删除确认
@@ -1991,7 +1995,7 @@ private fun DrawerPanel(
                         onDelete = { onDeleteConversation(conv.id) },
                         selectionMode = selecting,
                         selected = conv.id in selectedIds,
-                        boundDirName = conv.boundDirName,
+                        boundDirName = conv.projectName.ifBlank { conv.boundDirName },
                     )
                 }
             }
@@ -2305,9 +2309,10 @@ private fun ConversationActionSheet(
             tint = palette.text,
             onClick = onMultiSelect,
         )
+        val convProjectName = conversation.projectName.ifBlank { conversation.boundDirName }
         SheetActionRow(
             icon = MiaoIcons.Folder,
-            title = if (conversation.boundDirName.isBlank()) "绑定目录" else "更改绑定目录（${conversation.boundDirName}）",
+            title = if (convProjectName.isBlank()) "绑定项目" else "更改项目绑定（$convProjectName）",
             tint = palette.text,
             onClick = onBindDir,
         )
@@ -2416,83 +2421,6 @@ private fun RenameConversationDialog(
                     color = if (canSave) palette.primary else palette.textFaint,
                     fontWeight = FontWeight.SemiBold,
                 )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "取消", color = palette.textSub)
-            }
-        },
-    )
-}
-
-/** 绑定目录弹窗：SAF 选择目录（OpenDocumentTree），可解除绑定。 */
-@Composable
-private fun BindDirectoryDialog(
-    conversation: Conversation,
-    onDismiss: () -> Unit,
-    onBind: (String, String) -> Unit,
-) {
-    val palette = MiaoColors.current
-    val context = LocalContext.current
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            // 持久化读取授权，重启后绑定目录仍可访问
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val name = uri.lastPathSegment
-                ?.substringAfterLast('/')
-                ?.substringAfterLast(':')
-                ?.ifBlank { "已绑定目录" } ?: "已绑定目录"
-            onBind(uri.toString(), name)
-            onDismiss()
-        }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        shape = RoundedCornerShape(24.dp),
-        title = {
-            Text(
-                text = if (conversation.boundDirName.isBlank()) "绑定目录" else "更改绑定目录",
-                color = palette.text,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        },
-        text = {
-            Column {
-                Text(
-                    text = "当前绑定：${conversation.boundDirName.ifBlank { "未绑定" }}",
-                    color = palette.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "为会话关联一个本地目录（参考 Aiqyll 会话绑定工作区）；后续文件/工作区能力将读取该目录。",
-                    color = palette.textSub,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                )
-                if (conversation.boundDir.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
-                    TextButton(
-                        onClick = {
-                            onBind("", "")
-                            onDismiss()
-                        },
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                    ) {
-                        Text(text = "解除绑定", color = palette.danger, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { runCatching { launcher.launch(null) } }) {
-                Text(text = "选择文件夹", color = palette.primary, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {

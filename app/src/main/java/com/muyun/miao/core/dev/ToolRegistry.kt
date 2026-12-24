@@ -268,7 +268,13 @@ object ToolRegistry {
     }
 
     /** 统一执行入口：别名归一 → 旧工具名兼容直连翻译 → 环境/可用性前置检查 → 沙盒执行 → 异常降级为可读错误。 */
-    fun execute(root: File, call: DevCall, context: Context? = null, onOutput: (String) -> Unit = {}): DevToolResult {
+    fun execute(
+        root: File,
+        call: DevCall,
+        context: Context? = null,
+        onOutput: (String) -> Unit = {},
+        scope: ProjectScope? = null,
+    ): DevToolResult {
         val canonical = canonical(call.tool)
         var normalized = if (canonical.isBlank() || canonical == call.tool) call else DevCall(canonical, call.args)
         var tool = canonical.ifBlank { call.tool }
@@ -285,7 +291,7 @@ object ToolRegistry {
         }
         preflight(root, normalized, context)?.let { return it }
         val rawResult = try {
-            DevSandbox.execute(root, normalized, context, onOutput)
+            DevSandbox.execute(root, normalized, context, onOutput, scope)
         } catch (e: Exception) {
             DevToolResult(
                 ok = false,

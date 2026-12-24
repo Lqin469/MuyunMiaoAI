@@ -34,6 +34,7 @@ import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LegacyMcpBridge
+import com.muyun.miao.core.dev.ProjectScope
 import com.muyun.miao.core.dev.ToolPolicy
 import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.dev.LinuxEnv
@@ -70,6 +71,8 @@ import com.muyun.miao.core.model.LocalModelConfig
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import com.muyun.miao.core.model.Note
+import com.muyun.miao.core.model.SandboxProject
+import com.muyun.miao.core.model.SandboxProjects
 import com.muyun.miao.core.model.SkillItem
 import com.muyun.miao.core.model.SubAgentRun
 import com.muyun.miao.core.model.PendingSend
@@ -135,6 +138,8 @@ data class MiaoUiState(
     val conversations: List<Conversation> = emptyList(),
     /** 会话文件夹（移动文件夹目标）。 */
     val folders: List<ChatFolder> = emptyList(),
+    /** v0.1.96：沙盒项目快选列表（DataStore 同文件平级持久化）。 */
+    val sandboxProjects: List<SandboxProject> = emptyList(),
     val currentConversationId: Long = 0L,
     /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
     val providers: List<AiProvider> = emptyList(),
@@ -425,6 +430,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 todos = stored.todos,
                 conversations = recoveredConversations,
                 folders = stored.folders,
+                sandboxProjects = stored.sandboxProjects,
                 currentConversationId = stored.currentConversationId,
                 providers = stored.providers,
                 activeProviderId = stored.activeProviderId,
@@ -2583,6 +2589,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         persist { store.saveConversations(snapshot, active) }
     }
 
+    /** v0.1.96：持久化沙盒项目快选列表（与 conversations 同文件平级键）。 */
+    private fun persistSandboxProjects() {
+        val snapshot = _ui.value.sandboxProjects
+        persist { store.saveSandboxProjects(snapshot) }
+    }
+
     /** v0.1.78：流式生成期间最近一次节流落盘时间戳（避免每个 token 分片都写 DataStore）。 */
     @Volatile
     private var lastStreamPersistAt = 0L
@@ -2661,9 +2673,42 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 开始新对话（若当前已是空对话则直接复用）。 */
     // ---------------- 会话项目 / 多选 / 绑定目录（v0.1.80：已去除会话文件夹，保留项目/目录绑定） ----------------
 
-    /** 当前会话实际生效的开发项目：会话绑定的项目/目录名（不再使用会话文件夹）。 */
+    /** 当前会话实际生效的开发项目：优先新 projectName，其次兼容旧 boundDirName/boundDir。 */
     private fun projectOf(conv: Conversation?, folders: List<ChatFolder>): String =
-        conv?.boundDirName?.trim().orEmpty().ifBlank { conv?.boundDir?.trim().orEmpty().takeIf { !it.startsWith("content://") }.orEmpty() }
+        conv?.projectName?.trim().orEmpty()
+            .ifBlank { conv?.boundDirName?.trim().orEmpty() }
+            .ifBlank {
+                conv?.boundDir?.trim().orEmpty().takeIf { !it.startsWith("content://") && !it.startsWith("/") }.orEmpty()
+            }
+
+    /** v0.1.96：给会话写入项目绑定（新字段为权威，旧 boundDir/boundDirName 同步镜像）。 */
+    private fun Conversation.withProjectBinding(
+        type: String,
+        name: String,
+        dir: String,
+        slug: String?,
+    ): Conversation = copy(
+        projectType = type,
+        projectName = name,
+        projectDir = dir,
+        projectSlug = slug,
+        boundDir = dir,
+        boundDirName = name,
+        projectAuto = false,
+        folderId = 0L,
+    )
+
+    /** v0.1.96：清空会话项目绑定（新字段 + 旧字段一起清理）。 */
+    private fun Conversation.withoutProjectBinding(): Conversation = copy(
+        projectType = "",
+        projectName = "",
+        projectDir = "",
+        projectSlug = null,
+        boundDir = "",
+        boundDirName = "",
+        projectAuto = false,
+        folderId = 0L,
+    )
 
     private val DEV_TASK_KEYWORDS = listOf(
         "开发", "做一", "做一个", "网页", "页面", "应用", "网站", "小工具", "脚本", "代码", "程序",
@@ -2728,6 +2773,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     boundDir = name,
                     boundDirName = name,
+                    projectDir = name,
+                    projectName = name,
+                    projectType = "",
+                    projectSlug = null,
                     projectAuto = true,
                     folderId = 0L,
                     title = if (fillTitle) autoTitle else it.title,
@@ -2744,14 +2793,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return name
     }
 
-    /** 绑定/更换会话目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。v0.1.80：不再嵌套会话文件夹。 */
+    /**
+     * 绑定/更换会话本地目录（SAF tree uri 字符串 + 显示名）；空 uri 表示解除绑定。
+     * v0.1.96：同时写入 projectType=local、projectName（默认目录名）、projectDir=URI，projectSlug=null。
+     */
     fun bindConversationDir(id: Long, uri: String, displayName: String) {
         val st = _ui.value
         val target = st.conversations.firstOrNull { it.id == id } ?: return
         val cleanUri = uri.trim()
         if (cleanUri.isBlank()) {
             val updated = st.conversations.map {
-                if (it.id == id) it.copy(boundDir = "", boundDirName = "", projectAuto = false, folderId = 0L) else it
+                if (it.id == id) it.withoutProjectBinding() else it
             }
             _ui.update { it.copy(conversations = updated) }
             persistConversations()
@@ -2761,14 +2813,112 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val folderName = displayName.trim().ifBlank { target.title }.take(20)
         if (folderName.isBlank()) return
         val updated = st.conversations.map { conv ->
-            if (conv.id == id) conv.copy(boundDir = cleanUri, boundDirName = folderName, projectAuto = false, folderId = 0L) else conv
+            if (conv.id == id) {
+                conv.withProjectBinding(SandboxProjects.TYPE_LOCAL, folderName, cleanUri, null)
+            } else {
+                conv
+            }
         }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
         toast("已绑定目录「$folderName」")
     }
 
-    /** 绑定开发主项目：设置会话项目目录名（v0.1.80：不再创建/归入会话文件夹）。 */
+    /**
+     * v0.1.96：沙盒项目一键快选——写入会话 projectType/projectSlug/projectDir/projectName 并关闭面板，
+     * 同时更新该项目的 lastUsedAt（最近使用置顶）并持久化。
+     */
+    fun bindSandboxProject(convId: Long, slug: String) {
+        val st = _ui.value
+        val project = st.sandboxProjects.firstOrNull { it.slug == slug } ?: run {
+            toast("沙盒项目不存在，请刷新列表")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val existing = st.conversations.firstOrNull { it.id == convId }
+        val conv = existing ?: Conversation(
+            id = if (convId != 0L) convId else nextId(),
+            title = "新对话",
+            messages = emptyList(),
+            updatedAt = now,
+        )
+        val bound = conv.withProjectBinding(SandboxProjects.TYPE_SANDBOX, project.name, project.dir, project.slug)
+        val convs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
+        val projects = SandboxProjects.sortedForPicker(
+            st.sandboxProjects.map { if (it.slug == slug) it.copy(lastUsedAt = now) else it },
+        )
+        _ui.update { it.copy(conversations = convs, sandboxProjects = projects, currentConversationId = bound.id) }
+        persistConversations()
+        persistSandboxProjects()
+        toast("已绑定沙盒项目「${project.name}」")
+    }
+
+    /**
+     * v0.1.96：新建沙盒项目并立即绑定当前会话。
+     * - 名称非空、名称不重复（忽略大小写）；
+     * - slug 仅在冲突时追加序号；
+     * - 在公共 Mychangwu/projects/<slug>/ 创建目录，失败直接返回错误并提示，不覆盖、不静默回退默认目录；
+     * - 成功后写入 sandboxProjects 列表（同文件平级持久化）并绑定当前会话。
+     * @return null=成功；非 null=错误提示（面板内展示 + toast）
+     */
+    suspend fun createSandboxProject(convId: Long, rawName: String): String? {
+        val name = rawName.trim()
+        if (name.isEmpty()) {
+            toast("项目名称不能为空")
+            return "项目名称不能为空"
+        }
+        val before = _ui.value
+        SandboxProjects.validateName(name, before.sandboxProjects)?.let { err ->
+            toast(err)
+            return err
+        }
+        val app = getApplication<Application>()
+        val now = System.currentTimeMillis()
+        val created = withContext(Dispatchers.IO) {
+            runCatching {
+                val root = DevWorkspace.requirePublicRoot(app).getOrThrow()
+                val diskDirs = DevWorkspace.existingProjectDirs(root)
+                val slug = SandboxProjects.uniqueSlug(name, before.sandboxProjects.map { it.slug }, diskDirs)
+                DevWorkspace.createSandboxProjectDir(root, slug).getOrThrow()
+                SandboxProject(
+                    name = name,
+                    slug = slug,
+                    dir = SandboxProjects.dirOf(slug),
+                    createdAt = now,
+                    lastUsedAt = now,
+                )
+            }
+        }
+        created.exceptionOrNull()?.let { e ->
+            val msg = "创建沙盒项目失败：${e.message ?: "未知错误"}"
+            toast(msg)
+            return msg
+        }
+        val project = created.getOrThrow()
+        val latest = _ui.value
+        // IO 期间列表可能变化：再次做名称去重，避免极端并发写入重复名称
+        SandboxProjects.validateName(name, latest.sandboxProjects)?.let { err ->
+            toast(err)
+            return err
+        }
+        val existing = latest.conversations.firstOrNull { it.id == convId }
+        val conv = existing ?: Conversation(
+            id = if (convId != 0L) convId else nextId(),
+            title = "新对话",
+            messages = emptyList(),
+            updatedAt = now,
+        )
+        val bound = conv.withProjectBinding(SandboxProjects.TYPE_SANDBOX, project.name, project.dir, project.slug)
+        val convs = if (existing == null) listOf(bound) + latest.conversations else latest.conversations.map { if (it.id == bound.id) bound else it }
+        val projects = SandboxProjects.sortedForPicker(latest.sandboxProjects + project)
+        _ui.update { it.copy(conversations = convs, sandboxProjects = projects, currentConversationId = bound.id) }
+        persistConversations()
+        persistSandboxProjects()
+        toast("已创建并绑定沙盒项目「${project.name}」")
+        return null
+    }
+
+    /** 绑定开发主项目（旧版分类目录模型；保留兼容，不设置 projectType 以走旧逻辑）。 */
     fun bindConversationProject(id: Long, projectKey: String, displayName: String) {
         val key = projectKey.trim()
         val name = displayName.trim().ifBlank { key }.take(20)
@@ -2782,19 +2932,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             messages = emptyList(),
             updatedAt = now,
         )
-        val bound = conv.copy(boundDir = key, boundDirName = name, projectAuto = false, folderId = 0L)
+        val bound = conv.copy(
+            boundDir = key,
+            boundDirName = name,
+            projectDir = key,
+            projectName = name,
+            projectType = "",
+            projectSlug = null,
+            projectAuto = false,
+            folderId = 0L,
+        )
         val convs = if (existing == null) listOf(bound) + st.conversations else st.conversations.map { if (it.id == bound.id) bound else it }
         _ui.update { it.copy(conversations = convs, currentConversationId = bound.id) }
         persistConversations()
         toast("已绑定开发主项目「$name」")
     }
 
-    /** 解除开发主项目绑定。 */
+    /** 解除项目绑定（本地目录 / 沙盒项目 / 旧版项目一并清理）。 */
     fun unbindConversationProject(id: Long) {
         val st = _ui.value
         if (st.conversations.none { it.id == id }) return
         val updated = st.conversations.map {
-            if (it.id == id) it.copy(boundDir = "", boundDirName = "", folderId = 0L) else it
+            if (it.id == id) it.withoutProjectBinding() else it
         }
         _ui.update { it.copy(conversations = updated) }
         persistConversations()
@@ -2891,7 +3050,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("已在新对话中")
             return
         }
-        val conv = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = System.currentTimeMillis())
+        // v0.1.96：沙盒项目下新建会话继承 projectType/projectSlug/projectDir/projectName，不重复建目录
+        val conv = SandboxProjects.newConversationInheriting(cur, nextId(), System.currentTimeMillis())
         _ui.update {
             it.copy(
                 conversations = listOf(conv) + it.conversations,
@@ -2900,7 +3060,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistConversations()
-        toast("已开始新对话")
+        toast(
+            if (conv.projectType == SandboxProjects.TYPE_SANDBOX && conv.projectName.isNotBlank()) {
+                "已在沙盒项目「${conv.projectName}」下新建对话"
+            } else {
+                "已开始新对话"
+            },
+        )
     }
 
     /** 切换到某个历史会话。 */
@@ -3007,8 +3173,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.92：默认提示词可在「设置 → 个性」中修改（留空回退内置默认）
         sb.append(state.persona.basePrompt.trim().ifBlank { DEFAULT_PERSONA_PROMPT })
         // ---------- 稳定前缀：项目上下文 / 计划模式 ----------
-        val boundProject = projectOf(state.currentConversation, state.folders)
-        if (boundProject.isNotBlank()) {
+        val currentConv = state.currentConversation
+        val projectScope = currentConv?.let {
+            ProjectScope.of(it.projectType, it.projectDir, it.projectSlug, it.projectName)
+        }
+        val boundProject = projectOf(currentConv, state.folders)
+        if (projectScope != null) {
+            sb.append("\n\n## 当前工作目录（项目绑定）")
+            when (projectScope.type) {
+                ProjectScope.TYPE_SANDBOX -> {
+                    val rootRel = projectScope.dir.trimStart('/')
+                    sb.append("\n- 沙盒项目「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 Mychangwu/").append(rootRel)
+                    sb.append("。相对路径与未写目录的 path 直接落在基准根（如 index.html → Mychangwu/").append(rootRel).append("index.html）；不要加 应用/代码/文档 分类前缀，也不要传 project 参数。")
+                    sb.append("\n- 项目根外绝对路径会返回 outside_workspace 并等待用户确认，不得绕过或改写路径。")
+                }
+                ProjectScope.TYPE_LOCAL -> {
+                    sb.append("\n- 本地目录「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 ").append(projectScope.dir)
+                    sb.append("。相对路径与未写目录的 path 直接落在基准根；项目根外绝对路径会返回 outside_workspace 并等待用户确认。")
+                }
+            }
+        } else if (boundProject.isNotBlank()) {
             sb.append("\n\n## 当前项目上下文")
             sb.append("\n- 主项目「").append(boundProject).append("」：文件 path 用相对项目根路径（如 app/build.gradle、index.html），project 填项目名；不要加 应用/代码/文档 分类前缀。")
         }
@@ -3019,7 +3203,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // 稳定前缀只放固定基础工具；按任务选择的额外工具放到用户消息前的动态尾（不破坏 Prompt Cache）
         sb.append("\n\n## 工具调用协议（基础工具固定；额外工具见用户消息前动态注入）")
         sb.append("\n- 需要操作文件/运行命令/调用能力时直接输出调用块（可多个，严格原样标记）：")
-        sb.append("\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"项目名\",\"content\":\"完整内容\"}\n<<<END_DEV_CALL>>>")
+        if (projectScope != null) {
+            sb.append("\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"content\":\"完整内容\"}\n<<<END_DEV_CALL>>>")
+        } else {
+            sb.append("\n<<<DEV_CALL>>>\n{\"tool\":\"write_file\",\"path\":\"index.html\",\"project\":\"项目名\",\"content\":\"完整内容\"}\n<<<END_DEV_CALL>>>")
+        }
         sb.append("\n- 只写「我将调用…」或计划/描述不会执行；参数必须是合法 JSON。edit_file 必须带 path、old_string、new_string（先 read_file 确认原文）。")
         sb.append("\n").append(ToolRegistry.corePromptGuide())
         sb.append("\n- 内置能力全部直接调用，不需要 MCP；禁止编造 dev_call/tool_call/mcp_call 等占位名。工具报错先读失败摘要定位再换参数/工具重试，不要原样重复。")
@@ -3230,6 +3418,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             working = working.copy(
                 boundDir = projectName,
                 boundDirName = projectName,
+                projectDir = projectName,
+                projectName = projectName,
+                projectType = "",
+                projectSlug = null,
                 projectAuto = true,
                 folderId = 0L,
                 title = if (ConversationTitler.isPlaceholder(working.title) && fallbackTitle.isNotBlank()) fallbackTitle else working.title,
@@ -3247,7 +3439,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 val renamed = root != null && DevWorkspace.renameProjectIfEmpty(root, oldProject, desiredProject)
                 if (renamed) {
                     runCatching { DevWorkspace.createProject(root!!, desiredProject) }
-                    working = working.copy(boundDir = desiredProject, boundDirName = desiredProject)
+                    working = working.copy(
+                        boundDir = desiredProject,
+                        boundDirName = desiredProject,
+                        projectDir = desiredProject,
+                        projectName = desiredProject,
+                    )
                 } else {
                     working = working.copy(projectAuto = false)
                 }
@@ -4540,17 +4737,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 toolName == "subagent" -> runSubAgentTask(cfg, args, convId)
                 else -> {
+                    // v0.1.96：绑定新项目目录（local / sandbox）后，工具层只认 projectDir + projectType，不再走旧分类/项目名逻辑
+                    val convNow = _ui.value.conversations.firstOrNull { it.id == convId }
+                    val projectScope = convNow?.let {
+                        ProjectScope.of(it.projectType, it.projectDir, it.projectSlug, it.projectName)
+                    }
                     // 开发任务自动绑定会话项目目录（无项目时首次写入建项目目录；v0.1.80 不再创建会话文件夹）
                     val projectName = when {
+                        projectScope != null -> ""
                         devCall.tool in DEV_PROJECT_TOOLS -> ensureDevProject(convId)
-                        devCall.tool in DEV_USE_PROJECT_TOOLS -> _ui.value.conversations
-                            .firstOrNull { it.id == convId }
+                        devCall.tool in DEV_USE_PROJECT_TOOLS -> convNow
                             ?.let { projectOf(it, _ui.value.folders) }.orEmpty()
                         else -> ""
                     }
                     // v0.1.40：项目名始终以会话/文件夹绑定的项目为准，避免模型自带错误项目名导致同一项目文件被分散
                     val callArgs = JSONObject(args.toString()).let { obj ->
-                        if (projectName.isNotBlank()) obj.put("project", projectName)
+                        if (projectScope == null && projectName.isNotBlank()) obj.put("project", projectName)
                         // v0.1.55：device_shell 默认按设置里的权限模式执行（auto：有 Root 先 Root，否则 Shizuku）
                         if (toolName == "device_shell" && obj.optString("mode").isBlank()) {
                             obj.put("mode", _ui.value.features.phoneMode.ifBlank { "auto" })
@@ -4560,7 +4762,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
                         // 统一工具入口：别名归一 → 环境缺失前置检测 → 执行 → 异常降级
-                        ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication(), onOutput)
+                        ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication(), onOutput, projectScope)
                     }
                 }
             }

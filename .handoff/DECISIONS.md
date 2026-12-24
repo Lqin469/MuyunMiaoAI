@@ -319,3 +319,14 @@
   - 新增 `SpotlightTour` 24 步功能介绍：手册顶部「功能引导」与首页卡片「开始引导」入口；每步自动切到对应功能页，Canvas EvenOdd 挖孔高亮 + 主色描边 + 卡片自动上/下定位 + 上一步/下一步/完成；右上角固定「跳过」及进度；遮罩消费所有触摸、根横滑手势禁用、返回键空拦截（操作封锁）；引导结束恢复进入前页面栈。
 - **代价**：扫描包含隐藏文件（如 .thumbnails）可能更慢/更多条目（上限仍 12 万）；引导自动切换页面，无法在引导中操作原页面；高亮区域是按屏幕比例近似，不同分辨率/字体下位置可能略有偏差；未持久化「已看过引导」（可随时重播）。
 - **证据**：`MainActivity.kt`、`WorkbenchPanel.kt`、`SettingsCenterScreen.kt`、`PhoneFileScanner.kt`、`FileScanScreen.kt`、`ui/manual/SpotlightTour.kt`、`ManualScreen.kt`、`docs/UI设计规范.md` 第四十一节
+
+## D-028 项目绑定扩展为 local/sandbox 双来源 + 工具层统一当前工作目录（v0.1.96）
+
+- **状态**：accepted（用户 2026-12-24 14:58 指令，当前专家：程枢）
+- **决定**：
+  - `Conversation` 新增 `projectDir`、`projectType`（local/sandbox）、`projectName`、`projectSlug?`；旧 `boundDir/boundDirName` 继续镜像持久化并用于旧数据回填，旧数据 `projectType` 为空时保持旧分类工作区逻辑，避免破坏历史会话。
+  - 沙盒项目固定落 `Mychangwu/projects/<slug>/`，在 DataStore 同文件以 `sandbox_projects_json` 平级持久化 `SandboxProject`（name/slug/dir/createdAt/lastUsedAt?）；新建要求公共 `Mychangwu` 可写，失败报错不静默回退 fallback；slug 由名称 ASCII 安全化（非 ASCII 用稳定短哈希），仅 slug 冲突追加 `-2/-3`。
+  - 工具层新增 `ProjectScope`（只认 projectType + projectDir）与 `ProjectWorkspace.resolve`：scoped 会话的相对路径/只给文件名路径直接落基准根（不按扩展名分类）；根外绝对路径、`..` 穿越、content URI 返回 `outside_workspace` 且不写入；未绑定会话保持旧逻辑。
+  - 绑定面板 `ProjectBindOverlay` 由输入框内右上角按钮（首次对话后显示）与侧栏长按共用；沙盒列表按「有 lastUsedAt 最近使用置顶，其余 createdAt 倒序」；侧栏新建会话仅对 sandbox 继承字段，不创建目录。
+- **代价**：`apk_build` 尚未改造为 scoped 项目根（仍走旧分类项目逻辑，后续补齐）；本地 SAF URI 仅支持可映射到本机外部存储的目录，云盘 provider 会明确提示工作目录不可用；`outside_workspace` 仅返回失败并提示等待用户确认，不自动继续写入。
+- **证据**：`Models.kt`、`SandboxProjects.kt`、`MiaoStore.kt`、`ProjectWorkspace.kt`、`DevWorkspace.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`MiaoViewModel.kt`、`ProjectBindSheet.kt`、`ChatScreen.kt`、`MainActivity.kt`、单测 115/115

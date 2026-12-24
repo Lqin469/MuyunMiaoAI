@@ -1,8 +1,11 @@
 package com.muyun.miao.core.dev
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
+import com.muyun.miao.core.model.SandboxProjects
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -114,6 +117,74 @@ object DevWorkspace {
 
     /** 只创建目录（不探测写权限）；应用启动时调用确保 Mychangwu 自动生成。 */
     fun ensureRoot(context: Context): Pair<File, DevStorageAccess> = resolveRoot(context)
+
+    /**
+     * v0.1.96：新建沙盒项目只允许写入公共 Mychangwu；不可写时直接报错，
+     * 不静默回退应用专属目录（否则 projectDir=projects/<slug>/ 会与实际落盘位置不一致）。
+     */
+    fun requirePublicRoot(context: Context): Result<File> = runCatching {
+        val (root, access) = resolveRoot(context)
+        if (access != DevStorageAccess.PUBLIC_OK) {
+            error("无法写入公共目录 Mychangwu（请先授予所有文件访问权限），项目未创建")
+        }
+        root
+    }
+
+    /** v0.1.96：列出 Mychangwu/projects 下已有目录名（生成唯一 slug 时用于规避磁盘冲突）。 */
+    fun existingProjectDirs(root: File): List<String> = runCatching {
+        File(root, SandboxProjects.PROJECTS_SEGMENT)
+            .listFiles()
+            ?.filter { it.isDirectory }
+            ?.map { it.name }
+            .orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** v0.1.96：在 Mychangwu/projects/<slug>/ 创建沙盒项目目录；已存在或创建失败明确返回错误，不覆盖。 */
+    fun createSandboxProjectDir(root: File, slug: String): Result<File> = runCatching {
+        val clean = slug.trim()
+        if (clean.isBlank() || clean == "." || clean == ".." || clean.contains('/') || clean.contains('\\')) {
+            error("项目 slug 不合法")
+        }
+        val projects = File(root, SandboxProjects.PROJECTS_SEGMENT)
+        if (projects.exists() && !projects.isDirectory) error("Mychangwu/projects 不是目录，无法创建项目")
+        if (!projects.exists() && !projects.mkdirs()) error("无法创建 Mychangwu/projects 目录")
+        val dir = File(projects, clean)
+        if (dir.exists()) error("项目目录已存在：projects/$clean/")
+        if (!dir.mkdirs() || !dir.isDirectory) error("无法创建项目目录：projects/$clean/")
+        dir
+    }
+
+    /**
+     * v0.1.96：把本地绑定的 projectDir（绝对路径 / SAF 外部存储树 URI / file URI）解析为可读写目录。
+     * 仅支持能映射到本机文件系统的目录；云盘等无法映射的 URI 返回 null，由调用方明确报错。
+     */
+    fun resolveLocalProjectRoot(dir: String): File? {
+        val raw = dir.trim()
+        if (raw.isBlank()) return null
+        val file = when {
+            raw.startsWith("content://") -> {
+                val uri = Uri.parse(raw)
+                val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+                val sep = docId.indexOf(':')
+                if (sep <= 0) return null
+                val volume = docId.substring(0, sep)
+                val relRaw = docId.substring(sep + 1)
+                val rel = relRaw.trim('/')
+                when {
+                    volume.equals("primary", true) -> if (rel.isBlank()) Environment.getExternalStorageDirectory() else File(Environment.getExternalStorageDirectory(), rel)
+                    // DownloadsProvider 等可能返回 raw:/storage/... 形式：直接使用其绝对路径
+                    volume.equals("raw", true) && relRaw.startsWith("/") -> File(relRaw)
+                    else -> if (rel.isBlank()) File("/storage", volume) else File("/storage/$volume", rel)
+                }
+            }
+            raw.startsWith("file://") -> runCatching { Uri.parse(raw).path }.getOrNull()?.let { File(it) }
+            raw.startsWith("/") -> File(raw)
+            Regex("^[A-Za-z]:[\\\\/]").containsMatchIn(raw) -> File(raw)
+            else -> null
+        } ?: return null
+        val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return null
+        return canonical.takeIf { it.isDirectory }
+    }
 
     fun ensureCategories(root: File) {
         val key = root.absolutePath
