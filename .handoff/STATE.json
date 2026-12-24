@@ -1,24 +1,21 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-24T16:25:00+08:00",
+  "updated_at": "2026-12-24T16:48:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "852d352",
+    "commit": "9845a7d",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.97：语音输入改长按说话/松手结束（Vosk 持续录音仅松手或 60s 上限结束）；项目绑定按钮仅新会话显示且移入独立一行避免与输入框占位重叠（已有对话隐藏，改侧栏长按绑定；无会话对象时绑定自动建档）；继续开发：apk_build 接入沙盒项目当前工作目录、交付补扫/已有 APK 查找兼容沙盒项目根、侧栏绑定不切换当前会话；单测 116/116；真机未测",
+  "phase": "v0.1.98：模拟器（qyra34 API34）功能实测与 bug 修复——验证项目按钮仅空会话显示/键盘不遮挡、本地 SAF 绑定/解除、沙盒空名/重名/权限报错与 slug 冲突 -2、快选置顶、侧栏继承、重启/覆盖安装恢复、长按说话松手结束；修复输入框项目面板返回键穿透「再按一次返回桌面」与侧栏绑定面板返回无效/叠在抽屉上两个 bug；单测 116/116；模拟器已复测，未真机",
   "now": {
-    "task": "v0.1.97 语音推按/项目按钮显示与防重叠 + apk_build scoped 未完成项 + 文档/测试/打包/推送/发布",
-    "started_at": "2026-12-24T16:03:00+08:00",
+    "task": "v0.1.98 模拟器测试功能操作 bug 修复 + 文档/测试/打包/推送/发布",
+    "started_at": "2026-12-24T16:16:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoSpeech.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/ProjectScopedSandboxTest.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/build.gradle.kts",
       "docs/开发日志.md",
       "docs/功能日志.md",
@@ -30,27 +27,28 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.97/versionCode 98；APK 107,514,219 字节 sha256 0da492ccce8cc69daa6592ac2b6aaf96844fa0c993b30302e284d906918f47bc；归档 e开发产物/测试版/a沐云杪AI-v0.1.97-20261224测试版.apk；未实机"
+    "note": "0.1.98/versionCode 99；APK 107,514,807 字节 sha256 31692eb1e7bf3ffac2269b193f3a7e39dd9cd559a8aa91a58a206cd0f81bce83；归档 e开发产物/测试版/a沐云杪AI-v0.1.98-20261224测试版.apk（旧 v0.1.97 本地测试包已替换删除）；模拟器 qyra34 API34 实测通过；未真机"
   },
   "next": [
-    "真机验收 v0.1.97：长按输入框说话/松手立即结束（持续录音、不自动提前停）、首次录音权限授予后不自动开录提示重新长按、新会话项目绑定按钮独立一行不与占位重叠、已有对话页面按钮消失且侧栏长按可改绑定、欢迎页无会话时绑定自动建档、apk_build 在沙盒项目根产出并交付",
-    "真机验收 v0.1.96：本地/沙盒项目双来源绑定与快选、沙盒项目新建/重名/空名/目录失败提示、重启后 sandboxProjects 与绑定恢复、工具层当前工作目录/outside_workspace、侧栏沙盒继承",
+    "真机验收 v0.1.98：模拟器 API34 已实测通过的项目按钮显示/隐藏与不遮挡、本地 SAF 绑定/解除、沙盒空名/重名报错与 slug 冲突、快选置顶、侧栏继承、重启/覆盖安装恢复、长按说话松手结束、面板返回键与侧栏绑定先收抽屉；真机复核厂商长按手势、真实麦克风识别准确率、SAF 云盘 provider",
+    "真机验收 v0.1.97：长按输入框说话/松手立即结束、首次录音权限授予后不自动开录、新会话项目绑定按钮独立一行不与占位重叠、已有对话页面按钮消失且侧栏长按可改绑定、欢迎页无会话时绑定自动建档、apk_build 在沙盒项目根产出并交付",
+    "真机验收 v0.1.96：本地/沙盒项目双来源绑定与快选、工具层当前工作目录/outside_workspace、侧栏沙盒继承",
     "后续未完成：本地目录项目 apk_build（容器挂载限制，现明确提示不支持）；outside_workspace 审批通过后继续执行的交互；MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
     "真机验收 v0.1.95 及历史项；维护 docs/待开发.md"
   ],
   "blockers": [
     {
-      "issue": "未实机验证（用户未授权功能测试）；云端供应商/模型拉取/余额无真实测试 Key；本地引擎未接入",
+      "issue": "未真机验证（模拟器 API34 已实测 v0.1.98 主要路径，真机/厂商 ROM 与真实麦克风未测）；云端供应商/模型拉取/余额无真实测试 Key；本地引擎未接入",
       "since": "2026-12-15",
       "owner": "user"
     }
   ],
   "health": {
-    "install": "ok",
+    "install": "ok-emulator（API34 qyra34 覆盖安装 v0.1.98 成功）",
     "build": "ok",
-    "test": "ok（v0.1.97 :app:testDebugUnitTest 116/116 通过，0 失败 0 跳过）",
-    "run": "ok-emulator（v0.1.97 仅离线编译/单测/打包；未实机/未模拟器）",
-    "last_checked": "2026-12-24T16:25:00+08:00"
+    "test": "ok（v0.1.98 :app:testDebugUnitTest 116/116 通过，0 失败 0 跳过）",
+    "run": "ok-emulator（qyra34 API34 实测：项目绑定/快选/继承/重启恢复/长按说话/返回键修复通过，logcat 无 FATAL；真机未做）",
+    "last_checked": "2026-12-24T16:48:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -64,11 +62,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.97",
-    "tag": "v0.1.97",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.97",
-    "asset": "MuyunMiaoAI-v0.1.97-test.apk",
-    "size": 107514219,
-    "sha256": "0da492ccce8cc69daa6592ac2b6aaf96844fa0c993b30302e284d906918f47bc"
+    "version": "0.1.98",
+    "tag": "v0.1.98",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.98",
+    "asset": "MuyunMiaoAI-v0.1.98-test.apk",
+    "size": 107514807,
+    "sha256": "31692eb1e7bf3ffac2269b193f3a7e39dd9cd559a8aa91a58a206cd0f81bce83"
   }
 }
