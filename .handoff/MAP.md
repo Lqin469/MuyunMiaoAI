@@ -323,3 +323,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改新对话目录绑定继承 | `core/model/SandboxProjects.kt` `newConversation`、`MiaoViewModel.newConversation` | v0.2.00；新会话默认无任何绑定（不继承 projectDir/projectType/projectName/projectSlug/boundDir） |
 | 改悬浮球气泡样式 | `core/device/overlay/OverlayBubble.kt`（`OverlayBall`/`OverlayAvatar`/`BubbleCard`/`StatusBubble`） | v0.2.00；球光环/气泡微渐变/状态点/链接卡/自绘进度条/排版 |
 | 改余额与桌宠样式 | `ui/WhaleBalance.kt`（`WhaleBalanceBar`/`WhaleBalancePet`/`BalanceStatusDot`） | v0.2.00；余额胶囊语义色/等宽数字；桌宠投影/淡入/呼吸/气泡 |
+
+## v0.2.01 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改顶栏运行中缓存文案 | `MainActivity.kt` `CloudLocalSwitch`；`MiaoViewModel` `MiaoUiState.cacheHitRateByConv`/`isStreamingConversation` | v0.2.01；运行中拿到 usage 整体显示「缓存命中率 N%」，否则「云端」 |
+| 改思考链 Token 成本控制 | `core/ai/CloudProtocols.kt`（`sanitizeTurnsForRequest`/`stripThinkingBlocks`/`extractInlineThinking`/`parseThinkingTokens`、`StreamState.reasoningField`+`acceptReasoning`、`Usage.thinkingTokens`、Anthropic budget 上限）；`MiaoViewModel` `buildTurns`/`lastThinkingTokens`/`lastRoundOutputTokens`；`SettingsUsageScreen.kt` 思考占比磁贴 | v0.2.01；历史思考不重发、流式推理去重、reasoning_effort/budget_tokens、thinking_tokens 解析 |
+| 改多会话并发开发 | `MiaoViewModel.kt`（`chatJobs`、`streamingConversationIds`、`steerAbortConvIds`、`turnApprovedToolsByConv`/`turnBrowseReadsByConv`/`turnFailuresByConv`/`steerCarryByConv`、`sendMessage` 目标会话忙碌判断、`stopGeneration(convId)`、`buildSystemPrompt(convId)`）；`ChatScreen.kt`/`WhaleBalance.kt`/`MainActivity.kt` | v0.2.01；同会话才排队/插话，不同会话并行 |
+| 改 AI 输出结构 / 裸 invoke / env_call | `MiaoViewModel.buildSystemPrompt`「输出规范」；`core/dev/DevSandbox.kt`（`looksLikeToolInvoke`/`isToolInvokeOpen`/`parseDsmlCalls` 支持裸 `<invoke>`；env_call 缺 name 默认 lite） | v0.2.01；代码块折叠仍在 `AssistantMarkdown.kt` |

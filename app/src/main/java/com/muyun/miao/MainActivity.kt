@@ -1537,16 +1537,12 @@ private fun CloudLocalSwitch(
     )
     // v0.1.93：云端对话运行中显示 Prompt Cache 命中率（cached tokens / prompt tokens）
     // v0.2.00：执行态按会话隔离——查看其他会话时不显示旧任务的缓存进度
-    val currentStreaming = state.streaming &&
-        (state.streamingConversationId == 0L || state.streamingConversationId == state.currentConversationId)
-    val cacheRate = state.cacheHitRate
+    // v0.2.01：多会话并发时只读当前会话的缓存命中率；运行中整个胶囊文案由「云端」变为「缓存命中率 N%」
+    val currentStreaming = state.isStreamingConversation(state.currentConversationId)
+    val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val engineLabel = when {
         !cloud -> "本地"
-        currentStreaming -> if (cacheRate != null) {
-            "云端 · 缓存 ${(cacheRate * 100f).roundToInt().coerceIn(0, 100)}%"
-        } else {
-            "云端 · 缓存 …"
-        }
+        currentStreaming && cacheRate != null -> "缓存命中率 ${(cacheRate * 100f).roundToInt().coerceIn(0, 100)}%"
         else -> "云端"
     }
     Row(
@@ -1582,7 +1578,7 @@ private fun CloudLocalSwitch(
         Text(
             text = engineLabel,
             color = palette.text,
-            fontSize = if (currentStreaming && cloud) 12.sp else 13.5.sp,
+            fontSize = if (currentStreaming && cloud && cacheRate != null) 11.sp else 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )

@@ -82,6 +82,124 @@ class CloudProtocolsTest {
     }
 
     @Test
+    fun openAiReasoningDedupesReasoningAndReasoningContentInSameFrame() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val state = StreamState()
+        val frame = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject().apply {
+                    put("reasoning_content", "先想一步")
+                    put("reasoning", "先想一步")
+                    put("content", "答案")
+                })
+            }))
+        }.toString()
+        val chunks = codec.decodeFrame(frame, state)
+        val reasoning = chunks.filterIsInstance<ChatChunk.Reasoning>()
+        assertEquals(1, reasoning.size)
+        assertEquals("先想一步", reasoning[0].text)
+        assertTrue(chunks.any { it is ChatChunk.Delta && it.text == "答案" })
+        // 同一响应后续帧只采纳已锁定字段，另一字段重复内容不再写入
+        val frame2 = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject().apply {
+                    put("reasoning", "先想一步")
+                    put("reasoning_content", "第二步")
+                })
+            }))
+        }.toString()
+        val chunks2 = codec.decodeFrame(frame2, state)
+        assertEquals(listOf("第二步"), chunks2.filterIsInstance<ChatChunk.Reasoning>().map { it.text })
+        // 整包重发已累计的推理文本不重复写入
+        assertEquals("", state.acceptReasoning("先想一步第二步"))
+    }
+
+    @Test
+    fun openAiContentThinkBlockIsStrippedFromAssistantContent() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val openTag = "<" + "think" + ">"
+        val closeTag = "<" + "/think" + ">"
+        val frame = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject().apply {
+                    put("content", openTag + "思考过程" + closeTag + "最终回答")
+                })
+            }))
+        }.toString()
+        val state = StreamState()
+        val chunks = codec.decodeFrame(frame, state)
+        assertTrue(chunks.none { it is ChatChunk.Delta && it.text.contains("思考过程") })
+        assertTrue(chunks.any { it is ChatChunk.Delta && it.text.contains("最终回答") })
+        assertTrue(chunks.any { it is ChatChunk.Reasoning && it.text.contains("思考过程") })
+    }
+
+    @Test
+    fun sanitizeTurnsStripsThinkingBlocksAndDropsEmptyAssistant() {
+        val openTag = "<" + "think" + ">"
+        val closeTag = "<" + "/think" + ">"
+        val turns = listOf(
+            ChatTurn("user", "问题"),
+            ChatTurn("assistant", openTag + "旧思考链" + closeTag + "旧回答"),
+            ChatTurn("assistant", openTag + "只有思考" + closeTag),
+            ChatTurn("user", "继续"),
+        )
+        val cleaned = sanitizeTurnsForRequest(turns)
+        assertEquals(3, cleaned.size)
+        assertEquals("旧回答", cleaned[1].content)
+        assertTrue(cleaned.none { it.content.contains("旧思考链") || it.content.contains("只有思考") })
+    }
+
+    @Test
+    fun usageParsesOutputTokensDetailsThinkingTokens() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val payload = JSONObject().apply {
+            put("choices", org.json.JSONArray())
+            put("usage", JSONObject().apply {
+                put("prompt_tokens", 100)
+                put("completion_tokens", 50)
+                put("output_tokens_details", JSONObject().put("thinking_tokens", 42))
+            })
+        }.toString()
+        val usage = codec.decodeFrame(payload, StreamState()).filterIsInstance<ChatChunk.Usage>().firstOrNull()
+        assertNotNull(usage)
+        assertEquals(42, usage!!.thinkingTokens)
+    }
+
+    @Test
+    fun anthropicBudgetTokensCappedByMaxTokens() {
+        val codec = Codecs.forProvider(CloudProvider.ANTHROPIC)
+        val config = AiConfig(
+            provider = CloudProvider.ANTHROPIC,
+            baseUrl = "https://api.anthropic.com",
+            apiKey = "test",
+            model = "claude-test",
+            maxTokens = 2048,
+            reasoningEffort = "high",
+        )
+        val req = codec.chatRequest(config, "system", listOf(ChatTurn("user", "你好")))
+        val body = req.body?.let { okio.Buffer().also { buf -> it.writeTo(buf) }.readUtf8() }.orEmpty()
+        val obj = JSONObject(body)
+        val budget = obj.getJSONObject("thinking").getInt("budget_tokens")
+        assertTrue("budget 不应超过 maxTokens 的一半", budget <= 1024)
+        assertTrue("max_tokens 必须大于 budget", obj.getInt("max_tokens") > budget)
+    }
+
+    @Test
+    fun openAiRequestSendsReasoningEffort() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val config = AiConfig(
+            provider = CloudProvider.OPENAI,
+            baseUrl = "https://api.deepseek.com/v1",
+            apiKey = "test",
+            model = "deepseek-reasoner",
+            reasoningEffort = "low",
+        )
+        val req = codec.chatRequest(config, "system", listOf(ChatTurn("user", "你好")))
+        val body = req.body?.let { okio.Buffer().also { buf -> it.writeTo(buf) }.readUtf8() }.orEmpty()
+        assertEquals("low", JSONObject(body).getString("reasoning_effort"))
+    }
+
+    @Test
     fun anthropicRequestMarksSystemForPromptCache() {
         val codec = Codecs.forProvider(CloudProvider.ANTHROPIC)
         val config = AiConfig(provider = CloudProvider.ANTHROPIC, baseUrl = "https://api.anthropic.com", apiKey = "test", model = "claude-test", maxTokens = 1024)

@@ -117,8 +117,7 @@ fun WhaleBalanceBar(
 ) {
     val local = state.engineMode == EngineMode.LOCAL
     // v0.2.00：执行态按当前会话判断（后台其他会话执行中时，本会话仍按已完成状态展示本次消耗）
-    val currentStreaming = state.streaming &&
-        (state.streamingConversationId == 0L || state.streamingConversationId == state.currentConversationId)
+    val currentStreaming = state.isStreamingConversation(state.currentConversationId)
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val sessionCost = state.currentConversation?.totalCost ?: 0.0
     val sessionCurrency = state.currentConversation?.costCurrency ?: "CNY"

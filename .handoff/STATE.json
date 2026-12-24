@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-24T22:10:00+08:00",
+  "updated_at": "2026-12-24T23:18:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,19 +9,20 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.2.00：会话执行中切换/新建对话不中断（streamingConversationId 按会话隔离；newConversation/switchConversation/startTavernChat 不再 stop；跨会话发送排队「等待发送」原任务完成后自动续发）；新对话默认无任何目录绑定（SandboxProjects.newConversation 替代继承）；悬浮球气泡（OverlayBubble）状态点/链接卡/自绘进度条/微渐变、余额胶囊状态点/等宽数字/语义色（修复副行恒红）、桌宠地面投影/Crossfade/呼吸/可跳跃/台词气泡阴影；单测 124/124；模拟器 API34 + 本地流式模拟服务实测通过；未真机",
+  "phase": "v0.2.01：顶栏「云端」运行中整体变「缓存命中率 N%」；AI 开发输出摘要化（结果摘要/关键变更/必要提示、禁止堆源码）；思考 Token 成本控制（历史 thinking/reasoning 请求剔除、流式 reasoning/reasoning_content 去重、Anthropic budget_tokens 上限、OpenAI reasoning_effort、thinking_tokens 占比监控）；多会话同 API 同模型并发开发（chatJobs/streamingConversationIds/per-conv 状态，同会话才排队插话）；修复裸 <invoke> 工具标签与 env_call 缺 name；单测 132/132；未真机",
   "now": {
-    "task": "v0.2.00 会话执行切换不中断 + 新对话无绑定 + 悬浮球气泡/余额/桌宠美化 + 文档/测试/打包/推送/发布",
-    "started_at": "2026-12-24T21:42:00+08:00",
+    "task": "v0.2.01 顶栏缓存文案 + 开发输出摘要化 + 思考 Token 成本控制 + 多会话并发开发 + 裸 invoke/env_call 容错 + 测试/打包/文档/推送/发布",
+    "started_at": "2026-12-24T23:02:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/model/SandboxProjects.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
-      "app/src/test/java/com/muyun/miao/core/model/SandboxProjectsTest.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
+      "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
       "app/build.gradle.kts",
       "docs/开发日志.md",
       "docs/功能日志.md",
@@ -33,13 +34,12 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.2.00/versionCode 101；APK 107,535,871 字节 sha256 cf6d15ec0ad89d9f35ce141e5ad9d329f0d5baa4f14c2d456cdbb34b2bd235a3；归档 e开发产物/测试版/a沐云杪AI-v0.2.00-20261224测试版.apk（旧 v0.1.99 本地测试包已替换删除）；模拟器 qyra34 API34 + 本地流式模拟服务实测；未真机"
+    "note": "0.2.01/versionCode 102；APK 107,549,247 字节 sha256 a9a553d84b1a3171ce334b53d886e1179bfe01e07c00bfecb542ce834b10f0fe；归档 e开发产物/测试版/a沐云杪AI-v0.2.01-20261224测试版.apk（旧 v0.2.00 本地测试包已替换删除）；单测 132/132；未真机"
   },
   "next": [
-    "真机验收 v0.2.00：模拟器 API34 已实测会话执行中新建/切换不中断、新会话无绑定、跨会话排队自动续发、余额/桌宠/台词气泡视觉；真机复核悬浮窗气泡显示（OverlayBubble 未实机截图）、真实模型长回复期间切换/后台保活",
-    "真机验收 v0.1.99：授权引导（模拟器已实测）与真实云端 Key 复测多步工具循环、outside_workspace 确认卡片点击重跑",
-    "真机验收 v0.1.98 / v0.1.97 / v0.1.96 及历史项",
-    "后续未完成：本地目录项目 apk_build（容器挂载限制，现明确提示不支持）；MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
+    "真机验收 v0.2.01：多会话同 API/同模型并发开发（A/B 两会话同时流式且互不打断、同会话插话/排队、停止只停当前会话）；顶栏运行中文案「云端」→「缓存命中率 N%」；真实云端返回 thinking_tokens/思考占比记录与使用统计磁贴；AI 开发最终回复是否按摘要/变更/提示结构；裸 <invoke> 工具调用可执行；env_call 漏 name 自动走 lite",
+    "真机验收 v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96 及历史项",
+    "后续未完成：本地目录项目 apk_build（容器挂载限制）；MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
     "维护 docs/待开发.md"
   ],
   "blockers": [
@@ -50,11 +50,11 @@
     }
   ],
   "health": {
-    "install": "ok-emulator（API34 qyra34 覆盖安装 v0.2.00 成功并冒烟）",
+    "install": "not-run-this-round（v0.2.01 未做模拟器/真机安装；上一版 v0.2.00 模拟器 API34 通过）",
     "build": "ok",
-    "test": "ok（v0.2.00 :app:testDebugUnitTest 124/124 通过，0 失败 0 跳过）",
-    "run": "ok-emulator（qyra34 API34 + 本地 OpenAI 兼容流式模拟服务实测：执行中新建对话不中断、新会话无绑定、跨会话「等待发送」自动续发、余额/桌宠/台词气泡截图；logcat 无 FATAL；悬浮球气泡未实机截图；真机未做）",
-    "last_checked": "2026-12-24T22:10:00+08:00"
+    "test": "ok（v0.2.01 :app:testDebugUnitTest 132/132 通过，0 失败 0 跳过）",
+    "run": "not-run-this-round（v0.2.01 仅离线编译/单测/打包；并发与思考占比需真实环境复核）",
+    "last_checked": "2026-12-24T23:18:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

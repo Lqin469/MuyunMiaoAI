@@ -806,3 +806,16 @@
 | 悬浮球气泡美化 | overlay | done | `core/device/overlay/OverlayBubble.kt`（球展开光环/渐变底/拖动缩放；气泡微渐变+主色描边；状态圆点/阶段词/圆形收起键；标题链接卡；自绘圆角渐变进度条+百分比；排版层级/tnum） | v0.2.00；参考 Aiqyll OverlayBubble 结构与 dsh-Go 克制层级规范；未实机截图 |
 | 余额显示美化 | ui | done | `ui/WhaleBalance.kt`（`BalanceStatusDot`、胶囊渐变/语义边框/等宽数字、修复消耗副行恒红为语义色、`loading` 呼吸点） | v0.2.00；模拟器截图核对通过 |
 | 桌宠显示美化 | ui | done | `ui/WhaleBalance.kt`（地面椭圆投影 Canvas、Crossfade 150ms 动作切换、待机呼吸、y 不钳 0 可跳跃、2dp 间距、台词气泡 14dp 圆角+阴影） | v0.2.00；模拟器截图核对通过 |
+
+## v0.2.01 追加（2026-12-24，versionCode 102）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 顶栏状态胶囊文案 | ui | done | `MainActivity.kt` `CloudLocalSwitch`（运行中拿到 usage 整体显示「缓存命中率 N%」，否则「云端」；按会话读取 `cacheHitRateByConv`） | v0.2.01；不再显示「云端 · 缓存 N%」 |
+| AI 开发输出摘要化 | ai, vm | done | `MiaoViewModel.buildSystemPrompt`「输出规范」（结果摘要/关键变更/必要提示；禁止整段贴源码，必要时 ≤15 行）；`ui/AssistantMarkdown.kt` 代码块仍默认折叠 | v0.2.01；避免堆叠大量代码，未真机验收输出观感 |
+| 历史 thinking 剔除 | ai | done | `CloudProtocols.kt` `sanitizeTurnsForRequest`/`stripThinkingBlocks`（三家协议请求前剥离思考标签块、丢弃空 assistant）；`MiaoViewModel.buildTurns` 只发 `content` 不发 `reasoning` | v0.2.01；单测 `sanitizeTurnsStripsThinkingBlocksAndDropsEmptyAssistant` |
+| 流式推理去重 | ai | done | `CloudProtocols.kt` `StreamState.reasoningField`/`acceptReasoning`、OpenAI Responses 事件锁定、正文 think 块剥离 | v0.2.01；单测 `openAiReasoningDedupes...`、`openAiContentThinkBlock...` |
+| 推理预算与思考占比监控 | ai, vm, ui | done | `CloudProtocols.kt`（Anthropic budget_tokens ≤ maxTokens/2；OpenAI reasoning_effort；Usage.thinkingTokens 解析）；`MiaoViewModel`（`lastThinkingTokens/lastRoundOutputTokens` + Cost 日志）；`SettingsUsageScreen.kt` 思考 Token 占比磁贴 | v0.2.01；单测 `usageParsesOutputTokensDetailsThinkingTokens`、`anthropicBudgetTokensCappedByMaxTokens`、`openAiRequestSendsReasoningEffort` |
+| 多会话同模型并发开发 | vm, ui | done | `MiaoViewModel.kt`（`chatJobs` 按会话、`streamingConversationIds`、目标会话忙碌判断、per-conv turn 状态/队列/停止、`buildSystemPrompt(convId)`）；`ChatScreen.kt`/`WhaleBalance.kt`/`MainActivity.kt` 用 `isStreamingConversation` | v0.2.01；单 API/单模型可同时跑多个会话；并发行为需真机/模拟器实测 |
+| 裸 invoke 工具标签兼容 | dev | done | `core/dev/DevSandbox.kt`（`looksLikeToolInvoke`/`isToolInvokeOpen` 识别无 DSML 包裹的 `<invoke name=...>`；解析执行 + 正文/流式剥离） | v0.2.01；单测 `parseCalls_acceptsPlainInvokeWithoutDsmlWrapper`、`parseCalls_plainInvokeMissingNameStillParsed` |
+| env_call 缺 name 兜底 | dev | done | `core/dev/DevSandbox.kt` env_call：缺 name 且带 command 时默认 lite 并注明；系统提示强调必须带 name | v0.2.01；避免截图中的 envc_call 参数错误中断任务 |

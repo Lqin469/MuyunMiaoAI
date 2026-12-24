@@ -29,8 +29,36 @@ internal fun splitDataUrl(url: String): Pair<String, String> {
     return mime to url.substring(comma + 1)
 }
 
-/** 单次流式请求的解码状态（v0.1.60，安全审计问题 5）：记录是否已收到过增量正文，避免结束事件重复整段输出。 */
-class StreamState(var sawTextDelta: Boolean = false)
+/**
+ * 单次流式请求的解码状态（v0.1.60，安全审计问题 5）：记录是否已收到过增量正文，避免结束事件重复整段输出。
+ * v0.2.01：记录推理字段锁定与已累计推理文本，确保同一份思考不会因 reasoning/reasoning_content
+ * 同时下发或整包重发而重复写入对话上下文（避免重复计费与上下文膨胀）。
+ */
+class StreamState(
+    var sawTextDelta: Boolean = false,
+    /** 本轮已锁定的推理字段/事件名：同一响应只采纳一种来源，杜绝 reasoning 与 reasoning_content 双写。 */
+    var reasoningField: String? = null,
+    private val reasoningSoFar: StringBuilder = StringBuilder(),
+) {
+    /** 去重接收一段推理文本：返回真正新增的片段（完全重复/已被前缀覆盖时返回空串）。 */
+    fun acceptReasoning(text: String): String {
+        if (text.isEmpty()) return ""
+        val soFar = reasoningSoFar.toString()
+        if (soFar.isEmpty()) {
+            reasoningSoFar.append(text)
+            return text
+        }
+        if (soFar == text || soFar.endsWith(text)) return ""
+        if (text.startsWith(soFar)) {
+            val delta = text.substring(soFar.length)
+            reasoningSoFar.setLength(0)
+            reasoningSoFar.append(text)
+            return delta
+        }
+        reasoningSoFar.append(text)
+        return text
+    }
+}
 
 /** 流式对话回调分片。 */
 sealed interface ChatChunk {
@@ -38,8 +66,14 @@ sealed interface ChatChunk {
     data class Reasoning(val text: String) : ChatChunk
     data class Done(val reason: String) : ChatChunk
     data class Failure(val message: String) : ChatChunk
-    /** 服务商返回的累计 token 用量（用于余额、费用估算与缓存命中率显示）。 */
-    data class Usage(val inputTokens: Int, val outputTokens: Int, val cachedTokens: Int = 0) : ChatChunk
+    /** 服务商返回的累计 token 用量（用于余额、费用估算、缓存命中率与思考 Token 占比监控）。 */
+    data class Usage(
+        val inputTokens: Int,
+        val outputTokens: Int,
+        val cachedTokens: Int = 0,
+        /** 本次响应中计入输出成本的思考 Token（output_tokens_details.thinking_tokens 等字段）。 */
+        val thinkingTokens: Int = 0,
+    ) : ChatChunk
 }
 
 /** 协议编解码契约：三家各自实现请求构造、SSE 解析、模型清单解析。 */
@@ -84,6 +118,81 @@ internal fun Request.Builder.withCustomHeaders(config: AiConfig): Request.Builde
         }
     }
     return this
+}
+
+/**
+ * 显式剔除历史轮次中的 thinking / reasoning 内容块（v0.2.01 成本控制）：
+ * 历史思考链已完成使命，再作为下一轮输入会被重复计费并挤压上下文；
+ * ChatTurn 本身不携带 reasoning 字段，这里兜底剥离模型误写进正文/中转拼接的思考标签块与空助手消息。
+ */
+private val THINK_BLOCK_REGEX = Regex(
+    "<\\s*(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*?<\\s*/\\s*\\1\\s*>",
+    RegexOption.IGNORE_CASE,
+)
+private val OPEN_THINK_TAIL_REGEX = Regex(
+    "^\\s*<\\s*(think|thinking|reasoning)\\b[^>]*>[\\s\\S]*$",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun stripThinkingBlocks(text: String): String {
+    if (text.isEmpty()) return text
+    val lower = text.lowercase(Locale.ROOT)
+    if (!lower.contains("<think") && !lower.contains("<reasoning")) return text
+    val closed = THINK_BLOCK_REGEX.replace(text, "")
+    val out = if (OPEN_THINK_TAIL_REGEX.matches(closed)) "" else closed
+    return out.trim()
+}
+
+/** 请求前清洗历史：剔除思考块与空助手消息（连续同角色合并前调用）。 */
+internal fun sanitizeTurnsForRequest(turns: List<ChatTurn>): List<ChatTurn> {
+    if (turns.isEmpty()) return turns
+    val out = ArrayList<ChatTurn>(turns.size)
+    for (turn in turns) {
+        if (turn.role == "assistant") {
+            val cleaned = stripThinkingBlocks(turn.content)
+            if (cleaned.isBlank()) continue
+            out += ChatTurn("assistant", cleaned)
+        } else {
+            out += turn
+        }
+    }
+    return out
+}
+
+/** 从正文里提取 think / thinking / reasoning 块（返回 推理文本 to 剩余正文；无块时返回 null）。 */
+internal fun extractInlineThinking(text: String): Pair<String, String>? {
+    if (text.isEmpty()) return null
+    val lower = text.lowercase(Locale.ROOT)
+    if (!lower.contains("<think") && !lower.contains("<reasoning")) return null
+    val sb = StringBuilder()
+    val rest = THINK_BLOCK_REGEX.replace(text) { m ->
+        sb.append(m.value).append('\n')
+        ""
+    }
+    var remain = rest
+    val open = OPEN_THINK_TAIL_REGEX.find(remain)
+    if (open != null) {
+        sb.append(open.value)
+        remain = remain.substring(0, open.range.first)
+    }
+    if (sb.isEmpty()) return null
+    val thinking = sb.toString()
+        .replace(Regex("</?\\s*(think|thinking|reasoning)\\b[^>]*>", RegexOption.IGNORE_CASE), "")
+        .trim()
+    return thinking to remain.trim()
+}
+
+/** 解析思考 Token：兼容 output_tokens_details.thinking_tokens / completion_tokens_details.reasoning_tokens 等字段。 */
+internal fun parseThinkingTokens(usage: JSONObject?): Int {
+    if (usage == null) return 0
+    val details = listOfNotNull(usage.optJSONObject("output_tokens_details"), usage.optJSONObject("completion_tokens_details"))
+    for (d in details) {
+        d.optInt("thinking_tokens", 0).takeIf { it > 0 }?.let { return it }
+        d.optInt("reasoning_tokens", 0).takeIf { it > 0 }?.let { return it }
+    }
+    return usage.optInt("thinking_tokens", 0).takeIf { it > 0 }
+        ?: usage.optInt("reasoning_tokens", 0).takeIf { it > 0 }
+        ?: 0
 }
 
 /** 上下文裁剪：按估算 token（约 1.6 字符/token）保留最近消息，避免超限。 */
@@ -208,7 +317,8 @@ private object OpenAiCodec : ProtocolCodec {
         if (config.responseApi) {
             val url = if (config.fullUrl) base else "$base/responses"
             val input = JSONArray()
-            trimTurns(turns, budgetChars).forEach { turn ->
+            // v0.2.01：显式清洗历史思考块，避免旧推理内容作为输入重复计费
+            sanitizeTurnsForRequest(trimTurns(turns, budgetChars)).forEach { turn ->
                 val isAssistant = turn.role == "assistant"
                 // v0.1.61：带图片的消息用分段内容（文本 + input_image），纯文本保持原写法
                 val content = if (turn.images.isEmpty()) {
@@ -254,7 +364,7 @@ private object OpenAiCodec : ProtocolCodec {
         if (system.isNotBlank()) {
             messages.put(JSONObject().put("role", openAiSystemRole(config.model)).put("content", system))
         }
-        trimTurns(turns, budgetChars).forEach { turn ->
+        sanitizeTurnsForRequest(trimTurns(turns, budgetChars)).forEach { turn ->
             messages.put(JSONObject().put("role", turn.role).put("content", openAiTurnContent(turn)))
         }
         val body = JSONObject()
@@ -301,8 +411,12 @@ private object OpenAiCodec : ProtocolCodec {
                 "response.reasoning_summary_text.delta",
                 "response.reasoning_text.delta",
                 -> {
-                    (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }
-                        ?.let { out.add(ChatChunk.Reasoning(it)) }
+                    // v0.2.01：同一响应只锁定一种推理事件来源，避免 summary 与 reasoning_text 双写重复上下文
+                    if (state.reasoningField == null) state.reasoningField = eventType
+                    if (state.reasoningField == eventType) {
+                        (root.opt("delta") as? String)?.takeIf { it.isNotEmpty() }
+                            ?.let { raw -> state.acceptReasoning(raw).takeIf { it.isNotEmpty() }?.let { out.add(ChatChunk.Reasoning(it)) } }
+                    }
                 }
                 "response.completed" -> {
                     val response = root.optJSONObject("response")
@@ -310,7 +424,8 @@ private object OpenAiCodec : ProtocolCodec {
                         val input = usage.optInt("input_tokens", 0)
                         val output = usage.optInt("output_tokens", 0)
                         val cached = usage.optJSONObject("input_tokens_details")?.optInt("cached_tokens", 0) ?: 0
-                        if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
+                        val thinking = parseThinkingTokens(usage)
+                        if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached, thinking))
                     }
                     // v0.1.28：部分中转只回 completed 整包、不逐片发 output_text.delta；从最终 output 兜底取正文
                     val fullText = runCatching {
@@ -363,7 +478,8 @@ private object OpenAiCodec : ProtocolCodec {
                 ?: usage.optInt("cached_tokens", 0).takeIf { it > 0 }
                 ?: usage.optJSONObject("input_tokens_details")?.optInt("cached_tokens", 0)
                 ?: 0
-            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
+            val thinking = parseThinkingTokens(usage)
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached, thinking))
         }
         val choice = root.optJSONArray("choices")?.optJSONObject(0) ?: return out
         fun textValue(raw: Any?): String = when (raw) {
@@ -391,10 +507,15 @@ private object OpenAiCodec : ProtocolCodec {
                 o.opt("text") is String
             )
         val delta = if (hasPayload(deltaObj)) deltaObj else (messageObj ?: deltaObj)
-        val reasoningRaw = delta?.opt("reasoning_content") ?: delta?.opt("reasoning") ?: delta?.opt("thinking")
-        var reasoning = textValue(reasoningRaw).takeIf { it.isNotEmpty() }
+        // v0.2.01 去重：同一响应锁定单一推理字段，reasoning_content / reasoning / thinking 同时出现只取其一，
+        // 且空字符串不再阻断后续字段；整包重发相同推理时由 StreamState.acceptReasoning 只保留新增片段。
+        val reasoningKeys = listOf("reasoning_content", "reasoning", "thinking")
+        val pickedKey = state.reasoningField
+            ?: reasoningKeys.firstOrNull { key -> textValue(delta?.opt(key)).isNotEmpty() }
+        if (pickedKey != null && state.reasoningField == null) state.reasoningField = pickedKey
+        var reasoning = pickedKey?.let { key -> textValue(delta?.opt(key)).takeIf { it.isNotEmpty() } }
         // v0.1.38（参考 Aiqyll OpenAIAdapter）：部分兼容服务（mimo / OpenRouter 等）把思考放在 reasoning_details 数组
-        if (reasoning == null) {
+        if (reasoning == null && state.reasoningField == null) {
             val details = delta?.optJSONArray("reasoning_details")
             if (details != null) {
                 val sb = StringBuilder()
@@ -402,13 +523,28 @@ private object OpenAiCodec : ProtocolCodec {
                     val part = details.optJSONObject(i) ?: continue
                     (part.opt("text") as? String)?.let { sb.append(it) }
                 }
-                reasoning = sb.toString().takeIf { it.isNotEmpty() }
+                val text = sb.toString()
+                if (text.isNotEmpty()) {
+                    state.reasoningField = "reasoning_details"
+                    reasoning = text
+                }
             }
         }
-        if (reasoning != null) out.add(ChatChunk.Reasoning(reasoning))
-        val content = (delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
+        var content = (delta?.let { textValue(it.opt("content")).takeIf { t -> t.isNotEmpty() } }
             ?: (delta?.opt("text") as? String)?.takeIf { it.isNotEmpty() })
             ?: (choice.opt("text") as? String)?.takeIf { it.isNotEmpty() }
+        // v0.2.01 去重：部分服务把  / <thinking> 块直接混进正文，同时另外下发 reasoning_content；
+        // 这里把正文中的思考块剥离，仅在尚未收到独立推理字段时转成 reasoning，避免同一份思考同时写入正文与推理上下文。
+        if (content != null) {
+            val inline = extractInlineThinking(content)
+            if (inline != null) {
+                content = inline.second.takeIf { it.isNotEmpty() }
+                if (reasoning == null && state.reasoningField == null && inline.first.isNotEmpty()) reasoning = inline.first
+            }
+        }
+        if (reasoning != null) {
+            state.acceptReasoning(reasoning).takeIf { it.isNotEmpty() }?.let { out.add(ChatChunk.Reasoning(it)) }
+        }
         if (content != null) out.add(ChatChunk.Delta(content))
         // 参考 Aiqyll / dsh-Go：记录任意 finish_reason（含 stop），供上流判断「是否收到结束信号」，避免 EOF 误判完成
         val finish = choice.opt("finish_reason") as? String
@@ -453,7 +589,7 @@ private object AnthropicCodec : ProtocolCodec {
         data class Merged(val role: String, val text: StringBuilder, val images: MutableList<String> = mutableListOf())
         val merged = mutableListOf<Merged>()
         // v0.1.60（安全审计问题 7）：裁剪后若首条为 assistant 需去掉，Anthropic 要求首条消息必须是 user
-        trimTurns(turns, contextBudgetChars(config, system)).dropWhile { it.role == "assistant" }.forEach { turn ->
+        sanitizeTurnsForRequest(trimTurns(turns, contextBudgetChars(config, system))).dropWhile { it.role == "assistant" }.forEach { turn ->
             val role = if (turn.role == "assistant") "assistant" else "user"
             val last = merged.lastOrNull()
             if (last != null && last.role == role) {
@@ -471,7 +607,9 @@ private object AnthropicCodec : ProtocolCodec {
         // 思考强度：none=关闭；其余按预算开启（开启时 max_tokens 必须大于预算，温度固定 1）
         val effort = config.reasoningEffort.trim().lowercase()
         val thinkingEnabled = effort.isNotBlank() && effort != "none" && anthropicBudget(effort) != null
-        val budget = anthropicBudget(effort)
+        // v0.2.01 成本控制：budget_tokens 受单次输出上限约束（不超过 maxTokens 的一半，最低 1024），
+        // 防止高思考档位把可见回答预算挤没或单轮推理 Token 失控；max_tokens 始终大于 budget。
+        val budget = anthropicBudget(effort)?.let { minOf(it, maxOf(1024, config.maxTokens.coerceAtLeast(1024) / 2)) }
         val maxTokens = if (thinkingEnabled && budget != null) {
             maxOf(config.maxTokens.coerceAtLeast(1), budget + 1024)
         } else {
@@ -530,13 +668,15 @@ private object AnthropicCodec : ProtocolCodec {
                 val input = usage?.optInt("input_tokens", 0) ?: 0
                 val output = usage?.optInt("output_tokens", 0) ?: 0
                 val cached = usage?.optInt("cache_read_input_tokens", 0) ?: 0
-                if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output, cached)) else emptyList()
+                val thinking = parseThinkingTokens(usage)
+                if (input > 0 || output > 0) listOf(ChatChunk.Usage(input, output, cached, thinking)) else emptyList()
             }
             "message_delta" -> {
                 val list = mutableListOf<ChatChunk>()
                 val usage = root.optJSONObject("usage")
                 val output = usage?.optInt("output_tokens", 0) ?: 0
-                if (output > 0) list.add(ChatChunk.Usage(0, output))
+                val thinking = parseThinkingTokens(usage)
+                if (output > 0) list.add(ChatChunk.Usage(0, output, 0, thinking))
                 val stopReason = root.optJSONObject("delta")?.optString("stop_reason").orEmpty()
                 if (stopReason == "max_tokens" || stopReason == "length") list.add(ChatChunk.Done("length"))
                 list
@@ -587,7 +727,7 @@ private object GeminiCodec : ProtocolCodec {
         val model = normalizeModelId(config.model).removePrefix("models/")
         val url = if (config.fullUrl) base else "$base/models/$model:streamGenerateContent?alt=sse"
         val contents = JSONArray()
-        trimTurns(turns, contextBudgetChars(config, system)).forEach { turn ->
+        sanitizeTurnsForRequest(trimTurns(turns, contextBudgetChars(config, system))).forEach { turn ->
             val role = if (turn.role == "assistant") "model" else "user"
             val parts = geminiTurnParts(turn)
             contents.put(JSONObject().put("role", role).put("parts", parts))
@@ -663,7 +803,8 @@ private object GeminiCodec : ProtocolCodec {
             val input = meta.optInt("promptTokenCount", 0)
             val output = meta.optInt("candidatesTokenCount", 0)
             val cached = meta.optInt("cachedContentTokenCount", 0)
-            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached))
+            val thinking = meta.optInt("thoughtsTokenCount", 0).coerceAtLeast(0)
+            if (input > 0 || output > 0) out.add(ChatChunk.Usage(input, output, cached, thinking))
         }
         val candidate = root.optJSONArray("candidates")?.optJSONObject(0) ?: return out
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")

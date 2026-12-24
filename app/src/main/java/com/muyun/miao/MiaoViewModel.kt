@@ -91,6 +91,7 @@ import com.muyun.miao.core.model.WallpaperConfig
 import com.muyun.miao.core.ai.CloudProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -181,6 +182,8 @@ data class MiaoUiState(
     val streaming: Boolean = false,
     /** v0.2.00：正在执行任务的会话 id；切换会话/新建对话不中断，界面按会话判断是否显示执行态。 */
     val streamingConversationId: Long = 0L,
+    /** v0.2.01：所有正在并发执行的会话 id（单 API/单模型可同时服务多个会话并行开发）。 */
+    val streamingConversationIds: Set<Long> = emptySet(),
     /** v0.1.88：当前任务开发进度总结（已写入文件 / 工具次数 / 失败 / APK），聊天页状态条与灵动岛共用。 */
     val liveSummary: String = "",
     val models: List<String> = emptyList(),
@@ -195,6 +198,11 @@ data class MiaoUiState(
     val lastTurnCost: TurnCost? = null,
     /** v0.1.93：当前运行中的 Prompt Cache 命中率（cached tokens / prompt tokens，0..1；null=尚未拿到 usage）。 */
     val cacheHitRate: Double? = null,
+    /** v0.2.01：按会话隔离的缓存命中率（多会话并发时顶栏只显示当前会话的数值）。 */
+    val cacheHitRateByConv: Map<Long, Double> = emptyMap(),
+    /** v0.2.01：最近一轮 API 返回的思考 Token 与输出 Token（评估思考占输出成本的真实比例）。 */
+    val lastThinkingTokens: Int = 0,
+    val lastRoundOutputTokens: Int = 0,
     /** v0.1.94：按真实 usage 校准的 token/字符比例（0=未校准，回退默认 1/1.6）。 */
     val tokenPerChar: Float = 0f,
     /** 每次保存 AI 设置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
@@ -229,6 +237,12 @@ data class MiaoUiState(
     /** 当前会话（未创建时返回 null）。 */
     val currentConversation: Conversation?
         get() = conversations.firstOrNull { it.id == currentConversationId }
+
+    /** v0.2.01：指定会话是否正在执行（多会话并发时按 id 判断，兼容旧单会话字段）。 */
+    fun isStreamingConversation(convId: Long = currentConversationId): Boolean =
+        streamingConversationIds.contains(convId) ||
+            (streamingConversationIds.isEmpty() && streaming &&
+                (streamingConversationId == 0L || streamingConversationId == convId))
 
     /** 全局当前生效的供应商：active 指向的可用项，否则第一条已启用的可用项。 */
     val activeProvider: AiProvider?
@@ -306,15 +320,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val approvalIds = AtomicLong(1L)
     /** 待确认请求对应的工具标识（id → tool），用于「本轮内同类工具不再询问」按工具记忆。 */
     private val approvalTools = ConcurrentHashMap<Long, String>()
-    /** v0.1.61：本轮用户消息内已确认过的工具，同类后续调用不再弹窗；每次发送新消息时清空。 */
-    private val turnApprovedTools: MutableSet<String> = ConcurrentHashMap.newKeySet()
-    /** v0.1.61：本轮随最后一条用户消息发送的图片（data URL）；下一轮用户消息开始时重置。 */
-    private var turnImages: List<String> = emptyList()
+    /** 待确认请求归属的会话（用于「本轮内同类工具不再询问」按会话记忆）。 */
+    private val approvalConv = ConcurrentHashMap<Long, Long>()
+    /** v0.2.01：图片随单次 sendMessage 参数传入 buildTurns，不再用全局可变字段，避免并发会话串图。 */
     private val MAX_TURN_IMAGES = 6
 
     private var idSeed = System.currentTimeMillis() * 10
     private var toastSeed = 1L
-    private var chatJob: Job? = null
+    /** v0.2.01：按会话保存执行中的协程（同一 API/模型可并发跑多个会话，互不阻塞）。 */
+    private val chatJobs = ConcurrentHashMap<Long, Job>()
     private var promptJob: Job? = null
 
     /** 聊天输入草稿：跨 Tab / 页面切换保留（不写盘；发送清空时同步置空）。 */
@@ -323,9 +337,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 插件/skills 列表当前分类（plugin / skill）：进入详情页返回后仍停留在原来的分类，不退回插件页。 */
     var skillsTab: String = "plugin"
 
-    /** 任务进行中插话：正在结束当前生成以转入新要求（保留已完成上下文）。 */
-    @Volatile
-    private var steerAbortPending: Boolean = false
+    /** v0.2.01：按会话记录的「插话打断中」标记（仅该会话被插话时裁剪计费）。 */
+    private val steerAbortConvIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     /** 任务进行中「排队完成」的待发送消息（文本 + 主动技能 + 图片）；当前任务正常结束后按序自动读取并继续开发。 */
     /** v0.1.65：排队发送的消息同时携带输入框上方回显 id，读取后移除回显。 */
@@ -340,16 +353,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val queuedSends = ArrayDeque<QueuedSend>()
     private val queuedSendLock = Any()
-    /** 插话打断时上一段生成已消耗的 token，带入下一次 sendMessage 合并计费。 */
-    private var steerCarryIn = 0
-    private var steerCarryOut = 0
+    /** 插话打断时上一段生成已消耗的 token（按会话保存，带入下一次 sendMessage 合并计费）。 */
+    private val steerCarryByConv = ConcurrentHashMap<Long, IntArray>()
     /** 最近一次非图片主题的配色 id（关闭背景图取色/移除背景图时回退）。 */
     private var lastNonImageTheme: String = "mist"
     /** v0.1.59：移动数据安装询问是否已被用户忽略（本次运行内不再弹）。 */
     private var meteredPromptDismissed: Boolean = false
-    /** v0.1.59：本轮联网读取次数（限制乱搜索浪费 Token）。 */
-    @Volatile
-    private var turnBrowseReads: Int = 0
+    /** v0.1.59：本轮联网读取次数（按会话隔离，限制乱搜索浪费 Token）。 */
+    private val turnBrowseReadsByConv = ConcurrentHashMap<Long, AtomicInteger>()
 
     /** v0.1.70：全盘文件扫描索引变化防抖任务（文件更新/移动后自动重扫并刷新知识库）。 */
     private var phoneIndexJob: Job? = null
@@ -359,9 +370,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.63：本轮工具/环境失败累计；同 key 或总失败达到 4 次（3-6 次区间）自动补齐缺失环境/创建快捷脚本工具。 */
     private val TURN_FAILURE_REPAIR_THRESHOLD = 4
     private val TURN_AUTO_REPAIR_MAX = 3
-    private val turnFailureCounts = ConcurrentHashMap<String, Int>()
-    private val turnFailureTotal = AtomicInteger(0)
-    private val turnAutoRepairAttempts = AtomicInteger(0)
+    private class TurnFailureState {
+        val counts = ConcurrentHashMap<String, Int>()
+        val total = AtomicInteger(0)
+        val autoRepairAttempts = AtomicInteger(0)
+    }
+    /** v0.2.01：工具/环境失败计数按会话隔离，避免并发会话互相触发自动补齐。 */
+    private val turnFailuresByConv = ConcurrentHashMap<Long, TurnFailureState>()
+    private fun failuresOf(convId: Long): TurnFailureState = turnFailuresByConv.getOrPut(convId) { TurnFailureState() }
+    private fun approvedToolsOf(convId: Long): MutableSet<String> =
+        turnApprovedToolsByConv.getOrPut(convId) { ConcurrentHashMap.newKeySet() }
+    private val turnApprovedToolsByConv = ConcurrentHashMap<Long, MutableSet<String>>()
 
     private fun queuedCount(): Int = synchronized(queuedSendLock) { queuedSends.size }
 
@@ -589,7 +608,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun resolveApproval(id: Long, allow: Boolean, remember: Boolean = false) {
         val tool = approvalTools.remove(id)
-        if (allow && remember && tool != null) turnApprovedTools.add(tool)
+        val convId = approvalConv.remove(id) ?: 0L
+        if (allow && remember && tool != null) approvedToolsOf(convId).add(tool)
         approvalWaiters.remove(id)?.complete(allow)
     }
 
@@ -603,7 +623,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun setAskMode(key: String) {
         val mode = ToolPolicy.askModeOf(key)
         if (mode.key == _ui.value.features.askMode) return
-        turnApprovedTools.clear()
+        turnApprovedToolsByConv.clear()
         if (mode == ToolPolicy.AskMode.NONE) {
             approvalWaiters.keys.toList().forEach { id ->
                 approvalWaiters.remove(id)?.complete(true)
@@ -631,15 +651,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * v0.1.63：工具/环境调用失败达到阈值（3-6 次取 4）后自动补齐缺失环境；无法补齐时创建离线快捷脚本工具兜底。
      * 同一轮最多自动触发 3 次，触发后清零计数，避免每次失败都重复安装。
      */
-    private suspend fun maybeAutoRepairToolFailure(tool: String, call: DevCall, result: DevToolResult): String {
+    private suspend fun maybeAutoRepairToolFailure(tool: String, call: DevCall, result: DevToolResult, convId: Long): String {
         val key = failureKeyOf(tool, call.args)
-        val keyCount = turnFailureCounts.merge(key, 1) { a, b -> a + b } ?: 1
-        val total = turnFailureTotal.incrementAndGet()
-        if (turnAutoRepairAttempts.get() >= TURN_AUTO_REPAIR_MAX) return ""
+        val state = failuresOf(convId)
+        val keyCount = state.counts.merge(key, 1) { a, b -> a + b } ?: 1
+        val total = state.total.incrementAndGet()
+        if (state.autoRepairAttempts.get() >= TURN_AUTO_REPAIR_MAX) return ""
         if (keyCount < TURN_FAILURE_REPAIR_THRESHOLD && total < TURN_FAILURE_REPAIR_THRESHOLD) return ""
-        turnAutoRepairAttempts.incrementAndGet()
-        turnFailureCounts.clear()
-        turnFailureTotal.set(0)
+        state.autoRepairAttempts.incrementAndGet()
+        state.counts.clear()
+        state.total.set(0)
         val failures = if (keyCount >= TURN_FAILURE_REPAIR_THRESHOLD) keyCount else total
         // v0.1.80（自检报告 P2-3）：区分单个工具失败次数与「本轮各工具累计失败次数」，不再把 device_shell 仅失败 1 次误报成 4 次
         val failureText = if (keyCount >= TURN_FAILURE_REPAIR_THRESHOLD) {
@@ -690,10 +711,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         force: Boolean = false,
         titleOverride: String? = null,
         detailOverride: String? = null,
+        convId: Long = 0L,
     ): Boolean {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
         if (!ToolPolicy.needsApproval(tool, args, mode, force)) return true
-        if (tool in turnApprovedTools) return true
+        if (tool in approvedToolsOf(convId)) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
             tool = tool,
@@ -703,6 +725,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val waiter = CompletableDeferred<Boolean>()
         approvalWaiters[request.id] = waiter
         approvalTools[request.id] = tool
+        approvalConv[request.id] = convId
         _pendingApproval.value = request
         return try {
             waiter.await()
@@ -2997,7 +3020,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteConversations(ids: Set<Long>) {
         if (ids.isEmpty()) return
         val st = _ui.value
-        if (st.streaming && st.streamingConversationId in ids) stopGeneration()
+        st.streamingConversationIds.filter { it in ids }.forEach { stopGeneration(it) }
         val remaining = st.conversations.filterNot { it.id in ids }
         val newCurrent = if (st.currentConversationId in ids) {
             remaining.firstOrNull()?.id ?: 0L
@@ -3106,7 +3129,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 删除某个会话；若删的是当前会话则自动切到最近一条；仅在删除正在执行的会话时停止任务。 */
     fun deleteConversation(id: Long) {
-        if (_ui.value.streaming && _ui.value.streamingConversationId == id) stopGeneration()
+        if (_ui.value.isStreamingConversation(id)) stopGeneration(id)
         val st = _ui.value
         val remaining = st.conversations.filterNot { it.id == id }
         val newCurrent = if (st.currentConversationId == id) {
@@ -3133,8 +3156,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("当前没有对话")
             return
         }
-        if (st.streaming && (st.streamingConversationId == active || st.streamingConversationId == 0L)) {
-            stopGeneration()
+        if (st.isStreamingConversation(active)) {
+            stopGeneration(active)
         }
         val now = System.currentTimeMillis()
         val updated = st.conversations.map {
@@ -3147,13 +3170,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 清空全部会话历史（不影响知识库、待办与配置）。 */
     fun clearAllConversations() {
-        if (_ui.value.streaming) stopGeneration()
+        if (_ui.value.streaming || _ui.value.streamingConversationIds.isNotEmpty()) stopGeneration(0L)
         _ui.update {
             it.copy(
                 conversations = emptyList(),
                 currentConversationId = 0L,
                 streaming = false,
                 streamingConversationId = 0L,
+                streamingConversationIds = emptySet(),
                 lastTurnCost = null,
             )
         }
@@ -3174,12 +3198,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.77：待发送条「立即读」——把排队内容立刻插话发送（打断当前生成并带上上下文继续）。 */
     fun promotePendingSend(id: Long) {
         val item = _ui.value.pendingSends.firstOrNull { it.id == id } ?: return
-        val activeConv = _ui.value.streamingConversationId
-        // v0.2.00：其他会话正在执行时不允许「立即读」跨会话插话，避免打断别的会话任务
-        if (activeConv != 0L && item.convId != 0L && item.convId != activeConv) {
-            toast("其他会话正在执行，请等待完成或先停止")
-            return
-        }
+        // v0.2.01：立即读发回消息所属会话；若该会话正忙则由 sendMessage 走插话，其他并发会话不受影响
         val queued = synchronized(queuedSendLock) {
             val q = queuedSends.firstOrNull { it.echoId == id }
             queuedSends.removeAll { it.echoId == id }
@@ -3207,13 +3226,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 采用「身份与输出 → 工具调用协议 → 开发流程 → 环境与数据 → 扩展与上下文」的单一路线，
      * 只宣传一种工具调用标记格式，避免同时要求多种格式/相互矛盾的强制语句造成「左右脑冲突」。
      */
-    private fun buildSystemPrompt(forcedSkill: String? = null, userQuery: String = ""): String {
+    private fun buildSystemPrompt(forcedSkill: String? = null, userQuery: String = "", convId: Long = _ui.value.currentConversationId): String {
         val state = _ui.value
         val sb = StringBuilder()
         // v0.1.92：默认提示词可在「设置 → 个性」中修改（留空回退内置默认）
         sb.append(state.persona.basePrompt.trim().ifBlank { DEFAULT_PERSONA_PROMPT })
         // ---------- 稳定前缀：项目上下文 / 计划模式 ----------
-        val currentConv = state.currentConversation
+        // v0.2.01：并发会话按目标 convId 取项目绑定与角色卡，后台会话不再误用当前查看会话的上下文
+        val currentConv = state.conversations.firstOrNull { it.id == convId } ?: state.currentConversation
         val projectScope = currentConv?.let {
             ProjectScope.of(it.projectType, it.projectDir, it.projectSlug, it.projectName)
         }
@@ -3262,6 +3282,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 环境：Alpine PRoot 用 env_call（lite 默认就绪，支持 sh/awk/sed/grep/管道）；android 构建需 aapt2/zipalign 可执行，ARM 不匹配时系统会自动修复 build-tools。")
         sb.append("\n- 数据：工作区 /storage/emulated/0/Mychangwu（容器 /root/workspace）；统一数据 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("。")
         sb.append("\n- 开发文档按 Qyguifan + .handoff 精简保留：AGENTS.md、STATE.md/STATE.json、FEATURES.md、待开发.md；只写必要内容，避免冗长重复。")
+        // ---------- v0.2.01：AI 开发输出规范（结果摘要 / 关键变更 / 必要提示） ----------
+        sb.append("\n\n## 输出规范（让用户快速理解产出，避免堆叠代码）")
+        sb.append("\n- 开发/修改/修复任务结束时，按固定结构给出最终回复：")
+        sb.append("\n  1）**结果摘要**：1–3 句说明完成了什么、产物在哪里；")
+        sb.append("\n  2）**关键变更**：每条一行「文件 → 改了什么/为什么」，只列本轮真正改动的文件与要点；")
+        sb.append("\n  3）**必要提示**：如何运行/安装/验证、已知限制或下一步建议（没有就省略）。")
+        sb.append("\n- 不要在最终回复里整段粘贴源码、完整文件或大段日志（文件已写入工作区，用户可点卡片预览）；确需引用时只贴 ≤15 行关键片段，并说明改动点。")
+        sb.append("\n- 过程说明保持简短，不重复工具调用日志，不把思考草稿当成答复输出。")
+        sb.append("\n- env_call 必须提供 name（如 lite/compile/android/quick/reverse，或已登记工具名）；省略 name 会被拒绝。遇到环境/工具失败先看报错摘要再换方案，不要原样重复调用。")
         // ---------- 权限 ----------
         sb.append("\n\n## 权限")
         sb.append("\n- app_send_message/device_ui 需开启无障碍；device_shell 需 Root 或 Shizuku；共享存储读写需所有文件访问权限；权限不足如实引导到「设置 → 设备控制与权限」。")
@@ -3280,7 +3309,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         // ---------- 酒馆 / 自定义 / 个性称呼 / 记忆（不含动态知识库）/ 技能 ----------
-        val tavernCard = state.currentConversation?.tavernCardId?.takeIf { it != 0L }
+        val tavernCard = currentConv?.tavernCardId?.takeIf { it != 0L }
             ?.let { id -> state.tavernCards.firstOrNull { it.id == id } }
         if (tavernCard != null) {
             sb.append("\n\n## 酒馆角色扮演")
@@ -3377,30 +3406,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (pendingEchoId != null) {
             _ui.update { s -> s.copy(pendingSends = s.pendingSends.filterNot { it.id == pendingEchoId }) }
         }
-        if (_ui.value.streaming && !steer) {
-            val activeConv = _ui.value.streamingConversationId
-            val targetConv = targetConvId?.takeIf { id -> _ui.value.conversations.any { it.id == id } }
-                ?: _ui.value.currentConversationId
-            // v0.2.00：其他会话正在执行时，不打断也不插话到那个会话；消息排到目标会话队列，当前任务完成后自动发送
-            if (activeConv != 0L && targetConv != 0L && activeConv != targetConv) {
-                val echoId = nextId()
-                _ui.update {
-                    it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv))
-                }
-                synchronized(queuedSendLock) {
-                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
-                }
-                _ui.update { it.copy(pendingQueueCount = queuedCount()) }
-                toast("其他会话正在执行，已排队，完成后会自动发送")
-                return
-            }
-            // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
-            // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
-            // - queue=false（默认）：立即插话，结束当前生成但保留已完成步骤/产物，AI 立刻带着上下文读取新内容继续
-            val echoId = nextId()
-            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queue, convId = targetConv)) }
+        val stNow = _ui.value
+        // v0.2.01 多会话并发：只判断「目标会话」是否正在执行；不同会话即使共用同一 API/模型也可同时开发。
+        val targetExisting = targetConvId?.takeIf { id -> stNow.conversations.any { it.id == id } }
+            ?: stNow.currentConversationId
+        if (targetExisting != 0L && stNow.isStreamingConversation(targetExisting) && !steer) {
+            val targetConv = targetExisting
             if (queue) {
-                // v0.1.78：排队消息保存图片；且入队时不再重置/覆盖当前回合计时与 turnImages/确认记忆
+                // 排队：等该会话当前任务完成后自动读取（不影响其他并发会话）
+                val echoId = nextId()
+                _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv)) }
                 synchronized(queuedSendLock) {
                     queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
                 }
@@ -3408,43 +3423,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 toast("已排队，当前任务完成后会自动读取并继续开发")
                 return
             }
-            val oldJob = chatJob
-            steerAbortPending = true
-            chatJob = null
+            // 默认立即插话：只取消该会话当前生成并保留已完成上下文，其他会话继续并行执行
+            val echoId = nextId()
+            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = false, convId = targetConv)) }
+            val oldJob = chatJobs.remove(targetConv)
+            steerAbortConvIds.add(targetConv)
             oldJob?.cancel()
             viewModelScope.launch {
                 runCatching { oldJob?.join() }
-                steerAbortPending = false
-                if (_ui.value.streaming) {
-                    _ui.update { it.copy(streaming = false, streamingConversationId = 0L, taskStartedAt = 0L) }
-                }
+                steerAbortConvIds.remove(targetConv)
                 sendMessage(
                     text,
                     forcedSkillName,
                     steer = true,
                     images = images,
                     pendingEchoId = echoId,
-                    targetConvId = targetConv.takeIf { it != 0L },
+                    targetConvId = targetConv,
                 )
             }
             return
         }
-        // v0.1.78：以下「新回合初始化」只在真正开始一轮时执行（排队入队不会影响正在执行的回合）
-        // v0.1.63：新一轮用户消息重置本轮工具/环境失败计数与自动补齐次数（含插话/重发）
-        turnFailureCounts.clear()
-        turnFailureTotal.set(0)
-        turnAutoRepairAttempts.set(0)
-        // v0.1.78：图片只属于本轮最后一条用户消息——每轮开始都重置（含无图消息为空列表），
-        // 避免上一轮图片残留挂到后续纯文本消息上；排队消息的图片随 QueuedSend 一并带入
-        turnImages = images.take(MAX_TURN_IMAGES)
-        // v0.1.61：新一轮用户消息开始，清空上一轮的「不再询问」工具记忆
-        if (!steer) turnApprovedTools.clear()
         val state = _ui.value
         val cfg = state.config
-        if (!steer) {
-            steerCarryIn = 0
-            steerCarryOut = 0
-        }
         val now = System.currentTimeMillis()
 
         // 确保存在目标会话（首次发送自动建会话；跨会话排队时发到指定会话而不切换当前查看的会话）
@@ -3455,6 +3455,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             active = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = now)
             convs = listOf(active) + convs
             convId = active.id
+        }
+        // v0.2.01：本轮状态按会话初始化（失败计数 / 图片 / 不再询问记忆 / 联网计数），并发会话互不影响
+        val turnImages = images.take(MAX_TURN_IMAGES)
+        val failState = failuresOf(convId)
+        failState.counts.clear()
+        failState.total.set(0)
+        failState.autoRepairAttempts.set(0)
+        turnBrowseReadsByConv.remove(convId)
+        if (!steer) {
+            approvedToolsOf(convId).clear()
+            steerCarryByConv.remove(convId)
         }
         // v0.1.90：会话标题与项目名按对话内容自动生成并更新（简洁概括核心需求、保留关键功能词）
         val previousUserTexts = active.messages.filter { it.role == "user" }.map { it.content }
@@ -3542,9 +3553,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 ) it.currentConversationId else convId,
                 streaming = true,
                 streamingConversationId = convId,
+                streamingConversationIds = it.streamingConversationIds + convId,
                 taskStartedAt = now,
                 lastTaskDurationMs = 0L,
                 lastTurnCost = null,
+                cacheHitRateByConv = it.cacheHitRateByConv - convId,
                 cacheHitRate = null,
             )
         }
@@ -3622,16 +3635,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (liveEnabled) publishLive("0/$liveTotal", "正在分析需求并规划步骤", step = 0, total = liveTotal, phase = "思考中", detail = "分析需求") else runCatching { MiaoLiveActivity.stop(getApplication()) }
 
         if (state.engineMode == EngineMode.CLOUD && !cfg.isConfigured) {
-            chatJob = viewModelScope.launch {
-                updateMessage(aiId) {
-                    it.copy(
-                        content = "还没有配置云端 AI。点右上角状态胶囊填写 API 地址、Key 与模型参数，就可以开始对话了。",
-                        pending = false,
-                    )
+            chatJobs[convId] = viewModelScope.launch {
+                try {
+                    updateMessage(aiId) {
+                        it.copy(
+                            content = "还没有配置云端 AI。点右上角状态胶囊填写 API 地址、Key 与模型参数，就可以开始对话了。",
+                            pending = false,
+                        )
+                    }
+                    finishAssistant(aiId, outputComplete = false)
+                    // v0.1.45：未配置云端 AI 时任务根本没跑起来，不能标成「已完成」
+                    runCatching { overlayFeed.onTaskFinished(false) }
+                } finally {
+                    chatJobs.remove(convId)
+                    _ui.update { st ->
+                        val remaining = st.streamingConversationIds - convId
+                        st.copy(
+                            streaming = remaining.isNotEmpty(),
+                            streamingConversationIds = remaining,
+                            streamingConversationId = remaining.lastOrNull() ?: 0L,
+                        )
+                    }
                 }
-                finishAssistant(aiId, outputComplete = false)
-                // v0.1.45：未配置云端 AI 时任务根本没跑起来，不能标成「已完成」
-                runCatching { overlayFeed.onTaskFinished(false) }
             }
             return
         }
@@ -3659,21 +3684,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.59：同时持有 WiFi 高性能锁并把唤醒锁延长到 6 小时，长时间后台任务不断网
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
-        turnBrowseReads = 0
-        chatJob = viewModelScope.launch {
-            val baseSystem = buildSystemPrompt(explicitSkill, text)
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val baseSystem = buildSystemPrompt(explicitSkill, text, convId)
             val system = if (steer) {
                 baseSystem + "\n\n【任务中插话】用户在当前任务执行过程中插入了新消息：请先阅读以上已完成的思考、工具调用、结果与产物以及当前页面状态，在此基础上继续参与操作完成新要求；已完成的部分不要重复。"
             } else baseSystem
             var totalInputTok = 0
             var totalOutputTok = 0
             var totalCachedTok = 0
-            // 插话续写：接续上一段被打断生成已消耗的 token，最终合并显示在本轮费用里
+            // v0.2.01：思考 Token 监控（输出成本里思考占比，防止只看可见回答误判成本）
+            var totalThinkingTok = 0
+            // 插话续写：接续上一段被打断生成已消耗的 token（按会话取），最终合并显示在本轮费用里
             if (steer) {
-                totalInputTok = steerCarryIn
-                totalOutputTok = steerCarryOut
-                steerCarryIn = 0
-                steerCarryOut = 0
+                steerCarryByConv.remove(convId)?.let { carry ->
+                    totalInputTok = carry.getOrElse(0) { 0 }
+                    totalOutputTok = carry.getOrElse(1) { 0 }
+                }
             }
             var currentAiId = aiId
             var rounds = 0
@@ -3737,6 +3763,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         config = requestCfg,
                         systemChars = system.length,
                         tokenPerChar = _ui.value.tokenPerChar,
+                        images = turnImages,
                     )
                     val pendingNudge = autoNudge
                     if (pendingNudge != null) autoNudge = null
@@ -3744,6 +3771,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     var inputTok = 0
                     var outputTok = 0
                     var cachedTok = 0
+                    var thinkingTok = 0
                     val rawResponse = StringBuilder()
                     var lastVisible = ""
                     var roundReasoningChars = 0
@@ -3810,6 +3838,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
                                     outputTok = maxOf(outputTok, chunk.outputTokens)
                                     cachedTok = maxOf(cachedTok, chunk.cachedTokens)
+                                    thinkingTok = maxOf(thinkingTok, chunk.thinkingTokens)
                                     // v0.1.93：运行中即时更新 Prompt Cache 命中率（顶栏「云端」胶囊展示）
                                     val liveIn = maxOf(inputTok, chunk.inputTokens)
                                     if (liveIn > 0) {
@@ -3817,7 +3846,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         // v0.1.94：按真实 prompt token / 输入字符校准上下文预算（参考 Aiqyll calibrated）
                                         val calibrated = (liveIn.toFloat() / inflightInputChars.coerceAtLeast(1))
                                             .coerceIn(0.08f, 1.5f)
-                                        _ui.update { it.copy(cacheHitRate = rate, tokenPerChar = calibrated) }
+                                        _ui.update {
+                                            it.copy(
+                                                cacheHitRate = rate,
+                                                cacheHitRateByConv = it.cacheHitRateByConv + (convId to rate),
+                                                tokenPerChar = calibrated,
+                                            )
+                                        }
                                     }
                                 }
                                 // 记录结束原因：仅正常结束（stop / end_turn / tool_calls 等）才算本轮输出完整
@@ -3913,9 +3948,30 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         totalInputTok += inputTok
                         totalOutputTok += outputTok
                         totalCachedTok += cachedTok
+                        totalThinkingTok += thinkingTok
                         if (totalInputTok > 0) {
                             val totalRate = (totalCachedTok.toDouble() / totalInputTok).coerceIn(0.0, 1.0)
-                            _ui.update { it.copy(cacheHitRate = totalRate) }
+                            _ui.update {
+                                it.copy(
+                                    cacheHitRate = totalRate,
+                                    cacheHitRateByConv = it.cacheHitRateByConv + (convId to totalRate),
+                                )
+                            }
+                        }
+                        // v0.2.01：思考占比监控（thinking / output），写入运行日志便于评估真实成本结构
+                        if (outputTok > 0) {
+                            val thinkRatio = if (thinkingTok > 0) (thinkingTok * 100f / outputTok) else 0f
+                            if (thinkingTok > 0) {
+                                runCatching {
+                                    FileLogger.i("Cost", "会话=$convId 模型=${requestCfg.model} 输出=$outputTok 思考=$thinkingTok 占比=${"%.1f".format(thinkRatio)}%")
+                                }
+                            }
+                            _ui.update {
+                                it.copy(
+                                    lastThinkingTokens = totalThinkingTok,
+                                    lastRoundOutputTokens = maxOf(totalOutputTok, outputTok),
+                                )
+                            }
                         }
                         if (inputTok > 0 || outputTok > 0) {
                             runCatching { overlayFeed.onTokens(inputTok, outputTok) }
@@ -4072,7 +4128,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 val policyBlocked = result.output.contains("用户拒绝执行") ||
                                     result.output.contains("当前已开启计划模式")
                                 if (!result.ok && !policyBlocked) {
-                                    val repairNote = maybeAutoRepairToolFailure(canonTool, devCall, result)
+                                    val repairNote = maybeAutoRepairToolFailure(canonTool, devCall, result, convId)
                                     // v0.1.81（工具循环优化）：同一工具+参数连续失败时明确纠偏，避免模型原样反复重试空转
                                     val sig = canonTool + "|" + devCall.args.toString()
                                     val repeatN = (repeatedToolFailures[sig] ?: 0) + 1
@@ -4088,7 +4144,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 } else if (result.ok) {
                                     lastToolFailure = null
                                     repeatedToolFailures.clear()
-                                    turnFailureCounts.remove(failureKeyOf(canonTool, devCall.args))
+                                    failuresOf(convId).counts.remove(failureKeyOf(canonTool, devCall.args))
                                     // v0.1.70：文件类工具执行成功后通知全盘索引刷新
                                     if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "make_dir", "run", "env_install", "env_remove", "apk_build")) {
                                         runCatching { PhoneFileScanner.notifyLocalChange() }
@@ -4205,7 +4261,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             if (liveTotal < liveCompleted + 2) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 2)
                             publishLive("$liveCompleted/$liveTotal", "正在调用外部 MCP 工具", step = liveCompleted, total = liveTotal, phase = "外部 MCP", detail = "${server.name}/${call.tool}")
                             // v0.1.60（安全审计问题 1）：外部 MCP 工具一律先经用户确认
-                            val mcpApproved = awaitApproval("mcp:${call.tool}", call.arguments, force = true)
+                            val mcpApproved = awaitApproval("mcp:${call.tool}", call.arguments, force = true, convId = convId)
                             val outcome = if (!mcpApproved) {
                                 McpCallOutcome("用户拒绝执行外部 MCP 工具，本次未调用。请调整方案或询问用户。", true)
                             } else try {
@@ -4431,12 +4487,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             totalInputTok = CostEstimator.estimateTokens(inflightInputChars)
                         }
                         val cost = CostEstimator.buildTurnCost(convId, requestCfg.model, totalInputTok, totalOutputTok)
-                        val steerCutNow = cancelledRun && steerAbortPending
+                        val steerCutNow = cancelledRun && steerAbortConvIds.contains(convId)
                         if (!turnFailed) {
                             if (steerCutNow) {
-                                // 插话：已消耗 token 带入下一条消息，最终合并显示在本轮费用里
-                                steerCarryIn = totalInputTok
-                                steerCarryOut = totalOutputTok
+                                // 插话：已消耗 token 带入该会话下一条消息，最终合并显示在本轮费用里
+                                steerCarryByConv[convId] = intArrayOf(totalInputTok, totalOutputTok)
                                 _ui.update { it.copy(lastTurnCost = null) }
                             } else {
                                 _ui.update { it.copy(lastTurnCost = cost) }
@@ -4494,7 +4549,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             turnScreenshots.forEach { rel -> runCatching { File(root, rel).delete() } }
                         }
                     }
-                    val steerCut = cancelledRun && steerAbortPending
+                    val steerCut = cancelledRun && steerAbortConvIds.contains(convId)
                     // v0.1.50：完成判定必须以「最终输出已完整生成并持久化/返回」为准；
                     // v0.1.57：还必须通过交付校验（文件完整 + 所需成品真实交付），之后才允许标记任务完成。
                     val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
@@ -4556,11 +4611,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             else -> overlayFeed.onTaskFinished(true)
                         }
                     }
-                    runCatching { MiaoLiveActivity.stop(getApplication()) }
-                    // 任务正常结束（非用户停止/非插话中断）：自动取出排队的下一条新内容，带着完整上下文继续开发
+                    // v0.2.01：仅当没有其他会话仍在执行时才停止实时活动，避免并发任务互相清掉通知
+                    if ((_ui.value.streamingConversationIds - convId).isEmpty()) {
+                        runCatching { MiaoLiveActivity.stop(getApplication()) }
+                    }
+                    // 任务正常结束（非用户停止/非插话中断）：只取出本会话排队的下一条，不影响其他并发会话
                     if (!cancelledRun && !steerCut) {
-                        queuedNext = synchronized(queuedSendLock) { queuedSends.removeFirstOrNull() }
+                        queuedNext = synchronized(queuedSendLock) {
+                            val idx = queuedSends.indexOfFirst { it.convId == convId }
+                            if (idx >= 0) queuedSends.removeAt(idx) else null
+                        }
                         _ui.update { it.copy(pendingQueueCount = queuedCount()) }
+                    }
+                    // v0.2.01：清理本会话执行态（释放后同会话可立即发起新任务）
+                    chatJobs.remove(convId)
+                    _ui.update { st ->
+                        val remaining = st.streamingConversationIds - convId
+                        st.copy(
+                            streaming = remaining.isNotEmpty(),
+                            streamingConversationIds = remaining,
+                            streamingConversationId = remaining.lastOrNull() ?: 0L,
+                        )
                     }
                 }
                 KeepAliveHelper.releaseWakeLock(streamWakeLock)
@@ -4581,6 +4652,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // v0.2.01：登记会话任务（LAZY 启动，确保登记后立即执行，避免同步完成时清理竞态）
+        chatJobs[convId] = job
+        job.start()
     }
 
     /** 记录一段应用前台使用时长（毫秒）到当天（yyyy-MM-dd），供使用统计「每日使用应用时间」。 */
@@ -4733,7 +4807,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         // v0.1.60（安全审计问题 1）：高危工具执行前必须由用户逐次确认，拒绝则不执行
-        if (!awaitApproval(toolName, args)) {
+        if (!awaitApproval(toolName, args, convId = convId)) {
             return DevToolResult(
                 ok = false, tool = devCall.tool, title = ToolRegistry.titleOf(toolName),
                 detail = ToolRegistry.detailOf(args).take(80),
@@ -4756,13 +4830,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     } else {
                         // v0.1.59：限制单轮联网读取次数与返回长度，避免 AI 用内置浏览器乱搜索无关内容浪费 Token
-                        if (turnBrowseReads >= 3) {
+                        val browseReads = turnBrowseReadsByConv.getOrPut(convId) { AtomicInteger(0) }
+                        if (browseReads.get() >= 3) {
                             return DevToolResult(
                                 false, "browse", "内置浏览器", target.take(60),
                                 "本轮联网检索已达 3 次上限，已停止继续联网读取（避免浪费 Token）。请基于已获得的信息继续，或改用本地工具（read_file / search_files / apk_analyze / dex_search 等）；确需联网时请先说明并让用户明确提供网址。",
                             )
                         }
-                        turnBrowseReads++
+                        browseReads.incrementAndGet()
                         val isSearch = WebBrowser.isSearchUrl(WebBrowser.normalizeUrl(target))
                         val url = WebBrowser.normalizeUrl(target)
                         val fetched = WebBrowser.fetchText(url, if (isSearch) 1800 else 3500)
@@ -4820,6 +4895,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             args = callArgs,
                             force = true,
                             detailOverride = "路径：${outsideRaw.ifBlank { "（未指定）" }}\n当前工作目录：${projectScope.dir}\n该路径在当前项目根之外；确认后仅本次调用放行，之后每次根外访问仍会先询问。",
+                            convId = convId,
                         )
                         if (!approved) {
                             firstResult.copy(
@@ -4922,6 +4998,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         config: AiConfig = _ui.value.config,
         systemChars: Int = 0,
         tokenPerChar: Float = 0f,
+        /** v0.2.01：本轮图片随参数传入（不读全局字段），并发会话互不串图。 */
+        images: List<String> = emptyList(),
     ): List<ChatTurn> {
         val plan = ContextWindowPolicy.plan(messages, systemChars, config, tokenPerChar = tokenPerChar)
         val kept = plan.kept
@@ -4934,8 +5012,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             when {
                 m.role == "user" && m.content.isNotBlank() -> {
                     val content = if (index == lastUserIndex && dynamic.isNotBlank()) dynamic + "\n\n" + m.content else m.content
-                    ChatTurn("user", content, if (index == lastUserIndex) turnImages else emptyList())
+                    ChatTurn("user", content, if (index == lastUserIndex) images else emptyList())
                 }
+                // v0.2.01 成本控制：只发送 m.content，显式剔除 m.reasoning（历史思考链不作为下一轮输入重复计费）；
+                // 若正文里混入思考标签块，CloudProtocols.sanitizeTurnsForRequest 会再次剥离。
                 m.role == "assistant" && m.content.isNotBlank() && !m.pending && !m.error ->
                     ChatTurn("assistant", m.content)
                 // v0.1.60（安全审计问题 1）：工具结果标记为不可信数据；v0.1.93 旧结果进一步收紧
@@ -5269,7 +5349,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 之前会话历史、项目绑定与已经落盘的文件都保留，模型可接着已有文件继续开发。
      */
     fun retryInterruptedTurn(convId: Long, aiMsgId: Long) {
-        if (_ui.value.streaming) {
+        if (_ui.value.isStreamingConversation(convId)) {
             toast("当前正在生成，请先停止后再重新对话")
             return
         }
@@ -5300,21 +5380,49 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sendMessage(userText, forcedSkillName = skill)
     }
 
-    fun stopGeneration() {
-        chatJob?.cancel()
-        chatJob = null
-        synchronized(queuedSendLock) { queuedSends.clear() }
-        if (_ui.value.pendingQueueCount != 0 || _ui.value.pendingSends.isNotEmpty()) {
-            _ui.update { it.copy(pendingQueueCount = 0, pendingSends = emptyList()) }
+    /**
+     * 停止生成（v0.2.01：按会话停止）。
+     * - 默认只停止当前会话的任务，其他并发会话继续执行；
+     * - convId = 0 表示全部停止（清空全部会话等场景）。
+     */
+    fun stopGeneration(convId: Long = _ui.value.currentConversationId) {
+        val stBefore = _ui.value
+        val targets: List<Long> = if (convId == 0L) {
+            (chatJobs.keys + stBefore.streamingConversationIds).distinct()
+        } else {
+            listOf(convId)
+        }
+        val targetSet = targets.toSet()
+        targets.forEach { id ->
+            steerAbortConvIds.remove(id)
+            chatJobs.remove(id)?.cancel()
+        }
+        if (convId == 0L) {
+            synchronized(queuedSendLock) { queuedSends.clear() }
+        } else {
+            synchronized(queuedSendLock) { queuedSends.removeAll { it.convId == convId } }
+        }
+        if (stBefore.pendingQueueCount != 0 || stBefore.pendingSends.isNotEmpty()) {
+            _ui.update { st ->
+                val remainSends = if (convId == 0L) {
+                    emptyList()
+                } else {
+                    st.pendingSends.filterNot { it.convId == convId || it.convId == 0L }
+                }
+                st.copy(pendingSends = remainSends, pendingQueueCount = queuedCount())
+            }
         }
         runCatching { MiaoServices.overlayFeed.onTaskCancelled() }
-        runCatching { MiaoLiveActivity.stop(getApplication()) }
+        if (convId == 0L || (_ui.value.streamingConversationIds - targetSet).isEmpty()) {
+            runCatching { MiaoLiveActivity.stop(getApplication()) }
+        }
         val stoppedId = _ui.value.conversations.asSequence()
+            .filter { convId == 0L || it.id in targetSet }
             .flatMap { it.messages.asSequence() }
             .firstOrNull { it.pending }?.id
         val now = System.currentTimeMillis()
         val updated = _ui.value.conversations.map { c ->
-            if (c.messages.any { it.pending }) {
+            if ((convId == 0L || c.id in targetSet) && c.messages.any { it.pending }) {
                 c.copy(
                     messages = c.messages.map { m ->
                         if (m.pending) {
@@ -5333,13 +5441,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             } else c
         }
         _ui.update {
+            val remaining = if (convId == 0L) emptySet() else it.streamingConversationIds - targetSet
             val started = it.taskStartedAt
             it.copy(
                 conversations = updated,
-                streaming = false,
-                streamingConversationId = 0L,
-                lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
-                taskStartedAt = 0L,
+                streaming = remaining.isNotEmpty(),
+                streamingConversationIds = remaining,
+                streamingConversationId = remaining.lastOrNull() ?: 0L,
+                lastTaskDurationMs = if (remaining.isEmpty() && started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
+                taskStartedAt = if (remaining.isEmpty()) 0L else it.taskStartedAt,
             )
         }
         persistConversations()

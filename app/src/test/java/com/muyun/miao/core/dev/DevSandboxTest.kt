@@ -34,6 +34,28 @@ class DevSandboxTest {
     }
 
     @Test
+    fun parseCalls_acceptsPlainInvokeWithoutDsmlWrapper() {
+        // v0.2.01 回归：线上模型直接输出裸 <invoke name=...> 标签（无 DSML 前缀），必须解析执行并从正文剥离
+        val text = "<invoke name=\"env_call\">\n<parameter name=\"name\">compile</parameter>\n<parameter name=\"command\">ls</parameter>\n</invoke>"
+        val calls = DevSandbox.parseCalls(text)
+        assertEquals(1, calls.size)
+        assertEquals("env_call", calls[0].tool)
+        assertEquals("compile", calls[0].args.optString("name"))
+        assertEquals("ls", calls[0].args.optString("command"))
+        assertTrue(DevSandbox.stripCalls(text).isBlank())
+        assertTrue(!DevSandbox.hasUnfinishedCall(text))
+    }
+
+    @Test
+    fun parseCalls_plainInvokeMissingNameStillParsed() {
+        val text = "<invoke name=\"env_call\"><parameter name=\"command\">pwd</parameter></invoke>"
+        val calls = DevSandbox.parseCalls(text)
+        assertEquals(1, calls.size)
+        assertEquals("env_call", calls[0].tool)
+        assertEquals("", calls[0].args.optString("name"))
+    }
+
+    @Test
     fun parseCalls_returnsEmptyForPlainText() {
         assertTrue(DevSandbox.parseCalls("普通回复，没有调用工具").isEmpty())
     }

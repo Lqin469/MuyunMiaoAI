@@ -195,7 +195,7 @@ object DevSandbox {
         s = DEV_CLOSE_REGEX.replace(s, "")
         s = MCP_OPEN_REGEX.replace(s, "")
         s = MCP_CLOSE_REGEX.replace(s, "")
-        if (s.contains("DSML", ignoreCase = true)) {
+        if (looksLikeToolInvoke(s)) {
             val unclosed = findUnclosedDsml(s)
             if (unclosed >= 0) s = s.substring(0, unclosed)
             s = removeClosedDsmlInvokes(s)
@@ -284,7 +284,7 @@ object DevSandbox {
         for (m in CALL_MARKERS) if (content.contains(m)) { hasMarker = true; break }
         // v0.1.57：模型可能写出 <<</DEV_CALL>>> 等容错变体，含关键字一律走完整剥离路径
         if (!hasMarker && (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true) || content.contains("tool_call", ignoreCase = true) || content.contains("function_call", ignoreCase = true))) hasMarker = true
-        val hasDsml = !hasMarker && content.contains("DSML", ignoreCase = true)
+        val hasDsml = !hasMarker && looksLikeToolInvoke(content)
         var tailRisk = false
         if (!hasMarker && !hasDsml) {
             val lt = content.lastIndexOf('<')
@@ -324,7 +324,7 @@ object DevSandbox {
             // 已闭合但 JSON 全解析失败，也按未完成处理，让模型重发
             return parseCalls(content.substring(open.range.first, end.range.last + 1)).isEmpty()
         }
-        if (content.contains("DSML", ignoreCase = true) && findUnclosedDsml(content) >= 0) return true
+        if (looksLikeToolInvoke(content) && findUnclosedDsml(content) >= 0) return true
         val tcOpen = TC_OPEN_REGEX.find(content)
         if (tcOpen != null) {
             val tcClose = TC_CLOSE_REGEX.find(content, tcOpen.range.last + 1)
@@ -350,13 +350,24 @@ object DevSandbox {
     private val DSML_ENTITY = Regex("&(lt|gt|amp|quot|apos|#39|#x27);", RegexOption.IGNORE_CASE)
     private val DSML_PARTIAL_TAIL = Regex("^<[A-Za-z0-9_=\\\\\"'\\s｜|/\\-\\.,\\[\\]{}:]*$")
 
+    /**
+     * v0.2.01：兼容模型直接输出裸 `<invoke name="..."><parameter ...>`（无 DSML 包装/前缀）——
+     * 实际线上多次出现该写法导致调用不执行、原始标签刷屏并被判「只复述不调用」。
+     */
+    private fun looksLikeToolInvoke(content: String): Boolean =
+        content.contains("DSML", ignoreCase = true) || content.contains("<invoke", ignoreCase = true)
+
+    private fun isToolInvokeOpen(tag: String): Boolean =
+        tag.contains("DSML", ignoreCase = true) ||
+            Regex("^<\\s*invoke\\s+name\\s*=", RegexOption.IGNORE_CASE).containsMatchIn(tag)
+
     private fun parseDsmlCalls(content: String): List<DevCall> {
-        if (!content.contains("DSML", ignoreCase = true)) return emptyList()
+        if (!looksLikeToolInvoke(content)) return emptyList()
         val out = mutableListOf<DevCall>()
         var from = 0
         while (from < content.length) {
             val open = DSML_INVOKE_OPEN.find(content, from) ?: break
-            if (!open.value.contains("DSML", ignoreCase = true)) {
+            if (!isToolInvokeOpen(open.value)) {
                 from = open.range.last + 1
                 continue
             }
@@ -395,13 +406,13 @@ object DevSandbox {
 
     /** 移除成对的 DSML invoke 块（含参数里的整份代码），未闭合的留给 findUnclosedDsml 截断。 */
     private fun removeClosedDsmlInvokes(input: String): String {
-        if (!input.contains("DSML", ignoreCase = true)) return input
+        if (!looksLikeToolInvoke(input)) return input
         val out = StringBuilder()
         var cursor = 0
         var from = 0
         while (from < input.length) {
             val open = DSML_INVOKE_OPEN.find(input, from) ?: break
-            if (!open.value.contains("DSML", ignoreCase = true)) {
+            if (!isToolInvokeOpen(open.value)) {
                 from = open.range.last + 1
                 continue
             }
@@ -416,12 +427,12 @@ object DevSandbox {
 
     /** 返回第一个未闭合/半截 DSML 标记在原文中的起点；全部成对闭合则返回 -1。 */
     private fun findUnclosedDsml(input: String): Int {
-        if (!input.contains("DSML", ignoreCase = true)) return -1
+        if (!looksLikeToolInvoke(input)) return -1
         var from = 0
         var last = 0
         while (from < input.length) {
             val open = DSML_INVOKE_OPEN.find(input, from) ?: break
-            if (!open.value.contains("DSML", ignoreCase = true)) {
+            if (!isToolInvokeOpen(open.value)) {
                 from = open.range.last + 1
                 continue
             }
@@ -1363,8 +1374,11 @@ object DevSandbox {
                 )
             }
             "env_call" -> {
-                val target = firstString(args, "name", "tool", "tool_name", "env", "environment", "id")
+                val rawTarget = firstString(args, "name", "tool", "tool_name", "env", "environment", "id")
                 val command = firstString(args, "command", "cmd", "args", "arg", "script")
+                // v0.2.01：模型漏写 name 时不再直接报错停下——带 command 默认走 lite（默认就绪，支持 sh/管道），
+                // 返回结果里注明默认行为，避免整轮任务因缺参数中断。
+                val target = rawTarget.ifBlank { if (command.isNotBlank()) "lite" else "" }
                 // v0.1.79：支持 AI 显式指定超时（秒），clamp 30..1800；缺省走 DevEnvironment 按环境默认
                 val timeoutSec = args.optLong("timeout_sec", 0L).takeIf { it > 0L }
                     ?: args.optLong("timeoutSeconds", 0L).takeIf { it > 0L }
@@ -1374,10 +1388,11 @@ object DevSandbox {
                     DevToolResult(false, tool, title, target, "当前环境无法调用内置 Linux 容器（缺少 context）")
                 } else {
                     val result = DevEnvironment.call(context, root, target, command, onOutput = onOutput, timeoutSec = timeoutSec)
+                    val notePrefix = if (rawTarget.isBlank() && target == "lite") "（未指定 name，已默认使用 lite 环境）\n" else ""
                     DevToolResult(
                         ok = result.ok, tool = tool, title = title,
                         detail = result.record?.let { "${it.name}（${it.entry}）" } ?: target,
-                        output = result.message,
+                        output = notePrefix + result.message,
                     )
                 }
             }

@@ -223,7 +223,7 @@ private const val FULLSCREEN_INPUT_THRESHOLD = 150
 
 /** v0.2.00：当前会话是否正在执行任务（其他会话在后台执行时不算，界面按会话显示执行态）。 */
 private fun MiaoUiState.isCurrentConversationStreaming(): Boolean =
-    streaming && (streamingConversationId == 0L || streamingConversationId == currentConversationId)
+    isStreamingConversation(currentConversationId)
 
 @Composable
 fun ChatScreen(

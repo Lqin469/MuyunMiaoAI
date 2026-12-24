@@ -130,7 +130,12 @@ fun SettingsUsageScreen(
     val currentConvChars = state.currentConversation?.messages?.sumOf { it.content.length + it.reasoning.length + 16 } ?: 0
     val estimatedContextTokens = ContextWindowPolicy.estimateTokensFor(currentConvChars, state.tokenPerChar)
     val contextPercent = ((estimatedContextTokens * 100f) / contextWindow.coerceAtLeast(1)).coerceIn(0f, 100f)
-    val cacheRateText = state.cacheHitRate?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+    val cacheRateText = (state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate)?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+    // v0.2.01：思考 Token 占输出成本比例（监控 output_tokens_details.thinking_tokens，避免被可见回答短误导）
+    val thinkingText = if (state.lastRoundOutputTokens > 0) {
+        val pct = (state.lastThinkingTokens * 100f / state.lastRoundOutputTokens).roundToInt().coerceIn(0, 100)
+        "${formatTokens(state.lastThinkingTokens)} · $pct%"
+    } else "—"
     val calibratedText = if (state.tokenPerChar > 0.05f) {
         String.format(Locale.US, "%.2f token/字符", state.tokenPerChar)
     } else {
@@ -496,6 +501,11 @@ fun SettingsUsageScreen(
                         UsageTile(value = formatTokens(contextWindow), label = "上下文窗口", modifier = Modifier.weight(1f))
                         UsageTile(value = cacheRateText, label = "上次缓存命中率", modifier = Modifier.weight(1f))
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = thinkingText, label = "思考 Token / 占输出", modifier = Modifier.weight(1f))
+                        UsageTile(value = formatTokens(state.lastRoundOutputTokens), label = "上轮输出 Token", modifier = Modifier.weight(1f))
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "预算校准：$calibratedText。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要。",
@@ -505,7 +515,7 @@ fun SettingsUsageScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "省 Token 策略（参考 Aiqyll / dsh-Go）：工具输出按类型投影并限制长度（错误行/路径保留、重复日志折叠）；稳定系统提示与基础工具 schema 放前缀（Prompt Cache），知识库/摘要/按需工具放动态尾；Anthropic 自动打缓存断点；简单任务可在 AI 设置启用轻量模型路由。",
+                        text = "省 Token 策略（参考 Aiqyll / dsh-Go）：工具输出按类型投影并限制长度（错误行/路径保留、重复日志折叠）；稳定系统提示与基础工具 schema 放前缀（Prompt Cache），知识库/摘要/按需工具放动态尾；Anthropic 自动打缓存断点；简单任务可在 AI 设置启用轻量模型路由。历史轮次不发送 thinking/reasoning 内容块，流式 reasoning 与 reasoning_content 去重写入，Claude budget_tokens 受单次输出上限约束，OpenAI 系使用 reasoning_effort 限制单次推理。",
                         color = palette.textFaint,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
