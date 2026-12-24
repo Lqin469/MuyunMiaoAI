@@ -54,10 +54,6 @@ fun MemoryScreen(
     vm: MiaoViewModel,
     onBack: () -> Unit,
 ) {
-    val palette = MiaoColors.current
-    // 以 state.userMemory 为 key：重新生成或保存后自动同步本地编辑态
-    var memory by remember(state.userMemory) { mutableStateOf(state.userMemory) }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -68,7 +64,22 @@ fun MemoryScreen(
         Spacer(Modifier.height(6.dp))
         ScreenTitle(title = "记忆库", subtitle = "根据使用习惯自动生成 · 可点击微调", onBack = onBack)
         Spacer(Modifier.height(18.dp))
+        MemoryContent(state = state, vm = vm)
+    }
+}
 
+/** v0.1.95：记忆内容抽成独立组件，供「个性 → 记忆」分类页直接嵌入。 */
+@Composable
+fun MemoryContent(
+    state: MiaoUiState,
+    vm: MiaoViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    // 以 state.userMemory 为 key：重新生成或保存后自动同步本地编辑态
+    var memory by remember(state.userMemory) { mutableStateOf(state.userMemory) }
+
+    Column(modifier = modifier.fillMaxWidth()) {
         // 记忆开关
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
@@ -82,9 +93,9 @@ fun MemoryScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (state.memoryEnabled) {
-                            "已开启：AI 直接遵守下方记忆，并按置顶 + 相关度注入最相关知识；开关已统一到「设置 → 对话与记忆」"
+                            "已开启：AI 直接遵守下方记忆，并按置顶 + 相关度注入最相关知识；对话中的长期线索会自动记录"
                         } else {
-                            "已关闭：对话不参考用户记忆与知识库；可在「设置 → 对话与记忆」开启"
+                            "已关闭：对话不参考用户记忆与知识库"
                         },
                         color = palette.textFaint,
                         fontSize = 12.sp,
@@ -92,12 +103,7 @@ fun MemoryScreen(
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Text(
-                    text = if (state.memoryEnabled) "已开启" else "已关闭",
-                    color = if (state.memoryEnabled) palette.primary else palette.textSub,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                MiaoSwitch(checked = state.memoryEnabled, onCheckedChange = { vm.setMemoryEnabled(it) })
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -233,7 +239,7 @@ fun MemoryScreen(
             lineHeight = 17.sp,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 

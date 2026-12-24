@@ -750,3 +750,14 @@
 | 长按输入框不触发自动填充 | ui | done | `MainActivity.onCreate`（importantForAutofill=no）、`ChatScreen.longPressVoice` 消费事件 | v0.1.94 |
 | 省 Token：工具输出投影 + 校准预算 + Prompt Cache | ai, dev, ui | done | `ToolOutputCondenser.project`、`ToolRegistry`、`ContextWindowPolicy`、`MiaoViewModel.tokenPerChar/折叠 240`、`CloudProtocols` Anthropic cache_control、`SettingsUsageScreen` 上下文卡片 | v0.1.94；参考 Aiqyll ModelProjection/ModelContextPolicy 与 dsh-Go compact history；单测新增 5 项 |
 | 设置同类项归并 + 更多功能去重 | ui | done | `SettingsCenterScreen.kt`（四分区/新入口）、`AllFeaturesScreen.kt`、`MemoryScreen.kt`、`SettingsConversationScreen.kt` | v0.1.94 |
+
+## v0.1.95 追加（2026-12-24，versionCode 96）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 内置本地语音识别（Vosk 离线，不接云端） | device, ui, data | done | `libs/vosk-android-0.3.47.aar`、`libs/jna-5.13.0.aar`、`assets/vosk-model-small-cn-0.22.zip`、`core/device/MiaoSpeech.kt`、`SpeechUtils.kt`、`ChatScreen.kt`、`SettingsPersonaScreen.kt` | v0.1.95；完全离线；首次解压约 68MB；静音断句；单测 SpeechUtilsTest(4) |
+| OPPO/真我长按输入框不触发自动填充 | ui | done | `ChatScreen.Composer` 原生 EditText（importantForAutofill=NO + setOnLongClickListener）、`MainActivity` 兜底 | v0.1.95；长按直接本地语音识别 |
+| 应用图标更换为 M 标志 | ui | done | `res/mipmap-*/ic_launcher.png`、`ic_launcher_round.png` | v0.1.95 |
+| 更多功能与设置归位；移除后台任务入口 | ui | done | `SettingsCenterScreen.kt`、`AllFeaturesScreen.kt` | v0.1.95；内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志在更多功能；设置不再重复 |
+| 个性三分类（个性/记忆/语音） | ui | done | `SettingsPersonaScreen.kt`（重写）、`MemoryScreen.MemoryContent` | v0.1.95；记忆库与语音设置整合；语音页本地模型解压/清除与 TTS |
+| 使用统计分页 | ui | done | `SettingsUsageScreen.kt`（重写） | v0.1.95；概览/用量明细/时长统计/上下文缓存/余额预警 |

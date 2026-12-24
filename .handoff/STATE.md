@@ -4,8 +4,8 @@
 
 ## 1. 当前
 
-- **阶段**：v0.1.94 语音与省 Token 升级：新增**内置语音识别**（`MiaoSpeech`/`SpeechUtils`：系统优先 + 错误码 5 首次离线/新实例重试 + 失败自动切换应用内 AudioRecord 16k WAV 录音并调用兼容 OpenAI `/audio/transcriptions` 的转写接口；auto/builtin/system 三模式；输入框上方语音状态条可点停止、静音自动断句）；**语音播报可停止**（`MiaoVoice.playingKey` StateFlow，播放中时间旁按钮变停止方块，点击立即停止）；**禁用自动填充**（MainActivity 窗口 `importantForAutofill=NO_EXCLUDE_DESCENDANTS` + `longPressVoice` 触发后消费事件）；**参考 Aiqyll+dsh-Go 省 Token**（`ToolOutputCondenser.project` 按工具投影/上限 2400、较早工具结果 240 字折叠且仅留最近 2 条完整、上下文最近 4 轮、按真实 usage 校准 `tokenPerChar` 预算、Anthropic system `cache_control: ephemeral`）；**设置归并**（设置中心四分区：模型与对话/语音与个性/设备与扩展/数据与关于，新增对话与记忆/悬浮球/防烧屏/内置环境入口；更多功能移除重复项；记忆开关从记忆库收口）；**个性与语音**新增语音识别配置卡；使用统计新增上下文与缓存卡片；离线 compileDebugKotlin / testDebugUnitTest **96/96** / assembleDebug 通过；APK 49,674,401 字节；真机未测
-- **正在做**：已提交 `3ed72be` 并推送 main；已发布 v0.1.94 测试版 Release（旧 v0.1.93 Release/tag 已清理）；待真机验收 v0.1.94
+- **阶段**：v0.1.95 本地语音与界面整理：**内置本地语音识别**（Vosk Android 0.3.47 + JNA + 内置中文小模型 assets，完全离线、不联网、不接入云端；首次使用自动解压约 68MB；AudioRecord 16k PCM16 实时识别、静音断句、片段显示）；**OPPO/真我长按自动填充修复**（聊天输入框改为原生 EditText，`importantForAutofill=NO` + 长按直接触发本地语音识别并消费事件）；**应用图标**更换为图二 M 标志（全部密度方形/圆形）；**设置与更多功能归位**（内置环境/设备控制与权限/悬浮球/防烧屏/备份与恢复/运行日志统一在「更多功能」，设置中心不再重复；移除「更多功能 → 后台任务」）；**个性三分类**（设置 → 个性：个性/记忆/语音 三个切换按钮；记忆库与语音设置合并；语音页管理本地模型解压/清除与 TTS 声音）；**使用统计分页**（概览/用量明细/时长统计/上下文缓存/余额预警）；离线 compileDebugKotlin / testDebugUnitTest **96/96** / assembleDebug 通过；APK 107,438,543 字节；真机未测
+- **正在做**：v0.1.95 待提交/推送与测试版 Release 发布
 - **v0.1.89（已发布）**：通知箭头改向右、交付优先展示 APK、安装失败可复制弹窗与 APK 行一键安装；单测 50/50；模拟器启动冒烟；APK 49,512,596 字节
 - **v0.1.88（已发布）**：修复 APK 安装失败与 AXML 解析（属性偏移/属性名映射/apk_info 兜底/apk_build 交付校验）+ ApkInstaller（预校验、静默安装、PackageInstaller 会话）+ 通知/灵动岛进度总结 + 本地轻量 RAG；单测 49/49；模拟器 API34 验证通过；APK 49,499,393 字节
 - **v0.1.87（已发布）**：修复手机端 Android 环境构建失败（腾讯云镜像 + ARM 静态 build-tools/platform-tools + aapt2FromMavenOverride）+ 写入内容展开/加载动画/思考链/终止键归位；APK 49,872,151 字节
@@ -87,6 +87,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-24 14:50 — v0.1.95：Vosk 内置离线语音识别 / OPPO 自动填充修复 / 新应用图标 / 更多功能与设置归位 / 个性三分类 / 使用统计分页（versionCode 96）
+- 需求（附截图+图标）：① 语音输入改内置本地识别不接云端；② OPPO/真我长按输入框不弹自动填充；③ 图二图标换应用图标；④ 备份与恢复/运行日志/内置环境移入更多功能，移除后台任务，其他更多功能不得迁入设置；⑤ 记忆库与个性与语音整合为个性页三个按钮；⑥ 使用统计重排分页；继续未完成。
+- 改动：`app/libs/vosk-android-0.3.47.aar`、`jna-5.13.0.aar`、`assets/vosk-model-small-cn-0.22.zip`；`MiaoSpeech.kt` 完全重写本地 Vosk；`SpeechUtils.kt` 中文规范化；`ChatScreen.kt` 输入框改 EditText 并去云端；`MainActivity.kt` 兜底；图标 mipmap；`SettingsCenterScreen.kt`/`AllFeaturesScreen.kt` 归位；`SettingsPersonaScreen.kt` 三分类 + `MemoryScreen.kt` MemoryContent；`SettingsUsageScreen.kt` 分页；版本 0.1.95/96；单测 96/96。
+- 验证：离线 compileDebugKotlin / testDebugUnitTest 96/96 / assembleDebug 通过；APK 107,438,543 字节 sha256 `e9c4eb7502b0e19d0c0487c1a1576964f6b5ba60c3c41afe1949e4e37c82d4e4`；归档 `e开发产物/测试版/a沐云杪AI-v0.1.95-20261224测试版.apk`；未实机。
 
 ### 2026-12-23 23:20 — v0.1.94：内置语音识别 / 播报可停止 / 禁用自动填充 / 参考 Aiqyll+dsh-Go 省 Token / 设置归并 / 上下文缓存可视化（versionCode 95）
 - 需求（附错误码 5 截图）：① 内置语音识别；② 播报播放中显示停止图标可点击停止；③ 解决长按输入框触发自动填充；④ 参考 aiqyll 与 dshgo 省 Token；⑤ 设置同类项归并、更多功能只留设置之外；⑥ 继续开发未完成项。

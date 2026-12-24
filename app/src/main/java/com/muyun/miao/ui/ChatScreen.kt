@@ -134,6 +134,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
@@ -481,13 +482,11 @@ fun ChatScreen(
         }
     }
     fun startVoiceNow() {
-        val asrCfg = MiaoSpeech.resolveConfig(state.features, state.config)
         voiceActive = true
         voicePartial = ""
-        voiceStatus = "正在启动语音识别…"
+        voiceStatus = "正在准备本地语音模型…"
         MiaoSpeech.start(
             context = context,
-            cfg = asrCfg,
             listener = object : MiaoSpeech.Listener {
                 override fun onStatus(text: String) {
                     if (voiceActive) voiceStatus = text
@@ -4280,39 +4279,68 @@ private fun Composer(
                     }
                 }
             }
-            // 上排：透明文本输入区（参考 Aiqyll ChatInputBar：自持 TextFieldValue，外部改值时光标移到末尾不跳位）
-            var fieldValue by remember { mutableStateOf(TextFieldValue(input, TextRange(input.length))) }
-            LaunchedEffect(input) {
-                if (fieldValue.text != input) fieldValue = TextFieldValue(input, TextRange(input.length))
-            }
-            // v0.1.92：移除语音输入按钮，改为长按输入框进入语音输入模式（不拦截点击/选词，仅监听长按）
-            Box(modifier = Modifier.fillMaxWidth().longPressVoice(onVoice)) {
-                BasicTextField(
-                    value = fieldValue,
-                    onValueChange = { fv ->
-                        fieldValue = fv
-                        if (fv.text != input) onInputChange(fv.text)
-                    },
+            // 上排：透明文本输入区（v0.1.95：改用 Android EditText 承载，importantForAutofill=NO +
+            // 长按直接触发本地语音识别，彻底规避 OPPO/真我 ColorOS 长按弹出「自动填充」选词浮层）
+            val latestOnInputChange by rememberUpdatedState(onInputChange)
+            val latestOnVoice by rememberUpdatedState(onVoice)
+            val editRef = remember { mutableStateOf<android.widget.EditText?>(null) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 42.dp)
+                    .padding(top = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxWidth(),
-                    textStyle = textStyle,
-                    cursorBrush = SolidColor(palette.primary),
-                    maxLines = 6,
-                    decorationBox = { inner ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 42.dp)
-                                .padding(top = 4.dp),
-                        ) {
-                            if (input.isEmpty()) {
-                                Text(
-                                    text = "输入消息，与 AI 对话…（长按语音输入）",
-                                    color = palette.textSub,
-                                    fontSize = 15.sp,
-                                    lineHeight = 21.sp,
-                                )
+                    factory = { ctx ->
+                        android.widget.EditText(ctx).apply {
+                            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            setPadding(0, 0, 0, 0)
+                            includeFontPadding = false
+                            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                            maxLines = 6
+                            minLines = 1
+                            setSingleLine(false)
+                            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+                            setLineSpacing(0f, 1.12f)
+                            setTextColor(palette.text.toArgb())
+                            setHintTextColor(palette.textSub.toArgb())
+                            hint = "输入消息，与 AI 对话…（长按语音识别）"
+                            // 关键：禁用系统自动填充，OPPO/真我不再弹出「自动填充」浮层
+                            importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                            // 长按输入框直接进入本地语音识别，消费长按事件避免系统选词/自动填充
+                            setOnLongClickListener {
+                                latestOnVoice()
+                                true
                             }
-                            inner()
+                            addTextChangedListener(object : android.text.TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                                override fun afterTextChanged(s: android.text.Editable?) {
+                                    val t = s?.toString().orEmpty()
+                                    if (t != inputState.value) latestOnInputChange(t)
+                                }
+                            })
+                            editRef.value = this
+                        }
+                    },
+                    update = { et ->
+                        val wanted = inputState.value
+                        if (et.text.toString() != wanted) {
+                            et.setText(wanted)
+                            et.setSelection(wanted.length)
+                        }
+                        et.setTextColor(palette.text.toArgb())
+                        et.setHintTextColor(palette.textSub.toArgb())
+                        et.highlightColor = palette.primary.copy(alpha = 0.24f).toArgb()
+                        et.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
+                        runCatching {
+                            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                et.textCursorDrawable?.setTint(palette.primary.toArgb())
+                            }
                         }
                     },
                 )

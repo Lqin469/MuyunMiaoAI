@@ -60,10 +60,12 @@ fun SettingsUsageScreen(
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
-    // v0.1.70：原独立「统计」页融合进使用统计（不展示 App ID / 统计 ID 明文）
     var localStats by remember { mutableStateOf(WebcatStore.snapshot(context)) }
     var statsRefreshing by remember { mutableStateOf(false) }
     var range by remember { mutableStateOf("今天") }
+    // v0.1.95：按功能分页按钮显示，避免统计页内容堆叠杂乱
+    var tab by remember { mutableStateOf("概览") }
+    val tabs = listOf("概览", "用量明细", "时长统计", "上下文缓存", "余额预警")
     val now = remember { System.currentTimeMillis() }
     val allRecords = remember(state.usageRecords, state.conversations, state.config.model) {
         if (state.usageRecords.isNotEmpty()) state.usageRecords else fallbackUsageRecords(state)
@@ -78,16 +80,13 @@ fun SettingsUsageScreen(
     val costText = remember(records) {
         if (records.isEmpty()) "¥0.00" else {
             records.groupBy { it.currency.ifBlank { "CNY" } }
-                .map { (currency, list) ->
-                    CostEstimator.formatCost(list.sumOf { it.cost }, currency)
-                }
+                .map { (currency, list) -> CostEstimator.formatCost(list.sumOf { it.cost }, currency) }
                 .joinToString(" · ")
         }
     }
     val daily = remember(records, now) {
         records.groupBy { startOfDay(it.ts) }.toSortedMap(compareByDescending { it })
     }
-    // 每日应用使用时间（前台使用时长，按天累计）
     val appUsage = state.appUsage
     val rangeKeys = remember(range, now) { rangeDayKeys(range, now) }
     val appDays = remember(appUsage, rangeKeys) {
@@ -105,7 +104,6 @@ fun SettingsUsageScreen(
     val aiDurationByDay = remember(daily) {
         daily.map { (day, list) -> day to list.sumOf { it.durationMs.coerceAtLeast(0L) } }.toMap()
     }
-    // v0.1.70：超级详情——按模型汇总与逐轮明细、余额消耗对照
     val modelRows = remember(records) {
         records.groupBy { it.model.ifBlank { "默认模型" } }.map { (model, list) ->
             ModelUsageRow(
@@ -128,7 +126,6 @@ fun SettingsUsageScreen(
         state.config.model,
         state.effectiveProvider?.name.orEmpty(),
     ).any { it.contains("deepseek", true) }
-    // v0.1.94：上下文与 Prompt Cache 可视（参考 dsh-Go context ring / Aiqyll usage）
     val contextWindow = state.config.contextTokens.takeIf { it > 0 } ?: ContextWindowPolicy.DEFAULT_CONTEXT_TOKENS
     val currentConvChars = state.currentConversation?.messages?.sumOf { it.content.length + it.reasoning.length + 16 } ?: 0
     val estimatedContextTokens = ContextWindowPolicy.estimateTokensFor(currentConvChars, state.tokenPerChar)
@@ -148,11 +145,11 @@ fun SettingsUsageScreen(
 
     SettingsPage(
         title = "使用统计",
-        subtitle = "Token · 金额 · 每日使用时间（AI 与应用）",
+        subtitle = "按功能分页查看 · Token / 用量明细 / 时长 / 上下文 / 余额",
         onBack = onBack,
         tourAnchor = "settings.usage",
     ) {
-        // 时间范围：今天 / 昨天 / 本月 / 上月 / 全部
+        // 功能分页按钮
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -160,547 +157,489 @@ fun SettingsUsageScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("今天", "昨天", "本月", "上月", "全部").forEach { label ->
-                PillChip(
-                    text = label,
-                    selected = range == label,
-                    onClick = { range = label },
-                )
+            tabs.forEach { label ->
+                PillChip(text = label, selected = tab == label, onClick = { tab = label })
+            }
+        }
+        // 时间范围（仅与用量/时长相关的分页显示）
+        if (tab == "概览" || tab == "用量明细" || tab == "时长统计") {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf("今天", "昨天", "本月", "上月", "全部").forEach { label ->
+                    PillChip(text = label, selected = range == label, onClick = { range = label })
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
 
-        // v0.1.70：启动与本机使用（原独立统计页融合；不再显示 App ID）
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "启动与本机使用", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        when (tab) {
+            "概览" -> {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(text = "使用统计 · $range", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "本机统计 · 版本 v${BuildConfig.VERSION_NAME} · 不上传任何个人信息",
+                        text = if (state.usageRecords.isNotEmpty()) {
+                            "按每次 AI 对话实际 Token / 估算金额 / 使用时长统计"
+                        } else {
+                            "暂无新记录，已按历史对话消息估算 Token 与金额"
+                        },
                         color = palette.textFaint,
-                        fontSize = 11.5.sp,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = formatTokens(totalTokens), label = "Tokens", modifier = Modifier.weight(1f))
+                        UsageTile(value = costText, label = "金额", modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = formatDuration(totalDurationMs), label = "AI 使用时间", modifier = Modifier.weight(1f))
+                        UsageTile(value = formatDuration(totalAppMs), label = "应用使用时间", modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "共 ${records.size} 轮 · 输入 ${formatTokens(records.sumOf { it.inputTokens })} · 输出 ${formatTokens(records.sumOf { it.outputTokens })}",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "点上方「用量明细 / 时长统计 / 上下文缓存 / 余额预警」查看对应内容。",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
                     )
                 }
-                GhostActionButton(
-                    text = if (statsRefreshing) "刷新中…" else "刷新",
-                    enabled = !statsRefreshing,
-                    onClick = {
-                        if (statsRefreshing) return@GhostActionButton
-                        statsRefreshing = true
-                        WebcatManager.refresh(context) { ok ->
-                            statsRefreshing = false
-                            localStats = WebcatStore.snapshot(context)
-                            Toast.makeText(context, if (ok) "已刷新" else "网络不可用", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                )
             }
-            Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UsageTile(value = localStats.todayLaunches.toString(), label = "今日启动（次）", modifier = Modifier.weight(1f))
-                UsageTile(value = localStats.totalLaunches.toString(), label = "累计启动（次）", modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UsageTile(value = localStats.totalMinutes.toString(), label = "累计使用（分钟）", modifier = Modifier.weight(1f))
-                UsageTile(
-                    value = localStats.lastUseDate.ifBlank { "0" },
-                    label = "最近使用（日期）",
-                    modifier = Modifier.weight(1f),
-                    valueFontSize = if (localStats.lastUseDate.isBlank()) 16 else 13,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "仅统计本机启动次数与前台使用时长，刷新会重新联网检查云控配置（不涉及账号与设备标识）。",
-                color = palette.textFaint,
-                fontSize = 10.5.sp,
-                lineHeight = 15.sp,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
 
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Text(text = "使用统计 · $range", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (state.usageRecords.isNotEmpty()) {
-                    "按每次 AI 对话实际 Token / 估算金额 / 使用时长，以及应用前台使用时长统计"
-                } else {
-                    "暂无新记录，已按历史对话消息估算 Token 与金额；应用使用时间按实际前台计时"
-                },
-                color = palette.textFaint,
-                fontSize = 12.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                UsageTile(value = formatTokens(totalTokens), label = "Tokens", modifier = Modifier.weight(1f))
-                UsageTile(value = costText, label = "金额", modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                UsageTile(value = formatDuration(totalDurationMs), label = "AI 使用时间", modifier = Modifier.weight(1f))
-                UsageTile(value = formatDuration(totalAppMs), label = "应用使用时间", modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "共 ${records.size} 轮对话 · 输入 ${formatTokens(records.sumOf { it.inputTokens })} · 输出 ${formatTokens(records.sumOf { it.outputTokens })}",
-                color = palette.textSub,
-                fontSize = 12.sp,
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // v0.1.70：超级详情——Token、余额消耗、按模型与逐轮明细
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Text(text = "超级详情 · Token 与余额消耗", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "当前余额与区间消耗对照 · 按模型拆分 · 逐轮明细（$range）",
-                color = palette.textFaint,
-                fontSize = 12.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                UsageTile(value = balanceText, label = "当前余额", modifier = Modifier.weight(1f))
-                UsageTile(value = costText, label = "区间估算消耗", modifier = Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "总 Tokens ${formatTokens(totalTokens)} · 输入 ${formatTokens(records.sumOf { it.inputTokens })} · 输出 ${formatTokens(records.sumOf { it.outputTokens })}\n" +
-                    "轮次 ${records.size} · 平均每轮 ${formatTokens(avgTokens)} · 平均耗时 ${formatDuration(avgDurationMs)}",
-                color = palette.textSub,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-            Spacer(Modifier.height(10.dp))
-            Text(text = "按模型消耗", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            if (modelRows.isEmpty()) {
-                Text("${range}还没有模型消耗记录", color = palette.textFaint, fontSize = 12.sp)
-            } else {
-                modelRows.take(10).forEachIndexed { index, row ->
-                    if (index > 0) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 7.dp).height(1.dp).background(palette.hairline))
+            "用量明细" -> {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(text = "Token 与余额消耗", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "当前余额与区间消耗对照 · 按模型拆分 · 逐轮明细（$range）",
+                        color = palette.textFaint,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = balanceText, label = "当前余额", modifier = Modifier.weight(1f))
+                        UsageTile(value = costText, label = "区间估算消耗", modifier = Modifier.weight(1f))
                     }
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = row.model,
-                                color = palette.text,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(text = row.costText.ifBlank { "¥0.00" }, color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "总 Tokens ${formatTokens(totalTokens)} · 输入 ${formatTokens(records.sumOf { it.inputTokens })} · 输出 ${formatTokens(records.sumOf { it.outputTokens })}\n" +
+                            "轮次 ${records.size} · 平均每轮 ${formatTokens(avgTokens)} · 平均耗时 ${formatDuration(avgDurationMs)}",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                    Spacer(Modifier.height(10.dp))
+                    Text(text = "按模型消耗", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    if (modelRows.isEmpty()) {
+                        Text("${range}还没有模型消耗记录", color = palette.textFaint, fontSize = 12.sp)
+                    } else {
+                        modelRows.take(10).forEachIndexed { index, row ->
+                            if (index > 0) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 7.dp).height(1.dp).background(palette.hairline))
+                            }
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = row.model,
+                                        color = palette.text,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(text = row.costText.ifBlank { "¥0.00" }, color = palette.primary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${row.calls} 轮 · 输入 ${formatTokens(row.input)} · 输出 ${formatTokens(row.output)} · 合计 ${formatTokens(row.input + row.output)} · 平均 ${formatDuration(row.avgDurationMs)}",
+                                    color = palette.textSub,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(2.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
+                    Spacer(Modifier.height(10.dp))
+                    Text(text = "逐轮明细（最近 ${minOf(12, records.size)} 条）", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    if (records.isEmpty()) {
+                        Text("${range}还没有逐轮记录", color = palette.textFaint, fontSize = 12.sp)
+                    } else {
+                        val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
+                        records.take(12).forEachIndexed { index, rec ->
+                            if (index > 0) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(palette.hairline))
+                            }
+                            val recCost = CostEstimator.formatCost(rec.cost, rec.currency.ifBlank { "CNY" })
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${timeFmt.format(Date(rec.ts))} · ${rec.model.ifBlank { "默认模型" }}",
+                                        color = palette.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = "输入 ${formatTokens(rec.inputTokens)} · 输出 ${formatTokens(rec.outputTokens)} · ${formatDuration(rec.durationMs.coerceAtLeast(0L))}",
+                                        color = palette.textFaint,
+                                        fontSize = 10.5.sp,
+                                    )
+                                }
+                                Text(text = recCost, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            "时长统计" -> {
+                // AI 每日使用时长
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(text = "每日 AI 使用时间", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(text = "按天汇总 AI 对话时长、Token 与金额（$range）", color = palette.textFaint, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    if (daily.isEmpty()) {
+                        Text("${range}还没有使用记录", color = palette.textFaint, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    } else {
+                        daily.keys.take(31).forEachIndexed { index, day ->
+                            if (index > 0) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(palette.hairline))
+                            }
+                            val dayRecords = daily[day].orEmpty()
+                            val dayCost = dayRecords.groupBy { it.currency.ifBlank { "CNY" } }
+                                .map { (currency, list) -> CostEstimator.formatCost(list.sumOf { it.cost }, currency) }
+                                .joinToString(" · ")
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(dayLabel(day, now), color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text(formatDuration(dayRecords.sumOf { it.durationMs.coerceAtLeast(0L) }), color = palette.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = "Token ${formatTokens(dayRecords.sumOf { it.totalTokens })} · 金额 ${dayCost.ifBlank { "¥0.00" }} · ${dayRecords.size} 轮",
+                                    color = palette.textSub,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                // 应用每日使用时长
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(text = "每日使用应用时间", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    Text(text = "应用在前台使用的实际时长（$range）· 合计 ${formatDuration(totalAppMs)}", color = palette.textFaint, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    val hasAnyApp = appDays.any { it.second > 0L }
+                    if (appDays.isEmpty()) {
+                        Text("${range}还没有使用记录", color = palette.textFaint, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                    } else {
+                        appDays.forEachIndexed { index, (key, ms) ->
+                            if (index > 0) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(palette.hairline))
+                            }
+                            val dayStart = parseDayKey(key)
+                            val aiMs = dayStart?.let { aiDurationByDay[it] } ?: 0L
+                            val fraction = (ms.toFloat() / maxAppMs.toFloat()).coerceIn(0f, 1f)
+                            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(dayKeyLabel(key, now), color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = if (ms > 0L) formatDuration(ms) else if (hasAnyApp) "未使用" else "0秒",
+                                        color = if (ms > 0L) palette.primary else palette.textFaint,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.primary.copy(alpha = 0.10f)),
+                                ) {
+                                    if (fraction > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(fraction.coerceAtLeast(0.04f))
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(palette.primaryBrush()),
+                                        )
+                                    }
+                                }
+                                if (aiMs > 0L) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text("其中 AI 对话 ${formatDuration(aiMs)}", color = palette.textSub, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    if (!hasAnyApp) {
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${row.calls} 轮 · 输入 ${formatTokens(row.input)} · 输出 ${formatTokens(row.output)} · 合计 ${formatTokens(row.input + row.output)} · 平均 ${formatDuration(row.avgDurationMs)}",
-                            color = palette.textSub,
+                            text = "打开应用后会自动累计当天前台使用时长（每 20 秒落盘一次，退到后台时补齐）。",
+                            color = palette.textFaint,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(12.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
-            Spacer(Modifier.height(10.dp))
-            Text(text = "逐轮明细（最近 ${minOf(12, records.size)} 条）", color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            if (records.isEmpty()) {
-                Text("${range}还没有逐轮记录", color = palette.textFaint, fontSize = 12.sp)
-            } else {
-                val timeFmt = remember { SimpleDateFormat("MM-dd HH:mm", Locale.US) }
-                records.take(12).forEachIndexed { index, rec ->
-                    if (index > 0) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(palette.hairline))
-                    }
-                    val recCost = CostEstimator.formatCost(rec.cost, rec.currency.ifBlank { "CNY" })
+                Spacer(Modifier.height(14.dp))
+                // 启动与本机使用
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "${timeFmt.format(Date(rec.ts))} · ${rec.model.ifBlank { "默认模型" }}",
-                                color = palette.text,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "输入 ${formatTokens(rec.inputTokens)} · 输出 ${formatTokens(rec.outputTokens)} · ${formatDuration(rec.durationMs.coerceAtLeast(0L))}",
-                                color = palette.textFaint,
-                                fontSize = 10.5.sp,
-                            )
+                            Text(text = "启动与本机使用", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Text(text = "本机统计 · 版本 v${BuildConfig.VERSION_NAME} · 不上传任何个人信息", color = palette.textFaint, fontSize = 11.5.sp)
                         }
-                        Text(text = recCost, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // 每日使用时间
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Text(text = "每日使用时间", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "按天汇总使用时长、Token 与金额（$range）",
-                color = palette.textFaint,
-                fontSize = 12.sp,
-            )
-            Spacer(Modifier.height(10.dp))
-            if (daily.isEmpty()) {
-                Text(
-                    text = "${range}还没有使用记录",
-                    color = palette.textFaint,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            } else {
-                val oldestShown = daily.keys.take(31)
-                oldestShown.forEachIndexed { index, day ->
-                    if (index > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                                .height(1.dp)
-                                .background(palette.hairline),
+                        GhostActionButton(
+                            text = if (statsRefreshing) "刷新中…" else "刷新",
+                            enabled = !statsRefreshing,
+                            onClick = {
+                                if (statsRefreshing) return@GhostActionButton
+                                statsRefreshing = true
+                                WebcatManager.refresh(context) { ok ->
+                                    statsRefreshing = false
+                                    localStats = WebcatStore.snapshot(context)
+                                    Toast.makeText(context, if (ok) "已刷新" else "网络不可用", Toast.LENGTH_SHORT).show()
+                                }
+                            },
                         )
                     }
-                    val dayRecords = daily[day].orEmpty()
-                    val dayCost = dayRecords.groupBy { it.currency.ifBlank { "CNY" } }
-                        .map { (currency, list) -> CostEstimator.formatCost(list.sumOf { it.cost }, currency) }
-                        .joinToString(" · ")
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = localStats.todayLaunches.toString(), label = "今日启动（次）", modifier = Modifier.weight(1f))
+                        UsageTile(value = localStats.totalLaunches.toString(), label = "累计启动（次）", modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = localStats.totalMinutes.toString(), label = "累计使用（分钟）", modifier = Modifier.weight(1f))
+                        UsageTile(
+                            value = localStats.lastUseDate.ifBlank { "0" },
+                            label = "最近使用（日期）",
+                            modifier = Modifier.weight(1f),
+                            valueFontSize = if (localStats.lastUseDate.isBlank()) 16 else 13,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "仅统计本机启动次数与前台使用时长；刷新只重新检查云控配置，不涉及账号与设备标识。",
+                        color = palette.textFaint,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
+            }
+
+            "上下文缓存" -> {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Text(text = "上下文与缓存（省 Token）", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = formatTokens(estimatedContextTokens), label = "当前会话估算上下文", modifier = Modifier.weight(1f))
+                        UsageTile(value = "${contextPercent.roundToInt()}%", label = "占窗口比例", modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UsageTile(value = formatTokens(contextWindow), label = "上下文窗口", modifier = Modifier.weight(1f))
+                        UsageTile(value = cacheRateText, label = "上次缓存命中率", modifier = Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "预算校准：$calibratedText。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要。",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "省 Token 策略（参考 Aiqyll / dsh-Go）：工具输出按类型投影并限制长度（错误行/路径保留、重复日志折叠）；稳定系统提示与基础工具 schema 放前缀（Prompt Cache），知识库/摘要/按需工具放动态尾；Anthropic 自动打缓存断点；简单任务可在 AI 设置启用轻量模型路由。",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
+
+            else -> {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    elevation = 5.dp,
+                    contentPadding = PaddingValues(18.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(text = "云端余额", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        val refreshShape = RoundedCornerShape(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .pressable(onClick = { vm.refreshBalance() }, shape = refreshShape, scaleDown = 0.94f)
+                                .background(palette.primary.copy(alpha = 0.10f), refreshShape)
+                                .border(1.dp, palette.primary.copy(alpha = 0.22f), refreshShape)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
                             Text(
-                                text = dayLabel(day, now),
-                                color = palette.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = formatDuration(dayRecords.sumOf { it.durationMs.coerceAtLeast(0L) }),
+                                text = if (state.balanceLoading) "刷新中…" else "刷新余额",
                                 color = palette.primary,
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "Token ${formatTokens(dayRecords.sumOf { it.totalTokens })} · 金额 ${dayCost.ifBlank { "¥0.00" }} · ${dayRecords.size} 轮",
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    when {
+                        !state.config.isConfigured -> Text(
+                            text = "尚未配置 AI。保存 API 地址、Key 与模型后，这里会显示账户余额。",
                             color = palette.textSub,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                        )
+                        state.balanceLoading && state.balance == null -> Text("正在查询云端余额…", color = palette.textSub, fontSize = 13.sp)
+                        state.balance != null -> Text(
+                            text = CostEstimator.formatBalance(state.balance.amount, state.balance.currency),
+                            color = palette.primary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        state.balanceError.isNotBlank() -> Text(
+                            text = "暂无法查询余额：${state.balanceError}",
+                            color = palette.danger,
                             fontSize = 12.sp,
+                            lineHeight = 18.sp,
                         )
                     }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // 每日使用应用时间
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "每日使用应用时间", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "应用在前台使用的实际时长（$range）· 合计 ${formatDuration(totalAppMs)}",
+                        text = "支持自动查询余额：DeepSeek、Moonshot、SiliconFlow、OpenRouter；其它服务商暂无公开接口。对话完成后会自动刷新余额。",
+                        color = palette.textFaint,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                if (isDeepSeek) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(24.dp),
+                        elevation = 5.dp,
+                        contentPadding = PaddingValues(18.dp),
+                    ) {
+                        Text(text = "DeepSeek 余额预警", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (alertLow > 0.0) {
+                                "当前预警值 ${CostEstimator.formatBalance(alertLow, "CNY")}：余额低于该值时，聊天页余额气泡提示「低于预警 · 点击充值」，点击直接打开 DeepSeek 官方充值页。"
+                            } else {
+                                "设置一个预警金额：余额低于该值时，点击聊天页余额气泡可跳转 DeepSeek 官方充值页（留空或关闭表示不启用）。"
+                            },
+                            color = palette.textFaint,
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            MiaoInput(
+                                value = alertText,
+                                onValueChange = { v ->
+                                    if (v.length <= 12 && v.all { it.isDigit() || it == '.' }) alertText = v
+                                },
+                                modifier = Modifier.weight(1f),
+                                placeholder = "预警值（元），例如 10",
+                                singleLine = true,
+                                minHeight = 44.dp,
+                                shape = RoundedCornerShape(14.dp),
+                                containerColor = palette.surface.copy(alpha = 0.72f),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            PillChip(
+                                text = "保存预警",
+                                selected = true,
+                                onClick = {
+                                    val value = alertText.trim().toDoubleOrNull()
+                                    if (value == null && alertText.isNotBlank()) {
+                                        Toast.makeText(context, "请输入正确的金额", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        vm.setBalanceAlertLow(value ?: 0.0)
+                                    }
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillChip(text = "关闭预警", selected = alertLow <= 0.0, onClick = { vm.setBalanceAlertLow(0.0) })
+                            PillChip(
+                                text = "打开 DeepSeek 充值页",
+                                selected = false,
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }.onFailure { Toast.makeText(context, "无法打开充值页", Toast.LENGTH_SHORT).show() }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "余额预警目前仅支持 DeepSeek；当前模型/服务商不是 DeepSeek，可在「设置 → AI 设置」切换后再设置预警值。",
                         color = palette.textFaint,
                         fontSize = 12.sp,
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            val hasAnyApp = appDays.any { it.second > 0L }
-            if (appDays.isEmpty()) {
-                Text(
-                    text = "${range}还没有使用记录",
-                    color = palette.textFaint,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            } else {
-                appDays.forEachIndexed { index, (key, ms) ->
-                    if (index > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                                .height(1.dp)
-                                .background(palette.hairline),
-                        )
-                    }
-                    val dayStart = parseDayKey(key)
-                    val aiMs = dayStart?.let { aiDurationByDay[it] } ?: 0L
-                    val fraction = (ms.toFloat() / maxAppMs.toFloat()).coerceIn(0f, 1f)
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = dayKeyLabel(key, now),
-                                color = palette.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = if (ms > 0L) formatDuration(ms) else if (hasAnyApp) "未使用" else "0秒",
-                                color = if (ms > 0L) palette.primary else palette.textFaint,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Spacer(Modifier.height(5.dp))
-                        // 使用时长占比条
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(palette.primary.copy(alpha = 0.10f)),
-                        ) {
-                            if (fraction > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(fraction.coerceAtLeast(0.04f))
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(palette.primaryBrush()),
-                                )
-                            }
-                        }
-                        if (aiMs > 0L) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = "其中 AI 对话 ${formatDuration(aiMs)}",
-                                color = palette.textSub,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
-            }
-            if (!hasAnyApp) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "打开应用后会自动累计当天前台使用时长（每 20 秒落盘一次，退到后台时补齐）。",
-                    color = palette.textFaint,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                )
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "云端余额",
-                    color = palette.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f),
-                )
-                val refreshShape = RoundedCornerShape(12.dp)
-                Box(
-                    modifier = Modifier
-                        .pressable(onClick = { vm.refreshBalance() }, shape = refreshShape, scaleDown = 0.94f)
-                        .background(palette.primary.copy(alpha = 0.10f), refreshShape)
-                        .border(1.dp, palette.primary.copy(alpha = 0.22f), refreshShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = if (state.balanceLoading) "刷新中…" else "刷新余额",
-                        color = palette.primary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            when {
-                !state.config.isConfigured -> Text(
-                    text = "尚未配置 AI。保存 API 地址、Key 与模型后，这里会显示账户余额。",
-                    color = palette.textSub,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
-                state.balanceLoading && state.balance == null -> Text(
-                    text = "正在查询云端余额…",
-                    color = palette.textSub,
-                    fontSize = 13.sp,
-                )
-                state.balance != null -> Text(
-                    text = CostEstimator.formatBalance(state.balance.amount, state.balance.currency),
-                    color = palette.primary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                state.balanceError.isNotBlank() -> Text(
-                    text = "暂无法查询余额：${state.balanceError}",
-                    color = palette.danger,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "支持自动查询余额：DeepSeek、Moonshot、SiliconFlow、OpenRouter；其它服务商暂无公开接口。对话完成后会自动刷新余额。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 17.sp,
-            )
-        }
-        // v0.1.94：上下文/缓存可视化与省 Token 策略说明
-        Spacer(Modifier.height(16.dp))
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            elevation = 5.dp,
-            contentPadding = PaddingValues(18.dp),
-        ) {
-            Text(
-                text = "上下文与缓存（省 Token）",
-                color = palette.text,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "当前会话估算上下文：约 $estimatedContextTokens tokens / 窗口 $contextWindow tokens（${contextPercent.roundToInt()}%）· 上次缓存命中率 $cacheRateText",
-                color = palette.primary,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "预算校准：$calibratedText。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "省 Token 策略（参考 Aiqyll / dsh-Go）：工具输出按类型投影并限制长度（错误行/路径保留、重复日志折叠）；稳定系统提示与基础工具 schema 放前缀（Prompt Cache），知识库/摘要/按需工具放动态尾；Anthropic 自动打缓存断点；简单任务可在 AI 设置启用轻量模型路由。",
-                color = palette.textFaint,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
-        }
-        if (isDeepSeek) {
-            Spacer(Modifier.height(16.dp))
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                elevation = 5.dp,
-                contentPadding = PaddingValues(18.dp),
-            ) {
-                Text(
-                    text = "DeepSeek 余额预警",
-                    color = palette.text,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (alertLow > 0.0) {
-                        "当前预警值 ${CostEstimator.formatBalance(alertLow, "CNY")}：余额低于该值时，聊天页余额气泡提示「低于预警 · 点击充值」，点击直接打开 DeepSeek 官方充值页。"
-                    } else {
-                        "设置一个预警金额：余额低于该值时，点击聊天页余额气泡可跳转 DeepSeek 官方充值页（留空或关闭表示不启用）。"
-                    },
-                    color = palette.textFaint,
-                    fontSize = 11.5.sp,
-                    lineHeight = 17.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    MiaoInput(
-                        value = alertText,
-                        onValueChange = { v ->
-                            if (v.length <= 12 && v.all { it.isDigit() || it == '.' }) alertText = v
-                        },
-                        modifier = Modifier.weight(1f),
-                        placeholder = "预警值（元），例如 10",
-                        singleLine = true,
-                        minHeight = 44.dp,
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = palette.surface.copy(alpha = 0.72f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    PillChip(
-                        text = "保存预警",
-                        selected = true,
-                        onClick = {
-                            val value = alertText.trim().toDoubleOrNull()
-                            if (value == null && alertText.isNotBlank()) {
-                                Toast.makeText(context, "请输入正确的金额", Toast.LENGTH_SHORT).show()
-                            } else {
-                                vm.setBalanceAlertLow(value ?: 0.0)
-                            }
-                        },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillChip(
-                        text = "关闭预警",
-                        selected = alertLow <= 0.0,
-                        onClick = { vm.setBalanceAlertLow(0.0) },
-                    )
-                    PillChip(
-                        text = "打开 DeepSeek 充值页",
-                        selected = false,
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }.onFailure { Toast.makeText(context, "无法打开充值页", Toast.LENGTH_SHORT).show() }
-                        },
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
             }

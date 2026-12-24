@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 95
-        versionName = "0.1.94"
+        versionCode = 96
+        versionName = "0.1.95"
     }
 
     buildTypes {
@@ -75,6 +75,9 @@ dependencies {
     implementation(libs.shizuku.shared)
     implementation(libs.mlkit.text.chinese)
     implementation(libs.rhino)
+    // v0.1.95：内置本地语音识别（Vosk 离线中文小模型 + JNA，不接入任何云端语音识别服务）
+    implementation(files("libs/vosk-android-0.3.47.aar"))
+    implementation(files("libs/jna-5.13.0.aar"))
     // v0.1.60：纯逻辑单元测试（工具解析 / 协议解码 / 路径防护）；org.json 随仓库存放 app/testLibs，离线可用
     testImplementation("junit:junit:4.13.2")
     testImplementation(files("testLibs/json-20240303.jar"))

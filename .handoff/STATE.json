@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-23T23:20:00+08:00",
+  "updated_at": "2026-12-24T14:50:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,36 +9,28 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.94：内置语音识别（系统优先→错误5重试→应用内录音转写接口）；播报可停止；禁用自动填充；参考 Aiqyll/dsh-Go 省 Token（工具投影 2400、最近4轮、240字折叠、usage 校准、Anthropic cache_control）；设置归并四分区；个性与语音配置；上下文/缓存可视化；单测 96/96；真机未测",
+  "phase": "v0.1.95：Vosk 内置离线语音识别（不接云端）；聊天输入框 EditText 修复 OPPO/真我长按自动填充；新 M 标志应用图标；更多功能归位（内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志）并移除后台任务；设置个性三分类（个性/记忆/语音）；使用统计分页；单测 96/96；真机未测",
   "now": {
-    "task": "v0.1.94 语音/自动填充/省 Token/设置归并/上下文可视化 + 文档/测试/打包/推送/发布",
-    "started_at": "2026-12-23T23:01:00+08:00",
+    "task": "v0.1.95 本地语音/输入框修复/图标/设置与统计重构 + 文档/测试/打包/推送/发布",
+    "started_at": "2026-12-24T14:21:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/device/MiaoSpeech.kt（新增）",
-      "app/src/main/java/com/muyun/miao/core/device/SpeechUtils.kt（新增）",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoVoice.kt",
+      "app/libs/vosk-android-0.3.47.aar",
+      "app/libs/jna-5.13.0.aar",
+      "app/src/main/assets/vosk-model-small-cn-0.22.zip",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoSpeech.kt",
+      "SpeechUtils.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ToolOutputCondenser.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ContextWindowPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsPersonaScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsConversationScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
+      "app/src/main/res/mipmap-*/ic_launcher*.png",
       "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
+      "SettingsPersonaScreen.kt",
+      "SettingsUsageScreen.kt",
       "app/build.gradle.kts",
+      "app/src/test/java/com/muyun/miao/core/device/SpeechUtilsTest.kt",
       "app/src/main/assets/docs/guide/chat.md",
-      "app/src/main/assets/docs/guide/overview.md",
-      "app/src/test/java/com/muyun/miao/core/device/SpeechUtilsTest.kt（新增）",
-      "app/src/test/java/com/muyun/miao/core/ai/ToolOutputCondenserTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/ContextWindowPolicyTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
+      "overview.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
@@ -47,12 +39,12 @@
       ".handoff/STATE.json",
       ".handoff/FEATURES.md"
     ],
-    "note": "0.1.94 / versionCode 95；MiaoSpeech 三模式（auto/builtin/system）内置录音转写；MiaoVoice.playingKey 停止切换；窗口 importantForAutofill=NO_EXCLUDE_DESCENDANTS；ToolOutputCondenser.project（文件成功≤360、列表36行、失败1400、总2400）；ContextWindowPolicy 最近4轮、摘要1400、tokenPerChar 校准；CloudProtocols Anthropic cache_control；设置四分区；APK 49,674,401 字节 sha256 34d5133e1fa544cfad95cf6bd5669a339d73ea97b80e4703ab5b718117d1dcd7；未实机"
+    "note": "0.1.95/versionCode 96；Vosk 完全离线（删旧系统/云端转写）；EditText importantForAutofill=NO + 长按语音；设置只留模型/个性/外观/通知/更多功能/手册/统计/存储/关于；更多功能恢复内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志并移除后台任务；APK 107,438,543 字节 sha256 e9c4eb7502b0e19d0c0487c1a1576964f6b5ba60c3c41afe1949e4e37c82d4e4；未实机"
   },
   "next": [
-    "真机验收 v0.1.94：内置语音识别（系统不可用/错误5时自动录音转写，SiliconFlow SenseVoice 或 OpenAI whisper 接口）、播报停止、长按输入框不弹自动填充、设置归并页面、上下文/缓存卡片、工具投影与预算校准",
-    "真机验收 v0.1.93/v0.1.92/v0.1.91 及历史项",
-    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding、完全离线 ASR"
+    "真机验收 v0.1.95：Vosk 首次解压/离线识别速度与准确率、OPPO/真我长按输入框不弹自动填充、新图标桌面显示、个性三分类与更多功能页面、使用统计分页",
+    "真机验收 v0.1.94/v0.1.93 及历史项",
+    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding"
   ],
   "blockers": [
     {
@@ -64,9 +56,9 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.94 :app:testDebugUnitTest 96/96 通过）",
-    "run": "ok-emulator（v0.1.94 仅离线编译/单测/打包；未实机/未模拟器）",
-    "last_checked": "2026-12-23T23:20:00+08:00"
+    "test": "ok（v0.1.95 :app:testDebugUnitTest 96/96 通过）",
+    "run": "ok-emulator（v0.1.95 仅离线编译/单测/打包；未实机/未模拟器）",
+    "last_checked": "2026-12-24T14:50:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
