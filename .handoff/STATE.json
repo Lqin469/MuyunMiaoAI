@@ -1,50 +1,49 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-24T14:50:00+08:00",
+  "updated_at": "2026-12-24T15:40:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "31a09d5",
+    "commit": "82678c2",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.95：Vosk 内置离线语音识别（不接云端）；聊天输入框 EditText 修复 OPPO/真我长按自动填充；新 M 标志应用图标；更多功能归位（内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志）并移除后台任务；设置个性三分类（个性/记忆/语音）；使用统计分页；单测 96/96；真机未测",
+  "phase": "v0.1.96：输入框内右上角首次绑定项目（本地目录/沙盒项目双来源）；沙盒项目新建校验+唯一 slug+快选；Conversation 新增 projectDir/projectType/projectName/projectSlug 与 sandboxProjects 同文件持久化；工具层按 projectDir+projectType 统一当前工作目录/outside_workspace；侧栏沙盒项目新建会话继承；单测 115/115；真机未测",
   "now": {
-    "task": "v0.1.95 本地语音/输入框修复/图标/设置与统计重构 + 文档/测试/打包/推送/发布",
-    "started_at": "2026-12-24T14:21:00+08:00",
+    "task": "v0.1.96 项目绑定扩展 + 当前工作目录工具层 + 侧栏继承 + 文档/测试/打包/推送/发布",
+    "started_at": "2026-12-24T14:58:00+08:00",
     "files_touched": [
-      "app/libs/vosk-android-0.3.47.aar",
-      "app/libs/jna-5.13.0.aar",
-      "app/src/main/assets/vosk-model-small-cn-0.22.zip",
-      "app/src/main/java/com/muyun/miao/core/device/MiaoSpeech.kt",
-      "SpeechUtils.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/model/SandboxProjects.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ProjectWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevWorkspace.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/ui/ProjectBindSheet.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/res/mipmap-*/ic_launcher*.png",
-      "app/src/main/java/com/muyun/miao/ui/AllFeaturesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/MemoryScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsCenterScreen.kt",
-      "SettingsPersonaScreen.kt",
-      "SettingsUsageScreen.kt",
+      "app/src/test/java/com/muyun/miao/core/model/SandboxProjectsTest.kt",
+      "app/src/test/java/com/muyun/miao/core/dev/ProjectWorkspaceTest.kt",
+      "app/src/test/java/com/muyun/miao/core/dev/ProjectScopedSandboxTest.kt",
       "app/build.gradle.kts",
-      "app/src/test/java/com/muyun/miao/core/device/SpeechUtilsTest.kt",
-      "app/src/main/assets/docs/guide/chat.md",
-      "overview.md",
       "docs/开发日志.md",
       "docs/功能日志.md",
       "docs/开发过程恢复.md",
-      "docs/待开发.md",
       ".handoff/STATE.md",
       ".handoff/STATE.json",
-      ".handoff/FEATURES.md"
+      ".handoff/FEATURES.md",
+      ".handoff/MAP.md",
+      ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.95/versionCode 96；Vosk 完全离线（删旧系统/云端转写）；EditText importantForAutofill=NO + 长按语音；设置只留模型/个性/外观/通知/更多功能/手册/统计/存储/关于；更多功能恢复内置环境/设备控制/悬浮球/防烧屏/备份恢复/运行日志并移除后台任务；APK 107,438,543 字节 sha256 e9c4eb7502b0e19d0c0487c1a1576964f6b5ba60c3c41afe1949e4e37c82d4e4；未实机"
+    "note": "0.1.96/versionCode 97；APK 107,509,131 字节 sha256 aaf0b0e363896833bfc876990c978ef3eabcaf10ada2a048a32bb8fd28c9ba6d；归档 e开发产物/测试版/a沐云杪AI-v0.1.96-20261224测试版.apk；未实机"
   },
   "next": [
-    "真机验收 v0.1.95：Vosk 首次解压/离线识别速度与准确率、OPPO/真我长按输入框不弹自动填充、新图标桌面显示、个性三分类与更多功能页面、使用统计分页",
-    "真机验收 v0.1.94/v0.1.93 及历史项",
-    "维护 docs/待开发.md：后续真机验收、云端 Key、MNN 本地推理、MCP OAuth/stdio、神经网络 embedding"
+    "真机验收 v0.1.96：聊天输入框内右上角项目按钮（首次对话后显示/不遮挡输入）、本地目录 SAF 绑定、沙盒项目新建/重名/空名/目录失败提示、快选列表与 lastUsedAt 置顶、重启后列表与绑定恢复、工具写入 Mychangwu/projects/<slug>/、outside_workspace 拦截、侧栏新对话继承且不重复建目录",
+    "后续补齐：apk_build 在 scoped 项目根下的编译/交付适配（当前仍走旧分类项目逻辑）；可选：outside_workspace 审批通过后继续执行的交互",
+    "真机验收 v0.1.95/v0.1.94/v0.1.93 及历史项；维护 docs/待开发.md"
   ],
   "blockers": [
     {
@@ -56,15 +55,15 @@
   "health": {
     "install": "ok",
     "build": "ok",
-    "test": "ok（v0.1.95 :app:testDebugUnitTest 96/96 通过）",
-    "run": "ok-emulator（v0.1.95 仅离线编译/单测/打包；未实机/未模拟器）",
-    "last_checked": "2026-12-24T14:50:00+08:00"
+    "test": "ok（v0.1.96 :app:testDebugUnitTest 115/115 通过，0 失败 0 跳过）",
+    "run": "ok-emulator（v0.1.96 仅离线编译/单测/打包；未实机/未模拟器）",
+    "last_checked": "2026-12-24T15:40:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（73/73 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（115/115 通过；勿在 gradle.properties 设 -Dfile.encoding=UTF-8）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -72,11 +71,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.95",
-    "tag": "v0.1.95",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.95",
-    "asset": "MuyunMiaoAI-v0.1.95-test.apk",
-    "size": 107438543,
-    "sha256": "e9c4eb7502b0e19d0c0487c1a1576964f6b5ba60c3c41afe1949e4e37c82d4e4"
+    "version": "0.1.96",
+    "tag": "v0.1.96",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.96",
+    "asset": "MuyunMiaoAI-v0.1.96-test.apk",
+    "size": 107509131,
+    "sha256": "aaf0b0e363896833bfc876990c978ef3eabcaf10ada2a048a32bb8fd28c9ba6d"
   }
 }
