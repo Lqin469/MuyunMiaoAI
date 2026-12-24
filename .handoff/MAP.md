@@ -291,3 +291,11 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改工具层当前工作目录/outside_workspace | `core/dev/ProjectWorkspace.kt`（`ProjectScope`/`resolve`）、`core/dev/DevWorkspace.kt`（`createSandboxProjectDir`/`resolveLocalProjectRoot`）、`core/dev/DevSandbox.kt`（scoped 分支、`runScopedSandbox`/`listScopedFiles`）、`core/dev/ToolRegistry.kt`、`MiaoViewModel.executeDevCall/buildSystemPrompt` | v0.1.96；只认 projectType + projectDir；sandbox 基准根 `Mychangwu/projects/<slug>/`；根外绝对路径返回 `outside_workspace` |
 | 改侧栏新建会话继承 | `MiaoViewModel.newConversation`、`SandboxProjects.newConversationInheriting` | v0.1.96；沙盒项目下新建会话继承字段且不建目录 |
 | 跑项目绑定单测 | `app/src/test/java/com/muyun/miao/core/model/SandboxProjectsTest.kt`、`core/dev/ProjectWorkspaceTest.kt`、`core/dev/ProjectScopedSandboxTest.kt` | v0.1.96；总 115/115 |
+
+## v0.1.97 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改语音长按说话/松手结束 | `ui/ChatScreen.kt`（`startVoiceInput`/`finishVoiceInput`、Composer EditText 长按+`setOnTouchListener`）、`core/device/MiaoSpeech.kt`（持续录音仅松手或 60s 结束） | v0.1.97；长按阈值后开始，ACTION_UP/CANCEL 收尾；权限授予后不自动开录 |
+| 改项目绑定按钮显示/防重叠 | `ui/ChatScreen.kt` `showProjectBind = state.messages.isEmpty()` + Composer 独立一行 chip、`ProjectBindOverlay` 占位 `Conversation(0L)`、`MiaoViewModel.bindConversationDir/bindSandboxProject/createSandboxProject` | v0.1.97；新会话显示、已有对话隐藏（侧栏长按绑定） |
+| 改沙盒项目 apk_build/收尾交付 | `core/dev/DevSandbox.kt` `apk_build` + `runApkBuildTool(..., scopedBase, scopedProjectName)`、`MiaoViewModel.collectTurnDeliverables(scope)`/`findProjectApk` | v0.1.97；沙盒项目根源码与 APK 输出，本地目录项目暂不支持 |

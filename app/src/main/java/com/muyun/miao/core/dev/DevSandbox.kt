@@ -1524,7 +1524,24 @@ object DevSandbox {
                     log = r.output,
                 )
             }
-            "apk_build" -> runApkBuildTool(root, tool, title, args, context, project, onOutput)
+            // v0.1.97：绑定项目后 apk_build 统一走当前工作目录（仅沙盒项目根可映射到容器 /root/workspace；本地目录明确提示）
+            "apk_build" -> {
+                if (activeScope != null) {
+                    when {
+                        activeScope.type == ProjectScope.TYPE_LOCAL -> DevToolResult(
+                            false, tool, title, activeScope.dir,
+                            "apk_build 暂不支持本地目录项目（Linux 容器只挂载 Mychangwu 工作区）；请在沙盒项目中构建，或改用 env_call name=android / build.sh 自行编译。",
+                        )
+                        scopedBase == null -> DevToolResult(
+                            false, tool, title, activeScope.dir,
+                            "当前工作目录不可用（${activeScope.type}）：${activeScope.dir}。请重新绑定项目目录后再试。",
+                        )
+                        else -> runApkBuildTool(root, tool, title, args, context, project, onOutput, scopedBase, activeScope.name)
+                    }
+                } else {
+                    runApkBuildTool(root, tool, title, args, context, project, onOutput)
+                }
+            }
             "env_remove" -> {
                 val target = args.optString("name").ifBlank { args.optString("id") }.ifBlank { args.optString("env") }.trim()
                 val result = DevEnvironment.remove(context, root, target)
@@ -1742,10 +1759,12 @@ public class MainActivity extends Activity {
         context: Context?,
         projectInjected: String,
         onOutput: (String) -> Unit,
+        scopedBase: File? = null,
+        scopedProjectName: String = "",
     ): DevToolResult {
         if (context == null) return DevToolResult(false, tool, title, "（缺少 context）", "apk_build 需要 Android Context")
         val explicitDirRaw = args.optString("dir").ifBlank { args.optString("path") }.trim()
-        val rawProject = args.optString("project").ifBlank { projectInjected }.ifBlank { "MyApp" }.trim()
+        val rawProject = args.optString("project").ifBlank { scopedProjectName }.ifBlank { projectInjected }.ifBlank { "MyApp" }.trim()
         val projectName = DevWorkspace.sanitizeSegment(
             rawProject.removePrefix("代码/").removePrefix("应用/").removePrefix("文档/").substringAfterLast('/'),
         ).ifBlank { "MyApp" }
@@ -1759,17 +1778,41 @@ public class MainActivity extends Activity {
         return try {
             projStage.mkdirs()
             // 1) 收集项目源码：显式目录优先；否则合并各分类目录下的同名项目文件夹（write_file project= 模式）
+            // v0.1.97：scoped 项目只认当前工作目录（默认项目根；显式 dir/path 也必须在项目根内）
             val sources = mutableListOf<File>()
-            if (explicitDirRaw.isNotBlank()) {
-                val rel = explicitDirRaw.trim('/').replace('\\', '/')
-                    .removePrefix("/root/workspace/").removePrefix("Mychangwu/").removePrefix("storage/emulated/0/Mychangwu/")
-                File(root, rel).takeIf { it.isDirectory }?.let { sources += it }
-            }
-            if (sources.isEmpty()) {
-                DevCategories.forEach { cat ->
-                    File(File(root, cat.dir), projectName).takeIf { it.isDirectory }?.let { sources += it }
+            if (scopedBase != null) {
+                if (explicitDirRaw.isNotBlank()) {
+                    when (val r = ProjectWorkspace.resolve(scopedBase, explicitDirRaw)) {
+                        is ScopedPathResult.Ok -> {
+                            if (r.file.isDirectory) {
+                                sources += r.file
+                            } else {
+                                return DevToolResult(false, tool, title, explicitDirRaw, "源码目录不存在或不是目录：$explicitDirRaw（当前工作目录：${scopedBase.absolutePath}）")
+                            }
+                        }
+                        is ScopedPathResult.Outside -> return DevToolResult(
+                            false, tool, title, explicitDirRaw,
+                            ProjectWorkspace.outsideMessage(explicitDirRaw, scopedBase).replace("本次未执行", "apk_build 未执行"),
+                        )
+                        is ScopedPathResult.Invalid -> return DevToolResult(false, tool, title, explicitDirRaw, "${r.message}：$explicitDirRaw")
+                    }
+                } else if (scopedBase.isDirectory) {
+                    sources += scopedBase
+                } else {
+                    return DevToolResult(false, tool, title, scopedBase.absolutePath, "当前项目目录不存在：${scopedBase.absolutePath}")
                 }
-                File(root, projectName).takeIf { it.isDirectory }?.let { sources += it }
+            } else {
+                if (explicitDirRaw.isNotBlank()) {
+                    val rel = explicitDirRaw.trim('/').replace('\\', '/')
+                        .removePrefix("/root/workspace/").removePrefix("Mychangwu/").removePrefix("storage/emulated/0/Mychangwu/")
+                    File(root, rel).takeIf { it.isDirectory }?.let { sources += it }
+                }
+                if (sources.isEmpty()) {
+                    DevCategories.forEach { cat ->
+                        File(File(root, cat.dir), projectName).takeIf { it.isDirectory }?.let { sources += it }
+                    }
+                    File(root, projectName).takeIf { it.isDirectory }?.let { sources += it }
+                }
             }
             fun copyProject(src: File) {
                 src.walkTopDown().maxDepth(12).filter { f ->
@@ -1833,9 +1876,12 @@ public class MainActivity extends Activity {
                 runCatching { htmlSource.copyTo(File(assetsDir, "index.html"), overwrite = true) }
             }
 
-            // 3) 输出目录：默认 应用/<项目名>/（APK 分类），显式目录则放该目录
-            val outDir = sources.firstOrNull()?.takeIf { DevWorkspace.relPathOf(root, it).startsWith("应用/") || explicitDirRaw.isNotBlank() }
-                ?: File(root, "应用/$projectName")
+            // 3) 输出目录：默认 应用/<项目名>/（APK 分类），显式目录则放该目录；scoped 沙盒项目输出到当前项目根
+            val outDir = when {
+                scopedBase != null -> scopedBase
+                else -> sources.firstOrNull()?.takeIf { DevWorkspace.relPathOf(root, it).startsWith("应用/") || explicitDirRaw.isNotBlank() }
+                    ?: File(root, "应用/$projectName")
+            }
             outDir.mkdirs()
             val apkOut = File(outDir, apkName)
             outFile = apkOut
@@ -1939,12 +1985,17 @@ public class MainActivity extends Activity {
             if (res.ok && built) {
                 val rel = DevWorkspace.relPathOf(root, apkOut)
                 val tail = res.message.takeLast(2600)
+                val whereHint = if (scopedBase != null) {
+                    "当前项目目录（Mychangwu/$rel）"
+                } else {
+                    "开发沙盒 → 应用"
+                }
                 DevToolResult(
                     ok = true, tool = tool, title = title,
                     detail = "$projectName · $apkName（${DevWorkspace.sizeLabel(apkOut.length())}）",
                     output = "APK 构建成功（模式：$mode，合并源码文件 $sourceCount 个，包名 $pkg）\n" +
                         "交付 APK：$rel（已用调试密钥签名，可直接安装运行）\n" +
-                        "安装：点击下方交付文件卡片，或到 开发沙盒 → 应用 查看；需要重新构建可修改源码后再次调用 apk_build。\n\n" +
+                        "安装：点击下方交付文件卡片，或到 $whereHint 查看；需要重新构建可修改源码后再次调用 apk_build。\n\n" +
                         "构建日志（尾部）：\n$tail",
                     files = listOf(rel),
                     log = res.message,

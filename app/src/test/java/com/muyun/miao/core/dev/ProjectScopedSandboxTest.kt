@@ -199,6 +199,16 @@ class ProjectScopedSandboxTest {
     }
 
     @Test
+    fun local_apkBuild_isRejectedWithClearMessage() {
+        val root = tmp.newFolder("ws")
+        val localDir = tmp.newFolder("localBuild")
+        val scope = ProjectScope(ProjectScope.TYPE_LOCAL, localDir.absolutePath, null, "本地项目")
+        val res = DevSandbox.execute(root, DevCall("apk_build", JSONObject()), scope = scope)
+        assertFalse(res.ok)
+        assertTrue(res.output.contains("暂不支持本地目录项目"))
+    }
+
+    @Test
     fun noScope_keepsLegacyCategoryBehavior() {
         val root = tmp.newFolder("ws")
         val res = DevSandbox.execute(

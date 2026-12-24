@@ -27,9 +27,6 @@ object MiaoSpeech {
     private const val MODEL_DIR_NAME = "vosk-model-small-cn-0.22"
     private const val SAMPLE_RATE = 16_000
     private const val MAX_RECORD_MS = 60_000L
-    private const val SILENCE_AFTER_SPEECH_MS = 1_500L
-    private const val NO_SPEECH_LIMIT_MS = 12_000L
-    private const val SPEECH_THRESHOLD_DB = -42.0
 
     interface Listener {
         fun onStatus(text: String)
@@ -253,13 +250,13 @@ object MiaoSpeech {
             val finalParts = ArrayList<String>()
             val buffer = ShortArray(1600)
             var totalMs = 0L
-            var silentMs = 0L
             var partialTimerMs = 0L
-            var speechStarted = false
             var lastPartial = ""
             try {
                 rec.startRecording()
-                mainPost { if (!canceled) listener.onStatus("正在聆听（本地语音识别，不联网）…") }
+                mainPost { if (!canceled) listener.onStatus("正在聆听…松手结束（本地语音识别，不联网）") }
+                // v0.1.97：长按说话/松手结束——按住期间持续录音，不再因 1.5s 静音或 12s 无语音自动提前结束；
+                // 仅当松手 stop()（stopRequested）或到达 60s 安全上限时结束并输出最终识别结果。
                 while (!stopRequested && !canceled && totalMs < MAX_RECORD_MS) {
                     val n = rec.read(buffer, 0, buffer.size)
                     if (n <= 0) {
@@ -283,22 +280,6 @@ object MiaoSpeech {
                             lastPartial = partial
                             mainPost { if (!canceled) listener.onPartial(partial) }
                         }
-                    }
-                    var sum = 0.0
-                    for (i in 0 until n) {
-                        val v = buffer[i].toDouble()
-                        sum += v * v
-                    }
-                    val rms = kotlin.math.sqrt(sum / n) / 32768.0
-                    val db = if (rms <= 1e-5) -100.0 else 20.0 * kotlin.math.log10(rms)
-                    if (db > SPEECH_THRESHOLD_DB) {
-                        speechStarted = true
-                        silentMs = 0L
-                    } else if (speechStarted) {
-                        silentMs += ms
-                        if (silentMs >= SILENCE_AFTER_SPEECH_MS) break
-                    } else if (totalMs >= NO_SPEECH_LIMIT_MS) {
-                        break
                     }
                 }
             } catch (e: Throwable) {
@@ -327,7 +308,7 @@ object MiaoSpeech {
                 }
             }.let { SpeechUtils.normalizeVoskText(it) }
             if (combined.isBlank()) {
-                fail(if (speechStarted || stopRequested) "没有识别到语音内容，请再试一次" else "没有检测到说话声，请再试一次")
+                fail(if (totalMs < 300L) "说话时间太短（或本地模型尚未就绪），请长按说话、松手结束" else "没有识别到语音内容，请再试一次")
             } else {
                 mainPost {
                     if (!canceled) {

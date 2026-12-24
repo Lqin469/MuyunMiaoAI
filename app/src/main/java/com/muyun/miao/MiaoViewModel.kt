@@ -35,6 +35,7 @@ import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LegacyMcpBridge
 import com.muyun.miao.core.dev.ProjectScope
+import com.muyun.miao.core.dev.ProjectWorkspace
 import com.muyun.miao.core.dev.ToolPolicy
 import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.dev.LinuxEnv
@@ -2799,9 +2800,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun bindConversationDir(id: Long, uri: String, displayName: String) {
         val st = _ui.value
-        val target = st.conversations.firstOrNull { it.id == id } ?: return
+        val target = st.conversations.firstOrNull { it.id == id }
         val cleanUri = uri.trim()
         if (cleanUri.isBlank()) {
+            if (target == null) return
             val updated = st.conversations.map {
                 if (it.id == id) it.withoutProjectBinding() else it
             }
@@ -2810,16 +2812,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("已解除目录绑定")
             return
         }
-        val folderName = displayName.trim().ifBlank { target.title }.take(20)
+        // v0.1.97：全新会话尚无会话对象（id=0）时先建空会话再绑定，保证新会话输入框也能直接绑定本地目录
+        val existing = target ?: Conversation(
+            id = if (id != 0L) id else nextId(),
+            title = "新对话",
+            messages = emptyList(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        val folderName = displayName.trim().ifBlank { existing.title }.take(20)
         if (folderName.isBlank()) return
-        val updated = st.conversations.map { conv ->
-            if (conv.id == id) {
-                conv.withProjectBinding(SandboxProjects.TYPE_LOCAL, folderName, cleanUri, null)
-            } else {
-                conv
-            }
+        val bound = existing.withProjectBinding(SandboxProjects.TYPE_LOCAL, folderName, cleanUri, null)
+        val updated = if (target == null) {
+            listOf(bound) + st.conversations
+        } else {
+            st.conversations.map { conv -> if (conv.id == bound.id) bound else conv }
         }
-        _ui.update { it.copy(conversations = updated) }
+        _ui.update {
+            it.copy(
+                conversations = updated,
+                currentConversationId = if (target == null) bound.id else it.currentConversationId,
+            )
+        }
         persistConversations()
         toast("已绑定目录「$folderName」")
     }
@@ -2847,7 +2860,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val projects = SandboxProjects.sortedForPicker(
             st.sandboxProjects.map { if (it.slug == slug) it.copy(lastUsedAt = now) else it },
         )
-        _ui.update { it.copy(conversations = convs, sandboxProjects = projects, currentConversationId = bound.id) }
+        _ui.update {
+            it.copy(
+                conversations = convs,
+                sandboxProjects = projects,
+                currentConversationId = if (existing == null) bound.id else it.currentConversationId,
+            )
+        }
         persistConversations()
         persistSandboxProjects()
         toast("已绑定沙盒项目「${project.name}」")
@@ -2911,7 +2930,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val bound = conv.withProjectBinding(SandboxProjects.TYPE_SANDBOX, project.name, project.dir, project.slug)
         val convs = if (existing == null) listOf(bound) + latest.conversations else latest.conversations.map { if (it.id == bound.id) bound else it }
         val projects = SandboxProjects.sortedForPicker(latest.sandboxProjects + project)
-        _ui.update { it.copy(conversations = convs, sandboxProjects = projects, currentConversationId = bound.id) }
+        _ui.update {
+            it.copy(
+                conversations = convs,
+                sandboxProjects = projects,
+                currentConversationId = if (existing == null) bound.id else it.currentConversationId,
+            )
+        }
         persistConversations()
         persistSandboxProjects()
         toast("已创建并绑定沙盒项目「${project.name}」")
@@ -3186,6 +3211,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     sb.append("\n- 沙盒项目「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 Mychangwu/").append(rootRel)
                     sb.append("。相对路径与未写目录的 path 直接落在基准根（如 index.html → Mychangwu/").append(rootRel).append("index.html）；不要加 应用/代码/文档 分类前缀，也不要传 project 参数。")
                     sb.append("\n- 项目根外绝对路径会返回 outside_workspace 并等待用户确认，不得绕过或改写路径。")
+                    sb.append("\n- 调用 apk_build 时默认以当前项目根为源码目录，APK 输出到同一项目根（Mychangwu/").append(rootRel).append("app-debug.apk）；无需传 project 参数。")
                 }
                 ProjectScope.TYPE_LOCAL -> {
                     sb.append("\n- 本地目录「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 ").append(projectScope.dir)
@@ -4439,10 +4465,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             val root = DevWorkspace.resolveRoot(getApplication()).first
                             val convNow = _ui.value.conversations.firstOrNull { it.id == convId }
                             val project = projectOf(convNow, _ui.value.folders)
-                            turnFiles.addAll(collectTurnDeliverables(root, project, turnStartMs - 1_000L))
+                            val scopeNow = convNow?.let {
+                                ProjectScope.of(it.projectType, it.projectDir, it.projectSlug, it.projectName)
+                            }
+                            turnFiles.addAll(collectTurnDeliverables(root, project, turnStartMs - 1_000L, scopeNow))
                             // v0.1.89：APK 已生成（本轮或项目内已有）但本轮只写了诊断脚本时，也必须把 APK 放进交付集合
                             if (!TaskDeliveryPolicy.requiresWebProduct(text) && !TaskDeliveryPolicy.requiresDocumentProduct(text)) {
-                                val existingApk = findProjectApk(root, project)
+                                val existingApk = if (scopeNow?.type == ProjectScope.TYPE_SANDBOX) {
+                                    // v0.1.97：沙盒项目根（Mychangwu/projects/<slug>/）下查找最新 APK
+                                    val base = ProjectWorkspace.sandboxBase(root, scopeNow)
+                                    base?.listFiles()
+                                        ?.filter { it.isFile && it.name.endsWith(".apk", ignoreCase = true) }
+                                        ?.maxByOrNull { it.lastModified() }
+                                        ?.let { DevWorkspace.relPathOf(root, it) }
+                                } else {
+                                    findProjectApk(root, project)
+                                }
                                 if (existingApk != null) {
                                     val mentionsApk = turnApkBuilt || TaskDeliveryPolicy.requiresApkProduct(text) ||
                                         turnFiles.any { it.endsWith(".apk", ignoreCase = true) } ||
@@ -4984,17 +5022,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * v0.1.85：扫描项目目录中本轮新写入/修改的交付文件（md/文档/APK/网页等），用于补齐非 write_file 工具产出的交付物。
      * 仅在 应用/代码/文档/图片/数据 分类下、且限定在会话绑定的项目目录内扫描；无项目绑定时只看分类顶层文件。
      */
-    private fun collectTurnDeliverables(root: File, project: String, sinceMs: Long): List<String> {
+    private fun collectTurnDeliverables(
+        root: File,
+        project: String,
+        sinceMs: Long,
+        scope: ProjectScope? = null,
+    ): List<String> {
         if (sinceMs <= 0L) return emptyList()
-        val safeProj = project.trim().let { name ->
-            if (name.isBlank()) "" else DevWorkspace.sanitizeSegment(name).takeIf { it != "未命名" }.orEmpty()
-        }
         val out = LinkedHashSet<String>()
-        for (cat in listOf("应用", "代码", "文档", "图片", "数据")) {
-            val dir = if (safeProj.isNotBlank()) File(root, "$cat/$safeProj") else File(root, cat)
-            if (!dir.isDirectory) continue
+        fun scanDir(dir: File, maxDepth: Int) {
             val basePath = dir.absolutePath
-            val maxDepth = if (safeProj.isNotBlank()) 8 else 1
             runCatching {
                 dir.walkTopDown()
                     .maxDepth(maxDepth)
@@ -5012,6 +5049,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         out += DevWorkspace.relPathOf(root, f)
                     }
             }
+        }
+        // v0.1.97：绑定沙盒项目的当前工作目录为 Mychangwu/projects/<slug>/，补扫该目录内本轮产出（env_call/run 等）
+        if (scope != null && scope.type == ProjectScope.TYPE_SANDBOX) {
+            val base = ProjectWorkspace.sandboxBase(root, scope) ?: return emptyList()
+            if (!base.isDirectory) return emptyList()
+            scanDir(base, 8)
+            return out.toList()
+        }
+        val safeProj = project.trim().let { name ->
+            if (name.isBlank()) "" else DevWorkspace.sanitizeSegment(name).takeIf { it != "未命名" }.orEmpty()
+        }
+        for (cat in listOf("应用", "代码", "文档", "图片", "数据")) {
+            val dir = if (safeProj.isNotBlank()) File(root, "$cat/$safeProj") else File(root, cat)
+            if (!dir.isDirectory) continue
+            val maxDepth = if (safeProj.isNotBlank()) 8 else 1
+            scanDir(dir, maxDepth)
         }
         return out.toList()
     }

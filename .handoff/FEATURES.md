@@ -771,3 +771,11 @@
 | 沙盒项目新建与一键快选 | vm, ui | done | `MiaoViewModel.createSandboxProject/bindSandboxProject`、`DevWorkspace.requirePublicRoot/existingProjectDirs/createSandboxProjectDir`、`ProjectBindSheet.kt` | v0.1.96；非空/重名校验；slug 仅冲突追加 -2/-3；失败报错不回退；createdAt 倒序 + lastUsedAt 置顶 |
 | 工具层当前工作目录（projectDir + projectType） | dev, vm | done | `core/dev/ProjectWorkspace.kt`、`DevWorkspace.resolveLocalProjectRoot`、`DevSandbox.execute(scope)`（write/read/list/make_dir/preview/delete/edit/search/run/apk_*/js_run）、`ToolRegistry.execute` scope、`MiaoViewModel.executeDevCall/buildSystemPrompt` | v0.1.96；sandbox 基准根 Mychangwu/projects/<slug>/；local 绝对路径/SAF；根外绝对路径 outside_workspace 不写入；单测 `ProjectScopedSandboxTest` 8 项 + `ProjectWorkspaceTest` 5 项 |
 | 侧栏沙盒项目会话继承 | vm | done | `MiaoViewModel.newConversation` → `SandboxProjects.newConversationInheriting` | v0.1.96；仅 sandbox 继承 projectType/projectSlug/projectDir/projectName，不重复建目录 |
+
+## v0.1.97 追加（2026-12-24，versionCode 98）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 语音输入长按说话松手结束 | ui, device | done | `ui/ChatScreen.kt` `startVoiceInput/finishVoiceInput`、Composer EditText 长按开始 + `setOnTouchListener` ACTION_UP/CANCEL 结束；`core/device/MiaoSpeech.kt` 移除静音/无语音自动结束 | v0.1.97；按住持续录音直到松手或 60s 上限；权限授予后提示重新长按；未实机 |
+| 项目绑定按钮仅新会话显示且不与占位文字重叠 | ui, vm | done | `ui/ChatScreen.kt` `showProjectBind = state.messages.isEmpty()`、Composer 独立一行 chip、`ProjectBindOverlay` 占位 `Conversation(0L)`；`MiaoViewModel.bindConversationDir` 支持无会话先建档；侧栏长按入口保持 | v0.1.97；已有对话页面隐藏按钮，改侧栏长按；未实机 |
+| 沙盒项目 apk_build 与交付补扫 | dev, vm | done | `core/dev/DevSandbox.kt` `apk_build` scoped 分支 + `runApkBuildTool(scopedBase, scopedProjectName)`、`MiaoViewModel.collectTurnDeliverables(scope)`、`findProjectApk` 沙盒项目根；`ProjectScopedSandboxTest` 新增本地目录拒绝断言 | v0.1.97；仅沙盒项目根可构建（本地目录明确提示暂不支持）；总单测 116/116 |

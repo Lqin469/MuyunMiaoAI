@@ -463,7 +463,7 @@ fun ChatScreen(
         }
     }
 
-    // v0.1.94：内置语音识别（系统优先，失败/不可用时自动切换应用内录音转写；解决「错误码 5」与无语音服务）
+    // v0.1.97：内置语音识别改为「长按说话、松手结束」（按住期间持续录音，松手后收尾出文本）
     var recordGranted by remember {
         mutableStateOf(
             context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
@@ -517,23 +517,21 @@ fun ChatScreen(
     }
     val recordPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         recordGranted = granted
-        if (granted && pendingSpeechAfterPermission) {
-            pendingSpeechAfterPermission = false
-            startVoiceNow()
-        } else if (!granted) {
-            pendingSpeechAfterPermission = false
+        val requestedByHold = pendingSpeechAfterPermission
+        pendingSpeechAfterPermission = false
+        if (granted) {
+            // 长按说话在权限弹窗期间手指已松开：不自动开始录音（避免无按住一直录），提示重新长按
+            if (requestedByHold) vm.notify("已获得录音权限，请长按输入框说话，松手结束")
+        } else {
             vm.notify("未授予录音权限，无法使用语音识别；可在系统设置中开启麦克风权限")
         }
     }
     DisposableEffect(Unit) {
         onDispose { runCatching { MiaoSpeech.cancel() } }
     }
+    /** 长按触发：只负责开始（按住期间识别，松手由 finishVoiceInput 收尾）。 */
     fun startVoiceInput() {
-        if (voiceActive) {
-            // 再次长按/点击状态条：停止录音并开始识别（系统识别则请求最终结果）
-            MiaoSpeech.stop()
-            return
-        }
+        if (voiceActive) return
         if (!recordGranted) {
             pendingSpeechAfterPermission = true
             val requested = runCatching {
@@ -546,6 +544,13 @@ fun ChatScreen(
             return
         }
         startVoiceNow()
+    }
+    /** 松手/取消触发：结束录音并把当前语音识别为最终文本写入输入框。 */
+    fun finishVoiceInput() {
+        if (voiceActive) {
+            voiceStatus = "正在结束识别…"
+            MiaoSpeech.stop()
+        }
     }
     // v0.1.90：贴底跟随状态提前声明，发送消息时恢复跟随并回到最新消息（避免上滑看历史时发送后停在中途）
     var followBottom by remember { mutableStateOf(true) }
@@ -839,9 +844,9 @@ fun ChatScreen(
             // v0.1.94：语音输入状态条（录音中可点击停止；识别中显示进度与实时片段）
             if (voiceActive || voiceStatus.isNotBlank() || voicePartial.isNotBlank()) {
                 VoiceInputStatusBar(
-                    status = voiceStatus.ifBlank { "正在聆听…" },
+                    status = voiceStatus.ifBlank { "正在聆听…松手结束" },
                     partial = voicePartial,
-                    onStop = { MiaoSpeech.stop() },
+                    onStop = { finishVoiceInput() },
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 6.dp),
@@ -943,6 +948,7 @@ fun ChatScreen(
                     attachOpen = true
                 },
                 onVoice = { startVoiceInput() },
+                onVoiceEnd = { finishVoiceInput() },
                 onOptimize = { startOptimizePrompt() },
                 onOptimizeLong = {
                     if (state.promptOptimizing || promptCanRevert) startOptimizePrompt()
@@ -955,8 +961,8 @@ fun ChatScreen(
                 onExpand = { fullScreenOpen = true },
                 askMode = state.features.askMode,
                 onAskModeChange = { vm.setAskMode(it) },
-                // v0.1.96：第一次对话后在输入框内右上角显示项目绑定按钮
-                showProjectBind = state.messages.isNotEmpty(),
+                // v0.1.97：项目绑定按钮只在全新会话（尚无消息）显示；已有对话内容后消失，改由侧栏长按修改
+                showProjectBind = state.messages.isEmpty(),
                 projectLabel = state.currentConversation?.let { it.projectName.ifBlank { it.boundDirName } }.orEmpty(),
                 onProjectClick = {
                     hideImeForSheet()
@@ -966,20 +972,18 @@ fun ChatScreen(
             Spacer(Modifier.height(6.dp))
         }
 
-        // —— v0.1.96：项目绑定面板（本地目录 / 沙盒项目新建 + 一键快选） ——
+        // —— v0.1.97：项目绑定面板（本地目录 / 沙盒项目新建 + 一键快选；新会话尚无会话对象时用占位，绑定后自动建档） ——
         if (projectSheetOpen) {
-            val conv = state.currentConversation
-            if (conv != null) {
-                ProjectBindOverlay(
-                    conversation = conv,
-                    sandboxProjects = state.sandboxProjects,
-                    onDismiss = { projectSheetOpen = false },
-                    onBindLocal = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
-                    onCreateSandbox = { name -> vm.createSandboxProject(conv.id, name) },
-                    onBindSandbox = { project -> vm.bindSandboxProject(conv.id, project.slug) },
-                    onUnbind = { vm.unbindConversationProject(conv.id) },
-                )
-            }
+            val conv = state.currentConversation ?: Conversation(id = 0L)
+            ProjectBindOverlay(
+                conversation = conv,
+                sandboxProjects = state.sandboxProjects,
+                onDismiss = { projectSheetOpen = false },
+                onBindLocal = { uri, name -> vm.bindConversationDir(conv.id, uri, name) },
+                onCreateSandbox = { name -> vm.createSandboxProject(conv.id, name) },
+                onBindSandbox = { project -> vm.bindSandboxProject(conv.id, project.slug) },
+                onUnbind = { vm.unbindConversationProject(conv.id) },
+            )
         }
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
@@ -4208,6 +4212,7 @@ private fun Composer(
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
     onVoice: () -> Unit,
+    onVoiceEnd: () -> Unit,
     onOptimize: () -> Unit,
     onOptimizeLong: (() -> Unit)? = null,
     promptCanRevert: Boolean = false,
@@ -4308,10 +4313,52 @@ private fun Composer(
                     }
                 }
             }
+            // v0.1.97：项目绑定按钮仅在全新会话显示，放在输入框内右上角独立一行（参与布局流，不覆盖占位/输入文字）；
+            // 已有对话内容后按钮消失，可在侧栏长按会话修改绑定。
+            if (showProjectBind) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 2.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val chipShape = RoundedCornerShape(999.dp)
+                    Row(
+                        modifier = Modifier
+                            .height(26.dp)
+                            .pressable(onClick = onProjectClick, shape = chipShape, scaleDown = 0.93f)
+                            .clip(chipShape)
+                            .background(palette.primary.copy(alpha = 0.10f))
+                            .border(1.dp, palette.primary.copy(alpha = 0.24f), chipShape)
+                            .padding(horizontal = 9.dp)
+                            .semantics { contentDescription = "绑定项目目录" },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = MiaoIcons.Folder,
+                            contentDescription = null,
+                            tint = palette.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = projectLabel.ifBlank { "绑定项目" }.take(12),
+                            color = palette.primary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 128.dp),
+                        )
+                    }
+                }
+            }
             // 上排：透明文本输入区（v0.1.95：改用 Android EditText 承载，importantForAutofill=NO +
-            // 长按直接触发本地语音识别，彻底规避 OPPO/真我 ColorOS 长按弹出「自动填充」选词浮层）
+            // 长按触发本地语音识别并消费事件，彻底规避 OPPO/真我 ColorOS 长按弹出「自动填充」选词浮层）
             val latestOnInputChange by rememberUpdatedState(onInputChange)
             val latestOnVoice by rememberUpdatedState(onVoice)
+            val latestOnVoiceEnd by rememberUpdatedState(onVoiceEnd)
             val editRef = remember { mutableStateOf<android.widget.EditText?>(null) }
             Box(
                 modifier = Modifier
@@ -4321,9 +4368,7 @@ private fun Composer(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 androidx.compose.ui.viewinterop.AndroidView(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = if (showProjectBind) 76.dp else 0.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     factory = { ctx ->
                         android.widget.EditText(ctx).apply {
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -4339,13 +4384,21 @@ private fun Composer(
                             setLineSpacing(0f, 1.12f)
                             setTextColor(palette.text.toArgb())
                             setHintTextColor(palette.textSub.toArgb())
-                            hint = "输入消息，与 AI 对话…（长按语音识别）"
+                            hint = "输入消息，与 AI 对话…（长按说话，松手结束）"
                             // 关键：禁用系统自动填充，OPPO/真我不再弹出「自动填充」浮层
                             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-                            // 长按输入框直接进入本地语音识别，消费长按事件避免系统选词/自动填充
+                            // v0.1.97：推按住说话——长按（系统长按阈值后）开始识别并消费长按事件，
+                            // 松手 ACTION_UP / ACTION_CANCEL 立刻结束并出最终文本；普通点击/光标/选词不受影响
                             setOnLongClickListener {
                                 latestOnVoice()
                                 true
+                            }
+                            setOnTouchListener { _, event ->
+                                when (event.actionMasked) {
+                                    android.view.MotionEvent.ACTION_UP,
+                                    android.view.MotionEvent.ACTION_CANCEL -> latestOnVoiceEnd()
+                                }
+                                false
                             }
                             addTextChangedListener(object : android.text.TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -4375,40 +4428,6 @@ private fun Composer(
                         }
                     },
                 )
-                // v0.1.96：输入框内右上角项目绑定按钮（第一次对话后显示）；布局上给右侧留出 76dp 避免遮挡输入文字
-                if (showProjectBind) {
-                    val chipShape = RoundedCornerShape(999.dp)
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 1.dp)
-                            .height(26.dp)
-                            .pressable(onClick = onProjectClick, shape = chipShape, scaleDown = 0.93f)
-                            .clip(chipShape)
-                            .background(palette.primary.copy(alpha = 0.10f))
-                            .border(1.dp, palette.primary.copy(alpha = 0.24f), chipShape)
-                            .padding(horizontal = 8.dp)
-                            .semantics { contentDescription = "绑定项目目录" },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = MiaoIcons.Folder,
-                            contentDescription = null,
-                            tint = palette.primary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Spacer(Modifier.width(3.dp))
-                        Text(
-                            text = projectLabel.ifBlank { "项目" }.take(8),
-                            color = palette.primary,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 58.dp),
-                        )
-                    }
-                }
             }
             // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸
@@ -5685,7 +5704,7 @@ private fun VoiceInputStatusBar(
         }
         Spacer(Modifier.width(8.dp))
         PillChip(
-            text = "停止",
+            text = "结束",
             selected = true,
             onClick = onStop,
         )

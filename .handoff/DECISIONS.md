@@ -330,3 +330,13 @@
   - 绑定面板 `ProjectBindOverlay` 由输入框内右上角按钮（首次对话后显示）与侧栏长按共用；沙盒列表按「有 lastUsedAt 最近使用置顶，其余 createdAt 倒序」；侧栏新建会话仅对 sandbox 继承字段，不创建目录。
 - **代价**：`apk_build` 尚未改造为 scoped 项目根（仍走旧分类项目逻辑，后续补齐）；本地 SAF URI 仅支持可映射到本机外部存储的目录，云盘 provider 会明确提示工作目录不可用；`outside_workspace` 仅返回失败并提示等待用户确认，不自动继续写入。
 - **证据**：`Models.kt`、`SandboxProjects.kt`、`MiaoStore.kt`、`ProjectWorkspace.kt`、`DevWorkspace.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`MiaoViewModel.kt`、`ProjectBindSheet.kt`、`ChatScreen.kt`、`MainActivity.kt`、单测 115/115
+
+## D-029 语音改为长按说话松手结束 + 项目绑定按钮仅新会话显示 + apk_build 接入沙盒项目根（v0.1.97）
+
+- **状态**：accepted（用户 2026-12-24 16:03 指令，附两张截图）
+- **决定**：
+  - 语音输入改为推按住说话：EditText 长按触发开始，`ACTION_UP/ACTION_CANCEL` 立即停止；`MiaoSpeech` 移除 1.5s 静音 / 12s 无语音自动结束，只由松手或 60s 安全上限结束；首次授权后不再自动开始录音。
+  - 项目绑定按钮仅在全新/空会话（`state.messages.isEmpty()`）显示；已有对话页面隐藏，统一走侧栏长按会话修改。按钮移入输入框内独立一行（参与布局流），不再覆盖 EditText 占位/输入文字；无会话对象（id=0）时绑定后自动创建会话。
+  - `apk_build` 接入当前工作目录：沙盒项目默认以项目根为源码目录、APK 输出回项目根，显式 `dir/path` 根外返回 outside_workspace；本地目录项目明确提示暂不支持（容器只挂载 Mychangwu）；收尾交付补扫与已有 APK 查找兼容沙盒项目根。
+- **代价**：首次使用 Vosk 需要等待模型解压/加载，若松手过早会提示说话时间太短/模型未就绪需重试；长按 60s 上限仍会强制收尾；apk_build 本地目录项目仍不可直接构建；非当前会话绑定不再切换当前会话。
+- **证据**：`ChatScreen.kt`、`MiaoSpeech.kt`、`MiaoViewModel.kt`、`DevSandbox.kt`、`ProjectScopedSandboxTest.kt`、单测 116/116
