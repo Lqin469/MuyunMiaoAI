@@ -274,6 +274,7 @@ object ToolRegistry {
         context: Context? = null,
         onOutput: (String) -> Unit = {},
         scope: ProjectScope? = null,
+        allowOutside: Boolean = false,
     ): DevToolResult {
         val canonical = canonical(call.tool)
         var normalized = if (canonical.isBlank() || canonical == call.tool) call else DevCall(canonical, call.args)
@@ -291,7 +292,7 @@ object ToolRegistry {
         }
         preflight(root, normalized, context)?.let { return it }
         val rawResult = try {
-            DevSandbox.execute(root, normalized, context, onOutput, scope)
+            DevSandbox.execute(root, normalized, context, onOutput, scope, allowOutside)
         } catch (e: Exception) {
             DevToolResult(
                 ok = false,

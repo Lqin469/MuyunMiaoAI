@@ -854,8 +854,9 @@ object DevSandbox {
         base: File,
         rawPath: String,
         allowBlank: Boolean = false,
+        allowOutside: Boolean = false,
     ): Pair<File?, DevToolResult?> {
-        return when (val r = ProjectWorkspace.resolve(base, rawPath, allowBlank)) {
+        return when (val r = ProjectWorkspace.resolve(base, rawPath, allowBlank, allowOutside)) {
             is ScopedPathResult.Ok -> r.file to null
             is ScopedPathResult.Outside -> null to DevToolResult(
                 false, tool, title, rawPath,
@@ -883,6 +884,7 @@ object DevSandbox {
         context: Context? = null,
         onOutput: (String) -> Unit = {},
         scope: ProjectScope? = null,
+        allowOutside: Boolean = false,
     ): DevToolResult {
         // v0.1.55：统一展开嵌套 arguments 并归一字段别名（recipient→contact、content→message 等）
         val args = LegacyMcpBridge.normalizeArgs(call.args)
@@ -916,13 +918,13 @@ object DevSandbox {
                     args.optString("mode").equals("append", true) ||
                     args.optString("action").equals("append", true) ||
                     args.optString("append").equals("true", true)
-                writeFileImpl(root, tool, title, rawPath, project, context, content, append, scopedBase)
+                writeFileImpl(root, tool, title, rawPath, project, context, content, append, scopedBase, allowOutside)
             }
             "read_file" -> {
                 val file: File
                 val rel: String
                 if (scopedBase != null) {
-                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
                     if (err != null) return err
                     file = resolved!!
                     rel = scopedFileRef(root, scopedBase, file)
@@ -1009,7 +1011,7 @@ object DevSandbox {
             }
             "list_files" -> {
                 if (scopedBase != null) {
-                    return listScopedFiles(scopedBase, tool, title, args)
+                    return listScopedFiles(scopedBase, tool, title, args, allowOutside)
                 }
                 val sharedDir = firstString(args, "path", "dir", "directory", "folder").trim()
                 if (sharedDir.isNotBlank() && isAbsoluteLike(sharedDir)) {
@@ -1110,7 +1112,7 @@ object DevSandbox {
             "make_dir" -> {
                 if (rawPath.isBlank()) return DevToolResult(false, tool, title, "（缺少 path）", "make_dir 需要 path 参数")
                 if (scopedBase != null) {
-                    val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
                     if (err != null) return err
                     if (dir!!.exists() && !dir.isDirectory) {
                         return DevToolResult(false, tool, title, rawPath, "目标已存在且不是目录：$rawPath")
@@ -1130,7 +1132,7 @@ object DevSandbox {
                 val file: File
                 val rel: String
                 if (scopedBase != null) {
-                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
                     if (err != null) return err
                     file = resolved!!
                     if (!file.exists()) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
@@ -1152,7 +1154,7 @@ object DevSandbox {
             }
             "delete_file" -> {
                 if (scopedBase != null) {
-                    val (file, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+                    val (file, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
                     if (err != null) return err
                     if (!file!!.exists()) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
                     val baseCanon = runCatching { scopedBase.canonicalFile }.getOrNull()
@@ -1187,7 +1189,7 @@ object DevSandbox {
             }
             "run" -> {
                 if (scopedBase != null) {
-                    runScopedSandbox(root, scopedBase, tool, title, rawPath, args, context, onOutput)
+                    runScopedSandbox(root, scopedBase, tool, title, rawPath, args, context, onOutput, allowOutside)
                 } else {
                     runInSandbox(root, tool, title, rawPath, project, args, context, onOutput)
                 }
@@ -1421,8 +1423,8 @@ object DevSandbox {
                 )
             }
             // v0.1.55：编辑文件（Aiqyll EditFileTool 思路：old_string → new_string 精确替换 + 变更字数）
-            "edit_file" -> editFileImpl(root, tool, title, rawPath, project, context, args, scopedBase)
-            "search_files" -> searchFilesImpl(root, tool, title, args, scopedBase)
+            "edit_file" -> editFileImpl(root, tool, title, rawPath, project, context, args, scopedBase, allowOutside)
+            "search_files" -> searchFilesImpl(root, tool, title, args, scopedBase, allowOutside)
             "system_info" -> {
                 val ctx = context ?: return DevToolResult(false, tool, title, "", "system_info 需要 Android Context")
                 DevToolResult(true, tool, title, "本机系统与权限", systemInfoImpl(ctx, root))
@@ -1436,7 +1438,7 @@ object DevSandbox {
                     rawPath to null
                 }
                 val file: File? = if (scopedBase != null) {
-                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, stagePath)
+                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, stagePath, allowOutside = allowOutside)
                     if (err != null) {
                         runCatching { stagedCopy?.delete() }
                         return err
@@ -1499,7 +1501,7 @@ object DevSandbox {
                     val p = args.optString("path").trim()
                     if (p.isNotBlank()) {
                         val f = if (scopedBase != null) {
-                            when (val r = ProjectWorkspace.resolve(scopedBase, p)) {
+                            when (val r = ProjectWorkspace.resolve(scopedBase, p, allowOutside = allowOutside)) {
                                 is ScopedPathResult.Ok -> r.file
                                 is ScopedPathResult.Outside -> return DevToolResult(
                                     false, tool, title, p, ProjectWorkspace.outsideMessage(p, scopedBase),
@@ -1536,7 +1538,7 @@ object DevSandbox {
                             false, tool, title, activeScope.dir,
                             "当前工作目录不可用（${activeScope.type}）：${activeScope.dir}。请重新绑定项目目录后再试。",
                         )
-                        else -> runApkBuildTool(root, tool, title, args, context, project, onOutput, scopedBase, activeScope.name)
+                        else -> runApkBuildTool(root, tool, title, args, context, project, onOutput, scopedBase, activeScope.name, allowOutside)
                     }
                 } else {
                     runApkBuildTool(root, tool, title, args, context, project, onOutput)
@@ -1761,6 +1763,7 @@ public class MainActivity extends Activity {
         onOutput: (String) -> Unit,
         scopedBase: File? = null,
         scopedProjectName: String = "",
+        allowOutside: Boolean = false,
     ): DevToolResult {
         if (context == null) return DevToolResult(false, tool, title, "（缺少 context）", "apk_build 需要 Android Context")
         val explicitDirRaw = args.optString("dir").ifBlank { args.optString("path") }.trim()
@@ -1782,7 +1785,7 @@ public class MainActivity extends Activity {
             val sources = mutableListOf<File>()
             if (scopedBase != null) {
                 if (explicitDirRaw.isNotBlank()) {
-                    when (val r = ProjectWorkspace.resolve(scopedBase, explicitDirRaw)) {
+                    when (val r = ProjectWorkspace.resolve(scopedBase, explicitDirRaw, allowOutside = allowOutside)) {
                         is ScopedPathResult.Ok -> {
                             if (r.file.isDirectory) {
                                 sources += r.file
@@ -2061,13 +2064,14 @@ public class MainActivity extends Activity {
         content: String,
         append: Boolean,
         scopedBase: File? = null,
+        allowOutside: Boolean = false,
     ): DevToolResult {
         val abs = scopedBase == null && isAbsoluteLike(rawPath)
         val target: File
         val rel: String
         val shownRel: String
         if (scopedBase != null) {
-            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
             if (err != null) return err
             target = resolved!!
             rel = scopedFileRef(root, scopedBase, target)
@@ -2142,6 +2146,7 @@ public class MainActivity extends Activity {
         context: Context?,
         args: JSONObject,
         scopedBase: File? = null,
+        allowOutside: Boolean = false,
     ): DevToolResult {
         if (rawPath.isBlank()) return DevToolResult(false, tool, title, "", "edit_file 需要 path 参数")
         // v0.1.93：兼容模型常见驼峰/别名参数，避免报「edit_file 需要 old_string」（截图报错）
@@ -2156,7 +2161,7 @@ public class MainActivity extends Activity {
         val file: File
         val shownRel: String
         if (scopedBase != null) {
-            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath)
+            val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowOutside = allowOutside)
             if (err != null) return err
             file = resolved!!
             if (!file.isFile) return DevToolResult(false, tool, title, rawPath, "文件不存在：$rawPath")
@@ -2234,9 +2239,9 @@ public class MainActivity extends Activity {
     }
 
     /** v0.1.96：scoped list_files——相对/空白路径基于当前工作目录，根外绝对路径返回 outside_workspace。 */
-    private fun listScopedFiles(base: File, tool: String, title: String, args: JSONObject): DevToolResult {
+    private fun listScopedFiles(base: File, tool: String, title: String, args: JSONObject, allowOutside: Boolean = false): DevToolResult {
         val rawDir = firstString(args, "path", "dir", "directory", "folder").trim()
-        val (dir, err) = resolveScopedOrFail(tool, title, base, rawDir, allowBlank = true)
+        val (dir, err) = resolveScopedOrFail(tool, title, base, rawDir, allowBlank = true, allowOutside = allowOutside)
         if (err != null) return err
         if (!dir!!.exists()) {
             return DevToolResult(false, tool, title, rawDir, "目录不存在：$rawDir（当前工作目录：${base.absolutePath}）")
@@ -2261,13 +2266,13 @@ public class MainActivity extends Activity {
         )
     }
 
-    private fun searchFilesImpl(root: File, tool: String, title: String, args: JSONObject, scopedBase: File? = null): DevToolResult {
+    private fun searchFilesImpl(root: File, tool: String, title: String, args: JSONObject, scopedBase: File? = null, allowOutside: Boolean = false): DevToolResult {
         val query = args.optString("query").ifBlank { args.optString("pattern") }.trim()
         if (query.isBlank()) return DevToolResult(false, tool, title, "", "search_files 需要 query 参数")
         val rawPath = args.optString("path").trim()
         val max = args.optInt("limit", args.optInt("max_results", 40)).coerceIn(1, 120)
         val baseDir: File = if (scopedBase != null) {
-            val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowBlank = true)
+            val (dir, err) = resolveScopedOrFail(tool, title, scopedBase, rawPath, allowBlank = true, allowOutside = allowOutside)
             if (err != null) return err
             dir!!
         } else when {
@@ -2418,9 +2423,10 @@ public class MainActivity extends Activity {
         args: JSONObject,
         context: Context? = null,
         onOutput: (String) -> Unit = {},
+        allowOutside: Boolean = false,
     ): DevToolResult {
         if (rawPath.isNotBlank()) {
-            val (file, err) = resolveScopedOrFail(tool, title, base, rawPath)
+            val (file, err) = resolveScopedOrFail(tool, title, base, rawPath, allowOutside = allowOutside)
             if (err != null) return err
             val runFile = file ?: return DevToolResult(false, tool, title, rawPath, "要运行的文件不存在：$rawPath")
             if (!runFile.exists()) {
@@ -2522,7 +2528,7 @@ public class MainActivity extends Activity {
                     val out = if (children.isEmpty()) "（工作目录为空：${base.absolutePath}）" else "工作目录 ${base.absolutePath}：\n" + children.joinToString("\n") { lsLine(it) }
                     DevToolResult(true, tool, title, detail, out)
                 } else {
-                    val (dir, err) = resolveScopedOrFail(tool, title, base, target)
+                    val (dir, err) = resolveScopedOrFail(tool, title, base, target, allowOutside = allowOutside)
                     if (err != null) return err
                     val dirFile = dir ?: return DevToolResult(false, tool, title, detail, "目录不存在：$target")
                     when {
@@ -2542,7 +2548,7 @@ public class MainActivity extends Activity {
             }
             "mkdir" -> {
                 val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "mkdir 需要目录路径")
-                val (dir, err) = resolveScopedOrFail(tool, title, base, target)
+                val (dir, err) = resolveScopedOrFail(tool, title, base, target, allowOutside = allowOutside)
                 if (err != null) return err
                 val dirFile = dir ?: return DevToolResult(false, tool, title, detail, "目录路径不合法：$target")
                 if (dirFile.exists() && !dirFile.isDirectory) return DevToolResult(false, tool, title, detail, "目标已存在且不是目录：$target")
@@ -2551,7 +2557,7 @@ public class MainActivity extends Activity {
             }
             "cat", "type" -> {
                 val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "cat 需要文件路径")
-                val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                val (file, err) = resolveScopedOrFail(tool, title, base, target, allowOutside = allowOutside)
                 if (err != null) return err
                 val catFile = file ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
                 if (!catFile.isFile) return DevToolResult(false, tool, title, detail, "文件不存在：$target（当前工作目录：${base.absolutePath}）")
@@ -2567,7 +2573,7 @@ public class MainActivity extends Activity {
                 } else {
                     val text = command.substringAfter("echo").substringBefore('>').trim().trim('"').trim('\'')
                     val target = command.substring(gt + 1).trim().trim('"').trim('\'')
-                    val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                    val (file, err) = resolveScopedOrFail(tool, title, base, target, allowOutside = allowOutside)
                     if (err != null) return err
                     val outFile = file ?: return DevToolResult(false, tool, title, detail, "目标路径不合法：$target")
                     val ok = runCatching {
@@ -2582,7 +2588,7 @@ public class MainActivity extends Activity {
             }
             "rm", "del" -> {
                 val target = lastArg() ?: return DevToolResult(false, tool, title, detail, "rm 需要文件路径")
-                val (file, err) = resolveScopedOrFail(tool, title, base, target)
+                val (file, err) = resolveScopedOrFail(tool, title, base, target, allowOutside = allowOutside)
                 if (err != null) return err
                 val rmFile = file ?: return DevToolResult(false, tool, title, detail, "文件不存在：$target")
                 if (!rmFile.exists()) return DevToolResult(false, tool, title, detail, "文件不存在：$target（当前工作目录：${base.absolutePath}）")

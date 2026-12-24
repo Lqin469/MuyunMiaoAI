@@ -67,8 +67,10 @@ object ProjectWorkspace {
     /**
      * 解析 scoped 路径。
      * @param allowBlank true 时空白路径解析为基准根（list_files / search_files / run pwd 等）。
+     * @param allowOutside v0.1.99：仅当用户已在确认卡片中明确允许本次访问项目根外路径时传 true；
+     *   根内/根外均返回 Ok，content:// 仍返回 Outside（无法映射为文件）。
      */
-    fun resolve(base: File, rawPath: String, allowBlank: Boolean = false): ScopedPathResult {
+    fun resolve(base: File, rawPath: String, allowBlank: Boolean = false, allowOutside: Boolean = false): ScopedPathResult {
         val raw = rawPath.trim()
         if (raw.isBlank()) {
             return if (allowBlank) {
@@ -87,7 +89,11 @@ object ProjectWorkspace {
             ?: return ScopedPathResult.Invalid("路径不合法：$raw")
         val basePath = baseCanon.path.trimEnd(File.separatorChar)
         val inside = canon.path == basePath || canon.path.startsWith(basePath + File.separator)
-        return if (inside) ScopedPathResult.Ok(canon) else ScopedPathResult.Outside(raw)
+        return when {
+            inside -> ScopedPathResult.Ok(canon)
+            allowOutside -> ScopedPathResult.Ok(canon)
+            else -> ScopedPathResult.Outside(raw)
+        }
     }
 
     /** 路径相对基准根显示（不在根内返回原文件名）。 */

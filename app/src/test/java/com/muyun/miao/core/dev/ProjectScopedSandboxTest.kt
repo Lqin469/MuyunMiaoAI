@@ -77,6 +77,52 @@ class ProjectScopedSandboxTest {
     }
 
     @Test
+    fun sandbox_allowOutside_onlyAfterApproval() {
+        val root = tmp.newFolder("ws")
+        File(root, "projects/demo").mkdirs()
+        val scope = sandboxScope()
+        val outsideFile = File(tmp.root, "approved_outside.txt")
+
+        // 未批准：仍拒绝且不写入
+        val denied = DevSandbox.execute(
+            root,
+            DevCall("write_file", JSONObject().put("path", outsideFile.absolutePath).put("content", "no")),
+            scope = scope,
+        )
+        assertFalse(denied.ok)
+        assertTrue(denied.output.contains(ProjectWorkspace.OUTSIDE_WORKSPACE))
+        assertFalse(outsideFile.exists())
+
+        // 用户确认后 allowOutside=true：仅本次调用放行根外写入
+        val approved = DevSandbox.execute(
+            root,
+            DevCall("write_file", JSONObject().put("path", outsideFile.absolutePath).put("content", "yes")),
+            scope = scope,
+            allowOutside = true,
+        )
+        assertTrue(approved.output, approved.ok)
+        assertEquals("yes", outsideFile.readText())
+
+        // 下一次未携带 allowOutside 的读取仍按 outside_workspace 拒绝
+        val readDenied = DevSandbox.execute(
+            root,
+            DevCall("read_file", JSONObject().put("path", outsideFile.absolutePath)),
+            scope = scope,
+        )
+        assertFalse(readDenied.ok)
+        assertTrue(readDenied.output.contains(ProjectWorkspace.OUTSIDE_WORKSPACE))
+
+        val readAllowed = DevSandbox.execute(
+            root,
+            DevCall("read_file", JSONObject().put("path", outsideFile.absolutePath)),
+            scope = scope,
+            allowOutside = true,
+        )
+        assertTrue(readAllowed.ok)
+        assertTrue(readAllowed.output.contains("yes"))
+    }
+
+    @Test
     fun sandbox_absoluteInsideBase_isAllowed() {
         val root = tmp.newFolder("ws")
         val base = File(root, "projects/demo").apply { mkdirs() }

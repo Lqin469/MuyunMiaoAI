@@ -349,3 +349,25 @@
   - 侧栏长按「更改项目绑定」时先 `drawerOpen = false` 再显示 `ProjectBindOverlay`，避免面板叠在未收起的抽屉上导致遮罩从 64dp 开始断层、层级混乱；关闭面板后停留在当前会话页面。
 - **代价**：从侧栏绑定非当前会话后抽屉已关闭，需要重新打开侧栏查看该会话；其余交互路径不变。
 - **证据**：模拟器 qyra34（API34）实测修复前后对比：chat 面板返回键由出现「再按一次返回桌面」提示变为直接收起；侧栏绑定面板由抽屉+面板叠层变为仅面板、返回键可关闭；主页双击返回仍可退出；`ChatScreen.kt`、`MainActivity.kt`、单测 116/116
+
+## D-031 沙盒新建未授权提供「去授权」直达入口与返回刷新（v0.1.99）
+
+- **状态**：accepted（用户 2026-12-24 19:45 指令）
+- **决定**：
+  - `ProjectBindSheet` 复用现有 `DevWorkspace.needsAllFilesAccess(context)` 判断授权态，不新建权限判定逻辑、不新增权限声明、不改 `DevWorkspace.requirePublicRoot`/目录创建/报错文案。
+  - 仅当报错匹配 `requirePublicRoot` 的权限类文案（「所有文件访问权限」/「无法写入公共目录」）且当前未授权时显示「去授权」按钮；空名、重名、已授权均不显示。
+  - 点击跳 `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION`（`package:包名`），失败回退 `ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION`，仍失败在面板显示手动授权路径文案，不崩溃。
+  - 复用 `ui/settings/OverlayWidgets.kt` 的 `OnAppResume`：返回时重算授权态、清除过期权限报错并提示「已获得所有文件访问权限，可以重新创建项目了」、隐藏按钮。
+- **代价**：仅在 Android 11+（`Build.VERSION.SDK_INT >= R`）需要该权限；低于 R 设备不显示该入口；跳转失败只给文案不自动跳应用详情页。
+- **证据**：模拟器 qyra34（API34）实测未授权报错+按钮、跳转 `com.android.settings/.spa.SpaActivity`、系统页开关授权返回后刷新并成功创建 `projects/authtest/`、空名/重名无按钮、禁用 Settings 包时显示降级文案且无崩溃；`ProjectBindSheet.kt`
+
+## D-032 工具循环改任务完成驱动 + outside_workspace 确认后继续执行（v0.1.99）
+
+- **状态**：accepted（用户 2026-12-24 19:45 指令，参考 aiqyll 与 dshgo）
+- **决定**：
+  - 参考 Aiqyll `StatefulAgentWorkflow`（无迭代上限，模型返回 toolCalls 即执行批次并回填结果继续调用 LLM，无工具调用/中止才结束；截断续写；上下文压缩）与 dsh-Go（Agent 循环仅并行工具调用上限、长任务持续到完成或显式取消），移除 `DEV_MAX_CALLS=12`、`AGENT_WALL_CLOCK_MS=600s`、`AUTO_CONTINUE_MAX=12` 及对应「已达到本次最多连续 12 次工具调用…」「600 秒墙钟上限」「已自动续跑 12 次…」提示。
+  - 新增 `AgentLoopPolicy`：工具调用不设步数上限；自动续跑不设次数上限（仅连续复述相同说明 `repeatBlocked` 停止）；截断自动续写独立上限 12；外部 MCP/格式纠正协议轮次安全上限 120；上下文增长由 `ContextWindowPolicy` 控制。
+  - 系统提示同步改为「任务未完成前不要停…不会因工具调用步数中断，只有用户可停止」。
+  - `ProjectWorkspace.resolve(..., allowOutside)` + `DevSandbox/ToolRegistry.execute(..., allowOutside)`：scoped 工具返回 `outside_workspace` 时由 `executeDevCall` 调用 `awaitApproval(tool="outside_workspace", force=true)` 弹「访问项目根外路径」确认卡片；允许后仅本次调用 `allowOutside=true` 重跑，拒绝保留失败并提示改用项目内路径；`content://` 即使批准仍不可映射；NONE 询问模式按用户设置自动放行。
+- **代价**：单轮长任务可能持续较久并消耗更多 Token，由用户停止、复述停止、截断/协议上限与上下文窗口策略约束；真实模型多步循环与确认卡片点击重跑需真实云端 Key 真机复核（模拟器未配置 Key）。
+- **证据**：`AgentLoopPolicy.kt`、`MiaoViewModel.kt`、`ProjectWorkspace.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`ToolPolicy.kt`；单测 `AgentLoopPolicyTest`(6)、`ProjectWorkspaceTest` +1、`ProjectScopedSandboxTest` +1，总 124/124

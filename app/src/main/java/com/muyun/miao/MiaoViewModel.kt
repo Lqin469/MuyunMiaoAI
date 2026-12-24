@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.muyun.miao.core.ai.AgentLoopPolicy
 import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
@@ -364,13 +365,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val DEV_PROJECT_TOOLS = setOf("write_file", "append_file", "make_dir", "apk_build")
     /** 需要自动带上当前项目名的既有文件工具（按当前会话/文件夹绑定项目解析）。 */
     private val DEV_USE_PROJECT_TOOLS = setOf("write_file", "append_file", "edit_file", "search_files", "make_dir", "delete_file", "run", "preview", "read_file", "list_files", "apk_build")
-    /** v0.1.93 工程硬约束：单轮自主循环最多 12 步工具调用（max_steps=12）。 */
-    private val DEV_MAX_CALLS = 12
-    /** v0.1.93 工程硬约束：单轮墙钟上限 600 秒，达到后强制总结并结束工具循环。 */
-    private val AGENT_WALL_CLOCK_MS = 600_000L
-
-    /** 自动续跑最大次数（v0.1.58：4 → 12，参考 dsh-Go/Aiqyll 持续调用工具直到任务完成）。 */
-    private val AUTO_CONTINUE_MAX = 12
+    /**
+     * v0.1.99：工具循环改任务完成驱动（参考 Aiqyll StatefulAgentWorkflow 与 dsh-Go Agent 循环），
+     * 不再设 12 步工具调用 / 600 秒墙钟硬上限；仅保留截断续写与协议轮次兜底（见 AgentLoopPolicy）。
+     */
     /** 灵动岛步数进度条基准总步数（按工具调用累计，多调用批次自动扩展）。 */
     private val LIVE_STEP_BASELINE = 8
     /** v0.1.88：最近一轮任务的开发进度总结（写入文件 / 工具次数 / 失败数 / APK 产物），供通知展示。 */
@@ -682,15 +680,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * - RISK：仅 ToolPolicy 判定的高危工具与外部 MCP（force=true）确认，其余直接放行。
      * 本轮内用户已勾选「不再询问」的同类工具直接放行；新一轮用户消息开始时记忆清空。
      */
-    private suspend fun awaitApproval(tool: String, args: JSONObject, force: Boolean = false): Boolean {
+    private suspend fun awaitApproval(
+        tool: String,
+        args: JSONObject,
+        force: Boolean = false,
+        titleOverride: String? = null,
+        detailOverride: String? = null,
+    ): Boolean {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
         if (!ToolPolicy.needsApproval(tool, args, mode, force)) return true
         if (tool in turnApprovedTools) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
             tool = tool,
-            title = ToolPolicy.titleOf(tool),
-            detail = ToolRegistry.detailOf(args).take(400),
+            title = titleOverride ?: ToolPolicy.titleOf(tool),
+            detail = detailOverride ?: ToolRegistry.detailOf(args).take(400),
         )
         val waiter = CompletableDeferred<Boolean>()
         approvalWaiters[request.id] = waiter
@@ -3210,12 +3214,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val rootRel = projectScope.dir.trimStart('/')
                     sb.append("\n- 沙盒项目「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 Mychangwu/").append(rootRel)
                     sb.append("。相对路径与未写目录的 path 直接落在基准根（如 index.html → Mychangwu/").append(rootRel).append("index.html）；不要加 应用/代码/文档 分类前缀，也不要传 project 参数。")
-                    sb.append("\n- 项目根外绝对路径会返回 outside_workspace 并等待用户确认，不得绕过或改写路径。")
+                    sb.append("\n- 项目根外绝对路径会返回 outside_workspace 并由系统弹出确认卡片；用户允许后系统会自动重新执行该调用，不要改写路径绕过，用户拒绝时改用项目内路径或向用户说明。")
                     sb.append("\n- 调用 apk_build 时默认以当前项目根为源码目录，APK 输出到同一项目根（Mychangwu/").append(rootRel).append("app-debug.apk）；无需传 project 参数。")
                 }
                 ProjectScope.TYPE_LOCAL -> {
                     sb.append("\n- 本地目录「").append(projectScope.name.ifBlank { boundProject }).append("」：基准根 ").append(projectScope.dir)
-                    sb.append("。相对路径与未写目录的 path 直接落在基准根；项目根外绝对路径会返回 outside_workspace 并等待用户确认。")
+                    sb.append("。相对路径与未写目录的 path 直接落在基准根；项目根外绝对路径会返回 outside_workspace 并由系统弹出确认卡片，用户允许后自动重新执行，不要改写路径绕过。")
                 }
             }
         } else if (boundProject.isNotBlank()) {
@@ -3240,7 +3244,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // ---------- 工程硬约束与交付规则（精简版） ----------
         sb.append("\n\n## 工程与交付规则")
         sb.append("\n- 普通对话只输出文字，不写文件；只有明确的开发/修改/修复/生成项目或文档请求才操作文件系统。")
-        sb.append("\n- 自主循环上限：最多 12 步工具调用、单轮墙钟 600 秒；达到上限系统会强制汇总结束，不要计划无限步骤。")
+        sb.append("\n- 持续执行：任务未完成前不要停——每完成一步工具调用就继续下一步，直到产物完整并通过校验再输出最终总结；系统会自动回填工具结果并继续驱动你，不会因工具调用步数中断，只有用户可停止。不要重复无效调用，也不要只输出计划/预告。")
         sb.append("\n- Android/Gradle 构建必须走项目内 build.sh：先用 write_file 写构建脚本，再用 env_call name=android command=\"sh /root/workspace/.../build.sh\" 执行；禁止直接拼接 gradle/gradlew 构建命令（探测版本可用 gradle --version）。APK 优先用 apk_build 或该脚本产出已签名 app-debug.apk。")
         sb.append("\n- 大文件/长文档先 write_file 写骨架，再 append_file 分批（每批≤300 行），写完 read_file 校验；不要把整份源码贴正文。")
         sb.append("\n- 交付形态：用户要 APP/应用→必须交付可安装 .apk；要网页→完整 .html；要文档/报告→完整 .md/.txt/.docx 等文件。交付校验未通过前不得输出「已完成/任务完成」。")
@@ -3256,7 +3260,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (externalServers.isNotEmpty()) {
             sb.append("\n\n## 外部 MCP（仅外部服务；内置能力不走 MCP）")
-            sb.append("\n- 格式：\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>；最多连续 8 次。")
+            sb.append("\n- 格式：\n<<<MCP_CALL>>>\n{\"server\":\"服务器名\",\"tool\":\"工具名\",\"arguments\":{}}\n<<<END_MCP_CALL>>>；可连续调用，直到任务完成再给最终总结。")
             externalServers.forEach { srv ->
                 sb.append("\n- 服务器「").append(srv.name).append("」：")
                 sb.append(srv.tools.filter { it.enabled }.take(16).joinToString("、") { t ->
@@ -3658,6 +3662,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // v0.1.56：任务未完成但模型停在说明/计划时自动续跑（用户只需发一遍消息）
             var autoNudge: String? = null
             var autoContinues = 0
+            // v0.1.99：截断自动续写独立计数（与工具步数、自动续跑解耦，仅防止服务端持续截断造成无限续写）
+            var truncationContinues = 0
             // v0.1.79（报告 B7）：检测模型「只说不做」反复复述同一说明，提前终止自动续跑而非空转 12 轮
             var lastAutoBody = ""
             var repeatedAutoCount = 0
@@ -3683,22 +3689,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var liveStage = "thinking"
             try {
                 while (true) {
-                    // v0.1.93 工程硬约束：单轮墙钟 600 秒达到上限 → 强制返回摘要并结束工具循环
-                    val wallElapsedMs = System.currentTimeMillis() - turnStartMs
-                    if (wallElapsedMs >= AGENT_WALL_CLOCK_MS) {
-                        val summaryText = "（已达到单轮 ${AGENT_WALL_CLOCK_MS / 1000} 秒墙钟上限，已停止自动工具循环并汇总：工具调用 $devRounds 次，写入/交付文件 ${turnFiles.size} 个" +
-                            (lastToolFailure?.let { "；最后一次工具错误：${it.take(160)}" } ?: "") + "。已写入的文件保留，可继续发送「继续」完成剩余步骤。）"
-                        updateMessage(currentAiId) { msg ->
-                            if (msg.role != "assistant" || msg.pending.not()) msg else msg.copy(
-                                content = listOf(msg.content.trim(), summaryText).filter { it.isNotBlank() }.joinToString("\n\n"),
-                                pending = false,
-                                error = true,
-                            )
-                        }
-                        outputIncomplete = true
-                        lastRoundComplete = false
-                        break
-                    }
+                    // v0.1.99：移除 600 秒墙钟强制截断与 12 步工具调用上限（参考 Aiqyll StatefulAgentWorkflow / dsh-Go Agent 循环）：
+                    // 本轮持续运行到模型交付完成或用户主动停止；上下文增长由 ContextWindowPolicy 控制。
                     val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
                     val baseTurns = buildTurns(
                         messages = msgs.filter { it.id != currentAiId && it.id !in skippedTurnIds },
@@ -3828,8 +3820,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val truncationLike = outputIncomplete &&
                         whyRaw in setOf("length", "max_tokens", "max_output_tokens", "model_length", "incomplete", "incomplete_details")
                     var continuedByTruncation = false
-                    if (truncationLike && !localMode && autoContinues < AUTO_CONTINUE_MAX) {
-                        autoContinues++
+                    if (truncationLike && !localMode && AgentLoopPolicy.canContinueTruncated(truncationContinues)) {
+                        truncationContinues++
                         continuedByTruncation = true
                         updateMessage(currentAiId) { msg ->
                             msg.copy(
@@ -3839,7 +3831,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                         skippedTurnIds += currentAiId
-                        autoNudge = "（系统续写 $autoContinues/$AUTO_CONTINUE_MAX）上一条回复因单次输出长度上限被截断（原因 $whyRaw）。\n" +
+                        autoNudge = "（系统续写 $truncationContinues/${AgentLoopPolicy.MAX_TRUNCATION_CONTINUES}）上一条回复因单次输出长度上限被截断（原因 $whyRaw）。\n" +
                             "请从中断处直接继续完成任务：写长文件/长报告时先用 write_file 写章节骨架，再用 append_file 分批追加（每批约 ≤300 行），不要重复已写内容；需要工具就输出工具调用块；全部完成并落盘后再给简短总结。"
                         currentAiId = nextId()
                         appendMessage(
@@ -3857,7 +3849,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             "$liveCompleted/$liveTotal",
                             "输出被截断，自动续写",
                             phase = "续写中",
-                            detail = "续写 $autoContinues/$AUTO_CONTINUE_MAX",
+                            detail = "续写 $truncationContinues/${AgentLoopPolicy.MAX_TRUNCATION_CONTINUES}",
                         )
                         flushOverlay(force = true)
                     }
@@ -3896,8 +3888,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
                     var handled = false
                     val rawFinal = rawResponse.toString()
-                    // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写（最多 12 次）
-                    if (devRounds < DEV_MAX_CALLS && !localMode) {
+                    // 内置开发沙盒工具调用：模型输出 <<<DEV_CALL>>> → 在 Mychangwu 执行 → 回填结果并续写。
+                    // v0.1.99：不再限制 12 次，模型持续发起工具调用就一直执行到任务完成（参考 Aiqyll / dsh-Go）。
+                    if (AgentLoopPolicy.canExecuteToolCall(devRounds) && !localMode) {
                         // v0.1.55：兼容旧 MCP_CALL（内置工具/逆向/设备界面）→ 自动翻译为直连 DEV_CALL 执行
                         val legacyCalls = LegacyMcpBridge.parseAll(rawFinal).mapNotNull { LegacyMcpBridge.toDirect(it) }
                         val calls = DevSandbox.parseCalls(rawFinal) + legacyCalls
@@ -3910,7 +3903,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             if (liveTotal < liveCompleted + calls.size) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + calls.size)
                             // 一次回复可能包含多个调用块：先立即插入「执行中」工具行，再顺序执行并实时刷新进度/结果
                             for (devCall in calls) {
-                                if (devRounds >= DEV_MAX_CALLS) break
                                 val toolMsgId = nextId()
                                 val canonTool = ToolRegistry.canonical(devCall.tool)
                                 val prefix = when {
@@ -4141,27 +4133,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
                             runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
-                    } else if (!localMode) {
-                        // v0.1.38：达到本次最多连续工具调用次数但模型仍输出调用 → 明确提示，避免剥掉调用后只剩空正文
-                        val overCalls = DevSandbox.parseCalls(rawFinal)
-                        if (overCalls.isNotEmpty() || DevSandbox.hasUnfinishedCall(rawFinal)) {
-                            val stripped = DevSandbox.stripCalls(rawFinal)
-                            val notice = "（已达到本次最多连续 $devRounds 次工具调用，新的调用已跳过，本轮未判定完成；已写入的文件保留在工作区 Mychangwu，可继续发送「继续」完成剩余步骤并交付。）"
-                            updateMessage(currentAiId) {
-                                it.copy(
-                                    content = listOf(it.content.trim(), stripped, notice).filter { s -> s.isNotBlank() }.joinToString("\n\n"),
-                                    pending = false,
-                                )
-                            }
-                            flushOverlay(force = true)
-                            // 达到工具调用上限仍有未执行调用：输出不完整，不判定完成
-                            outputIncomplete = true
-                            lastRoundComplete = false
-                            break
-                        }
                     }
                     // 外部 MCP 工具调用（仅用户自行配置的外部服务器；内置能力全部走 DEV_CALL，不走 MCP）
-                    if (!handled && rounds < 8 && !localMode) {
+                    if (!handled && AgentLoopPolicy.canRunProtocolRound(rounds) && !localMode) {
                         val call = parseMcpCall(rawFinal)
                         val server = call?.let { c ->
                             val ext = _ui.value.mcpServers.filter { srv ->
@@ -4230,7 +4204,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (handled) continue
 
                     // v0.1.55：模型误用 MCP_CALL 调内置能力但无法映射（或外部服务未配置）→ 明确纠正并让它改用 DEV_CALL 重试
-                    if (!localMode && LegacyMcpBridge.containsMarker(rawFinal) && rounds < 20) {
+                    if (!localMode && LegacyMcpBridge.containsMarker(rawFinal) && AgentLoopPolicy.canRunProtocolRound(rounds)) {
                         val pendingMcp = parseMcpCall(rawFinal)
                         val stripped = DevSandbox.stripCalls(rawFinal).trim()
                         val notice = when {
@@ -4268,7 +4242,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
 
                     // v0.1.58：模型输出了调用标记但 JSON 不合法/未闭合导致没有任何可执行调用 → 明确反馈格式错误并要求重发（不静默结束）
-                    if (!localMode && !handled && DevSandbox.hasUnfinishedCall(rawFinal) && rounds < 20) {
+                    if (!localMode && !handled && DevSandbox.hasUnfinishedCall(rawFinal) && AgentLoopPolicy.canRunProtocolRound(rounds)) {
                         val stripped = DevSandbox.stripCalls(rawFinal)
                         updateMessage(currentAiId) {
                             it.copy(content = stripped.ifBlank { "（工具调用格式有误，正在纠正…）" }, pending = false)
@@ -4324,14 +4298,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (normalizedBody.isNotBlank()) lastAutoBody = normalizedBody
                     if (sameAsLast && (pendingStop || deliveryBlocked)) repeatedAutoCount++ else if (!pendingStop && !deliveryBlocked) repeatedAutoCount = 0
                     val repeatBlocked = repeatedAutoCount >= 2
-                    val wantContinue = !localMode && autoContinues < AUTO_CONTINUE_MAX &&
-                        (pendingStop || deliveryBlocked) && !repeatBlocked
+                    // v0.1.99：不设自动续跑次数上限（参考 Aiqyll/dsh-Go 持续执行）；仅连续复述相同说明（repeatBlocked）才停止
+                    val wantContinue = !localMode &&
+                        AgentLoopPolicy.shouldAutoContinue(autoContinues, pendingStop, deliveryBlocked, repeatBlocked)
                     if (wantContinue) {
                         autoContinues++
                         val bodySnippet = bodyNow.replace("\n", " ").take(90)
                         autoNudge = when {
                             deliveryBlocked && !pendingStop -> {
-                                "（系统交付校验 $autoContinues/$AUTO_CONTINUE_MAX）你上一段交付的还不是合格成品，问题：\n" +
+                                "（系统交付校验 · 第 $autoContinues 次自动续跑）你上一段交付的还不是合格成品，问题：\n" +
                                     deliveryIssues.joinToString("\n") { "· $it" } +
                                     "\n请立即继续调用工具补齐并交付真正完整的成品（写完整文件、修复校验警告、构建并交付 APK/成品）。" +
                                     "必须输出真实工具调用块（原样写 <<<DEV_CALL>>> 与 <<<END_DEV_CALL>>>，不能加斜杠、不能只写文字）：\n" +
@@ -4340,9 +4315,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             else -> {
                                 val lead = if (bodySnippet.isBlank()) {
-                                    "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只输出了思考或空回复，没有输出正文也没有调用工具，任务没有推进。"
+                                    "（系统继续驱动 · 第 $autoContinues 次）你上一段只输出了思考或空回复，没有输出正文也没有调用工具，任务没有推进。"
                                 } else {
-                                    "（系统继续驱动 $autoContinues/$AUTO_CONTINUE_MAX）你上一段只写了说明文字「$bodySnippet」，没有真正调用工具，任务没有推进。"
+                                    "（系统继续驱动 · 第 $autoContinues 次）你上一段只写了说明文字「$bodySnippet」，没有真正调用工具，任务没有推进。"
                                 }
                                 // v0.1.86：上一段预告里点到具体工具时，直接点名要求调用它（如「重新运行 apk_build」）
                                 val mentionedTool = ToolRegistry.knownToolNames.firstOrNull { bodyNow.contains(it, ignoreCase = true) }
@@ -4374,38 +4349,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             "$liveCompleted/$liveTotal",
                             if (deliveryBlocked && !pendingStop) "交付校验未通过，自动继续完善" else "持续驱动工具调用",
                             phase = "持续执行",
-                            detail = if (deliveryBlocked && !pendingStop) "补齐成品 $autoContinues/$AUTO_CONTINUE_MAX" else "自动续跑 $autoContinues/$AUTO_CONTINUE_MAX",
+                            detail = if (deliveryBlocked && !pendingStop) "补齐成品 · 第 $autoContinues 次" else "自动续跑 · 第 $autoContinues 次",
                         )
                         continue
                     }
                     if (!localMode) {
-                        val pendingExhausted = pendingStop && autoContinues >= AUTO_CONTINUE_MAX
-                        val stoppedByRepeat = repeatBlocked && (pendingStop || deliveryBlocked) && autoContinues < AUTO_CONTINUE_MAX
-                        if (pendingExhausted || deliveryBlocked || stoppedByRepeat) {
-                            // v0.1.65：如果正文已经是完整最终答复（结论/报告/总结）且交付校验通过，正常收尾，不再追加报错日志
-                            val completedReply = !deliveryBlocked && !stoppedByRepeat && bodyNow.isNotBlank() &&
-                                (TurnContinuationPolicy.looksLikeFinalAnswer(bodyNow) || TurnContinuationPolicy.isExplicitlyDone(bodyNow))
-                            if (completedReply) {
-                                outputIncomplete = false
-                                lastRoundComplete = true
-                            } else {
-                                // 次数用尽仍未交付成品 / 仍未继续调用工具 / 反复复述同一说明：不判定完成，明确提示
-                                outputIncomplete = true
-                                lastRoundComplete = false
-                                updateMessage(currentAiId) { msg ->
-                                    val notice = when {
-                                        stoppedByRepeat ->
-                                            "（模型已连续 ${repeatedAutoCount + 1} 次只复述相同说明、未真正调用工具，系统提前停止自动续跑（$autoContinues/$AUTO_CONTINUE_MAX），本轮未判定完成；" +
-                                                "请补充更具体的指令，或发送「继续」后重试）"
-                                        deliveryBlocked ->
-                                            "（交付校验未通过，本轮任务未完成：已自动续跑 $AUTO_CONTINUE_MAX 次仍未交付完整成品——\n" +
-                                                deliveryIssues.joinToString("\n") { "· $it" } +
-                                                "\n请继续发送「继续」或修正后再完成。）"
-                                        else ->
-                                            "（已自动续跑 $AUTO_CONTINUE_MAX 次但模型仍未继续调用工具，本轮未判定完成；可点「继续」或重新发送）"
-                                    }
-                                    msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
-                                }
+                        // v0.1.99：次数上限已移除；只有模型连续复述相同说明（无进展）才停止并提示
+                        val stoppedByRepeat = repeatBlocked && (pendingStop || deliveryBlocked)
+                        if (stoppedByRepeat) {
+                            outputIncomplete = true
+                            lastRoundComplete = false
+                            updateMessage(currentAiId) { msg ->
+                                val notice = "（模型已连续 ${repeatedAutoCount + 1} 次只复述相同说明、未真正调用工具，系统停止自动续跑；本轮未判定完成；" +
+                                    "请补充更具体的指令，或发送「继续」后重试）"
+                                msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
                             }
                         }
                     }
@@ -4797,10 +4754,36 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         obj
                     }
-                    runDevIoBlocking {
+                    val firstResult = runDevIoBlocking {
                         val root = DevWorkspace.resolveRoot(getApplication()).first
                         // 统一工具入口：别名归一 → 环境缺失前置检测 → 执行 → 异常降级
                         ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication(), onOutput, projectScope)
+                    }
+                    // v0.1.99：outside_workspace 不再只报错停住——经确认卡片由用户决定，允许后仅本次调用放行根外路径
+                    if (projectScope == null || firstResult.ok || !firstResult.output.contains(ProjectWorkspace.OUTSIDE_WORKSPACE)) {
+                        firstResult
+                    } else {
+                        val outsideRaw = listOf("path", "dir", "file", "target")
+                            .map { args.optString(it).trim() }
+                            .firstOrNull { it.isNotBlank() }
+                            ?: args.optString("command").trim().take(160).takeIf { it.isNotBlank() }
+                            ?: firstResult.detail
+                        val approved = awaitApproval(
+                            tool = "outside_workspace",
+                            args = callArgs,
+                            force = true,
+                            detailOverride = "路径：${outsideRaw.ifBlank { "（未指定）" }}\n当前工作目录：${projectScope.dir}\n该路径在当前项目根之外；确认后仅本次调用放行，之后每次根外访问仍会先询问。",
+                        )
+                        if (!approved) {
+                            firstResult.copy(
+                                output = firstResult.output + "\n用户未允许访问项目根外路径，本次未执行；请改用项目内路径或向用户说明。",
+                            )
+                        } else {
+                            runDevIoBlocking {
+                                val root = DevWorkspace.resolveRoot(getApplication()).first
+                                ToolRegistry.execute(root, DevCall(devCall.tool, callArgs), getApplication(), onOutput, projectScope, allowOutside = true)
+                            }
+                        }
                     }
                 }
             }

@@ -787,3 +787,12 @@
 | 项目绑定面板返回键收起 | ui | done | `ui/ChatScreen.kt` `BackHandler(enabled = projectSheetOpen)`；`MainActivity.kt` `BackHandler(enabled = bindConv != null)` | v0.1.98；修复输入框面板返回穿透「再按一次返回桌面」、侧栏面板返回无效；模拟器复测通过 |
 | 侧栏绑定入口先收抽屉 | ui | done | `MainActivity.kt` `ConversationActionSheet.onBindDir`（`drawerOpen = false`） | v0.1.98；面板不再叠在侧栏之上、遮罩不再断层 |
 | 模拟器功能回归（API34 qyra34） | qa | done | 测试项与结果见 `docs/开发日志.md` v0.1.98 | v0.1.98；项目按钮显示/隐藏与不遮挡、SAF 本地绑定/解除、沙盒新建报错与 slug 冲突、快选置顶、侧栏继承、重启/覆盖安装恢复、长按说话松手结束均实测通过，无崩溃；真机未做 |
+
+## v0.1.99 追加（2026-12-24，versionCode 100）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 沙盒新建未授权「去授权」引导 | ui | done | `ui/ProjectBindSheet.kt`（`showGrantEntry`、`isAllFilesPermissionError`、`openAllFilesAccessSettings`、报错行「去授权」按钮） | v0.1.99；复用 `DevWorkspace.needsAllFilesAccess`；仅未授权导致的创建失败显示，空名/重名/已授权不显示；跳转失败显示降级文案不崩溃；模拟器 API34 实测通过 |
+| 授权返回面板刷新 | ui | done | `ui/ProjectBindSheet.kt`（`OnAppResume` + `permissionEpoch`/`allFilesGranted`、`grantHint`） | v0.1.99；从系统授权页返回清除过期权限报错、提示「已获得所有文件访问权限，可以重新创建项目了」并隐藏按钮，可正常新建；模拟器实测通过 |
+| AI 工具循环任务完成驱动 | ai, vm | done | `core/ai/AgentLoopPolicy.kt`（新增）、`MiaoViewModel.kt`（移除 `DEV_MAX_CALLS=12`/`AGENT_WALL_CLOCK_MS=600s`/`AUTO_CONTINUE_MAX=12` 与中断提示；`truncationContinues` 独立上限；MCP/格式纠正 120 高上限；系统提示改持续执行） | v0.1.99；参考 Aiqyll StatefulAgentWorkflow 与 dsh-Go Agent 循环；单测 `AgentLoopPolicyTest` 6 项；真实模型多步循环未在模拟器实测（无云端 Key） |
+| outside_workspace 确认后继续执行 | dev, vm | done | `core/dev/ProjectWorkspace.kt`（`resolve(..., allowOutside)`）、`DevSandbox.kt`（`execute(..., allowOutside)` 全链路透传）、`ToolRegistry.kt`、`ToolPolicy.kt`（标题「访问项目根外路径」）、`MiaoViewModel.kt`（`awaitApproval(titleOverride/detailOverride)`、`executeDevCall` outside 确认后 `allowOutside=true` 重跑） | v0.1.99；拒绝保留失败并提示改用项目内路径；单测 `ProjectWorkspaceTest` +1、`ProjectScopedSandboxTest` +1；确认卡片点击链路未在模拟器实测 |

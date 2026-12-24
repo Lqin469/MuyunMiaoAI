@@ -63,6 +63,25 @@ class ProjectWorkspaceTest {
     }
 
     @Test
+    fun resolve_allowOutside_onlyWhenApproved() {
+        val root = tmp.newFolder("root")
+        val base = File(root, "projects/demo").apply { mkdirs() }
+        val outsideAbs = File(tmp.root, "approved.txt").absolutePath
+
+        // 默认（未批准）：根外路径仍返回 outside_workspace
+        assertTrue(ProjectWorkspace.resolve(base, outsideAbs) is ScopedPathResult.Outside)
+
+        // 用户确认后 allowOutside=true：仅放行可映射为文件的根外路径
+        val approved = ProjectWorkspace.resolve(base, outsideAbs, allowOutside = true)
+        assertTrue(approved is ScopedPathResult.Ok)
+        assertEquals(File(outsideAbs).canonicalFile, (approved as ScopedPathResult.Ok).file)
+        val traversal = ProjectWorkspace.resolve(base, "../../approved.txt", allowOutside = true)
+        assertTrue(traversal is ScopedPathResult.Ok)
+        // content:// 无法映射为 File，即使批准也仍按根外处理
+        assertTrue(ProjectWorkspace.resolve(base, "content://provider/tree/x", allowOutside = true) is ScopedPathResult.Outside)
+    }
+
+    @Test
     fun displayRel_andOutsideMessage_areConsistent() {
         val root = tmp.newFolder("root")
         val base = File(root, "projects/demo").apply { mkdirs() }

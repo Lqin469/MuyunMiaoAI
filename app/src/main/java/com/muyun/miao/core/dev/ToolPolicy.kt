@@ -73,6 +73,7 @@ object ToolPolicy {
 
     /** 确认框标题：高危工具用中文名称，未知/外部 MCP 用工具原名。 */
     fun titleOf(tool: String): String = when {
+        tool == "outside_workspace" -> "访问项目根外路径"
         tool.startsWith("mcp:") -> "外部 MCP 工具「${tool.removePrefix("mcp:")}」"
         else -> ToolRegistry.titleOf(tool).let { if (it.isBlank() || it == "工具") tool else it }
     }

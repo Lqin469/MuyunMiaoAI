@@ -1,6 +1,9 @@
 package com.muyun.miao.ui
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -43,11 +46,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.SandboxProject
 import com.muyun.miao.core.model.SandboxProjects
@@ -55,6 +61,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.ui.settings.OnAppResume
 import kotlinx.coroutines.launch
 
 /**
@@ -82,7 +89,27 @@ fun ProjectBindOverlay(
     var newName by remember(conversation.id) { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // v0.1.99：授权引导状态——仅当报错确由未授予「所有文件访问权限」导致时显示「去授权」
+    var permissionEpoch by remember { mutableStateOf(0) }
+    var grantHint by remember { mutableStateOf<String?>(null) }
+    var grantFallback by remember { mutableStateOf<String?>(null) }
+    // 读 permissionEpoch 建立订阅：从系统授权页返回时强制重算授权态与按钮显隐（复用现有 DevWorkspace.needsAllFilesAccess）
+    val allFilesGranted = remember(permissionEpoch) { !DevWorkspace.needsAllFilesAccess(context) }
+    OnAppResume {
+        val grantedNow = !DevWorkspace.needsAllFilesAccess(context)
+        if (grantedNow) {
+            grantFallback = null
+            error?.let { err ->
+                if (isAllFilesPermissionError(err)) {
+                    error = null
+                    grantHint = "已获得所有文件访问权限，可以重新创建项目了"
+                }
+            }
+        }
+        permissionEpoch++
+    }
     val sortedProjects = remember(sandboxProjects) { SandboxProjects.sortedForPicker(sandboxProjects) }
+    val showGrantEntry = !allFilesGranted && error?.let { isAllFilesPermissionError(it) } == true
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -248,6 +275,8 @@ fun ProjectBindOverlay(
                     onClick = {
                         tab = "local"
                         error = null
+                        grantHint = null
+                        grantFallback = null
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -258,6 +287,8 @@ fun ProjectBindOverlay(
                     onClick = {
                         tab = "sandbox"
                         error = null
+                        grantHint = null
+                        grantFallback = null
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -321,6 +352,8 @@ fun ProjectBindOverlay(
                             if (it.length <= 40) {
                                 newName = it
                                 error = null
+                                grantHint = null
+                                grantFallback = null
                             }
                         },
                         modifier = Modifier.weight(1f),
@@ -342,6 +375,8 @@ fun ProjectBindOverlay(
                                     if (!canCreate) return@pressable
                                     creating = true
                                     error = null
+                                    grantHint = null
+                                    grantFallback = null
                                     scope.launch {
                                         val err = onCreateSandbox(newName.trim())
                                         creating = false
@@ -350,6 +385,8 @@ fun ProjectBindOverlay(
                                             onDismiss()
                                         } else {
                                             error = err
+                                            grantHint = null
+                                            grantFallback = null
                                         }
                                     }
                                 },
@@ -384,9 +421,66 @@ fun ProjectBindOverlay(
                 }
                 error?.let { err ->
                     Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = err,
+                            color = palette.danger,
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        // v0.1.99：仅未授予「所有文件访问权限」导致的创建失败才展示直达授权页入口
+                        if (showGrantEntry) {
+                            val grantShape = RoundedCornerShape(999.dp)
+                            Box(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .pressable(
+                                        onClick = {
+                                            grantFallback = null
+                                            if (!openAllFilesAccessSettings(context)) {
+                                                grantFallback = "无法打开系统授权页，请手动前往：系统设置 → 应用 → 沐云杪AI → 权限 → 所有文件访问权限"
+                                            }
+                                        },
+                                        shape = grantShape,
+                                        scaleDown = 0.94f,
+                                    )
+                                    .clip(grantShape)
+                                    .background(palette.primary.copy(alpha = 0.12f))
+                                    .border(1.dp, palette.primary.copy(alpha = 0.28f), grantShape)
+                                    .padding(horizontal = 12.dp)
+                                    .semantics { contentDescription = "去授权：打开所有文件访问权限设置" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "去授权",
+                                    color = palette.primary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                grantHint?.let { hint ->
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = err,
-                        color = palette.danger,
+                        text = hint,
+                        color = palette.primary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                grantFallback?.let { hint ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = hint,
+                        color = palette.textSub,
                         fontSize = 11.5.sp,
                         lineHeight = 16.sp,
                     )
@@ -550,4 +644,19 @@ private fun SandboxProjectRow(
             )
         }
     }
+}
+
+/** v0.1.99：创建失败是否由「未授予所有文件访问权限」导致（仅匹配 requirePublicRoot 的明确文案；空名/重名不会命中）。 */
+private fun isAllFilesPermissionError(message: String): Boolean =
+    message.contains("所有文件访问权限") || message.contains("无法写入公共目录")
+
+/** v0.1.99：打开本应用「所有文件访问权限」系统设置页；失败回退全局页，仍失败返回 false（由调用方展示降级提示，不崩溃）。 */
+private fun openAllFilesAccessSettings(context: Context): Boolean {
+    val appPage = Intent(
+        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+        Uri.parse("package:${context.packageName}"),
+    )
+    if (runCatching { context.startActivity(appPage) }.isSuccess) return true
+    val globalPage = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+    return runCatching { context.startActivity(globalPage) }.isSuccess
 }
