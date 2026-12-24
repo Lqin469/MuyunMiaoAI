@@ -1,29 +1,27 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-24T20:10:00+08:00",
+  "updated_at": "2026-12-24T22:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "9361602",
+    "commit": "3645fcc",
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.1.99：沙盒新建未授权「去授权」引导（ProjectBindSheet 复用 needsAllFilesAccess + OnAppResume 返回刷新；仅权限类错误且未授权显示；跳转失败降级文案；不新增权限/不改目录创建与报错语义）；AI 工具循环改任务完成驱动（移除 12 步/600 秒/自动续跑 12 次硬上限与提示，新增 AgentLoopPolicy，保留截断/协议/复述兜底与上下文窗口）；继续开发 outside_workspace 确认卡片允许后仅本次 allowOutside 重跑；单测 124/124；模拟器 API34 实测授权引导与降级，未真机",
+  "phase": "v0.2.00：会话执行中切换/新建对话不中断（streamingConversationId 按会话隔离；newConversation/switchConversation/startTavernChat 不再 stop；跨会话发送排队「等待发送」原任务完成后自动续发）；新对话默认无任何目录绑定（SandboxProjects.newConversation 替代继承）；悬浮球气泡（OverlayBubble）状态点/链接卡/自绘进度条/微渐变、余额胶囊状态点/等宽数字/语义色（修复副行恒红）、桌宠地面投影/Crossfade/呼吸/可跳跃/台词气泡阴影；单测 124/124；模拟器 API34 + 本地流式模拟服务实测通过；未真机",
   "now": {
-    "task": "v0.1.99 授权引导入口 + 工具循环持续执行 + outside_workspace 确认后继续执行 + 文档/测试/打包/推送/发布",
-    "started_at": "2026-12-24T19:45:00+08:00",
+    "task": "v0.2.00 会话执行切换不中断 + 新对话无绑定 + 悬浮球气泡/余额/桌宠美化 + 文档/测试/打包/推送/发布",
+    "started_at": "2026-12-24T21:42:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/ProjectBindSheet.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/AgentLoopPolicy.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ProjectWorkspace.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolRegistry.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/AgentLoopPolicyTest.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/ProjectWorkspaceTest.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/ProjectScopedSandboxTest.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
+      "app/src/main/java/com/muyun/miao/core/model/SandboxProjects.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/core/device/overlay/OverlayBubble.kt",
+      "app/src/test/java/com/muyun/miao/core/model/SandboxProjectsTest.kt",
       "app/build.gradle.kts",
       "docs/开发日志.md",
       "docs/功能日志.md",
@@ -35,28 +33,28 @@
       ".handoff/MAP.md",
       ".handoff/DECISIONS.md"
     ],
-    "note": "0.1.99/versionCode 100；APK 107,521,471 字节 sha256 28c4f71973a1ba3177c85e29d43eedc516f5a8ead4275f629a50f2ee8724a6de；归档 e开发产物/测试版/a沐云杪AI-v0.1.99-20261224测试版.apk（旧 v0.1.98 本地测试包已替换删除）；模拟器 qyra34 API34 实测授权引导与跳转失败降级；未真机"
+    "note": "0.2.00/versionCode 101；APK 107,535,871 字节 sha256 cf6d15ec0ad89d9f35ce141e5ad9d329f0d5baa4f14c2d456cdbb34b2bd235a3；归档 e开发产物/测试版/a沐云杪AI-v0.2.00-20261224测试版.apk（旧 v0.1.99 本地测试包已替换删除）；模拟器 qyra34 API34 + 本地流式模拟服务实测；未真机"
   },
   "next": [
-    "真机验收 v0.1.99：授权引导 4 条路径（模拟器 API34 已实测）；用真实云端 Key 复测多步工具循环不再出现 12 次工具调用提示、任务未完成持续执行、outside_workspace 确认卡片允许后仅本次重跑/拒绝保持未执行",
-    "真机验收 v0.1.98：模拟器 API34 已实测项目按钮显示/隐藏与不遮挡、SAF 本地绑定/解除、沙盒空名/重名报错与 slug 冲突、快选置顶、侧栏继承、重启/覆盖安装恢复、长按说话松手结束、面板返回键与侧栏绑定先收抽屉；真机复核厂商长按手势、真实麦克风识别准确率、SAF 云盘 provider",
-    "真机验收 v0.1.97 / v0.1.96：长按说话松手结束、新会话项目绑定按钮不遮挡/已有对话隐藏、apk_build 沙盒项目根构建与补扫、本地/沙盒双来源绑定与快选、工具层当前工作目录与 outside_workspace、侧栏沙盒继承",
+    "真机验收 v0.2.00：模拟器 API34 已实测会话执行中新建/切换不中断、新会话无绑定、跨会话排队自动续发、余额/桌宠/台词气泡视觉；真机复核悬浮窗气泡显示（OverlayBubble 未实机截图）、真实模型长回复期间切换/后台保活",
+    "真机验收 v0.1.99：授权引导（模拟器已实测）与真实云端 Key 复测多步工具循环、outside_workspace 确认卡片点击重跑",
+    "真机验收 v0.1.98 / v0.1.97 / v0.1.96 及历史项",
     "后续未完成：本地目录项目 apk_build（容器挂载限制，现明确提示不支持）；MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
-    "真机验收 v0.1.95 及历史项；维护 docs/待开发.md"
+    "维护 docs/待开发.md"
   ],
   "blockers": [
     {
-      "issue": "未真机验证（模拟器 API34 已实测 v0.1.99 授权引导与 v0.1.98 主要路径；真实模型多步工具循环与 outside 确认卡片点击重跑需真实云端 API Key，模拟器未配置）；云端供应商/模型拉取/余额无真实测试 Key；本地引擎未接入",
+      "issue": "未真机验证（模拟器 API34 + 本地流式模拟服务已实测 v0.2.00 主要路径；悬浮球气泡未开启悬浮窗权限做悬浮窗截图；真实云端供应商/模型/余额无真实测试 Key；本地引擎未接入）",
       "since": "2026-12-15",
       "owner": "user"
     }
   ],
   "health": {
-    "install": "ok-emulator（API34 qyra34 覆盖安装 v0.1.99 成功并冒烟）",
+    "install": "ok-emulator（API34 qyra34 覆盖安装 v0.2.00 成功并冒烟）",
     "build": "ok",
-    "test": "ok（v0.1.99 :app:testDebugUnitTest 124/124 通过，0 失败 0 跳过）",
-    "run": "ok-emulator（qyra34 API34 实测授权引导未授权报错+去授权、跳转系统所有文件访问权限页、开关授权返回刷新可创建、已授权/空名/重名不显示、禁用 Settings 跳转失败降级提示，logcat 无 FATAL；工具循环与 outside 审批单测覆盖，真实模型循环未实测；真机未做）",
-    "last_checked": "2026-12-24T20:10:00+08:00"
+    "test": "ok（v0.2.00 :app:testDebugUnitTest 124/124 通过，0 失败 0 跳过）",
+    "run": "ok-emulator（qyra34 API34 + 本地 OpenAI 兼容流式模拟服务实测：执行中新建对话不中断、新会话无绑定、跨会话「等待发送」自动续发、余额/桌宠/台词气泡截图；logcat 无 FATAL；悬浮球气泡未实机截图；真机未做）",
+    "last_checked": "2026-12-24T22:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -70,11 +68,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.1.99",
-    "tag": "v0.1.99",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.99",
-    "asset": "MuyunMiaoAI-v0.1.99-test.apk",
-    "size": 107521471,
-    "sha256": "28c4f71973a1ba3177c85e29d43eedc516f5a8ead4275f629a50f2ee8724a6de"
+    "version": "0.2.00",
+    "tag": "v0.2.00",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.2.00",
+    "asset": "MuyunMiaoAI-v0.2.00-test.apk",
+    "size": 107535871,
+    "sha256": "cf6d15ec0ad89d9f35ce141e5ad9d329f0d5baa4f14c2d456cdbb34b2bd235a3"
   }
 }
