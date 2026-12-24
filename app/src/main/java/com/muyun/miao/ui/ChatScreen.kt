@@ -221,6 +221,10 @@ private val suggestions = listOf(
 /** 输入达到该字数后在发送键上方显示「全屏输入」展开按钮。 */
 private const val FULLSCREEN_INPUT_THRESHOLD = 150
 
+/** v0.2.00：当前会话是否正在执行任务（其他会话在后台执行时不算，界面按会话显示执行态）。 */
+private fun MiaoUiState.isCurrentConversationStreaming(): Boolean =
+    streaming && (streamingConversationId == 0L || streamingConversationId == currentConversationId)
+
 @Composable
 fun ChatScreen(
     state: MiaoUiState,
@@ -232,6 +236,8 @@ fun ChatScreen(
     val clipboard = LocalClipboardManager.current
     val density = LocalDensity.current
     val listState = rememberLazyListState()
+    // v0.2.00：执行态按会话隔离——切换/新建对话不中断后台任务，新会话不显示旧任务的执行状态条与停止键
+    val convStreaming = state.isCurrentConversationStreaming()
     // v0.1.59：后台自动安装内置环境时，在聊天输入框上方显示正在安装的环境与进度条
     val envProgress by DevEnvironment.progress.collectAsState()
     // v0.1.62：工具调用/执行确认改为在输入框顶部内联展示（原 MainActivity AlertDialog 已移除）
@@ -656,7 +662,7 @@ fun ChatScreen(
             .collect { atBottom -> if (atBottom) followBottom = true }
     }
     val followState = rememberUpdatedState(followBottom)
-    val streamingState = rememberUpdatedState(state.streaming || state.promptOptimizing)
+    val streamingState = rememberUpdatedState(convStreaming || state.promptOptimizing)
     LaunchedEffect(listState) {
         snapshotFlow { followState.value && (streamingState.value || listState.isScrollInProgress) }
             .collectLatest { active ->
@@ -671,7 +677,7 @@ fun ChatScreen(
             }
     }
     // 新消息入列 / 流式结束（思考收起、正文定型）时补一次贴底校准；流式期间只由上面的逐帧跟随负责，避免每个 token 触发滚动协程造成抖动
-    LaunchedEffect(displayMessages.size, state.streaming) {
+    LaunchedEffect(displayMessages.size, convStreaming) {
         if (!followBottom) return@LaunchedEffect
         withFrameNanos { }
         if (listState.canScrollForward) {
@@ -690,7 +696,7 @@ fun ChatScreen(
     }
     // v0.1.93：上滑超过 1000dp 才显示「回到最新消息」，避免轻微上移就出现按钮
     val jumpThresholdPx = with(density) { 1000.dp.toPx() }
-    val jumpBottomPadPx = with(density) { (if (state.streaming) 222.dp else 184.dp).toPx() }
+    val jumpBottomPadPx = with(density) { (if (convStreaming) 222.dp else 184.dp).toPx() }
     val showJumpToLatest by remember {
         derivedStateOf {
             if (state.messages.isEmpty() || followBottom || !listState.canScrollForward) {
@@ -724,7 +730,7 @@ fun ChatScreen(
                 withFrameNanos { }
             }
             // 动画期间保持 followBottom=false，避免逐帧贴底循环把平滑滚动变成瞬跳
-            val bottomPadPx = with(density) { (if (state.streaming) 222.dp else 184.dp).toPx() }
+            val bottomPadPx = with(density) { (if (convStreaming) 222.dp else 184.dp).toPx() }
             val info = listState.layoutInfo
             val anchorItem = info.visibleItemsInfo.firstOrNull { it.index == anchor }
             val remaining = if (anchorItem != null) {
@@ -767,7 +773,7 @@ fun ChatScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 68.dp,
-                    bottom = if (state.streaming) 222.dp else 184.dp,
+                    bottom = if (convStreaming) 222.dp else 184.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -829,10 +835,12 @@ fun ChatScreen(
                         .padding(bottom = 6.dp),
                 )
             }
-            // v0.1.65：任务执行期间发送的新内容即时显示在输入框上方（立即读 / 排队读取）
-            if (state.pendingSends.isNotEmpty()) {
+            // v0.1.65：任务执行期间发送的新内容即时显示在输入框上方（立即读 / 排队读取）；v0.2.00 按会话过滤
+            val visiblePending = state.pendingSends.filter { it.convId == 0L || it.convId == state.currentConversationId }
+            if (visiblePending.isNotEmpty()) {
                 PendingSendsStrip(
-                    sends = state.pendingSends,
+                    sends = visiblePending,
+                    allowReadNow = convStreaming,
                     onReadNow = { item -> vm.promotePendingSend(item.id) },
                     onReedit = { item ->
                         input = item.text
@@ -913,8 +921,8 @@ fun ChatScreen(
             }
             // v0.1.92：会话运行（生成/工具/优化提示词）时固定显示「思考中」状态框，且始终位于输入框上方第一位（最靠近输入框）
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
-            val showStreamingTourDemo = tourStepId == "streaming" && !state.streaming
-            if (state.streaming || state.promptOptimizing || showStreamingTourDemo) {
+            val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
+            if (convStreaming || state.promptOptimizing || showStreamingTourDemo) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1270,13 +1278,13 @@ fun ChatScreen(
                             vm.sendMessage(
                                 "请基于这条回复重新回答，给出更准确、完整的版本。\n\n[消息引用：$roleLabel]\n" + msgText.take(2000),
                             )
-                            vm.notify(if (state.streaming) "已插话：基于该消息再次回答" else "正在基于该消息再次回答")
+                            vm.notify(if (convStreaming) "已插话：基于该消息再次回答" else "正在基于该消息再次回答")
                         }
                         MessageAction.SUPPLEMENT -> {
                             vm.sendMessage(
                                 "请在这条回复基础上补充遗漏的细节与可执行的后续内容，不要重复已有内容。\n\n[消息引用：$roleLabel]\n" + msgText.take(2000),
                             )
-                            vm.notify(if (state.streaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
+                            vm.notify(if (convStreaming) "已插话：基于该消息补充内容" else "正在基于该消息补充内容")
                         }
                         MessageAction.SELECT -> {
                             selectingMessageId = target.id
@@ -4124,6 +4132,8 @@ private fun PendingSendsStrip(
     onReedit: (PendingSend) -> Unit,
     onCancel: (PendingSend) -> Unit,
     modifier: Modifier = Modifier,
+    /** v0.2.00：当前会话正在执行时才可「立即读」；其他会话执行中排队的消息只显示等待发送。 */
+    allowReadNow: Boolean = true,
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(14.dp)
@@ -4141,7 +4151,11 @@ private fun PendingSendsStrip(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (item.queued) "排队读取" else "立即读",
+                        text = when {
+                            !item.queued -> "立即读"
+                            allowReadNow -> "排队读取"
+                            else -> "等待发送"
+                        },
                         color = if (item.queued) palette.textSub else palette.primary,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -4162,7 +4176,7 @@ private fun PendingSendsStrip(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                if (item.queued) {
+                if (item.queued && allowReadNow) {
                     PendingActionButton(text = "立即读", tint = palette.primary, onClick = { onReadNow(item) })
                     Spacer(Modifier.width(4.dp))
                 }
@@ -4231,7 +4245,8 @@ private fun Composer(
 ) {
     val palette = MiaoColors.current
     val input = inputState.value
-    val streaming = state.streaming
+    // v0.2.00：输入区执行态按当前会话判断；后台其他会话执行中时新会话仍显示正常发送键
+    val streaming = state.isCurrentConversationStreaming()
     val hasText = input.isNotBlank()
     val showExpand = input.length >= FULLSCREEN_INPUT_THRESHOLD
     val optimizing = state.promptOptimizing

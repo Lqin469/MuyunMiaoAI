@@ -371,3 +371,20 @@
   - `ProjectWorkspace.resolve(..., allowOutside)` + `DevSandbox/ToolRegistry.execute(..., allowOutside)`：scoped 工具返回 `outside_workspace` 时由 `executeDevCall` 调用 `awaitApproval(tool="outside_workspace", force=true)` 弹「访问项目根外路径」确认卡片；允许后仅本次调用 `allowOutside=true` 重跑，拒绝保留失败并提示改用项目内路径；`content://` 即使批准仍不可映射；NONE 询问模式按用户设置自动放行。
 - **代价**：单轮长任务可能持续较久并消耗更多 Token，由用户停止、复述停止、截断/协议上限与上下文窗口策略约束；真实模型多步循环与确认卡片点击重跑需真实云端 Key 真机复核（模拟器未配置 Key）。
 - **证据**：`AgentLoopPolicy.kt`、`MiaoViewModel.kt`、`ProjectWorkspace.kt`、`DevSandbox.kt`、`ToolRegistry.kt`、`ToolPolicy.kt`；单测 `AgentLoopPolicyTest`(6)、`ProjectWorkspaceTest` +1、`ProjectScopedSandboxTest` +1，总 124/124
+
+## D-033 新对话默认不继承任何目录绑定（v0.2.00，取代 D-028 的继承约定）
+
+- **状态**：accepted（用户 2026-12-24 21:42 指令）
+- **决定**：`SandboxProjects.newConversation(id, now)` 返回空白会话，删除 `newConversationInheriting` 与 `isSandboxBound`；`MiaoViewModel.newConversation()` 不再复制上个会话的 `projectType/projectDir/projectName/projectSlug` 及镜像 `boundDir/boundDirName`，统一提示「已开始新对话」。
+- **代价**：在沙盒项目下连续开新会话需每次手动快选绑定（如需批量继续同项目，可在会话内一键快选）。
+- **证据**：`SandboxProjectsTest.newConversation_startsWithoutAnyBinding`；模拟器 API34 实测旧会话绑定 Demo App 保留、新会话字段全空且项目按钮显示「项目」。
+
+## D-034 多会话后台执行不中断 + 悬浮球气泡/余额/桌宠视觉优化（v0.2.00）
+
+- **状态**：accepted（用户 2026-12-24 21:42 指令，参考 dsh-Go 与 Aiqyll）
+- **决定**：
+  - 会话执行归属 `streamingConversationId`；`newConversation`/`switchConversation`/`startTavernChat` 不再 `stopGeneration`；删除/清空仅影响正在执行的会话时停止。参考 dsh-Go 主机持有回合与 Aiqyll 每会话独立 workflow：视图切换不取消任务。
+  - 其他会话执行中在别的会话发送不插话/不打断原任务：`sendMessage(targetConvId)` 将消息排入目标会话队列（`PendingSend/QueuedSend.convId`），当前任务完成后自动续发且不强制切换当前查看会话；UI 按当前会话显示执行态、发送键、待发送条（跨会话显示「等待发送」）。
+  - 视觉按 dsh-Go polish-guide「克制、留白、层级清楚、不常驻循环动画」与 Aiqyll OverlayBubble 结构：悬浮球气泡加状态点/链接卡/自绘圆角进度条/微渐变表面；余额胶囊加状态圆点、等宽数字、语义色并修复副行恒红；桌宠加地面投影、Crossfade 动作过渡、待机呼吸、跳跃不再被 y=0 钳制、台词气泡圆角阴影。
+- **代价**：长任务在后台运行时切换会话仍占用单任务全局资源（同一时刻仅一个会话执行，跨会话发送需排队等待）；悬浮球气泡未做悬浮窗实机截图；真机待复核。
+- **证据**：模拟器 qyra34 API34 + 本地 OpenAI 兼容流式模拟服务实测（A 执行中新建 B 不中断且 B 无绑定；A 执行中 C 发送显示「等待发送」并在 A 完成后自动收到完整回复）；`WhaleBalance.kt`/`OverlayBubble.kt` 截图与编译；单测 124/124

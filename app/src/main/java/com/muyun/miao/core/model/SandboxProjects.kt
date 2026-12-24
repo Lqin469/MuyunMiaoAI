@@ -8,7 +8,7 @@ import java.util.Locale
  * - 项目类型只认 local / sandbox；
  * - 名称非空且不重名（忽略大小写）；slug 只做 ASCII 安全化，仅 slug 冲突时追加 -2/-3；
  * - 快选排序：有 lastUsedAt 的最近使用置顶，其余按 createdAt 倒序；
- * - 新建会话继承仅针对 sandbox 项目，且只复制字段不创建目录。
+ * - v0.2.00：新会话默认不带任何绑定（不继承上个会话的项目/目录绑定）。
  */
 object SandboxProjects {
     const val TYPE_LOCAL = "local"
@@ -73,31 +73,10 @@ object SandboxProjects {
                 .thenByDescending { it.createdAt },
         )
 
-    /** 会话是否处于可用的沙盒项目绑定。 */
-    fun isSandboxBound(conv: Conversation?): Boolean =
-        conv != null &&
-            conv.projectType == TYPE_SANDBOX &&
-            !conv.projectDir.isNullOrBlank() &&
-            !conv.projectSlug.isNullOrBlank()
-
     /**
-     * 新建会话继承：当前会话为沙盒项目时，复制 projectType/projectSlug/projectDir/projectName
-     * （同时镜像旧 boundDir/boundDirName），不创建目录；否则返回空白新会话。
+     * v0.2.00：新建会话默认没有任何项目/目录绑定——不继承上个会话的 projectType/projectDir/projectName/projectSlug，
+     * 也不镜像旧 boundDir/boundDirName；需要目录绑定时由用户在新会话里主动选择。
      */
-    fun newConversationInheriting(current: Conversation?, id: Long, now: Long): Conversation {
-        val base = Conversation(id = id, title = "新对话", messages = emptyList(), updatedAt = now)
-        if (!isSandboxBound(current) || current == null) return base
-        val projectDir = current.projectDir.trim()
-        val projectName = current.projectName.trim().ifBlank { current.boundDirName.trim() }.ifBlank { current.projectSlug.orEmpty() }
-        return base.copy(
-            projectType = TYPE_SANDBOX,
-            projectName = projectName,
-            projectDir = projectDir,
-            projectSlug = current.projectSlug,
-            boundDir = projectDir,
-            boundDirName = projectName,
-            projectAuto = false,
-            folderId = 0L,
-        )
-    }
+    fun newConversation(id: Long, now: Long): Conversation =
+        Conversation(id = id, title = "新对话", messages = emptyList(), updatedAt = now)
 }

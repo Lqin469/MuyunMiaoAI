@@ -796,3 +796,13 @@
 | 授权返回面板刷新 | ui | done | `ui/ProjectBindSheet.kt`（`OnAppResume` + `permissionEpoch`/`allFilesGranted`、`grantHint`） | v0.1.99；从系统授权页返回清除过期权限报错、提示「已获得所有文件访问权限，可以重新创建项目了」并隐藏按钮，可正常新建；模拟器实测通过 |
 | AI 工具循环任务完成驱动 | ai, vm | done | `core/ai/AgentLoopPolicy.kt`（新增）、`MiaoViewModel.kt`（移除 `DEV_MAX_CALLS=12`/`AGENT_WALL_CLOCK_MS=600s`/`AUTO_CONTINUE_MAX=12` 与中断提示；`truncationContinues` 独立上限；MCP/格式纠正 120 高上限；系统提示改持续执行） | v0.1.99；参考 Aiqyll StatefulAgentWorkflow 与 dsh-Go Agent 循环；单测 `AgentLoopPolicyTest` 6 项；真实模型多步循环未在模拟器实测（无云端 Key） |
 | outside_workspace 确认后继续执行 | dev, vm | done | `core/dev/ProjectWorkspace.kt`（`resolve(..., allowOutside)`）、`DevSandbox.kt`（`execute(..., allowOutside)` 全链路透传）、`ToolRegistry.kt`、`ToolPolicy.kt`（标题「访问项目根外路径」）、`MiaoViewModel.kt`（`awaitApproval(titleOverride/detailOverride)`、`executeDevCall` outside 确认后 `allowOutside=true` 重跑） | v0.1.99；拒绝保留失败并提示改用项目内路径；单测 `ProjectWorkspaceTest` +1、`ProjectScopedSandboxTest` +1；确认卡片点击链路未在模拟器实测 |
+
+## v0.2.00 追加（2026-12-24，versionCode 101）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 会话执行中切换/新建对话不中断 | vm, ui | done | `MiaoViewModel.kt`（`MiaoUiState.streamingConversationId`、`newConversation`/`switchConversation`/`startTavernChat` 不再 stop、删除/清空仅影响执行中会话时停止、`sendMessage(targetConvId)` 跨会话排队）、`ChatScreen.kt`（`isCurrentConversationStreaming()` 状态条/留白/发送键/插话提示/待发送过滤）、`MainActivity.kt`、`WhaleBalance.kt`、`Models.kt`（`PendingSend.convId`） | v0.2.00；参考 dsh-Go/Aiqyll 多会话互不取消；模拟器 API34 + 本地流式模拟服务实测通过；未真机 |
+| 新对话默认无绑定 | model, vm | done | `core/model/SandboxProjects.kt`（`newConversation`，删除继承与 `isSandboxBound`）、`MiaoViewModel.newConversation` | v0.2.00；不继承上个会话沙盒/本地绑定；模拟器实测新会话字段全空且旧会话绑定保留 |
+| 悬浮球气泡美化 | overlay | done | `core/device/overlay/OverlayBubble.kt`（球展开光环/渐变底/拖动缩放；气泡微渐变+主色描边；状态圆点/阶段词/圆形收起键；标题链接卡；自绘圆角渐变进度条+百分比；排版层级/tnum） | v0.2.00；参考 Aiqyll OverlayBubble 结构与 dsh-Go 克制层级规范；未实机截图 |
+| 余额显示美化 | ui | done | `ui/WhaleBalance.kt`（`BalanceStatusDot`、胶囊渐变/语义边框/等宽数字、修复消耗副行恒红为语义色、`loading` 呼吸点） | v0.2.00；模拟器截图核对通过 |
+| 桌宠显示美化 | ui | done | `ui/WhaleBalance.kt`（地面椭圆投影 Canvas、Crossfade 150ms 动作切换、待机呼吸、y 不钳 0 可跳跃、2dp 间距、台词气泡 14dp 圆角+阴影） | v0.2.00；模拟器截图核对通过 |

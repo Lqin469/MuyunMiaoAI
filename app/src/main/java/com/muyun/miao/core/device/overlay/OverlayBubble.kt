@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,8 +34,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,9 +52,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -82,6 +84,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import java.io.File
 import java.io.InputStream
+import kotlin.math.roundToInt
 
 /**
  * 形象基准直径（dp）；实际尺寸 = 基准 × 球缩放。
@@ -189,7 +192,12 @@ private fun OverlayBall(
             // ballScale=0.6 时内容 37.6dp 会撑破 36dp 的窗口，头像被压小、右下状态点被裁掉（V1.82）。
             // 单边值取自 OverlayWindowGeometry，与服务侧算窗口宽共用同一常量，避免改一边漏一边。
             .padding((OverlayWindowGeometry.BALL_PADDING_DP * display.ballScale).dp)
-            .alpha(if (dragging) 0.85f else 1f)
+            .alpha(if (dragging) 0.88f else 1f)
+            .graphicsLayer {
+                val s = if (dragging) 0.94f else 1f
+                scaleX = s
+                scaleY = s
+            }
             .then(dragModifier)
     ) {
         OverlayAvatar(
@@ -426,7 +434,7 @@ private fun BubbleCard(
     Surface(
         shape = bubbleShape,
         color = palette.surface,
-        border = BorderStroke(1.dp, palette.hairline)
+        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.16f))
     ) {
         // 固定宽度（基准 240dp × 缩放）+ 限高内滚：窗口只跟高度打交道，横向永远不变。
         // 正文**不做任何交叉淡入淡出**：流式文本逐字更新，两层同时存在就会叠字（V1.75）。
@@ -435,6 +443,16 @@ private fun BubbleCard(
                 .width((BUBBLE_BASE_WIDTH_DP * scale).dp)
                 .heightIn(max = maxBubbleHeight)
                 .clipToBounds()
+                // v0.2.00：顶部品牌色微渐变（克制，不抢正文），与悬浮球展开态光环呼应
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.primary.copy(alpha = 0.055f),
+                            Color.Transparent,
+                            Color.Transparent,
+                        ),
+                    ),
+                )
                 .verticalScroll(scrollState)
                 .padding((12 * scale).dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.xs)
@@ -546,8 +564,9 @@ private fun OverlayAvatar(
                 .size(size)
                 // 不用 shadow：悬浮窗本身浮在系统层，再叠一层阴影收益低，
                 // 且个别 ROM 会把圆形阴影画成方形色块（点击时尤其明显）。
+                // v0.2.00：占位底改为品牌色渐变，头像透明边缘不再透出硬色块
                 .clip(CircleShape)
-                .background(palette.primary),
+                .background(Brush.linearGradient(listOf(palette.primary, palette.primaryDeep))),
             contentAlignment = Alignment.Center
         ) {
             if (bitmap != null) {
@@ -565,6 +584,14 @@ private fun OverlayAvatar(
                 )
             }
         }
+        // 展开态：外圈品牌色柔光环 + 1.5dp 主色描边，让「气泡开着」在球上就能看出来
+        if (expanded) {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .border(3.dp, palette.primary.copy(alpha = 0.16f), CircleShape)
+            )
+        }
         Box(
             modifier = Modifier
                 .size(size)
@@ -573,7 +600,7 @@ private fun OverlayAvatar(
                 .border(
                     width = if (expanded) 1.5.dp else 1.dp,
                     color = if (expanded) {
-                        palette.primary.copy(alpha = 0.75f)
+                        palette.primary.copy(alpha = 0.78f)
                     } else {
                         palette.hairline
                     },
@@ -584,10 +611,10 @@ private fun OverlayAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size((12 * (size.value / AVATAR_BASE_SIZE)).dp)
+                    .size((11 * (size.value / AVATAR_BASE_SIZE)).dp)
                     .clip(CircleShape)
                     .background(color)
-                    .border(1.dp, palette.surface, CircleShape)
+                    .border(1.5.dp, palette.surface, CircleShape)
             )
         }
     }
@@ -625,27 +652,38 @@ private fun StatusBubble(
     val scale = display.bubbleScale
     val bodyStyle = MaterialTheme.typography.bodySmall.copy(fontSize = (12 * scale).sp)
 
-    // 标题行：阶段词 + 收起按钮。点球是收起，气泡里也该有同一个出口 ——
-    // 球被气泡挡住、或球贴边不好点时，用户仍然能一眼看到"怎么关"。
+    // 标题行：状态圆点 + 阶段词 + 圆形收起键（点球也能收起；气泡里保留同一个出口）
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val accent = statusDotColor(state.phase) ?: palette.primary
+        Box(
+            modifier = Modifier
+                .size((7 * scale).dp)
+                .clip(CircleShape)
+                .background(accent)
+        )
+        Spacer(Modifier.width((6 * scale).dp))
         Text(
             text = phaseLabel(state.phase),
             style = MaterialTheme.typography.labelMedium.copy(fontSize = (11 * scale).sp),
             color = palette.primary,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f)
         )
-        IconButton(
-            onClick = onCollapse,
-            modifier = Modifier.size((24 * scale).dp)
+        Box(
+            modifier = Modifier
+                .size((24 * scale).dp)
+                .clip(CircleShape)
+                .background(palette.text.copy(alpha = 0.05f))
+                .clickable(role = Role.Button, onClick = onCollapse),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.overlay_collapse),
-                tint = palette.textFaint,
+                tint = palette.textSub,
                 modifier = Modifier.size((12 * scale).dp)
             )
         }
@@ -663,12 +701,15 @@ private fun StatusBubble(
     }
     state.title?.takeIf { it.isNotBlank() }?.let { title ->
         if (state.sessionId != null) {
-            // 「打开会话」= 标题本身。240dp 的标题栏只放得下一个图标按钮（×），再塞一个会把
-            // 任务名压成 4~5 个字；而任务名正是用户判断"要去哪"的依据，让它兼作链接最省高度。
+            // 「打开会话」= 标题本身。v0.2.00：做成带底色/描边的链接卡，可点性一眼可见；
+            // 240dp 的标题栏只放得下一个图标按钮（×），任务名兼作链接最省高度。
+            val linkShape = RoundedCornerShape(Radius.md)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radius.md))
+                    .clip(linkShape)
+                    .background(palette.primary.copy(alpha = 0.07f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.14f), linkShape)
                     // onClickLabel 让 TalkBack 读成「任务名，打开会话」而不是只有一个标题：
                     // 标题本身没有"可点"的形态线索（没有按钮外观），读屏用户需要这半句
                     .clickable(
@@ -676,23 +717,25 @@ private fun StatusBubble(
                         role = Role.Button,
                         onClick = onOpenSession
                     )
-                    .padding(vertical = 1.dp),
+                    .padding(horizontal = (8 * scale).dp, vertical = (5 * scale).dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = (13 * scale).sp),
                     color = palette.primary,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
                 // 「›」不参与省略：标题被截断时它仍在，链接属性不会消失
                 Text(
                     text = "›",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = (13 * scale).sp),
-                    color = palette.primary
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = (14 * scale).sp),
+                    color = palette.primary.copy(alpha = 0.75f),
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         } else {
@@ -700,6 +743,7 @@ private fun StatusBubble(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = (13 * scale).sp),
                 color = palette.text,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -708,23 +752,54 @@ private fun StatusBubble(
 
     if (display.showProgress) {
         state.progress?.let { progress ->
-            LinearProgressIndicator(
-                progress = {
-                    OverlayFeed.progressPercent(progress.done, progress.total) / 100f
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                text = stringResource(
-                    R.string.overlay_progress_format,
-                    progress.done,
-                    progress.total
-                ) + (progress.current?.let { " · $it" } ?: ""),
-                style = bodyStyle,
-                color = palette.textSub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            val fraction = (OverlayFeed.progressPercent(progress.done, progress.total) / 100f).coerceIn(0f, 1f)
+            // v0.2.00：自绘圆角进度条 + 右侧百分比（替代默认 Material 进度条，更贴合气泡圆角语言）
+            Column(verticalArrangement = Arrangement.spacedBy((4 * scale).dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((5 * scale).dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.text.copy(alpha = 0.08f))
+                ) {
+                    if (fraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            palette.primary.copy(alpha = 0.72f),
+                                            palette.primary,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(
+                            R.string.overlay_progress_format,
+                            progress.done,
+                            progress.total
+                        ) + (progress.current?.let { " · $it" } ?: ""),
+                        style = bodyStyle,
+                        color = palette.textSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${(fraction * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = (10 * scale).sp),
+                        color = palette.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 
@@ -732,7 +807,7 @@ private fun StatusBubble(
         state.thinking?.takeIf { it.isNotBlank() }?.let { thinking ->
             Text(
                 text = thinking,
-                style = bodyStyle,
+                style = bodyStyle.copy(lineHeight = (17 * scale).sp),
                 color = palette.textSub,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -744,7 +819,7 @@ private fun StatusBubble(
         state.reply?.takeIf { it.isNotBlank() }?.let { reply ->
             Text(
                 text = reply,
-                style = bodyStyle,
+                style = bodyStyle.copy(lineHeight = (18 * scale).sp, fontWeight = FontWeight.Medium),
                 color = palette.text,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -771,7 +846,10 @@ private fun StatusBubble(
     if (meta.isNotEmpty()) {
         Text(
             text = meta.joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = (10 * scale).sp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = (10 * scale).sp,
+                fontFeatureSettings = "tnum",
+            ),
             color = palette.textFaint,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

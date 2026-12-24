@@ -1536,10 +1536,13 @@ private fun CloudLocalSwitch(
         label = "engineDot",
     )
     // v0.1.93：云端对话运行中显示 Prompt Cache 命中率（cached tokens / prompt tokens）
+    // v0.2.00：执行态按会话隔离——查看其他会话时不显示旧任务的缓存进度
+    val currentStreaming = state.streaming &&
+        (state.streamingConversationId == 0L || state.streamingConversationId == state.currentConversationId)
     val cacheRate = state.cacheHitRate
     val engineLabel = when {
         !cloud -> "本地"
-        state.streaming -> if (cacheRate != null) {
+        currentStreaming -> if (cacheRate != null) {
             "云端 · 缓存 ${(cacheRate * 100f).roundToInt().coerceIn(0, 100)}%"
         } else {
             "云端 · 缓存 …"
@@ -1549,7 +1552,7 @@ private fun CloudLocalSwitch(
     Row(
         modifier = Modifier
             .height(42.dp)
-            .pointerInput(state.engineMode, state.streaming, cacheRate) {
+            .pointerInput(state.engineMode, currentStreaming, cacheRate) {
                 detectTapGestures(
                     onTap = { onOpenConfig() },
                     onLongPress = { onLongPress() },
@@ -1579,7 +1582,7 @@ private fun CloudLocalSwitch(
         Text(
             text = engineLabel,
             color = palette.text,
-            fontSize = if (state.streaming && cloud) 12.sp else 13.5.sp,
+            fontSize = if (currentStreaming && cloud) 12.sp else 13.5.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
         )

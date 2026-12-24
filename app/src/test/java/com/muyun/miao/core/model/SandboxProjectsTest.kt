@@ -56,39 +56,20 @@ class SandboxProjectsTest {
     }
 
     @Test
-    fun newConversationInheriting_onlyCopiesSandboxScope() {
-        val sandboxConv = Conversation(
-            id = 1L,
-            title = "开发项目",
-            messages = emptyList(),
-            projectType = SandboxProjects.TYPE_SANDBOX,
-            projectName = "演示",
-            projectSlug = "demo",
-            projectDir = "projects/demo/",
-            boundDir = "projects/demo/",
-            boundDirName = "演示",
-        )
-        val created = SandboxProjects.newConversationInheriting(sandboxConv, id = 99L, now = 1234L)
+    fun newConversation_startsWithoutAnyBinding() {
+        // v0.2.00：新对话默认不带任何绑定——上个会话的沙盒/本地绑定都不继承
+        val created = SandboxProjects.newConversation(id = 99L, now = 1234L)
         assertEquals(99L, created.id)
         assertEquals("新对话", created.title)
-        assertEquals(SandboxProjects.TYPE_SANDBOX, created.projectType)
-        assertEquals("demo", created.projectSlug)
-        assertEquals("projects/demo/", created.projectDir)
-        assertEquals("演示", created.projectName)
-        assertEquals("projects/demo/", created.boundDir)
-        assertEquals("演示", created.boundDirName)
+        assertEquals("", created.projectType)
+        assertEquals("", created.projectName)
+        assertEquals("", created.projectDir)
+        assertNull(created.projectSlug)
+        assertEquals("", created.boundDir)
+        assertEquals("", created.boundDirName)
         assertFalse(created.projectAuto)
-
-        // 本地绑定 / 未绑定不继承
-        val localConv = sandboxConv.copy(projectType = SandboxProjects.TYPE_LOCAL, projectSlug = null, projectDir = "content://tree/x")
-        val localNew = SandboxProjects.newConversationInheriting(localConv, id = 100L, now = 1234L)
-        assertEquals("", localNew.projectType)
-        assertNull(localNew.projectSlug)
-        assertEquals("", localNew.projectDir)
-
-        val plainNew = SandboxProjects.newConversationInheriting(null, id = 101L, now = 1234L)
-        assertEquals("", plainNew.projectType)
-        assertEquals("", plainNew.projectDir)
+        assertEquals(1234L, created.updatedAt)
+        assertTrue(created.messages.isEmpty())
     }
 
     @Test

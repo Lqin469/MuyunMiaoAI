@@ -314,3 +314,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改沙盒新建「去授权」入口/返回刷新 | `ui/ProjectBindSheet.kt`（`isAllFilesPermissionError`、`openAllFilesAccessSettings`、`OnAppResume`、`showGrantEntry`、`grantHint`/`grantFallback`）；权限判断复用 `core/dev/DevWorkspace.needsAllFilesAccess` | v0.1.99；仅未授权创建失败显示；已授权/空名/重名不显示；跳转失败降级文案 |
 | 改 AI 工具循环步数/持续执行 | `core/ai/AgentLoopPolicy.kt`、`MiaoViewModel.kt`（`sendMessage` 工具循环：截断 `truncationContinues`、`devRounds` 无上限、`rounds` 用 `canRunProtocolRound`、`wantContinue` 用 `shouldAutoContinue`、系统提示「持续执行」） | v0.1.99；已无 12 步/600 秒/自动续跑 12 次提示 |
 | 改 outside_workspace 审批后继续执行 | `core/dev/ProjectWorkspace.kt` `resolve(..., allowOutside)`、`core/dev/DevSandbox.kt` `execute(..., allowOutside)`、`core/dev/ToolRegistry.kt`、`core/dev/ToolPolicy.kt`、`MiaoViewModel.kt` `executeDevCall`/`awaitApproval` | v0.1.99；确认卡片允许后仅本次调用重跑；NONE 询问模式自动放行 |
+
+## v0.2.00 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改会话执行中切换/新建/排队 | `MiaoViewModel.kt`（`streamingConversationId`、`newConversation`/`switchConversation`/`deleteConversation(s)`/`clearChat`、`sendMessage(targetConvId)`、`promotePendingSend`、`finishAssistant`/`stopGeneration`）、`ChatScreen.kt`（`isCurrentConversationStreaming`、`PendingSendsStrip(allowReadNow)`、`Composer`/`SendButton`）、`MainActivity.kt` `CloudLocalSwitch`、`WhaleBalance.kt` | v0.2.00；切换/新建不打断；其他会话执行中发送排到目标会话队列（「等待发送」）完成后自动续发 |
+| 改新对话目录绑定继承 | `core/model/SandboxProjects.kt` `newConversation`、`MiaoViewModel.newConversation` | v0.2.00；新会话默认无任何绑定（不继承 projectDir/projectType/projectName/projectSlug/boundDir） |
+| 改悬浮球气泡样式 | `core/device/overlay/OverlayBubble.kt`（`OverlayBall`/`OverlayAvatar`/`BubbleCard`/`StatusBubble`） | v0.2.00；球光环/气泡微渐变/状态点/链接卡/自绘进度条/排版 |
+| 改余额与桌宠样式 | `ui/WhaleBalance.kt`（`WhaleBalanceBar`/`WhaleBalancePet`/`BalanceStatusDot`） | v0.2.00；余额胶囊语义色/等宽数字；桌宠投影/淡入/呼吸/气泡 |

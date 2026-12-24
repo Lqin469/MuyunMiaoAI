@@ -179,6 +179,8 @@ data class MiaoUiState(
     val daysUsed: Int = 1,
     val engineMode: EngineMode = EngineMode.CLOUD,
     val streaming: Boolean = false,
+    /** v0.2.00：正在执行任务的会话 id；切换会话/新建对话不中断，界面按会话判断是否显示执行态。 */
+    val streamingConversationId: Long = 0L,
     /** v0.1.88：当前任务开发进度总结（已写入文件 / 工具次数 / 失败 / APK），聊天页状态条与灵动岛共用。 */
     val liveSummary: String = "",
     val models: List<String> = emptyList(),
@@ -333,6 +335,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val text: String,
         val skill: String?,
         val images: List<String> = emptyList(),
+        /** v0.2.00：目标会话 id（0=当前会话）；跨会话排队时任务完成后回到目标会话发送。 */
+        val convId: Long = 0L,
     )
     private val queuedSends = ArrayDeque<QueuedSend>()
     private val queuedSendLock = Any()
@@ -1376,7 +1380,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("角色卡不存在")
             return 0L
         }
-        if (_ui.value.streaming) stopGeneration()
+        // v0.2.00：新建酒馆会话不中断其他会话正在执行的任务
         val now = System.currentTimeMillis()
         val greetingMsg = if (card.greeting.isNotBlank()) {
             listOf(ChatMessage(id = nextId(), role = "assistant", content = card.greeting, ts = now))
@@ -2993,7 +2997,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteConversations(ids: Set<Long>) {
         if (ids.isEmpty()) return
         val st = _ui.value
-        if (st.streaming && st.currentConversationId in ids) stopGeneration()
+        if (st.streaming && st.streamingConversationId in ids) stopGeneration()
         val remaining = st.conversations.filterNot { it.id in ids }
         val newCurrent = if (st.currentConversationId in ids) {
             remaining.firstOrNull()?.id ?: 0L
@@ -3072,15 +3076,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun newConversation() {
-        if (_ui.value.streaming) stopGeneration()
+        // v0.2.00：新对话不中断正在执行的任务（参考 dsh-Go / Aiqyll 多会话独立运行），且默认不继承上个会话的目录绑定
         val st = _ui.value
         val cur = st.conversations.firstOrNull { it.id == st.currentConversationId }
         if (cur != null && cur.messages.isEmpty()) {
             toast("已在新对话中")
             return
         }
-        // v0.1.96：沙盒项目下新建会话继承 projectType/projectSlug/projectDir/projectName，不重复建目录
-        val conv = SandboxProjects.newConversationInheriting(cur, nextId(), System.currentTimeMillis())
+        val conv = SandboxProjects.newConversation(nextId(), System.currentTimeMillis())
         _ui.update {
             it.copy(
                 conversations = listOf(conv) + it.conversations,
@@ -3089,28 +3092,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistConversations()
-        toast(
-            if (conv.projectType == SandboxProjects.TYPE_SANDBOX && conv.projectName.isNotBlank()) {
-                "已在沙盒项目「${conv.projectName}」下新建对话"
-            } else {
-                "已开始新对话"
-            },
-        )
+        toast("已开始新对话")
     }
 
-    /** 切换到某个历史会话。 */
+    /** 切换到某个历史会话（不中断后台正在执行的其他会话）。 */
     fun switchConversation(id: Long) {
         val st = _ui.value
         if (st.currentConversationId == id) return
         if (st.conversations.none { it.id == id }) return
-        if (st.streaming) stopGeneration()
         _ui.update { it.copy(currentConversationId = id, lastTurnCost = null) }
         persistConversations()
     }
 
-    /** 删除某个会话；若删的是当前会话则自动切到最近一条。 */
+    /** 删除某个会话；若删的是当前会话则自动切到最近一条；仅在删除正在执行的会话时停止任务。 */
     fun deleteConversation(id: Long) {
-        if (_ui.value.streaming) stopGeneration()
+        if (_ui.value.streaming && _ui.value.streamingConversationId == id) stopGeneration()
         val st = _ui.value
         val remaining = st.conversations.filterNot { it.id == id }
         val newCurrent = if (st.currentConversationId == id) {
@@ -3129,7 +3125,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast("会话已删除")
     }
 
-    /** 清空当前会话的消息（保留该会话并重置标题）。 */
+    /** 清空当前会话的消息（保留该会话并重置标题）；不影响其他会话正在执行的任务。 */
     fun clearChat() {
         val st = _ui.value
         val active = st.currentConversationId
@@ -3137,12 +3133,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             toast("当前没有对话")
             return
         }
-        if (st.streaming) stopGeneration()
+        if (st.streaming && (st.streamingConversationId == active || st.streamingConversationId == 0L)) {
+            stopGeneration()
+        }
         val now = System.currentTimeMillis()
         val updated = st.conversations.map {
             if (it.id == active) it.copy(title = "新对话", messages = emptyList(), updatedAt = now) else it
         }
-        _ui.update { it.copy(conversations = updated, streaming = false, lastTurnCost = null) }
+        _ui.update { it.copy(conversations = updated, lastTurnCost = null) }
         persistConversations()
         toast("当前对话已清空")
     }
@@ -3155,6 +3153,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 conversations = emptyList(),
                 currentConversationId = 0L,
                 streaming = false,
+                streamingConversationId = 0L,
                 lastTurnCost = null,
             )
         }
@@ -3175,6 +3174,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.77：待发送条「立即读」——把排队内容立刻插话发送（打断当前生成并带上上下文继续）。 */
     fun promotePendingSend(id: Long) {
         val item = _ui.value.pendingSends.firstOrNull { it.id == id } ?: return
+        val activeConv = _ui.value.streamingConversationId
+        // v0.2.00：其他会话正在执行时不允许「立即读」跨会话插话，避免打断别的会话任务
+        if (activeConv != 0L && item.convId != 0L && item.convId != activeConv) {
+            toast("其他会话正在执行，请等待完成或先停止")
+            return
+        }
         val queued = synchronized(queuedSendLock) {
             val q = queuedSends.firstOrNull { it.echoId == id }
             queuedSends.removeAll { it.echoId == id }
@@ -3183,7 +3188,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update {
             it.copy(pendingSends = it.pendingSends.filterNot { s -> s.id == id }, pendingQueueCount = queuedCount())
         }
-        sendMessage(item.text, queued?.skill, queue = false, images = queued?.images.orEmpty())
+        sendMessage(
+            item.text,
+            queued?.skill,
+            queue = false,
+            images = queued?.images.orEmpty(),
+            targetConvId = (queued?.convId ?: item.convId).takeIf { it != 0L },
+        )
     }
 
 
@@ -3355,6 +3366,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         queue: Boolean = false,
         images: List<String> = emptyList(),
         pendingEchoId: Long? = null,
+        /** v0.2.00：指定发送到哪个会话（跨会话排队任务完成后的续发；null=当前会话）。 */
+        targetConvId: Long? = null,
     ) {
         val text = raw.trim()
         if (text.isEmpty()) return
@@ -3365,15 +3378,31 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             _ui.update { s -> s.copy(pendingSends = s.pendingSends.filterNot { it.id == pendingEchoId }) }
         }
         if (_ui.value.streaming && !steer) {
+            val activeConv = _ui.value.streamingConversationId
+            val targetConv = targetConvId?.takeIf { id -> _ui.value.conversations.any { it.id == id } }
+                ?: _ui.value.currentConversationId
+            // v0.2.00：其他会话正在执行时，不打断也不插话到那个会话；消息排到目标会话队列，当前任务完成后自动发送
+            if (activeConv != 0L && targetConv != 0L && activeConv != targetConv) {
+                val echoId = nextId()
+                _ui.update {
+                    it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv))
+                }
+                synchronized(queuedSendLock) {
+                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
+                }
+                _ui.update { it.copy(pendingQueueCount = queuedCount()) }
+                toast("其他会话正在执行，已排队，完成后会自动发送")
+                return
+            }
             // 任务进行中发送新内容有两种策略（v0.1.33，参考 dsh-Go SendMode）：
             // - queue=true：排队等待当前任务完成后再让 AI 读取（不打断正在执行的工具/生成）
             // - queue=false（默认）：立即插话，结束当前生成但保留已完成步骤/产物，AI 立刻带着上下文读取新内容继续
             val echoId = nextId()
-            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queue)) }
+            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queue, convId = targetConv)) }
             if (queue) {
                 // v0.1.78：排队消息保存图片；且入队时不再重置/覆盖当前回合计时与 turnImages/确认记忆
                 synchronized(queuedSendLock) {
-                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES)))
+                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
                 }
                 _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                 toast("已排队，当前任务完成后会自动读取并继续开发")
@@ -3387,9 +3416,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { oldJob?.join() }
                 steerAbortPending = false
                 if (_ui.value.streaming) {
-                    _ui.update { it.copy(streaming = false, taskStartedAt = 0L) }
+                    _ui.update { it.copy(streaming = false, streamingConversationId = 0L, taskStartedAt = 0L) }
                 }
-                sendMessage(text, forcedSkillName, steer = true, images = images, pendingEchoId = echoId)
+                sendMessage(
+                    text,
+                    forcedSkillName,
+                    steer = true,
+                    images = images,
+                    pendingEchoId = echoId,
+                    targetConvId = targetConv.takeIf { it != 0L },
+                )
             }
             return
         }
@@ -3411,9 +3447,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val now = System.currentTimeMillis()
 
-        // 确保存在当前会话（首次发送自动建会话）
+        // 确保存在目标会话（首次发送自动建会话；跨会话排队时发到指定会话而不切换当前查看的会话）
         var convs = state.conversations
-        var convId = state.currentConversationId
+        var convId = targetConvId?.takeIf { id -> convs.any { it.id == id } } ?: state.currentConversationId
         var active = convs.firstOrNull { it.id == convId }
         if (active == null) {
             active = Conversation(id = nextId(), title = "新对话", messages = emptyList(), updatedAt = now)
@@ -3501,8 +3537,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update {
             it.copy(
                 conversations = updatedConvs,
-                currentConversationId = convId,
+                currentConversationId = if (targetConvId != null && it.currentConversationId != 0L &&
+                    it.conversations.any { c -> c.id == it.currentConversationId }
+                ) it.currentConversationId else convId,
                 streaming = true,
+                streamingConversationId = convId,
                 taskStartedAt = now,
                 lastTaskDurationMs = 0L,
                 lastTurnCost = null,
@@ -4530,7 +4569,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 queuedNext?.let { q ->
                     // v0.1.78：排队弹出是「上一轮已结束后的新回合」而非任务中插话：steer=false
                     // 才会清空上一轮「本轮不再询问」记忆、重置 steerCarry、且不追加「任务中插话」系统提示；并带上排队时的图片
-                    sendMessage(q.text, q.skill, steer = false, images = q.images, pendingEchoId = q.echoId)
+                    // v0.2.00：跨会话排队的消息发回目标会话（不强制切换用户当前查看的会话）
+                    sendMessage(
+                        q.text,
+                        q.skill,
+                        steer = false,
+                        images = q.images,
+                        pendingEchoId = q.echoId,
+                        targetConvId = q.convId.takeIf { id -> id != 0L && _ui.value.conversations.any { it.id == id } },
+                    )
                 }
             }
         }
@@ -5145,6 +5192,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 conversations = updated,
                 streaming = false,
+                streamingConversationId = 0L,
                 lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
                 taskStartedAt = 0L,
             )
@@ -5289,6 +5337,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 conversations = updated,
                 streaming = false,
+                streamingConversationId = 0L,
                 lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
                 taskStartedAt = 0L,
             )

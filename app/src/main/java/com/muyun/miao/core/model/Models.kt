@@ -53,6 +53,8 @@ data class PendingSend(
     val text: String,
     val queued: Boolean = false,
     val ts: Long = System.currentTimeMillis(),
+    /** v0.2.00：目标会话 id（0=旧数据/当前会话）；其他会话执行中时排队的消息只在该会话显示。 */
+    val convId: Long = 0L,
 )
 
 /** 一次会话（会话历史，参考 Aiqyll / dsh-Go 的多会话结构）。 */
