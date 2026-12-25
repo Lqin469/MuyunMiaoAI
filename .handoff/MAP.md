@@ -341,3 +341,11 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改 dev_call 占位纠偏 | `DevSandbox.resolvePlaceholderCall`/`inferToolFromArgs` | v0.2.02；action/type/function_name 同层键 + env_call 形态 |
 | 改抽屉侧滑范围 | `MainActivity.kt` MiaoRoot `.pointerInput(current, ...)`（`drawerSwipeAllowed = current is Screen.Chat`） | v0.2.02；仅主页 AI 页右滑开抽屉 |
 | 改余额显示（Aiqyll 同款） | `ui/WhaleBalance.kt`（`WhaleBalanceBar`/`WhaleBalancePet`/`BalanceFactRow`）、`ui/ChatScreen.kt` `ComposerTopRow`、`Models.kt` `Balance`、`CloudChatService.kt` DeepSeek 余额解析 | v0.2.02；收起单行 + 展开明细卡 + 桌宠头部 + 余额构成 |
+
+## v0.2.03 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改原生工具声明 / 三家协议工具调用 | `core/ai/NativeToolCatalog.kt`（Schema/结果格式化）、`core/ai/CloudProtocols.kt`（`ToolDefinition`/`ToolCallAcc`/`ChatChunk.ToolCall`、`chatRequest(...,tools)`、三家 `decodeFrame` 工具聚合、`sanitizeTurnsForRequest` 配对清理）、`CloudChatService.kt`（tools 透传/ToolCall/[DONE] flush） | v0.2.03；OpenAI Chat+Responses / Anthropic / Gemini |
+| 改聊天工具执行/回放/结果 | `MiaoViewModel.kt`（`nativeTools`、`pendingNativeCalls`、工具循环 `nativeCalls + textCalls`、`executeDevCall` MCP 原生分支、`toolResultJson/toolModelResult` 写回）、`code/model/Models.kt`（`ToolCallRecord`、`ChatMessage.toolCalls/toolCallId/toolResultJson/toolModelResult`）、`MiaoStore.kt` 消息编解码、`buildTurns` | v0.2.03；顺序执行并保留现有审批/工具行 UI |
+| 改工具提示/最终答复判定 | `MiaoViewModel.buildSystemPrompt`（原生协议说明/移除重复工具文本清单）、`TurnContinuationPolicy.looksLikeFinalAnswer`（结果摘要/关键变更/必要提示） | v0.2.03 |

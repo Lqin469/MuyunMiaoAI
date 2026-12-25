@@ -193,3 +193,9 @@
 | 项 | 来源（参考） | 使用方式 |
 |---|---|---|
 | 容器低功耗/健壮性优化（有界行读取/头尾限幅输出/TZ 与 git safe.directory 环境/直接信号回收/终端单一初始化入口/充电门控思路） | Aiqyll V2.22 `feature/agent/domain/container/{LinuxContainerEngine,ContainerInstaller,BoundedOutput}.kt`、`core/util/BoundedLineReader.kt`、`assets/aiqyll/{provision.sh,lib/env-common.sh}`（GPL-3.0） | 仅参考设计思路与参数口径；`BoundedStream.kt`、`LinuxEnv.kt`、`DevEnvironment.kt`、`TerminalScreen.kt` 均为自有 Kotlin 实现，未复制 Aiqyll 源码；项目整体同为 GPL-3.0 |
+
+## v0.2.03 补充（2026-12-25）
+
+| 项 | 来源 | 使用方式 |
+|---|---|---|
+| 原生 function calling 工具调用环境（对齐 Aiqyll） | Aiqyll V2.22 `feature/agent/domain/provider/{AIProvider,OpenAIAdapter,AnthropicAdapter,GeminiAdapter,ResponsesPayload}.kt`、`feature/agent/domain/tool/{AgentTool,ModelProjection}.kt`、`domain/workflow/{AgentWorkflow,StatefulAgentWorkflow}.kt`（GPL-3.0） | 参考工具调用触发/参数组织/回放配对/流式聚合/ToolResult 传输格式；`cloud/ai/CloudProtocols.kt` 用 org.json 独立实现三家原生 tools/tool_calls/tool_use/functionCall 请求与 SSE 解析；`core/ai/NativeToolCatalog.kt` 独立生成本项目工具 Schema 与 Aiqyll 风格结果 JSON/模型投影；`MiaoViewModel.kt` 复用现有 DevSandbox/ToolPolicy/交付校验执行工具，保留文本协议回退；未复制 Aiqyll 源码或 Hilt/SQLDelight 组件 |

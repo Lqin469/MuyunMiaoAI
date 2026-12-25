@@ -4,10 +4,11 @@
 
 ## 1. 当前
 
-- **阶段**：v0.2.02：**发消息几秒结束修复**（`DevSandbox` 识别裸 `<BUILTIN_ENV_CALL name command />` 并剥离/执行，`hasUnfinishedCall`/流式隐藏，`TurnContinuationPolicy` 残留标签安全网）；**dev_call 占位纠偏**（action/type 等键 + env_call 形态识别）；**侧滑抽屉仅主页 AI 页**（`drawerSwipeAllowed = current is Screen.Chat`）；**余额 Aiqyll 同款**（全宽可展开 ProviderBalanceBar 卡片 + 桌宠头部吉祥物 + DeepSeek 余额构成）；单测 **136/136**；模拟器 API34 实测解析续跑/余额卡/手势；未真机
+- **阶段**：v0.2.03：**AI 工具调用环境对齐 Aiqyll（原生 function calling）**（`CloudProtocols.kt` 三家 tools/tool_calls/tool_use/functionCall 请求+流式聚合+配对清理+ToolResult 回放；`NativeToolCatalog.kt` 32 内置工具 JSON Schema + 外部 MCP 原生工具 + Aiqyll 风格结果 JSON/模型投影；`MiaoViewModel.kt` 原生调用优先执行、复用现有 DevSandbox/ToolPolicy/交付校验/UI，文本 DEV_CALL 兼容回退；`ChatMessage`/`MiaoStore` 持久化 toolCalls/toolResultJson/toolModelResult；系统提示改原生协议；DeepSeek 工具轮回传 reasoning_content、Anthropic 后续工具轮关 thinking）；单测 **147/147**；模拟器 API34 mock SSE 端到端实测；未真机
+- **阶段（v0.2.02）**：v0.2.02：**发消息几秒结束修复**（`DevSandbox` 识别裸 `<BUILTIN_ENV_CALL name command />` 并剥离/执行，`hasUnfinishedCall`/流式隐藏，`TurnContinuationPolicy` 残留标签安全网）；**dev_call 占位纠偏**（action/type 等键 + env_call 形态识别）；**侧滑抽屉仅主页 AI 页**（`drawerSwipeAllowed = current is Screen.Chat`）；**余额 Aiqyll 同款**（全宽可展开 ProviderBalanceBar 卡片 + 桌宠头部吉祥物 + DeepSeek 余额构成）；单测 **136/136**；模拟器 API34 实测解析续跑/余额卡/手势；未真机
 - **阶段（v0.2.01）**：v0.2.01：**顶栏缓存文案**（运行中「云端」→「缓存命中率 N%」，按会话）；**开发输出摘要化**（系统提示要求结果摘要/关键变更/必要提示、禁止堆源码）；**思考链成本控制**（请求剔除历史 thinking/reasoning、流式 reasoning/reasoning_content 锁定单一来源并去重、Anthropic budget_tokens 上限、OpenAI reasoning_effort、Usage 解析 thinking_tokens 并展示占比）；**多会话同模型并发开发**（`chatJobs`+`streamingConversationIds`，不同会话并行、同会话才排队/插话，per-conv turn 状态隔离，`buildSystemPrompt(convId)`）；**截图报错修复**（裸 `<invoke name=...>` 解析/剥离、env_call 缺 name 默认 lite）；单测 **132/132**；未真机
 - **阶段（v0.2.00）**：v0.2.00：**会话执行中切换/新建对话不中断**（`MiaoUiState.streamingConversationId` 按会话隔离执行态；`newConversation`/`switchConversation`/`startTavernChat` 不再 stop；删除/清空仅影响执行中会话时停止；`sendMessage(targetConvId)` + `PendingSend/QueuedSend.convId` 跨会话排队「等待发送」、原任务完成后自动续发；ChatScreen/MainActivity/WhaleBalance 按当前会话显示执行态）；**新对话默认无绑定**（`SandboxProjects.newConversation` 替代继承，字段全空）；**悬浮球气泡美化**（`OverlayBubble.kt` 球光环/渐变底/拖动缩放、气泡微渐变+主色描边、状态点/阶段词/圆形收起键、标题链接卡、自绘圆角进度条+百分比、排版层级/tnum）；**余额显示美化**（`WhaleBalance.kt` 渐变胶囊/语义边框/状态圆点呼吸/等宽数字、修复消耗副行恒红为语义色）；**桌宠美化**（地面投影、Crossfade 动作切换、待机呼吸、y 不钳 0 可跳跃、2dp 间距、台词气泡圆角阴影）；单测 **124/124**；模拟器 API34 + 本地流式模拟服务实测通过；未真机
-- **正在做**：v0.2.02 待提交推送并发布测试版 Release（单 APK 资产 `MuyunMiaoAI-v0.2.02-test.apk`，清理旧 v0.2.01 Release/tag）；待真机验收 v0.2.02 / v0.2.01 / v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96
+- **正在做**：v0.2.03 待提交推送并发布测试版 Release（单 APK 资产 `MuyunMiaoAI-v0.2.03-test.apk`，清理旧 v0.2.02 Release/tag）；待真机验收 v0.2.03 / v0.2.02 / v0.2.01 / v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96
 - **v0.1.89（已发布）**：通知箭头改向右、交付优先展示 APK、安装失败可复制弹窗与 APK 行一键安装；单测 50/50；模拟器启动冒烟；APK 49,512,596 字节
 - **v0.1.88（已发布）**：修复 APK 安装失败与 AXML 解析（属性偏移/属性名映射/apk_info 兜底/apk_build 交付校验）+ ApkInstaller（预校验、静默安装、PackageInstaller 会话）+ 通知/灵动岛进度总结 + 本地轻量 RAG；单测 49/49；模拟器 API34 验证通过；APK 49,499,393 字节
 - **v0.1.87（已发布）**：修复手机端 Android 环境构建失败（腾讯云镜像 + ARM 静态 build-tools/platform-tools + aapt2FromMavenOverride）+ 写入内容展开/加载动画/思考链/终止键归位；APK 49,872,151 字节
@@ -102,6 +103,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-25 17:10 — v0.2.03：AI 工具调用环境对齐 Aiqyll（原生 function calling 全链路）（versionCode 104）
+- 需求：保持现有交付方式与其他功能 UI 不变，将工具调用环境调整为 Aiqyll 同款实现，对齐触发、参数组织、执行流程、结果解析、异常处理、中间过程与最终结果格式。
+- 改动：`CloudProtocols.kt`（ChatTurn/StreamState/ToolCallAcc/ChatChunk.ToolCall、`sanitizeTurnsForRequest` 配对清理、OpenAI Chat+Responses / Anthropic / Gemini 的 tools 声明与原生 tool 回放、流式工具调用聚合、endChunks、DeepSeek reasoning_content 工具轮回传、Anthropic 后续工具轮关 thinking）；`NativeToolCatalog.kt`（32 内置工具 Schema、外部 MCP 原生工具、Aiqyll 风格 ToolResult JSON/模型投影）；`CloudChatService.kt`（tools 透传/ToolCall 转发/[DONE] flush）；`Models.kt`+`MiaoStore.kt`（toolCalls/toolCallId/toolResultJson/toolModelResult 持久化）；`MiaoViewModel.kt`（nativeTools 下发、原生调用优先执行、MCP 原生分支、结果投影写回、系统提示改原生协议）；`TurnContinuationPolicy` 输出规范标记。
+- 验证：离线 compileDebugKotlin / testDebugUnitTest **147/147** / assembleDebug 通过；模拟器 qyra34 API34 + 本地 mock SSE 实测：请求含 32 tools + tool_choice=auto；分片 tool_calls 聚合执行 system_info；第二轮含 assistant tool_calls + role=tool/tool_call_id + success JSON 并显示最终答复；UI 不变；APK 108,236,448 字节 sha256 `4b0cd4aae2d349615f783b508fc0ae9e3e2d716ea7f2a061acfd970715eb41ab`；归档 `e开发产物/测试版/a沐云杪AI-v0.2.03-20261225测试版.apk`；未真机。
 
 ### 2026-12-25 14:20 — v0.2.02：几秒结束修复（BUILTIN_ENV_CALL）/ dev_call 纠偏 / 抽屉仅 AI 页 / 余额 Aiqyll 卡片（versionCode 103）
 - 需求（附 3 张截图）：修复发消息几秒就结束；侧边菜单栏仅主页 AI 页可侧滑；修复裸 `<BUILTIN_ENV_CALL>` 不执行与「不存在占位工具 dev_call」；余额改 Aiqyll 同款；继续开发。

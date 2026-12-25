@@ -740,7 +740,15 @@ class MiaoStore(private val context: Context) {
                     .put("skillName", m.skillName)
                     .put("toolAddedChars", m.toolAddedChars)
                     .put("toolRemovedChars", m.toolRemovedChars)
-                    .put("toolInput", m.toolInput),
+                    .put("toolInput", m.toolInput)
+                    .put("toolCalls", JSONArray().apply {
+                        m.toolCalls.forEach { tc ->
+                            put(JSONObject().put("id", tc.id).put("name", tc.name).put("arguments", tc.arguments))
+                        }
+                    })
+                    .put("toolCallId", m.toolCallId)
+                    .put("toolResultJson", m.toolResultJson)
+                    .put("toolModelResult", m.toolModelResult),
             )
         }
         return arr
@@ -768,6 +776,19 @@ class MiaoStore(private val context: Context) {
                 toolAddedChars = o.optInt("toolAddedChars", 0),
                 toolRemovedChars = o.optInt("toolRemovedChars", 0),
                 toolInput = o.optString("toolInput"),
+                toolCalls = o.optJSONArray("toolCalls")?.let { arr ->
+                    (0 until arr.length()).mapNotNull { i ->
+                        val item = arr.optJSONObject(i) ?: return@mapNotNull null
+                        com.muyun.miao.core.model.ToolCallRecord(
+                            id = item.optString("id"),
+                            name = item.optString("name"),
+                            arguments = item.optString("arguments", "{}"),
+                        )
+                    }
+                } ?: emptyList(),
+                toolCallId = o.optString("toolCallId"),
+                toolResultJson = o.optString("toolResultJson"),
+                toolModelResult = o.optString("toolModelResult"),
             )
         }
 

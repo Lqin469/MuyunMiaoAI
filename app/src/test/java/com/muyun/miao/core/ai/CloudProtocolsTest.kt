@@ -209,4 +209,249 @@ class CloudProtocolsTest {
         assertEquals(1, system.length())
         assertEquals("ephemeral", system.getJSONObject(0).getJSONObject("cache_control").getString("type"))
     }
+
+    // ---------------- v0.2.03 原生 function calling ----------------
+
+    private fun bodyOf(req: okhttp3.Request): JSONObject {
+        val body = req.body?.let { okio.Buffer().also { buf -> it.writeTo(buf) }.readUtf8() }.orEmpty()
+        return JSONObject(body)
+    }
+
+    private val sampleTools = listOf(
+        ToolDefinition(
+            name = "env_call",
+            description = "在真实 Linux 容器内调用环境/工具",
+            parameters = JSONObject()
+                .put("type", "object")
+                .put("properties", JSONObject().put("name", JSONObject().put("type", "string")).put("command", JSONObject().put("type", "string")))
+                .put("required", org.json.JSONArray().put("name")),
+        ),
+    )
+
+    @Test
+    fun openAiRequest_includesNativeToolsAndToolTurns() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val config = AiConfig(provider = CloudProvider.OPENAI, baseUrl = "https://api.deepseek.com/v1", apiKey = "k", model = "mock-model", maxTokens = 2048)
+        val turns = listOf(
+            ChatTurn("user", "检查环境"),
+            ChatTurn(
+                "assistant",
+                "",
+                toolCalls = listOf(com.muyun.miao.core.model.ToolCallRecord("call_1", "env_call", "{\"name\":\"lite\",\"command\":\"pwd\"}")),
+            ),
+            ChatTurn("tool", "{\"status\":\"success\",\"data\":{\"output\":\"/root/workspace\"}}", toolCallId = "call_1", toolName = "env_call"),
+        )
+        val body = bodyOf(codec.chatRequest(config, "system", turns, sampleTools))
+        assertEquals("auto", body.getString("tool_choice"))
+        val tool = body.getJSONArray("tools").getJSONObject(0)
+        assertEquals("function", tool.getString("type"))
+        assertEquals("env_call", tool.getJSONObject("function").getString("name"))
+        assertNotNull(tool.getJSONObject("function").getJSONObject("parameters"))
+        val msgs = body.getJSONArray("messages")
+        var assistant: JSONObject? = null
+        var toolMsg: JSONObject? = null
+        for (i in 0 until msgs.length()) {
+            val m = msgs.getJSONObject(i)
+            if (m.optString("role") == "assistant") assistant = m
+            if (m.optString("role") == "tool") toolMsg = m
+        }
+        assertNotNull(assistant)
+        val tc = assistant!!.getJSONArray("tool_calls").getJSONObject(0)
+        assertEquals("call_1", tc.getString("id"))
+        assertEquals("env_call", tc.getJSONObject("function").getString("name"))
+        assertTrue(tc.getJSONObject("function").getString("arguments").contains("\"command\":\"pwd\""))
+        assertNotNull(toolMsg)
+        assertEquals("call_1", toolMsg!!.getString("tool_call_id"))
+    }
+
+    @Test
+    fun openAiStreamingToolCalls_aggregateAcrossFramesAndIgnoreEmptyFields() {
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val state = StreamState()
+        val f1 = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject().apply {
+                    put("tool_calls", org.json.JSONArray().put(JSONObject().apply {
+                        put("index", 0)
+                        put("id", "call_a")
+                        put("function", JSONObject().apply { put("name", "env_call"); put("arguments", "{\"name\":") })
+                    }))
+                })
+            }))
+        }.toString()
+        val f2 = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject().apply {
+                    put("tool_calls", org.json.JSONArray().put(JSONObject().apply {
+                        put("index", 0)
+                        put("id", "")
+                        put("function", JSONObject().apply { put("name", ""); put("arguments", "\"lite\",\"command\":\"pwd\"}") })
+                    }))
+                })
+            }))
+        }.toString()
+        val f3 = JSONObject().apply {
+            put("choices", org.json.JSONArray().put(JSONObject().apply {
+                put("delta", JSONObject())
+                put("finish_reason", "tool_calls")
+            }))
+        }.toString()
+        val chunks = codec.decodeFrame(f1, state) + codec.decodeFrame(f2, state) + codec.decodeFrame(f3, state)
+        val call = chunks.filterIsInstance<ChatChunk.ToolCall>().single()
+        assertEquals("call_a", call.id)
+        assertEquals("env_call", call.name)
+        val args = JSONObject(call.arguments)
+        assertEquals("lite", args.getString("name"))
+        assertEquals("pwd", args.getString("command"))
+        assertTrue(chunks.any { it is ChatChunk.Done && it.reason == "tool_calls" })
+    }
+
+    @Test
+    fun sanitizeTurns_dropsOrphanToolAndUnansweredToolCall() {
+        val turns = listOf(
+            ChatTurn("tool", "orphan", toolCallId = "gone", toolName = "env_call"),
+            ChatTurn("user", "hi"),
+            ChatTurn(
+                "assistant",
+                "",
+                toolCalls = listOf(
+                    com.muyun.miao.core.model.ToolCallRecord("call_1", "env_call", "{\"name\":\"lite\"}"),
+                    com.muyun.miao.core.model.ToolCallRecord("call_2", "read_file", "{\"path\":\"a\"}"),
+                ),
+            ),
+            ChatTurn("tool", "ok", toolCallId = "call_1", toolName = "env_call"),
+            ChatTurn("tool", "extra", toolCallId = "unknown", toolName = "env_call"),
+        )
+        val cleaned = sanitizeTurnsForRequest(turns)
+        assertEquals(listOf("user", "assistant", "tool"), cleaned.map { it.role })
+        assertEquals(listOf("call_1"), cleaned[1].toolCalls.map { it.id })
+        assertEquals("call_1", cleaned[2].toolCallId)
+    }
+
+    @Test
+    fun anthropicRequest_nativeToolsAndToolBlocks() {
+        val codec = Codecs.forProvider(CloudProvider.ANTHROPIC)
+        val config = AiConfig(
+            provider = CloudProvider.ANTHROPIC,
+            baseUrl = "https://api.anthropic.com",
+            apiKey = "k",
+            model = "claude-test",
+            maxTokens = 2048,
+        )
+        val turns = listOf(
+            ChatTurn("user", "检查环境"),
+            ChatTurn(
+                "assistant",
+                "",
+                toolCalls = listOf(
+                    com.muyun.miao.core.model.ToolCallRecord("toolu_1", "env_call", "{\"name\":\"lite\",\"command\":\"pwd\"}"),
+                    com.muyun.miao.core.model.ToolCallRecord("toolu_2", "read_file", "{\"path\":\"a.txt\"}"),
+                ),
+            ),
+            ChatTurn("tool", "{\"status\":\"success\"}", toolCallId = "toolu_1", toolName = "env_call"),
+            ChatTurn("tool", "{\"status\":\"success\"}", toolCallId = "toolu_2", toolName = "read_file"),
+        )
+        val body = bodyOf(codec.chatRequest(config, "system", turns, sampleTools))
+        val tools = body.getJSONArray("tools")
+        assertEquals("env_call", tools.getJSONObject(0).getString("name"))
+        assertEquals("object", tools.getJSONObject(0).getJSONObject("input_schema").getString("type"))
+        assertEquals("ephemeral", tools.getJSONObject(0).getJSONObject("cache_control").getString("type"))
+        val msgs = body.getJSONArray("messages")
+        assertEquals(3, msgs.length())
+        val assistant = msgs.getJSONObject(1)
+        assertEquals("assistant", assistant.getString("role"))
+        val blocks = assistant.getJSONArray("content")
+        assertEquals("tool_use", blocks.getJSONObject(0).getString("type"))
+        assertEquals("toolu_1", blocks.getJSONObject(0).getString("id"))
+        assertEquals("lite", blocks.getJSONObject(0).getJSONObject("input").getString("name"))
+        val userTools = msgs.getJSONObject(2)
+        assertEquals("user", userTools.getString("role"))
+        val resultBlocks = userTools.getJSONArray("content")
+        assertEquals(2, resultBlocks.length())
+        assertEquals("tool_result", resultBlocks.getJSONObject(0).getString("type"))
+        assertEquals("toolu_2", resultBlocks.getJSONObject(1).getString("tool_use_id"))
+    }
+
+    @Test
+    fun anthropicStreamingToolUse_emitsToolCallAndSingleDone() {
+        val codec = Codecs.forProvider(CloudProvider.ANTHROPIC)
+        val state = StreamState()
+        val start = JSONObject().apply {
+            put("type", "content_block_start")
+            put("index", 0)
+            put("content_block", JSONObject().apply {
+                put("type", "tool_use"); put("id", "toolu_1"); put("name", "env_call")
+            })
+        }.toString()
+        val delta1 = JSONObject().apply {
+            put("type", "content_block_delta"); put("index", 0)
+            put("delta", JSONObject().apply { put("type", "input_json_delta"); put("partial_json", "{\"name\":\"lite\",") })
+        }.toString()
+        val delta2 = JSONObject().apply {
+            put("type", "content_block_delta"); put("index", 0)
+            put("delta", JSONObject().apply { put("type", "input_json_delta"); put("partial_json", "\"command\":\"pwd\"}") })
+        }.toString()
+        val msgDelta = JSONObject().apply {
+            put("type", "message_delta")
+            put("delta", JSONObject().put("stop_reason", "tool_use"))
+            put("usage", JSONObject().put("output_tokens", 12))
+        }.toString()
+        val stop = JSONObject().put("type", "message_stop").toString()
+        val chunks = codec.decodeFrame(start, state) + codec.decodeFrame(delta1, state) +
+            codec.decodeFrame(delta2, state) + codec.decodeFrame(msgDelta, state) + codec.decodeFrame(stop, state)
+        val call = chunks.filterIsInstance<ChatChunk.ToolCall>().single()
+        assertEquals("toolu_1", call.id)
+        assertEquals("env_call", call.name)
+        assertEquals("lite", JSONObject(call.arguments).getString("name"))
+        assertEquals(1, chunks.count { it is ChatChunk.Done })
+        assertTrue(chunks.any { it is ChatChunk.Done && it.reason == "tool_use" })
+    }
+
+    @Test
+    fun geminiRequest_nativeToolsAndFunctionResponseContents() {
+        val codec = Codecs.forProvider(CloudProvider.GEMINI)
+        val config = AiConfig(provider = CloudProvider.GEMINI, baseUrl = "https://generativelanguage.googleapis.com/v1beta", apiKey = "k", model = "gemini-2.5-pro", maxTokens = 2048)
+        val turns = listOf(
+            ChatTurn("user", "检查环境"),
+            ChatTurn(
+                "assistant",
+                "",
+                toolCalls = listOf(com.muyun.miao.core.model.ToolCallRecord("call_1", "env_call", "{\"name\":\"lite\",\"command\":\"pwd\"}")),
+            ),
+            ChatTurn("tool", "{\"status\":\"success\"}", toolCallId = "call_1", toolName = "env_call"),
+        )
+        val body = bodyOf(codec.chatRequest(config, "system", turns, sampleTools))
+        val decl = body.getJSONArray("tools").getJSONObject(0).getJSONArray("functionDeclarations").getJSONObject(0)
+        assertEquals("env_call", decl.getString("name"))
+        val contents = body.getJSONArray("contents")
+        assertEquals(3, contents.length())
+        val modelParts = contents.getJSONObject(1).getJSONArray("parts")
+        assertEquals("env_call", modelParts.getJSONObject(0).getJSONObject("functionCall").getString("name"))
+        val userParts = contents.getJSONObject(2).getJSONArray("parts")
+        val fr = userParts.getJSONObject(0).getJSONObject("functionResponse")
+        assertEquals("env_call", fr.getString("name"))
+        assertEquals("call_1", fr.getString("id"))
+    }
+
+    @Test
+    fun geminiStreamingFunctionCall_emitsToolCallAtFinish() {
+        val codec = Codecs.forProvider(CloudProvider.GEMINI)
+        val state = StreamState()
+        val callFrame = JSONObject().apply {
+            put("candidates", org.json.JSONArray().put(JSONObject().apply {
+                put("content", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().apply {
+                    put("functionCall", JSONObject().apply {
+                        put("name", "env_call")
+                        put("args", JSONObject().put("name", "lite").put("command", "pwd"))
+                    })
+                })))
+                put("finishReason", "STOP")
+            }))
+        }.toString()
+        val chunks = codec.decodeFrame(callFrame, state)
+        val call = chunks.filterIsInstance<ChatChunk.ToolCall>().single()
+        assertEquals("env_call", call.name)
+        assertEquals("lite", JSONObject(call.arguments).getString("name"))
+        assertTrue(chunks.any { it is ChatChunk.Done && it.reason == "stop" })
+    }
 }

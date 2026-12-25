@@ -97,4 +97,11 @@ class TurnContinuationPolicyTest {
         // 普通最终答复不受影响
         assertFalse(TurnContinuationPolicy.needsAutoContinue("已经全部完成，结果见上方摘要。", true, true))
     }
+
+    @Test
+    fun outputSpecSummaryIsFinalAnswer() {
+        val body = "结果摘要：已完成原生工具调用改造。\n关键变更：CloudProtocols.kt → 支持 tools/tool_calls 解析；MiaoViewModel.kt → 执行原生工具并回填结果。\n必要提示：旧的历史对话无需迁移，文本协议仍可回退。" + "补充说明".repeat(25)
+        assertTrue(TurnContinuationPolicy.looksLikeFinalAnswer(body))
+        assertFalse(TurnContinuationPolicy.needsAutoContinue(body, usedTools = true, taskLike = true))
+    }
 }

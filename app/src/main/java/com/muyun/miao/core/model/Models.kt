@@ -20,6 +20,16 @@ data class TodoItem(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * v0.2.03：原生函数调用记录（对齐 Aiqyll ToolCall）。
+ * id：服务端 tool_call id；name：工具名；arguments：JSON 字符串（回放时按原样下发）。
+ */
+data class ToolCallRecord(
+    val id: String = "",
+    val name: String = "",
+    val arguments: String = "{}",
+)
+
 /** 一条对话消息；pending = 正在流式生成中，error = 请求失败提示。 */
 data class ChatMessage(
     val id: Long,
@@ -45,6 +55,14 @@ data class ChatMessage(
     val toolRemovedChars: Int = 0,
     /** v0.1.87：工具调用的输入预览（写入文件为实际待写入内容，其它工具为参数 JSON），展开时查看。 */
     val toolInput: String = "",
+    /** v0.2.03：assistant 消息本轮发起的原生工具调用（回放时与后续 tool 结果按 id 配对）。 */
+    val toolCalls: List<ToolCallRecord> = emptyList(),
+    /** v0.2.03：tool 消息对应的原生 tool_call id（旧文本协议工具为空串）。 */
+    val toolCallId: String = "",
+    /** v0.2.03：Aiqyll 风格结构化工具结果 JSON（status/data 或 status/error/message/code），仅用于回放与校验，不直接展示。 */
+    val toolResultJson: String = "",
+    /** v0.2.03：喂给模型的精简投影文本（文件写入/编辑类工具），为空时回退 toolResultJson。 */
+    val toolModelResult: String = "",
 )
 
 /** v0.1.65：任务执行期间用户新发送、等待本轮读取/排队的消息（即时显示在输入框上方）。 */

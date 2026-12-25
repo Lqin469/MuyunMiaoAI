@@ -68,15 +68,20 @@ object CloudChatService {
         }.getOrDefault(client)
     }
 
-    /** 流式对话。取消收集协程会同时取消底层 HTTP 请求。 */
-    fun stream(config: AiConfig, system: String, turns: List<ChatTurn>): Flow<ChatChunk> = flow {
+    /** 流式对话。取消收集协程会同时取消底层 HTTP 请求；tools 传入原生 function-calling 工具定义。 */
+    fun stream(
+        config: AiConfig,
+        system: String,
+        turns: List<ChatTurn>,
+        tools: List<ToolDefinition> = emptyList(),
+    ): Flow<ChatChunk> = flow {
         val codec = Codecs.forProvider(config.provider)
         val candidates = config.keyCandidates.ifEmpty { listOf(config.apiKey) }
         val http = clientFor(config)
         for ((index, key) in candidates.withIndex()) {
             val attemptConfig = config.copy(apiKey = key, fallbackKeys = emptyList())
             val call = try {
-                http.newCall(codec.chatRequest(attemptConfig, system, turns))
+                http.newCall(codec.chatRequest(attemptConfig, system, turns, tools))
             } catch (e: Exception) {
                 emit(ChatChunk.Failure("请求构造失败：${e.message ?: "请检查 API 地址与模型"}"))
                 return@flow
@@ -135,6 +140,14 @@ object CloudChatService {
                                 if (payload.isEmpty()) continue
                                 if (codec.isEndFrame(payload)) {
                                     sawDone = true
+                                    // v0.2.03：流正常结束但缺少 finish 事件时，兜底把累积的原生工具调用发出去
+                                    for (tail in codec.endChunks(streamState)) {
+                                        if (tail is ChatChunk.ToolCall) {
+                                            produced = true
+                                            lastActivityAt.set(System.nanoTime())
+                                            emit(tail)
+                                        }
+                                    }
                                     break
                                 }
                                 // 参考 Aiqyll / dsh-Go：单行 SSE 解析异常只跳过该行，不打断整条流
@@ -152,6 +165,12 @@ object CloudChatService {
                                             emit(chunk)
                                         }
                                         is ChatChunk.Usage -> emit(chunk)
+                                        // v0.2.03：原生 function calling 工具调用分片
+                                        is ChatChunk.ToolCall -> {
+                                            produced = true
+                                            lastActivityAt.set(System.nanoTime())
+                                            emit(chunk)
+                                        }
                                         // 保留异常结束原因（如 length），不被随后的 message_stop/stop 覆盖
                                         is ChatChunk.Done -> if (chunk.reason.isNotBlank() &&
                                             (chunk.reason != "stop" || doneReason == null)

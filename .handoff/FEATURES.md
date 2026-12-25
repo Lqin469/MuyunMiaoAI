@@ -828,3 +828,9 @@
 | dev_call 占位纠偏 | dev | done | `DevSandbox.resolvePlaceholderCall`（action/type/function_name/tool_id 等同层键）、`inferToolFromArgs`（env_call 形态优先） | v0.2.02；单测覆盖 dev_call + action=env_call |
 | 侧滑抽屉仅主页 AI 页 | ui | done | `MainActivity.kt` MiaoRoot 横滑手势 `drawerSwipeAllowed = current is Screen.Chat` | v0.2.02；模拟器实测 AI 页可拉出、设置页不弹出 |
 | 余额 Aiqyll 同款卡片 | ui, ai | done | `ui/WhaleBalance.kt`（ProviderBalanceBar 风格收起/展开卡，桌宠头部左侧）；`Models.kt` Balance 增 granted/toppedUp/available；`CloudChatService.kt` DeepSeek 构成解析；`ui/ChatScreen.kt` ComposerTopRow 自然高度 | v0.2.02；模拟器截图核对；真实 DeepSeek 数据待真机 |
+
+## v0.2.03 追加（2026-12-25，versionCode 104）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 原生 function calling 工具调用环境（对齐 Aiqyll） | ai, vm | done | `core/ai/CloudProtocols.kt`（ChatTurn/StreamState/ToolCallAcc/ChatChunk.ToolCall、tools 声明与三家消息/tool 结果回放、流式聚合、配对清理、endChunks）、`core/ai/NativeToolCatalog.kt`（32 工具 Schema、外部 MCP 原生工具、Aiqyll 风格 ToolResult/模型投影）、`CloudChatService.kt`、`Models.kt`+`MiaoStore.kt`、`MiaoViewModel.kt`（nativeTools、原生优先执行、MCP 原生分支、结果投影）、`TurnContinuationPolicy.kt` | v0.2.03；单测 147/147；模拟器 API34 mock SSE 端到端验证请求 tools/tool_choice、分片聚合、tool 结果回放；UI 与交付流程不变；文本 DEV_CALL 兼容回退；未真机 |
