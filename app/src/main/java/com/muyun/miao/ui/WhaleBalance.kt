@@ -2,6 +2,24 @@
 // v0.1.22 调整：桌宠缩小、余额气泡缩小；桌宠大部分时间待在余额气泡左侧，定时沿聊天输入框上沿全宽走动。
 package com.muyun.miao.ui
 
+import com.muyun.miao.core.ai.CloudProvider
+
+import androidx.compose.material3.Icon
+
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+
+import androidx.compose.material.icons.Icons
+
+import androidx.compose.foundation.layout.heightIn
+
+import androidx.compose.foundation.clickable
+
+import androidx.compose.animation.shrinkVertically
+
+import androidx.compose.animation.expandVertically
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -116,29 +134,27 @@ fun WhaleBalanceBar(
     modifier: Modifier = Modifier,
 ) {
     val local = state.engineMode == EngineMode.LOCAL
-    // v0.2.00：执行态按当前会话判断（后台其他会话执行中时，本会话仍按已完成状态展示本次消耗）
     val currentStreaming = state.isStreamingConversation(state.currentConversationId)
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val sessionCost = state.currentConversation?.totalCost ?: 0.0
     val sessionCurrency = state.currentConversation?.costCurrency ?: "CNY"
     val loading = state.balanceLoading && state.config.isConfigured && !local
-    val balanceLabel = when {
-        local -> "本地 · 免消耗"
-        !state.config.isConfigured -> "¥ —"
-        state.balanceLoading && state.balance == null -> "¥ …"
-        state.balanceLoading && state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency) + " ↻"
-        state.balance != null -> CostEstimator.formatBalance(state.balance.amount, state.balance.currency)
-        else -> "¥ —"
+    val providerName = state.effectiveProvider?.name?.takeIf { it.isNotBlank() } ?: when (state.config.provider) {
+        CloudProvider.ANTHROPIC -> "Claude"
+        CloudProvider.GEMINI -> "Gemini"
+        else -> "OpenAI"
     }
-    // v0.1.92：点击余额气泡显示已消耗；会话完成后固定显示本次会话总消耗；DeepSeek 余额低于预警值时点击跳转官方充值页
-    val spentLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
-    val sessionLabel = if (!local && sessionCost > 0.0) "本次 -${CostEstimator.formatCost(sessionCost, sessionCurrency)}" else null
-    val turnCostLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" }
-    val defaultCostLabel = when {
-        !currentStreaming && sessionLabel != null -> sessionLabel
-        turnCostLabel != null -> turnCostLabel
-        sessionLabel != null -> sessionLabel
-        else -> null
+    val balance = state.balance
+    val amountText = balance?.let { CostEstimator.formatBalance(it.amount, it.currency) } ?: "¥ —"
+    val currencyText = balance?.currency ?: "—"
+    // v0.2.02：对齐 Aiqyll ProviderBalanceBar 的收起态文案「可用余额 ¥x」
+    val compactBalance = when {
+        local -> "本地 · 免消耗"
+        !state.config.isConfigured -> "未配置 API Key"
+        loading && balance == null -> "可用余额 查询中…"
+        balance == null && state.balanceError.isNotBlank() -> "余额查询失败 · 点击重试"
+        balance != null -> "可用余额 $amountText" + if (loading) " ↻" else ""
+        else -> "可用余额 —"
     }
     val isDeepSeek = listOf(
         state.config.baseUrl,
@@ -146,7 +162,33 @@ fun WhaleBalanceBar(
         state.effectiveProvider?.name.orEmpty(),
     ).any { it.contains("deepseek", true) }
     val alertLow = state.features.balanceAlertLow
-    val lowBalance = isDeepSeek && alertLow > 0.0 && state.balance != null && state.balance.amount <= alertLow
+    val lowBalance = isDeepSeek && alertLow > 0.0 && balance != null && balance.amount <= alertLow
+    val statusLabel = when {
+        local -> "本地引擎运行中"
+        !state.config.isConfigured -> "等待配置"
+        loading && balance == null -> "正在查询余额"
+        balance == null && state.balanceError.isNotBlank() -> "查询失败"
+        balance != null && !balance.available -> "账户不可用"
+        lowBalance -> "低于预警值 · 建议充值"
+        balance != null -> "可用"
+        else -> "待查询"
+    }
+    // v0.2.02：DeepSeek 余额构成（充值 / 赠送），对齐 Aiqyll 展开卡「余额构成」
+    val breakdownText = balance?.let { b ->
+        val granted = b.granted
+        val topped = b.toppedUp
+        if (granted == null && topped == null) null else buildString {
+            if (topped != null) append("充值 ").append(CostEstimator.formatBalance(topped, b.currency))
+            if (granted != null) {
+                if (isNotEmpty()) append(" · ")
+                append("赠送 ").append(CostEstimator.formatBalance(granted, b.currency))
+            }
+        }
+    }
+    val sessionLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
+    val turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" }
+    val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
+    val cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—"
     val bubbleLines = when {
         local -> listOf("本地引擎不花钱哦～", "大肥鱼：本地模式启动！", "噗噜～我先在本地陪着你")
         !state.config.isConfigured -> listOf("点右上角云端胶囊去配置吧～", "大肥鱼：还没有 API Key 呢", "配好之后我帮你盯余额～")
@@ -154,13 +196,24 @@ fun WhaleBalanceBar(
     }
 
     WhaleBalancePet(
-        balanceLabel = balanceLabel,
-        spentLabel = spentLabel,
-        costLabel = defaultCostLabel,
+        providerName = providerName,
+        compactBalance = compactBalance,
+        amountText = amountText,
+        statusLabel = statusLabel,
+        currencyText = currencyText,
+        sessionLabel = sessionLabel,
+        turnLabel = turnLabel,
+        breakdownText = breakdownText,
+        cacheLabel = cacheLabel,
+        modelLabel = state.config.model.takeIf { it.isNotBlank() } ?: "未配置",
         local = local,
+        configured = state.config.isConfigured,
         loading = loading,
         lowBalance = lowBalance,
         lowThreshold = alertLow,
+        isDeepSeek = isDeepSeek,
+        hasError = state.balanceError.isNotBlank(),
+        turnCostLabel = turnLabel,
         bubbleLines = bubbleLines,
         onTapAction = onDismissCost,
         onRefreshAction = onRefreshBalance,
@@ -171,13 +224,24 @@ fun WhaleBalanceBar(
 
 @Composable
 private fun WhaleBalancePet(
-    balanceLabel: String,
-    spentLabel: String,
-    costLabel: String?,
+    providerName: String,
+    compactBalance: String,
+    amountText: String,
+    statusLabel: String,
+    currencyText: String,
+    sessionLabel: String,
+    turnLabel: String?,
+    breakdownText: String?,
+    cacheLabel: String,
+    modelLabel: String,
     local: Boolean,
+    configured: Boolean,
     loading: Boolean = false,
     lowBalance: Boolean,
     lowThreshold: Double,
+    isDeepSeek: Boolean,
+    hasError: Boolean,
+    turnCostLabel: String?,
     bubbleLines: List<String>,
     onTapAction: () -> Unit,
     onRefreshAction: () -> Unit,
@@ -188,14 +252,18 @@ private fun WhaleBalancePet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    var showSpent by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    // 余额气泡 Q 弹缩放（点击刷新余额时：先压缩再弹性回弹）
-    val bubbleBounce = remember { Animatable(1f) }
-    fun playBubbleBounce() {
-        scope.launch {
-            bubbleBounce.animateTo(0.84f, animationSpec = tween(60))
-            bubbleBounce.animateTo(1f, animationSpec = spring(dampingRatio = 0.32f, stiffness = Spring.StiffnessMediumLow))
+    // v0.2.02：Aiqyll ProviderBalanceBar 同款：收起态一行（服务商 + 可用余额 + 箭头），点击展开明细卡
+    var expanded by remember { mutableStateOf(false) }
+    fun openTopUp() {
+        val opened = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+        if (!opened) {
+            Toast.makeText(context, "无法打开充值页，请手动访问 platform.deepseek.com/top_up", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -253,15 +321,12 @@ private fun WhaleBalancePet(
 
     val dpPx = with(density) { 1.dp.toPx() }
     val barWpx = if (containerSize.width > 0) containerSize.width.toFloat() else with(density) { 240.dp.toPx() }
-    val barHpx = with(density) { WhaleBarHeight.toPx() }
     val petSizePx = with(density) { PetSize.toPx() }
-    val capWpx = if (capSize.width > 0) capSize.width.toFloat() else 96f * dpPx
-    val capHpx = if (capSize.height > 0) capSize.height.toFloat() else 28f * dpPx
-    val capLeft = barWpx - capWpx
-    val restLeft = (capLeft - petSizePx - 2f * dpPx).coerceIn(2f * dpPx, (barWpx - petSizePx - 2f * dpPx).coerceAtLeast(2f * dpPx))
-    val baseTop = (barHpx - petSizePx).coerceAtLeast(0f)
-    val walkSpan = (barWpx - petSizePx - 8f * dpPx).coerceAtLeast(0f)
-    val walkLeftBase = 4f * dpPx
+    // v0.2.02：桌宠固定在卡片头部左上角（不再绕开右下气泡走位），避免遮挡卡片文字
+    val restLeft = 3f * dpPx
+    val baseTop = 4f * dpPx
+    val walkSpan = 0f
+    val walkLeftBase = restLeft
 
     // 帧时钟：仅在 offset / graphicsLayer / Canvas 绘制阶段读取，不触发整块重组
     LaunchedEffect(Unit) {
@@ -346,11 +411,211 @@ private fun WhaleBalancePet(
 
     Box(
         modifier = modifier
-            .height(WhaleBarHeight)
             .onSizeChanged { containerSize = it },
     ) {
+        // ⓪ v0.2.02：Aiqyll ProviderBalanceBar 同款余额卡片：收起态单行（服务商 + 状态点 + 可用余额 + 箭头），
+        // 点击展开账户余额/本次会话/模型/缓存/操作（刷新、充值、预警），桌宠作为左侧吉祥物站在卡片头部。
+        val cardShape = RoundedCornerShape(18.dp)
+        val cardBorder = when {
+            lowBalance || hasError -> palette.danger.copy(alpha = 0.30f)
+            local -> palette.success.copy(alpha = 0.24f)
+            else -> palette.hairline
+        }
+        val dotColor = when {
+            local -> palette.success
+            hasError || lowBalance -> palette.danger
+            loading -> palette.primary.copy(alpha = 0.55f)
+            else -> palette.primary
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 6.dp,
+                    shape = cardShape,
+                    clip = false,
+                    ambientColor = palette.primary.copy(alpha = 0.12f),
+                    spotColor = palette.primary.copy(alpha = 0.08f),
+                )
+                .clip(cardShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.surface.copy(alpha = 0.98f),
+                            palette.surface.copy(alpha = 0.94f),
+                        ),
+                    ),
+                )
+                .border(1.dp, cardBorder, cardShape),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 46.dp)
+                    .pointerInput(lowBalance, loading) {
+                        detectTapGestures(
+                            onLongPress = { settingsOpen = true },
+                            onTap = {
+                                expanded = !expanded
+                                if (expanded) onRefreshAction()
+                            },
+                        )
+                    }
+                    .padding(start = 48.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = providerName,
+                    color = palette.text,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                BalanceStatusDot(color = dotColor, pulsing = loading)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = compactBalance,
+                    color = when {
+                        local -> palette.success
+                        lowBalance || hasError -> palette.danger
+                        else -> palette.text
+                    },
+                    style = TextStyle(
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = if (expanded) "收起余额明细" else "展开余额明细",
+                    tint = palette.textSub,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) + fadeIn(tween(MiaoMotion.QUICK_MS)),
+                exit = shrinkVertically(animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) + fadeOut(tween(MiaoMotion.QUICK_MS)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline.copy(alpha = 0.7f)))
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text("账户余额", color = palette.textSub, fontSize = 10.5.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = amountText,
+                                color = when {
+                                    local -> palette.success
+                                    lowBalance || hasError -> palette.danger
+                                    else -> palette.primary
+                                },
+                                style = TextStyle(
+                                    fontSize = 22.sp,
+                                    lineHeight = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = statusLabel,
+                                color = if (lowBalance || hasError) palette.danger else palette.textSub,
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                            )
+                            if (!breakdownText.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = breakdownText,
+                                    color = palette.textSub,
+                                    style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("本次会话", color = palette.textSub, fontSize = 10.5.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = sessionLabel,
+                                color = palette.text,
+                                style = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                            )
+                            if (!turnLabel.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = turnLabel,
+                                    color = palette.textSub,
+                                    style = TextStyle(fontSize = 10.5.sp, lineHeight = 14.sp, fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline.copy(alpha = 0.7f)))
+                    Spacer(Modifier.height(8.dp))
+                    BalanceFactRow("当前模型", modelLabel)
+                    Spacer(Modifier.height(4.dp))
+                    BalanceFactRow("缓存命中率", cacheLabel)
+                    Spacer(Modifier.height(4.dp))
+                    BalanceFactRow("计费货币", currencyText)
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (loading) "刷新中…" else "刷新余额",
+                            color = palette.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clickable(enabled = !loading) { onRefreshAction() }
+                                .padding(vertical = 4.dp),
+                        )
+                        if (isDeepSeek) {
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "去充值",
+                                color = palette.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable { openTopUp() }
+                                    .padding(vertical = 4.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "余额预警",
+                            color = palette.textSub,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier
+                                .clickable { settingsOpen = true }
+                                .padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // ① 地面投影（v0.2.00）：随跳跃/走动高度缩放，给桌宠落地感；先画在桌宠下方
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             val o = petOffset()
             val lift = (baseTop - o.y).coerceAtLeast(0f)
             val k = (1f - lift / (14f * dpPx)).coerceIn(0.55f, 1f)
@@ -399,131 +664,8 @@ private fun WhaleBalancePet(
             }
         }
 
-        // ③ 余额气泡（缩小版）：底部右对齐，宽度随文字自适应
-        // v0.2.00：渐变表面 + 状态圆点 + 数字等宽（tnum）+ 语义色（低余额/本地/已消耗），修复副行永远红色
-        val shownBalance = if (showSpent && !lowBalance) spentLabel else balanceLabel
-        val shownCost = when {
-            lowBalance && !showSpent -> "低于预警 · 点击充值"
-            else -> costLabel
-        }
-        val capsuleShape = RoundedCornerShape(999.dp)
-        val capsuleDotColor = when {
-            local -> palette.success
-            lowBalance && !showSpent -> palette.danger
-            showSpent -> palette.primary
-            else -> palette.primary.copy(alpha = 0.85f)
-        }
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 2.dp)
-                .animateContentSize(
-                    animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
-                )
-                .onSizeChanged { capSize = it }
-                .pointerInput(lowBalance) {
-                    detectTapGestures(onLongPress = { settingsOpen = true }, onTap = {
-                        playBubbleBounce()
-                        if (lowBalance) {
-                            // DeepSeek 余额低于预警值：点击跳转官方充值页面
-                            val opened = runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/top_up"))
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }.isSuccess
-                            if (!opened) {
-                                Toast.makeText(context, "无法打开充值页，请手动访问 platform.deepseek.com/top_up", Toast.LENGTH_SHORT).show()
-                            }
-                        } else {
-                            // 点击余额气泡切换显示「已消耗多少」
-                            showSpent = !showSpent
-                        }
-                        onRefreshAction()
-                    })
-                }
-                .graphicsLayer {
-                    scaleX = bubbleBounce.value
-                    scaleY = bubbleBounce.value
-                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                }
-                .shadow(
-                    elevation = 4.dp,
-                    shape = capsuleShape,
-                    clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.16f),
-                    spotColor = palette.primary.copy(alpha = 0.10f),
-                )
-                .clip(capsuleShape)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            palette.surface.copy(alpha = 0.98f),
-                            palette.surface.copy(alpha = 0.90f),
-                        ),
-                    ),
-                )
-                .border(
-                    width = 1.dp,
-                    color = when {
-                        lowBalance && !showSpent -> palette.danger.copy(alpha = 0.32f)
-                        local -> palette.success.copy(alpha = 0.28f)
-                        else -> palette.hairline
-                    },
-                    shape = capsuleShape,
-                )
-                .padding(start = 8.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BalanceStatusDot(color = capsuleDotColor, pulsing = loading)
-                Spacer(Modifier.width(6.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = shownBalance,
-                        color = when {
-                            local -> palette.success
-                            lowBalance && !showSpent -> palette.danger
-                            showSpent -> palette.primary
-                            else -> palette.text
-                        },
-                        style = TextStyle(
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (shownCost != null) {
-                        Text(
-                            text = shownCost,
-                            color = when {
-                                lowBalance && !showSpent -> palette.danger
-                                showSpent -> palette.primary
-                                local -> palette.success
-                                else -> palette.textSub
-                            },
-                            style = TextStyle(
-                                fontSize = 9.sp,
-                                lineHeight = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-
         // ③ 气泡尾巴 + 嘴巴周围小泡泡/爱心
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             val u = dpPx
             val frame = frameMs
             val elapsed = ((frame - bubbleStart) / 1000f).coerceAtLeast(0f)
@@ -631,7 +773,7 @@ private fun WhaleBalancePet(
                 text = {
                     Column {
                         Text(
-                            text = "当前余额：$balanceLabel" + (costLabel?.let { " · $it" } ?: ""),
+                            text = "当前余额：$amountText" + (turnLabel?.let { " · $it" } ?: ""),
                             color = palette.textSub,
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp,
@@ -677,6 +819,23 @@ private fun WhaleBalancePet(
                 },
             )
         }
+}
+
+/** v0.2.02：Aiqyll 展开卡片的 FactSet 单行（左标题右值）。 */
+@Composable
+private fun BalanceFactRow(title: String, value: String) {
+    val palette = MiaoColors.current
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = title, color = palette.textSub, fontSize = 11.sp, lineHeight = 15.sp)
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = value,
+            color = palette.text,
+            style = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /** v0.2.00：余额气泡状态圆点；刷新余额时做克制的呼吸提示（仅进度态动画，不常驻循环）。 */

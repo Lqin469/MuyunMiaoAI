@@ -89,4 +89,12 @@ class TurnContinuationPolicyTest {
         assertTrue(TurnContinuationPolicy.needsAutoContinue("apk_build 返回失败：需要先补齐 ARM 版 aapt2，我继续排查。", true, true))
         assertTrue(TurnContinuationPolicy.needsAutoContinue("已调用 apk_build，构建返回错误，正在分析日志。", true, true))
     }
+    @Test
+    fun rawBuiltinEnvCallTag_neverEndsTurn() {
+        // v0.2.02 回归：模型输出裸 <BUILTIN_ENV_CALL ... /> 未被解析时，曾导致任务几秒内就结束
+        val body = "<" + "BUILTIN_ENV_CALL name=\"lite\" command=\"pwd\" />"
+        assertTrue(TurnContinuationPolicy.needsAutoContinue(body, usedTools = false, taskLike = true))
+        // 普通最终答复不受影响
+        assertFalse(TurnContinuationPolicy.needsAutoContinue("已经全部完成，结果见上方摘要。", true, true))
+    }
 }

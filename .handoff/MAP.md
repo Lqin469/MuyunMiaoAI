@@ -332,3 +332,12 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改思考链 Token 成本控制 | `core/ai/CloudProtocols.kt`（`sanitizeTurnsForRequest`/`stripThinkingBlocks`/`extractInlineThinking`/`parseThinkingTokens`、`StreamState.reasoningField`+`acceptReasoning`、`Usage.thinkingTokens`、Anthropic budget 上限）；`MiaoViewModel` `buildTurns`/`lastThinkingTokens`/`lastRoundOutputTokens`；`SettingsUsageScreen.kt` 思考占比磁贴 | v0.2.01；历史思考不重发、流式推理去重、reasoning_effort/budget_tokens、thinking_tokens 解析 |
 | 改多会话并发开发 | `MiaoViewModel.kt`（`chatJobs`、`streamingConversationIds`、`steerAbortConvIds`、`turnApprovedToolsByConv`/`turnBrowseReadsByConv`/`turnFailuresByConv`/`steerCarryByConv`、`sendMessage` 目标会话忙碌判断、`stopGeneration(convId)`、`buildSystemPrompt(convId)`）；`ChatScreen.kt`/`WhaleBalance.kt`/`MainActivity.kt` | v0.2.01；同会话才排队/插话，不同会话并行 |
 | 改 AI 输出结构 / 裸 invoke / env_call | `MiaoViewModel.buildSystemPrompt`「输出规范」；`core/dev/DevSandbox.kt`（`looksLikeToolInvoke`/`isToolInvokeOpen`/`parseDsmlCalls` 支持裸 `<invoke>`；env_call 缺 name 默认 lite） | v0.2.01；代码块折叠仍在 `AssistantMarkdown.kt` |
+
+## v0.2.02 定位补充
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改裸 BUILTIN_ENV_CALL / 几秒结束 | `core/dev/DevSandbox.kt`（`findBuiltinEnvCalls`/`parseTagAttributes`/`stripBuiltinEnvCalls`/`trimPartialBuiltinTail`、`hasUnfinishedCall`、`stripStreamingCalls`）；`core/ai/TurnContinuationPolicy.kt` 残留标签安全网 | v0.2.02；兼容自闭合/成对/跨行/引号内 `>` |
+| 改 dev_call 占位纠偏 | `DevSandbox.resolvePlaceholderCall`/`inferToolFromArgs` | v0.2.02；action/type/function_name 同层键 + env_call 形态 |
+| 改抽屉侧滑范围 | `MainActivity.kt` MiaoRoot `.pointerInput(current, ...)`（`drawerSwipeAllowed = current is Screen.Chat`） | v0.2.02；仅主页 AI 页右滑开抽屉 |
+| 改余额显示（Aiqyll 同款） | `ui/WhaleBalance.kt`（`WhaleBalanceBar`/`WhaleBalancePet`/`BalanceFactRow`）、`ui/ChatScreen.kt` `ComposerTopRow`、`Models.kt` `Balance`、`CloudChatService.kt` DeepSeek 余额解析 | v0.2.02；收起单行 + 展开明细卡 + 桌宠头部 + 余额构成 |

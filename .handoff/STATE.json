@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-24T23:18:00+08:00",
+  "updated_at": "2026-12-25T14:20:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,20 +9,21 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.2.01：顶栏「云端」运行中整体变「缓存命中率 N%」；AI 开发输出摘要化（结果摘要/关键变更/必要提示、禁止堆源码）；思考 Token 成本控制（历史 thinking/reasoning 请求剔除、流式 reasoning/reasoning_content 去重、Anthropic budget_tokens 上限、OpenAI reasoning_effort、thinking_tokens 占比监控）；多会话同 API 同模型并发开发（chatJobs/streamingConversationIds/per-conv 状态，同会话才排队插话）；修复裸 <invoke> 工具标签与 env_call 缺 name；单测 132/132；未真机",
+  "phase": "v0.2.02：修复发消息几秒就结束（DevSandbox 解析/剥离裸 <BUILTIN_ENV_CALL>，TurnContinuationPolicy 残留标签安全网）；dev_call 占位纠偏（action/env_call 形态）；侧滑抽屉仅主页 AI 页；余额改 Aiqyll 同款可展开卡片（桌宠保留头部，DeepSeek 余额构成）；单测 136/136；模拟器 API34 实测；未真机",
   "now": {
-    "task": "v0.2.01 顶栏缓存文案 + 开发输出摘要化 + 思考 Token 成本控制 + 多会话并发开发 + 裸 invoke/env_call 容错 + 测试/打包/文档/推送/发布",
-    "started_at": "2026-12-24T23:02:00+08:00",
+    "task": "v0.2.02 修复几秒结束 + dev_call 纠偏 + 抽屉手势范围 + Aiqyll 同款余额卡 + 测试/模拟器实测/打包/文档/推送/发布",
+    "started_at": "2026-12-25T13:56:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/CloudProtocols.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/TurnContinuationPolicy.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
+      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsUsageScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/DevSandbox.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/CloudProtocolsTest.kt",
       "app/src/test/java/com/muyun/miao/core/dev/DevSandboxTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/TurnContinuationPolicyTest.kt",
       "app/build.gradle.kts",
       "docs/开发日志.md",
       "docs/功能日志.md",
@@ -31,15 +32,14 @@
       ".handoff/STATE.md",
       ".handoff/STATE.json",
       ".handoff/FEATURES.md",
-      ".handoff/MAP.md",
-      ".handoff/DECISIONS.md"
+      ".handoff/MAP.md"
     ],
-    "note": "0.2.01/versionCode 102；APK 107,549,247 字节 sha256 a9a553d84b1a3171ce334b53d886e1179bfe01e07c00bfecb542ce834b10f0fe；归档 e开发产物/测试版/a沐云杪AI-v0.2.01-20261224测试版.apk（旧 v0.2.00 本地测试包已替换删除）；单测 132/132；未真机"
+    "note": "0.2.02/versionCode 103；APK 107,562,671 字节 sha256 4d2862ff99546777f6ea35bb23f7f7c1418c3ccdb4c94fcd7a74cc5eb3770745；归档 e开发产物/测试版/a沐云杪AI-v0.2.02-20261225测试版.apk（旧 v0.2.01 本地测试包已替换删除）；单测 136/136；模拟器 API34 实测"
   },
   "next": [
-    "真机验收 v0.2.01：多会话同 API/同模型并发开发（A/B 两会话同时流式且互不打断、同会话插话/排队、停止只停当前会话）；顶栏运行中文案「云端」→「缓存命中率 N%」；真实云端返回 thinking_tokens/思考占比记录与使用统计磁贴；AI 开发最终回复是否按摘要/变更/提示结构；裸 <invoke> 工具调用可执行；env_call 漏 name 自动走 lite",
-    "真机验收 v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96 及历史项",
-    "后续未完成：本地目录项目 apk_build（容器挂载限制）；MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
+    "真机验收 v0.2.02：裸 <BUILTIN_ENV_CALL> 在真实模型/真实 lite 容器下执行与续跑、dev_call 占位纠偏、设置页不触发抽屉侧滑、Aiqyll 余额卡收起/展开与真实 DeepSeek 充值/赠送构成；真机观察 v0.2.01 多会话并发、顶栏缓存文案、思考 Token 占比",
+    "真机验收 v0.2.01 / v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96 及历史项",
+    "后续未完成：本地目录项目 apk_build、MCP OAuth/stdio、本地模型真实推理、神经 embedding RAG",
     "维护 docs/待开发.md"
   ],
   "blockers": [
@@ -50,11 +50,11 @@
     }
   ],
   "health": {
-    "install": "not-run-this-round（v0.2.01 未做模拟器/真机安装；上一版 v0.2.00 模拟器 API34 通过）",
+    "install": "ok-emulator（qyra34 API34 覆盖安装 v0.2.02 成功）",
     "build": "ok",
-    "test": "ok（v0.2.01 :app:testDebugUnitTest 132/132 通过，0 失败 0 跳过）",
-    "run": "not-run-this-round（v0.2.01 仅离线编译/单测/打包；并发与思考占比需真实环境复核）",
-    "last_checked": "2026-12-24T23:18:00+08:00"
+    "test": "ok（v0.2.02 :app:testDebugUnitTest 136/136 通过，0 失败 0 跳过）",
+    "run": "ok-emulator（余额卡收起/展开截图核对、AI 页右滑抽屉/设置页右滑不打开、mock SSE 裸 BUILTIN_ENV_CALL 解析→审批→执行→续跑第 2 轮；lite 容器在模拟器内未就绪导致 env_call 执行报安装失败，属环境问题；真机未做）",
+    "last_checked": "2026-12-25T14:20:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",

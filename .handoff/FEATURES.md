@@ -819,3 +819,12 @@
 | 多会话同模型并发开发 | vm, ui | done | `MiaoViewModel.kt`（`chatJobs` 按会话、`streamingConversationIds`、目标会话忙碌判断、per-conv turn 状态/队列/停止、`buildSystemPrompt(convId)`）；`ChatScreen.kt`/`WhaleBalance.kt`/`MainActivity.kt` 用 `isStreamingConversation` | v0.2.01；单 API/单模型可同时跑多个会话；并发行为需真机/模拟器实测 |
 | 裸 invoke 工具标签兼容 | dev | done | `core/dev/DevSandbox.kt`（`looksLikeToolInvoke`/`isToolInvokeOpen` 识别无 DSML 包裹的 `<invoke name=...>`；解析执行 + 正文/流式剥离） | v0.2.01；单测 `parseCalls_acceptsPlainInvokeWithoutDsmlWrapper`、`parseCalls_plainInvokeMissingNameStillParsed` |
 | env_call 缺 name 兜底 | dev | done | `core/dev/DevSandbox.kt` env_call：缺 name 且带 command 时默认 lite 并注明；系统提示强调必须带 name | v0.2.01；避免截图中的 envc_call 参数错误中断任务 |
+
+## v0.2.02 追加（2026-12-25，versionCode 103）
+
+| 功能 | 域 | 状态 | 位置 | 备注 |
+|---|---|---|---|---|
+| 修复发消息几秒就结束（BUILTIN_ENV_CALL） | dev, ai | done | `core/dev/DevSandbox.kt`（`findBuiltinEnvCalls`/`parseTagAttributes`/`stripBuiltinEnvCalls`/`trimPartialBuiltinTail`，接入 parseCalls/stripCalls/stripStreamingCalls/hasUnfinishedCall）；`core/ai/TurnContinuationPolicy.kt` 残留标签安全网 | v0.2.02；模拟器 mock SSE 端到端实测解析→审批→执行→续跑 |
+| dev_call 占位纠偏 | dev | done | `DevSandbox.resolvePlaceholderCall`（action/type/function_name/tool_id 等同层键）、`inferToolFromArgs`（env_call 形态优先） | v0.2.02；单测覆盖 dev_call + action=env_call |
+| 侧滑抽屉仅主页 AI 页 | ui | done | `MainActivity.kt` MiaoRoot 横滑手势 `drawerSwipeAllowed = current is Screen.Chat` | v0.2.02；模拟器实测 AI 页可拉出、设置页不弹出 |
+| 余额 Aiqyll 同款卡片 | ui, ai | done | `ui/WhaleBalance.kt`（ProviderBalanceBar 风格收起/展开卡，桌宠头部左侧）；`Models.kt` Balance 增 granted/toppedUp/available；`CloudChatService.kt` DeepSeek 构成解析；`ui/ChatScreen.kt` ComposerTopRow 自然高度 | v0.2.02；模拟器截图核对；真实 DeepSeek 数据待真机 |

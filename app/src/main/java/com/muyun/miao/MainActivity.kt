@@ -695,12 +695,14 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                 .fillMaxSize()
                 // v0.1.69：主页任意位置左右横滑拉出侧栏（左→右：抽屉；右→左：开发工作台）
                 // 阈值 48dp；纵向滚动 / 横向滚动等子组件消费事件后自动取消，不影响点击与输入
+                // v0.2.02：侧边菜单栏只在主页 AI 对话页支持侧滑拉出，设置页等其他页面不响应抽屉手势（避免误触）
                 .then(
                     if (!drawerOpen && !workbenchOpen && tourStep == null) {
-                        Modifier.pointerInput(Unit) {
+                        Modifier.pointerInput(current, drawerOpen, workbenchOpen, tourStep) {
                             var total = 0f
                             var fired = false
                             val threshold = 48.dp.toPx()
+                            val drawerSwipeAllowed = current is Screen.Chat
                             detectHorizontalDragGestures(
                                 onDragStart = { total = 0f; fired = false },
                                 onDragEnd = { total = 0f; fired = false },
@@ -709,6 +711,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                                 if (fired) return@detectHorizontalDragGestures
                                 total += dragAmount
                                 if (total >= threshold) {
+                                    if (!drawerSwipeAllowed) return@detectHorizontalDragGestures
                                     fired = true
                                     change.consume()
                                     drawerOpen = true

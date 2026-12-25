@@ -268,10 +268,13 @@ data class UsageRecord(
     val totalTokens: Int get() = inputTokens + outputTokens
 }
 
-/** 云端余额（查询失败时由页面显示占位）。 */
+/** 云端余额（查询失败时由页面显示占位）。v0.2.02：补充可用状态与充值/赠送构成（对齐 Aiqyll 余额卡明细）。 */
 data class Balance(
     val amount: Double,
     val currency: String = "CNY",
+    val granted: Double? = null,
+    val toppedUp: Double? = null,
+    val available: Boolean = true,
 ) {
     val symbol: String
         get() = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"

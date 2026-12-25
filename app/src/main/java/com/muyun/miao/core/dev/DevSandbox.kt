@@ -118,8 +118,172 @@ object DevSandbox {
             f = end.range.last + 1
         }
         out += parseDsmlCalls(content)
+        // v0.2.02：兼容模型输出的 <BUILTIN_ENV_CALL name="..." command="..." /> 标签（等价 env_call）
+        out += findBuiltinEnvCalls(content).map { it.call }
         if (out.isEmpty()) out += parseBareJsonCalls(content)
         return out
+    }
+
+    /** 单个 BUILTIN_ENV_CALL 标签及其在原文的位置（用于解析与从正文剥离）。 */
+    private data class BuiltinEnvCall(val call: DevCall, val range: IntRange)
+
+    /**
+     * 解析 `<BUILTIN_ENV_CALL name="lite" command="..." />` 或
+     * `<BUILTIN_ENV_CALL name="lite" command="..."></BUILTIN_ENV_CALL>` 形式；
+     * 属性值允许跨行、双/单引号与引号内的 `>`（命令里常见重定向/管道），因此按引号状态扫描标签结束位置。
+     */
+    private fun findBuiltinEnvCalls(content: String): List<BuiltinEnvCall> {
+        val out = mutableListOf<BuiltinEnvCall>()
+        val needle = "<BUILTIN_ENV_CALL"
+        var from = 0
+        while (from < content.length) {
+            val idx = content.indexOf(needle, from, ignoreCase = true)
+            if (idx < 0) break
+            var afterName = idx + needle.length
+            if (afterName < content.length && (content[afterName].isLetterOrDigit() || content[afterName] == '_')) {
+                from = afterName
+                continue
+            }
+            var k = afterName
+            var quote: Char? = null
+            var tagEnd = -1
+            var selfClosed = false
+            while (k < content.length) {
+                val ch = content[k]
+                if (quote != null) {
+                    if (ch == quote && content.getOrNull(k - 1) != '\\') quote = null
+                } else if (ch == '"' || ch == '\'') {
+                    quote = ch
+                } else if (ch == '>') {
+                    tagEnd = k
+                    selfClosed = k > idx && content[k - 1] == '/'
+                    break
+                }
+                k++
+            }
+            if (tagEnd < 0) break
+            val attrText = content.substring(afterName, if (selfClosed) tagEnd - 1 else tagEnd)
+            var endPos = tagEnd
+            var body = ""
+            if (!selfClosed) {
+                val closeStart = content.indexOf("</BUILTIN_ENV_CALL", tagEnd + 1, ignoreCase = true)
+                if (closeStart >= 0) {
+                    val closeGt = content.indexOf('>', closeStart)
+                    if (closeGt >= 0) {
+                        body = content.substring(tagEnd + 1, closeStart)
+                        endPos = closeGt
+                    }
+                }
+            }
+            val args = parseTagAttributes(attrText)
+            if (body.isNotBlank()) {
+                DSML_PARAM.findAll(body).forEach { m ->
+                    val key = m.groupValues[1].trim()
+                    if (key.isNotBlank() && !args.has(key)) args.put(key, unescapeTagText(m.groupValues[2]))
+                }
+            }
+            val cmd = firstStringRaw(args, "command", "cmd", "script")
+            val target = firstString(args, "name", "env", "environment", "tool", "id")
+            if (target.isNotBlank() || cmd.isNotBlank()) {
+                out += BuiltinEnvCall(DevCall("env_call", args), idx..endPos)
+            }
+            from = endPos + 1
+        }
+        return out
+    }
+
+    /** 解析 XML 风格标签属性（name="v" / name='v' / bare flag），值还原常见转义实体。 */
+    private fun parseTagAttributes(text: String): JSONObject {
+        val obj = JSONObject()
+        var i = 0
+        while (i < text.length) {
+            while (i < text.length && (text[i].isWhitespace() || text[i] == '/')) i++
+            if (i >= text.length) break
+            val keyStart = i
+            while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_' || text[i] == '-' || text[i] == ':' || text[i] == '.')) i++
+            if (i <= keyStart) {
+                i++
+                continue
+            }
+            val key = text.substring(keyStart, i)
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length || text[i] != '=') {
+                obj.put(key, true)
+                continue
+            }
+            i++
+            while (i < text.length && text[i].isWhitespace()) i++
+            val value: String = if (i < text.length && (text[i] == '"' || text[i] == '\'')) {
+                val q = text[i]
+                i++
+                val sb = StringBuilder()
+                while (i < text.length && text[i] != q) {
+                    if (text[i] == '\\' && i + 1 < text.length) {
+                        val next = text[i + 1]
+                        if (next == '"' || next == '\'' || next == '\\') {
+                            sb.append(next)
+                            i += 2
+                            continue
+                        }
+                    }
+                    sb.append(text[i])
+                    i++
+                }
+                if (i < text.length) i++
+                sb.toString()
+            } else {
+                val vs = i
+                while (i < text.length && !text[i].isWhitespace() && text[i] != '/') i++
+                text.substring(vs, i)
+            }
+            obj.put(key, unescapeTagText(value))
+        }
+        return obj
+    }
+
+    private fun unescapeTagText(raw: String): String {
+        val trimmed = raw.removePrefix("\r\n").removePrefix("\n").removeSuffix("\r\n").removeSuffix("\n")
+        return DSML_ENTITY.replace(trimmed) { m ->
+            when (m.groupValues[1].lowercase()) {
+                "lt" -> "<"
+                "gt" -> ">"
+                "amp" -> "&"
+                "quot" -> "\""
+                "apos", "#39", "#x27" -> "'"
+                else -> m.value
+            }
+        }
+    }
+
+    /** 移除正文中的 BUILTIN_ENV_CALL 标签（含未闭合/流式半截标签）。 */
+    private fun stripBuiltinEnvCalls(input: String): String {
+        if (!input.contains("<BUILTIN_ENV_CALL", ignoreCase = true)) return input
+        val found = findBuiltinEnvCalls(input)
+        var s = input
+        if (found.isNotEmpty()) {
+            val sb = StringBuilder()
+            var cursor = 0
+            for (item in found) {
+                if (item.range.first > cursor) sb.append(s, cursor, item.range.first)
+                cursor = item.range.last + 1
+            }
+            if (cursor < s.length) sb.append(s, cursor, s.length)
+            s = sb.toString()
+        }
+        // 未闭合或流式半截标签：从起始标记处截断
+        val open = s.indexOf("<BUILTIN_ENV_CALL", ignoreCase = true)
+        if (open >= 0) s = s.substring(0, open)
+        return s
+    }
+
+    /** 去掉末尾正在逐字输出、尚未完整的 `<BUILTIN_ENV_CALL` 片段。 */
+    private fun trimPartialBuiltinTail(s: String): String {
+        val lt = s.lastIndexOf('<')
+        if (lt < 0 || s.length - lt > 96) return s
+        val tail = s.substring(lt)
+        if (tail.contains('>')) return s
+        if ("<BUILTIN_ENV_CALL".startsWith(tail, ignoreCase = true)) return s.substring(0, lt).trimEnd()
+        return s
     }
 
     /**
@@ -201,6 +365,7 @@ object DevSandbox {
             s = removeClosedDsmlInvokes(s)
             s = DSML_TAG.replace(s, "")
         }
+        s = stripBuiltinEnvCalls(s)
         s = stripBareToolJsonBlocks(s)
         return s.trim()
     }
@@ -272,6 +437,7 @@ object DevSandbox {
         for (m in CALL_MARKERS) if (m.startsWith(upper)) return true
         val lower = tail.lowercase()
         return lower.contains("dsml") ||
+            lower.contains("builtin_env") ||
             PARTIAL_DSML_1.matches(tail) ||
             PARTIAL_DSML_2.containsMatchIn(lower) ||
             PARTIAL_DSML_3.containsMatchIn(lower)
@@ -283,7 +449,7 @@ object DevSandbox {
         var hasMarker = false
         for (m in CALL_MARKERS) if (content.contains(m)) { hasMarker = true; break }
         // v0.1.57：模型可能写出 <<</DEV_CALL>>> 等容错变体，含关键字一律走完整剥离路径
-        if (!hasMarker && (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true) || content.contains("tool_call", ignoreCase = true) || content.contains("function_call", ignoreCase = true))) hasMarker = true
+        if (content.contains("DEV_CALL", ignoreCase = true) || content.contains("MCP_CALL", ignoreCase = true) || content.contains("tool_call", ignoreCase = true) || content.contains("function_call", ignoreCase = true) || content.contains("BUILTIN_ENV_CALL", ignoreCase = true)) hasMarker = true
         val hasDsml = !hasMarker && looksLikeToolInvoke(content)
         var tailRisk = false
         if (!hasMarker && !hasDsml) {
@@ -294,8 +460,9 @@ object DevSandbox {
             if (!tailRisk) return content.trimEnd()
         }
         var s = stripCalls(content)
-        // 末尾可能是刚吐到一半的 DSML 起始标签（DSML 字样还没齐）
+        // 末尾可能是刚吐到一半的 DSML / BUILTIN_ENV_CALL 起始标签（关键字还没齐）
         s = trimPartialDsmlTail(s)
+        s = trimPartialBuiltinTail(s)
         val markers = CALL_MARKERS.toList()
         var changed = true
         while (changed) {
@@ -325,6 +492,13 @@ object DevSandbox {
             return parseCalls(content.substring(open.range.first, end.range.last + 1)).isEmpty()
         }
         if (looksLikeToolInvoke(content) && findUnclosedDsml(content) >= 0) return true
+        if (content.contains("<BUILTIN_ENV_CALL", ignoreCase = true)) {
+            // 未闭合 / 属性里缺少可执行参数都按「调用未完成」处理，让模型重发而不是当正文结束
+            val found = findBuiltinEnvCalls(content)
+            val leftover = stripBuiltinEnvCalls(content)
+            if (found.isEmpty() || leftover.contains("<BUILTIN_ENV_CALL", ignoreCase = true)) return true
+        }
+        if (trimPartialBuiltinTail(content).length < content.trimEnd().length) return true
         val tcOpen = TC_OPEN_REGEX.find(content)
         if (tcOpen != null) {
             val tcClose = TC_CLOSE_REGEX.find(content, tcOpen.range.last + 1)
@@ -722,8 +896,17 @@ object DevSandbox {
         val url = firstString(obj, "url", "uri", "href")
         val query = firstString(obj, "query", "q", "keyword")
         val category = firstString(obj, "category", "dir")
+        // v0.2.02：env_call 形态（command + 环境名/env 字段/timeout_sec）先于普通 run 识别，避免占位调用纠正成 run
+        val envName = firstString(obj, "env", "environment", "env_key", "envKey", "tool_name")
+        val envTarget = firstString(obj, "name", "id")
+        val knownEnvKeys = setOf("lite", "compile", "android", "quick", "reverse", "linux", "js", "python", "node", "java")
+        val looksEnvCall = cmd.isNotBlank() && (
+            envName.isNotBlank() || obj.has("timeout_sec") || obj.has("timeoutSeconds") ||
+                envTarget.lowercase() in knownEnvKeys
+            )
         return when {
             hasContent && path.isNotBlank() -> if (append) "append_file" else "write_file"
+            looksEnvCall -> "env_call"
             cmd.isNotBlank() -> "run"
             task.isNotBlank() -> "subagent"
             url.isNotBlank() || query.isNotBlank() -> "browse"
@@ -737,11 +920,21 @@ object DevSandbox {
     private fun resolvePlaceholderCall(rawTool: String, obj: JSONObject, depth: Int): DevCall? {
         if (depth > 2) return null
         // 1) 同层携带真实工具名：{"tool":"dev_call_placeholder","name":"write_file",...}
-        listOf("name", "tool_name", "toolName", "function", "method").forEach { key ->
-            val alt = normalizeTool(obj.optString(key))
+        listOf(
+            "tool_name", "toolName", "toolname", "tool_id", "toolId", "function", "function_name", "functionName",
+            "method", "action", "kind", "type", "name", "real_tool", "actual_tool",
+        ).forEach { key ->
+            val rawAlt = obj.optString(key).trim()
+            if (rawAlt.isBlank()) return@forEach
+            val alt = normalizeTool(rawAlt)
             if (alt.isNotBlank() && !isPlaceholderTool(alt) && alt in KNOWN_TOOL_NAMES) {
-                return DevCall(alt, obj)
+                val copyArgs = JSONObject(obj.toString())
+                copyArgs.remove("tool")
+                // 若外层用 name 承载了工具名，把真实参数名（env/环境 key）保留下来；env_call 的 name 需要是环境名
+                if (key == "name" && alt == "env_call") copyArgs.remove("name")
+                return DevCall(alt, copyArgs)
             }
+            // action/type 等字段可能承载子工具名但值并非工具名，继续找下一个候选键
         }
         // 2) 嵌套 arguments/args/params 里的完整调用或参数
         val nestedKeys = listOf("arguments", "args", "params", "parameters", "payload", "input", "data")

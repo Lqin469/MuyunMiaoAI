@@ -4,9 +4,10 @@
 
 ## 1. 当前
 
-- **阶段**：v0.2.01：**顶栏缓存文案**（运行中「云端」→「缓存命中率 N%」，按会话）；**开发输出摘要化**（系统提示要求结果摘要/关键变更/必要提示、禁止堆源码）；**思考链成本控制**（请求剔除历史 thinking/reasoning、流式 reasoning/reasoning_content 锁定单一来源并去重、Anthropic budget_tokens 上限、OpenAI reasoning_effort、Usage 解析 thinking_tokens 并展示占比）；**多会话同模型并发开发**（`chatJobs`+`streamingConversationIds`，不同会话并行、同会话才排队/插话，per-conv turn 状态隔离，`buildSystemPrompt(convId)`）；**截图报错修复**（裸 `<invoke name=...>` 解析/剥离、env_call 缺 name 默认 lite）；单测 **132/132**；未真机
+- **阶段**：v0.2.02：**发消息几秒结束修复**（`DevSandbox` 识别裸 `<BUILTIN_ENV_CALL name command />` 并剥离/执行，`hasUnfinishedCall`/流式隐藏，`TurnContinuationPolicy` 残留标签安全网）；**dev_call 占位纠偏**（action/type 等键 + env_call 形态识别）；**侧滑抽屉仅主页 AI 页**（`drawerSwipeAllowed = current is Screen.Chat`）；**余额 Aiqyll 同款**（全宽可展开 ProviderBalanceBar 卡片 + 桌宠头部吉祥物 + DeepSeek 余额构成）；单测 **136/136**；模拟器 API34 实测解析续跑/余额卡/手势；未真机
+- **阶段（v0.2.01）**：v0.2.01：**顶栏缓存文案**（运行中「云端」→「缓存命中率 N%」，按会话）；**开发输出摘要化**（系统提示要求结果摘要/关键变更/必要提示、禁止堆源码）；**思考链成本控制**（请求剔除历史 thinking/reasoning、流式 reasoning/reasoning_content 锁定单一来源并去重、Anthropic budget_tokens 上限、OpenAI reasoning_effort、Usage 解析 thinking_tokens 并展示占比）；**多会话同模型并发开发**（`chatJobs`+`streamingConversationIds`，不同会话并行、同会话才排队/插话，per-conv turn 状态隔离，`buildSystemPrompt(convId)`）；**截图报错修复**（裸 `<invoke name=...>` 解析/剥离、env_call 缺 name 默认 lite）；单测 **132/132**；未真机
 - **阶段（v0.2.00）**：v0.2.00：**会话执行中切换/新建对话不中断**（`MiaoUiState.streamingConversationId` 按会话隔离执行态；`newConversation`/`switchConversation`/`startTavernChat` 不再 stop；删除/清空仅影响执行中会话时停止；`sendMessage(targetConvId)` + `PendingSend/QueuedSend.convId` 跨会话排队「等待发送」、原任务完成后自动续发；ChatScreen/MainActivity/WhaleBalance 按当前会话显示执行态）；**新对话默认无绑定**（`SandboxProjects.newConversation` 替代继承，字段全空）；**悬浮球气泡美化**（`OverlayBubble.kt` 球光环/渐变底/拖动缩放、气泡微渐变+主色描边、状态点/阶段词/圆形收起键、标题链接卡、自绘圆角进度条+百分比、排版层级/tnum）；**余额显示美化**（`WhaleBalance.kt` 渐变胶囊/语义边框/状态圆点呼吸/等宽数字、修复消耗副行恒红为语义色）；**桌宠美化**（地面投影、Crossfade 动作切换、待机呼吸、y 不钳 0 可跳跃、2dp 间距、台词气泡圆角阴影）；单测 **124/124**；模拟器 API34 + 本地流式模拟服务实测通过；未真机
-- **正在做**：v0.2.01 待提交推送并发布测试版 Release（单 APK 资产 `MuyunMiaoAI-v0.2.01-test.apk`，清理旧 v0.2.00 Release/tag）；待真机验收 v0.2.01 / v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96
+- **正在做**：v0.2.02 待提交推送并发布测试版 Release（单 APK 资产 `MuyunMiaoAI-v0.2.02-test.apk`，清理旧 v0.2.01 Release/tag）；待真机验收 v0.2.02 / v0.2.01 / v0.2.00 / v0.1.99 / v0.1.98 / v0.1.97 / v0.1.96
 - **v0.1.89（已发布）**：通知箭头改向右、交付优先展示 APK、安装失败可复制弹窗与 APK 行一键安装；单测 50/50；模拟器启动冒烟；APK 49,512,596 字节
 - **v0.1.88（已发布）**：修复 APK 安装失败与 AXML 解析（属性偏移/属性名映射/apk_info 兜底/apk_build 交付校验）+ ApkInstaller（预校验、静默安装、PackageInstaller 会话）+ 通知/灵动岛进度总结 + 本地轻量 RAG；单测 49/49；模拟器 API34 验证通过；APK 49,499,393 字节
 - **v0.1.87（已发布）**：修复手机端 Android 环境构建失败（腾讯云镜像 + ARM 静态 build-tools/platform-tools + aapt2FromMavenOverride）+ 写入内容展开/加载动画/思考链/终止键归位；APK 49,872,151 字节
@@ -101,6 +102,11 @@
 4. 后续批次：真实云端 Key 验证 browse/subagent/长文本；本地 MNN/语音/RAG；MCP OAuth/stdio
 
 ## 3. 最近一轮做了什么
+
+### 2026-12-25 14:20 — v0.2.02：几秒结束修复（BUILTIN_ENV_CALL）/ dev_call 纠偏 / 抽屉仅 AI 页 / 余额 Aiqyll 卡片（versionCode 103）
+- 需求（附 3 张截图）：修复发消息几秒就结束；侧边菜单栏仅主页 AI 页可侧滑；修复裸 `<BUILTIN_ENV_CALL>` 不执行与「不存在占位工具 dev_call」；余额改 Aiqyll 同款；继续开发。
+- 根因：裸 `<BUILTIN_ENV_CALL .../>` 不在解析/剥离链路内，正文被当最终答复结束（`TurnContinuationPolicy` 也不命中）。改动：`DevSandbox` 新增 `findBuiltinEnvCalls`/`parseTagAttributes`/`stripBuiltinEnvCalls`/`trimPartialBuiltinTail`，`parseCalls/stripCalls/stripStreamingCalls/hasUnfinishedCall` 接入；`TurnContinuationPolicy` 残留标签安全网；`resolvePlaceholderCall`/`inferToolFromArgs` 扩展并识别 env_call；`MainActivity` 抽屉手势仅 `Screen.Chat`；`WhaleBalance.kt` 重写为 Aiqyll 可展开卡片（桌宠保留头部左侧），`Models.Balance` 增加 granted/toppedUp/available，`CloudChatService` 解析 DeepSeek 构成，`ChatScreen.ComposerTopRow` 自然高度；系统提示增加思考克制。
+- 验证：离线 compileDebugKotlin / testDebugUnitTest **136/136** / assembleDebug 通过；模拟器 qyra34（API34）实测：余额卡收起/展开截图核对、AI 页右滑出抽屉且设置页右滑不出、mock SSE 第 1 轮返回裸 BUILTIN_ENV_CALL→审批卡→执行→第 2 轮最终回复（不再几秒结束）、顶栏运行中「缓存命中率 50%」；APK 107,562,671 字节 sha256 `4d2862ff99546777f6ea35bb23f7f7c1418c3ccdb4c94fcd7a74cc5eb3770745`；归档 `e开发产物/测试版/a沐云杪AI-v0.2.02-20261225测试版.apk`；未真机。
 
 ### 2026-12-24 23:18 — v0.2.01：顶栏缓存文案 / 输出摘要化 / 思考 Token 成本控制 / 多会话并发开发 / 裸 invoke 与 env_call 容错（versionCode 102）
 - 需求（附 3 张报错截图）：运行中顶栏由「云端」整体变为「缓存命中率」；AI 开发输出用结果摘要/关键变更/必要提示替代堆代码；历史 thinking/reasoning 不再作为输入计费、流式 reasoning 与 reasoning_content 去重、Claude budget_tokens/OpenAI reasoning_effort 限推理、监控 thinking_tokens 占比；截图裸 `<invoke>` 未执行与 env_call 缺 name 报错；多会话同 API 同模型并发开发；完成后继续开发未完成项。

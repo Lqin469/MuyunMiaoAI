@@ -1520,9 +1520,8 @@ private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024):
 }
 
 /**
- * 输入框背后的余额行容器：透明无背景，高度收紧到余额气泡与缩小桌宠所在位置（40dp）。
- * 用自定义 Layout 解除高度限制测量 WhaleBalanceBar 并底边对齐放置，
- * 桌宠站在输入框上沿，说话气泡可向上越过条形区域绘制。
+ * 输入框上方的余额卡片容器（v0.2.02）：Aiqyll ProviderBalanceBar 同款全宽卡片，
+ * 收起态单行、点击展开明细；环境下载进行时在卡片上方显示进度条。
  */
 @Composable
 private fun ComposerTopRow(
@@ -1533,53 +1532,22 @@ private fun ComposerTopRow(
     envProgress: com.muyun.miao.core.dev.EnvInstallProgress? = null,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
-    val rowHeight = 40.dp
-    Layout(
-        modifier = modifier.fillMaxWidth(),
-        content = {
-            // v0.1.67：环境下载进度条与余额同一行——进度条在左、余额（含桌宠）在右；无下载任务时保持原全宽余额行为
-            if (envProgress != null && envProgress.active) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    EnvProgressInline(
-                        progress = envProgress,
-                        modifier = Modifier.weight(0.52f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    WhaleBalanceBar(
-                        state = state,
-                        onDismissCost = onDismissCost,
-                        onRefreshBalance = onRefreshBalance,
-                        onSaveBalanceAlert = onSaveBalanceAlert,
-                        modifier = Modifier.weight(0.48f),
-                    )
-                }
-            } else {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    WhaleBalanceBar(
-                        state = state,
-                        onDismissCost = onDismissCost,
-                        onRefreshBalance = onRefreshBalance,
-                        onSaveBalanceAlert = onSaveBalanceAlert,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        val width = constraints.maxWidth
-        val heightPx = with(density) { rowHeight.roundToPx() }
-        // 解除父级高度限制，让余额/桌宠按自身高度完整测量
-        val placeable = measurables.first().measure(
-            Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity),
-        )
-        layout(width, heightPx) {
-            // 底边对齐：气泡完整落在容器内并位于输入框上方，桌宠超出部分向上绘制
-            placeable.place(0, heightPx - placeable.height)
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (envProgress != null && envProgress.active) {
+            EnvProgressInline(
+                progress = envProgress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp),
+            )
         }
+        WhaleBalanceBar(
+            state = state,
+            onDismissCost = onDismissCost,
+            onRefreshBalance = onRefreshBalance,
+            onSaveBalanceAlert = onSaveBalanceAlert,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

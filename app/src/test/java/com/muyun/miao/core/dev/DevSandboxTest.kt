@@ -183,4 +183,33 @@ class DevSandboxTest {
         assertTrue(code.ok)
         assertTrue(code.warnings.any { it.contains("省略") })
     }
+    @Test
+    fun parseCalls_acceptsBuiltinEnvCallSelfClosingTag() {
+        // v0.2.02 回归：模型直接输出 <BUILTIN_ENV_CALL name="..." command="..." />（属性跨行、命令含引号与 > 重定向）
+        val text = "先看项目状态。\n<" + "BUILTIN_ENV_CALL name=\"lite\"\ncommand=\"cd /root/workspace && echo '=== java ===' && find . -name '*.java' 2>/dev/null | head -20\" />"
+        val calls = DevSandbox.parseCalls(text)
+        assertEquals(1, calls.size)
+        assertEquals("env_call", calls[0].tool)
+        assertEquals("lite", calls[0].args.optString("name"))
+        assertTrue(calls[0].args.optString("command").contains("find . -name '*.java'"))
+        assertTrue(DevSandbox.stripCalls(text).trim() == "先看项目状态。")
+        assertTrue(!DevSandbox.hasUnfinishedCall(text))
+    }
+
+    @Test
+    fun parseCalls_builtinEnvCallUnclosedIsUnfinished() {
+        val text = "<" + "BUILTIN_ENV_CALL name=\"lite\" command=\"pwd\""
+        assertTrue(DevSandbox.hasUnfinishedCall(text))
+        assertTrue(DevSandbox.stripStreamingCalls(text).isBlank())
+    }
+
+    @Test
+    fun parseCalls_resolvesDevCallPlaceholderWithEnvCallAction() {
+        // v0.2.02 回归：截图中的「不存在占位工具 dev_call」——action=env_call + env 参数应纠偏为真实调用
+        val text = "<<<DEV_CALL>>>\n{\"tool\":\"dev_call\",\"action\":\"env_call\",\"name\":\"lite\",\"command\":\"ls -la\"}\n<<<END_DEV_CALL>>>"
+        val calls = DevSandbox.parseCalls(text)
+        assertEquals(1, calls.size)
+        assertEquals("env_call", calls[0].tool)
+        assertEquals("lite", calls[0].args.optString("name"))
+    }
 }

@@ -160,6 +160,9 @@ object TurnContinuationPolicy {
         if (!taskLike) return false
         // 空回复（只有思考或连正文都没有、也没有工具调用）：任务型指令下不算完成
         if (t.isEmpty()) return true
+        // v0.2.02：正文里残留未解析的工具调用标签（BUILTIN_ENV_CALL / DEV_CALL / invoke 等）时绝不能当最终答复结束，
+        // 必须继续驱动让模型重新发起可执行调用（线上出现模型输出 <BUILTIN_ENV_CALL .../> 后几秒就结束的问题）。
+        if (Regex("(?i)<\\s*/?\\s*(?:BUILTIN_ENV_CALL|BUILTIN_\\w*_CALL|DEV_CALL|TOOL_CALL|INVOKE)\\b").containsMatchIn(t)) return true
         // v0.1.85：模型用「要我继续吗？」「是否继续？」这类反问把下一步推回用户时，任务型场景不结束本轮而直接继续驱动
         val askContinue = Regex("(需要|要不要|是否|可以|要|需不需要)?我?(继续|接着|开始|执行|帮你|来做)[^？?]{0,12}[？?]$").containsMatchIn(t)
         if ((t.endsWith("?") || t.endsWith("？")) && !askContinue) return false

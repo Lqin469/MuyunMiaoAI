@@ -3290,6 +3290,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n  3）**必要提示**：如何运行/安装/验证、已知限制或下一步建议（没有就省略）。")
         sb.append("\n- 不要在最终回复里整段粘贴源码、完整文件或大段日志（文件已写入工作区，用户可点卡片预览）；确需引用时只贴 ≤15 行关键片段，并说明改动点。")
         sb.append("\n- 过程说明保持简短，不重复工具调用日志，不把思考草稿当成答复输出。")
+        sb.append("\n- 思考/推理保持克制：每步用工具验证事实，不要反复长篇推演或重复检查同一文件，控制单轮推理开销。")
         sb.append("\n- env_call 必须提供 name（如 lite/compile/android/quick/reverse，或已登记工具名）；省略 name 会被拒绝。遇到环境/工具失败先看报错摘要再换方案，不要原样重复调用。")
         // ---------- 权限 ----------
         sb.append("\n\n## 权限")

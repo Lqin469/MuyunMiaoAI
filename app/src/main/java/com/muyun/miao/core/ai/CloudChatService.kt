@@ -432,7 +432,15 @@ object CloudChatService {
                     val first = infos?.optJSONObject(0) ?: root
                     val amount = first.optString("total_balance").toDoubleOrNull()
                         ?: throw IOException("余额字段缺失")
-                    Balance(amount, first.optString("currency", "CNY").ifBlank { "CNY" })
+                    val granted = first.optString("granted_balance").toDoubleOrNull()
+                    val toppedUp = first.optString("topped_up_balance").toDoubleOrNull()
+                    Balance(
+                        amount = amount,
+                        currency = first.optString("currency", "CNY").ifBlank { "CNY" },
+                        granted = granted,
+                        toppedUp = toppedUp,
+                        available = first.optBoolean("is_available", true),
+                    )
                 }
                 "openrouter" -> {
                     val data = root.optJSONObject("data") ?: root
