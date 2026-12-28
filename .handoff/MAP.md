@@ -392,3 +392,9 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 工具行/报错：`ChatScreen.kt` `DevToolMessage`（`rowTitle` 通用文案、`errorPreview` 红色报错卡、展开区报错置顶、`ErrorLogCopyPill`）。
 - 时间/间距：`MessageBubble` `showTimeMeta = isUser || message.content.isNotBlank()`；LazyColumn `spacedBy(6.dp)`。
 - 余额：`WhaleBalance.kt` `BalanceCapsule`/`BalanceDetailPanel`/`balanceUiModel`；`ChatScreen` 输入列 `balancePanelOpen` + `BalanceCapsule` 行 + `BalanceDetailPanel` AnimatedVisibility；`StreamingStatusPill` 右侧余额行。
+
+
+## v0.3.06 定位补充（余额形态融合与过渡动画）
+- 余额形态融合卡片：`ui/WhaleBalance.kt` 的 `BalanceMorphCard`（单个容器：`animateDpAsState` 圆角/内边距、`animateColorAsState` 描边、`animateContentSize`、头部 `Crossfade`、详情 `AnimatedVisibility`）；`ChatScreen.kt` 输入列 `balancePanelOpen` + `balanceAbsorbed` + `AnimatedVisibility(BalanceMorphCard)`。
+- 水滴余额按钮：`ui/WhaleBalance.kt` 的 `DropletBalanceButton`（`spentText` 取 `BalanceUiModel`）；`ChatScreen.kt` `StreamingStatusPill` 右侧调用、左侧阶段+`liveSummary`+`已思考 mm:ss`。
+- 执行过渡动画：`ChatScreen.kt` `ExecItemEnter`（上浮淡入）、LazyColumn 条目 `.animateItem(...)` + `.animateContentSize(...)`、`AssistantCard` 根容器与正文 `AnimatedVisibility`、`DevToolMessage`/`ReasoningStrip`/`StreamingStatusPill` 的 `animateContentSize`、思考框外层 `AnimatedVisibility`。

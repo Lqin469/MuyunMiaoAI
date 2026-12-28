@@ -902,3 +902,12 @@
 | 思考链/工具行精简 | ChatScreen | done（未真机） | `MessageBubble` 正文为空隐藏时间；LazyColumn `spacedBy(6.dp)`；`DevToolMessage` 通用标题 | 具体工具/参数/差异仅在展开后显示 |
 | 报错日志优先 | ChatScreen | done（未真机） | `DevToolMessage` 折叠态红色报错卡（`extractErrorOnly` 前 6 行 + 复制）+ 展开态报错置顶 | 报错时不再重复底部输出块 |
 | 余额胶囊/详情面板/思考框余额 | WhaleBalance, ChatScreen | done（未真机） | `BalanceCapsule`、`BalanceDetailPanel`、`StreamingStatusPill` 余额行；移除 `ComposerTopRow` 使用 | 旧 `WhaleBalanceBar` 组件保留未引用 |
+
+
+## v0.3.06 余额形态融合与执行过渡动画（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 余额胶囊→卡片形态融合 | WhaleBalance, ChatScreen | done（未真机） | `BalanceMorphCard`（圆角/阴影/描边/内边距动画 + animateContentSize + 头部 Crossfade + 状态点脉动连续） | 展开/收起为同一容器形变；旧 `BalanceCapsule`/`BalanceDetailPanel` 已移除 |
+| 运行中余额融进思考框（水滴按钮） | WhaleBalance, ChatScreen | done（未真机） | `DropletBalanceButton`（水滴形/高光呼吸/spring 落入）、`balanceAbsorbed` 时胶囊 scaleOut 吸收、`StreamingStatusPill` 左右布局 | 左：阶段+工具进度+已思考时间；右：水滴余额；点击剩余↔已消耗切换，再点恢复 |
+| 执行输出过渡动画 | ChatScreen | done（未真机） | `ExecItemEnter`、`animateItem`+`animateContentSize`、AssistantCard 正文 AnimatedVisibility、思考框 AnimatedVisibility、移除纯思考提前 return | 消除思考链/工具调用突然出现的割裂感 |

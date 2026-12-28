@@ -13,12 +13,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -148,6 +151,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -171,6 +175,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -801,6 +806,23 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(execItems, key = { it.key }) { item ->
+                    // v0.3.06：思考链 / 工具调用等执行条目出现、移位、移除统一加过渡动画，消除突然插入撑开的割裂感
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+                            .animateItem(
+                                fadeInSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
+                                fadeOutSpec = tween(MiaoMotion.QUICK_MS),
+                                placementSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    dampingRatio = 0.86f,
+                                    visibilityThreshold = IntOffset(0, 1),
+                                ),
+                            ),
+                    ) {
+                    // v0.3.06：新出现的执行条目上浮淡入（配合下面的 placement 弹性动画），消除突然冒出的割裂感
+                    ExecItemEnter {
                     when (item) {
                         is ExecItem.TurnHeader -> TurnCollapseHeader(
                             summary = item.summary,
@@ -841,6 +863,8 @@ fun ChatScreen(
                             )
                         }
                     }
+                    }
+                    }
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
                 item(key = "__bottom_anchor") {
@@ -856,7 +880,7 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
-            // v0.3.05：环境下载进度仍在上方；余额改为输入框右上角圆形胶囊（点击展开详情面板）
+            // v0.3.05：环境下载进度仍在上方；v0.3.06 余额改为可展开的形态融合卡片（右上角胶囊 → 卡片）
             envProgress.takeIf { it.active }?.let { ep ->
                 EnvProgressInline(
                     progress = ep,
@@ -866,35 +890,38 @@ fun ChatScreen(
                         .padding(bottom = 4.dp),
                 )
             }
+            // v0.3.06：对话运行中余额像水滴一样融进思考框（由思考框右侧水滴余额按钮承载），独立胶囊收缩吸收
+            val balanceAbsorbed = convStreaming || state.promptOptimizing
+            LaunchedEffect(balanceAbsorbed) { if (balanceAbsorbed) balancePanelOpen = false }
             AnimatedVisibility(
-                visible = balancePanelOpen,
-                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+                visible = !balanceAbsorbed,
+                enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
+                    scaleIn(
+                        initialScale = 0.82f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ) +
+                    expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                    scaleOut(
+                        targetScale = 0.30f,
+                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                        transformOrigin = TransformOrigin(1f, 1f),
+                    ),
             ) {
-                BalanceDetailPanel(
-                    state = state,
-                    onRefreshBalance = { vm.refreshBalance() },
-                    onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
-                    onClose = { balancePanelOpen = false },
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 6.dp),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .tourAnchor("chat.balance"),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                BalanceCapsule(
+                BalanceMorphCard(
                     state = state,
                     expanded = balancePanelOpen,
                     onToggle = {
                         balancePanelOpen = !balancePanelOpen
                         if (balancePanelOpen) vm.refreshBalance()
                     },
+                    onRefreshBalance = { vm.refreshBalance() },
+                    onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
+                    onClose = { balancePanelOpen = false },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .tourAnchor("chat.balance"),
                 )
             }
             Spacer(Modifier.height(2.dp))
@@ -1044,7 +1071,16 @@ fun ChatScreen(
             // v0.1.92：会话运行（生成/工具/优化提示词）时固定显示「思考中」状态框，且始终位于输入框上方第一位（最靠近输入框）
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
             val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
-            if (convStreaming || state.promptOptimizing || showStreamingTourDemo) {
+            // v0.3.06：思考框出现/收起做上滑 + 展开过渡，避免突然弹出/消失的割裂感
+            AnimatedVisibility(
+                visible = convStreaming || state.promptOptimizing || showStreamingTourDemo,
+                enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
+                    expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) +
+                    slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized)) { it / 3 },
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                    shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) +
+                    slideOutVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) { it / 3 },
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2700,7 +2736,13 @@ private fun DevToolMessage(
         source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n").take(420)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // v0.3.06：状态切换（调用中→完成/失败）与展开/收起时高度平滑过渡
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3548,29 +3590,17 @@ private fun AssistantCard(
     // 思考是否仍在流式进行（还没开始输出正文）
     val thinkingActive = message.pending && displayContent.isBlank()
 
-    // 纯思考中间步骤（工具调用前）：只显示一行紧凑思考条
-    if (!hasContent && !hasFiles && !message.pending && !message.error && hasReasoning) {
-        ReasoningStrip(
-            text = message.reasoning,
-            active = false,
-            streaming = false,
-            translateEnabled = translateThinking,
-            onTranslate = onTranslate,
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp)),
-            elapsedMs = reasoningElapsedMs,
-            expandedOverride = reasoningExpanded,
-            onToggleExpanded = onToggleReasoning,
-        )
-        return
-    }
-
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
     val showTyping = message.pending && bodyText.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // v0.3.06：根容器 animateContentSize —— 思考条/正文/交付卡增减时高度平滑过渡，不再突然撑开
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         if (hasSkill) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 SkillUsedRow(name = message.skillName)
@@ -3591,7 +3621,13 @@ private fun AssistantCard(
                 onToggleExpanded = onToggleReasoning,
             )
         }
-        if (showBody) {
+        // v0.3.06：正文区从「思考中」过渡到正文时淡入 + 展开，不直接跳出
+        AnimatedVisibility(
+            visible = showBody,
+            enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when {
                 showTyping -> Row(verticalAlignment = Alignment.CenterVertically) {
                     TypingDots()
@@ -3649,6 +3685,7 @@ private fun AssistantCard(
                     lineHeight = 17.sp,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
             }
         }
         if (message.error && !message.pending) {
@@ -3900,6 +3937,7 @@ private fun ReasoningStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -4110,6 +4148,36 @@ private fun TypingDots() {
     }
 }
 
+/** v0.3.06：执行条目入场过渡（上浮 8dp + 淡入，240ms 强调缓动，只播一次）。 */
+@Composable
+private fun ExecItemEnter(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
+        label = "execItemEnterAlpha",
+    )
+    val enterOffset by animateDpAsState(
+        targetValue = if (shown) 0.dp else 8.dp,
+        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
+        label = "execItemEnterOffset",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterAlpha
+                translationY = enterOffset.toPx()
+            },
+    ) {
+        content()
+    }
+}
+
 /** 流式生成状态条（v0.1.77：只显示阶段 + 用时；立即读/排队读取按钮移到待发送条右侧）。 */
 @Composable
 private fun StreamingStatusPill(
@@ -4146,24 +4214,17 @@ private fun StreamingStatusPill(
         label = "streamDot",
     )
     val shape = RoundedCornerShape(999.dp)
-    val summaryText = if (preview) "" else listOf(
-        actualPhase.takeIf { it.isNotBlank() && it != "思考中" }.orEmpty(),
-        state.liveSummary.trim(),
-    ).filter { it.isNotBlank() }.joinToString(" · ")
-    // v0.3.05：对话执行/思考中把余额显示进思考框（与右上角余额胶囊同口径）
-    val balanceInline = when {
-        preview -> ""
-        state.engineMode == com.muyun.miao.core.model.EngineMode.LOCAL -> "余额 本地"
-        !state.config.isConfigured -> "余额 —"
-        state.balance != null -> "余额 " + CostEstimator.formatBalance(state.balance.amount, state.balance.currency) + if (state.balanceLoading) " ↻" else ""
-        state.balanceLoading -> "余额 查询中…"
-        state.balanceError.isNotBlank() -> "余额 查询失败"
-        else -> "余额 —"
+    val summaryText = if (preview) "" else state.liveSummary.trim()
+    val phaseTitle = when {
+        preview -> "思考中"
+        actualPhase.isNotBlank() -> actualPhase
+        else -> "思考中"
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 36.dp)
+            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+            .heightIn(min = 40.dp)
             .shadow(
                 elevation = 4.dp,
                 shape = shape,
@@ -4174,7 +4235,7 @@ private fun StreamingStatusPill(
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.94f))
             .border(1.dp, palette.hairline, shape)
-            .padding(horizontal = 10.dp, vertical = if (summaryText.isNotBlank()) 5.dp else 0.dp),
+            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -4184,17 +4245,29 @@ private fun StreamingStatusPill(
             modifier = Modifier.size(13.dp),
         )
         Spacer(Modifier.width(6.dp))
-        // v0.1.88：状态条除阶段外展示 AI 开发进度总结（写入文件数 / 工具次数 / APK 产物），与灵动岛/通知一致
+        // v0.3.06：左侧 = 思考内容（阶段） + 调用工具情况（进度总结） + 已思考时间
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "思考中",
-                color = palette.text,
-                fontSize = 11.5.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = phaseTitle,
+                    color = palette.text,
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "已思考 %02d:%02d".format(secs / 60, secs % 60),
+                    color = palette.textSub,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                )
+            }
             if (summaryText.isNotBlank()) {
                 Text(
                     text = summaryText,
@@ -4206,24 +4279,12 @@ private fun StreamingStatusPill(
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
-                color = palette.textSub,
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-            )
-            if (balanceInline.isNotBlank()) {
-                Text(
-                    text = balanceInline,
-                    color = palette.textSub,
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                    maxLines = 1,
-                )
-            }
-        }
+        Spacer(Modifier.width(8.dp))
+        // v0.3.06：右侧 = 余额水滴按钮（点击在剩余余额 ↔ 已消耗之间切换，再点恢复）
+        DropletBalanceButton(
+            state = state,
+            preview = preview,
+        )
     }
 }
 

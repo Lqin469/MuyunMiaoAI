@@ -22,11 +22,14 @@ import androidx.compose.animation.expandVertically
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -891,6 +894,8 @@ private data class BalanceUiModel(
     val statusLabel: String,
     val breakdownText: String?,
     val sessionLabel: String,
+    /** v0.3.06：本次会话已消耗金额（水滴余额按钮点击后的切换文案）。 */
+    val spentText: String,
     val turnLabel: String?,
     val cacheLabel: String,
     val modelLabel: String,
@@ -969,6 +974,7 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
         statusLabel = statusLabel,
         breakdownText = breakdownText,
         sessionLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}",
+        spentText = "已耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}",
         turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" },
         cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—",
         modelLabel = state.config.model.takeIf { it.isNotBlank() } ?: "未配置",
@@ -981,64 +987,17 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
 }
 
 /**
- * v0.3.05：聊天输入框右上角圆形/胶囊余额入口 —— 仅显示余额（或状态），点击展开详情面板。
+ * v0.3.06：余额「胶囊 ⇄ 卡片」形态融合组件。
+ * - 收起态：右上角圆形胶囊（状态点 + 余额 + 脉动）；
+ * - 点击展开：胶囊本体不消失，圆角 / 宽度 / 阴影连续形变为整行卡片；
+ *   原胶囊的状态点（含脉动）与余额数字随 Crossfade 融入卡片头部，形成「胶囊长成卡片」的连续动效；
+ * - 点击卡片头部或「收起」：形变回胶囊。
  */
 @Composable
-fun BalanceCapsule(
+fun BalanceMorphCard(
     state: MiaoUiState,
     expanded: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = MiaoColors.current
-    val m = balanceUiModel(state, palette)
-    val shape = RoundedCornerShape(999.dp)
-    val border = when {
-        expanded -> palette.primary.copy(alpha = 0.55f)
-        m.lowBalance || m.hasError -> palette.danger.copy(alpha = 0.35f)
-        m.local -> palette.success.copy(alpha = 0.30f)
-        else -> palette.hairline
-    }
-    val textColor = when {
-        m.lowBalance || m.hasError -> palette.danger
-        m.local -> palette.success
-        else -> palette.text
-    }
-    Row(
-        modifier = modifier
-            .heightIn(min = 38.dp)
-            .shadow(
-                elevation = 4.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.14f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
-            )
-            .clip(shape)
-            .background(palette.surface.copy(alpha = 0.96f))
-            .border(1.dp, border, shape)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 11.dp, vertical = 7.dp)
-            .semantics { contentDescription = "余额 ${m.capsuleText}，点击${if (expanded) "收起" else "展开"}余额详情" },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BalanceStatusDot(color = m.dotColor, pulsing = m.loading)
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = m.capsuleText,
-            color = textColor,
-            style = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * v0.3.05：点击余额胶囊展开的顶部详情面板（从右上角胶囊处展开，可收起）。
- */
-@Composable
-fun BalanceDetailPanel(
-    state: MiaoUiState,
     onRefreshBalance: () -> Unit,
     onSaveBalanceAlert: (Double) -> Unit,
     onClose: () -> Unit,
@@ -1060,94 +1019,208 @@ fun BalanceDetailPanel(
             Toast.makeText(context, "无法打开充值页，请手动访问 platform.deepseek.com/top_up", Toast.LENGTH_SHORT).show()
         }
     }
-    val cardShape = RoundedCornerShape(18.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(elevation = 8.dp, shape = cardShape, clip = false, ambientColor = palette.primary.copy(alpha = 0.16f), spotColor = palette.primary.copy(alpha = 0.10f))
-            .clip(cardShape)
-            .background(palette.surface.copy(alpha = 0.98f))
-            .border(1.dp, if (m.lowBalance || m.hasError) palette.danger.copy(alpha = 0.30f) else palette.hairline, cardShape)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(text = m.providerName, color = palette.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Spacer(Modifier.width(6.dp))
-            BalanceStatusDot(color = m.dotColor, pulsing = m.loading)
-            Spacer(Modifier.width(5.dp))
-            Text(text = m.statusLabel, color = if (m.lowBalance || m.hasError) palette.danger else palette.textSub, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(
-                text = "收起",
-                color = palette.primary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable(onClick = onClose).padding(horizontal = 4.dp, vertical = 2.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text("可用余额", color = palette.textSub, fontSize = 10.5.sp)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = m.amountText,
-                    color = when {
-                        m.local -> palette.success
-                        m.lowBalance || m.hasError -> palette.danger
-                        else -> palette.primary
-                    },
-                    style = TextStyle(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-                    maxLines = 1,
+    val accent = when {
+        m.local -> palette.success
+        m.lowBalance || m.hasError -> palette.danger
+        else -> palette.primary
+    }
+    val shapeRadius by animateDpAsState(
+        targetValue = if (expanded) 20.dp else 999.dp,
+        animationSpec = tween(360, easing = MiaoMotion.Standard),
+        label = "balanceMorphRadius",
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (expanded) 9.dp else 4.dp,
+        animationSpec = tween(360, easing = MiaoMotion.Standard),
+        label = "balanceMorphElevation",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            expanded -> palette.primary.copy(alpha = 0.55f)
+            m.lowBalance || m.hasError -> palette.danger.copy(alpha = 0.35f)
+            m.local -> palette.success.copy(alpha = 0.30f)
+            else -> palette.hairline
+        },
+        animationSpec = tween(260),
+        label = "balanceMorphBorder",
+    )
+    val headHorizontal by animateDpAsState(
+        targetValue = if (expanded) 14.dp else 11.dp,
+        animationSpec = tween(300, easing = MiaoMotion.Standard),
+        label = "balanceMorphHeadH",
+    )
+    val headVertical by animateDpAsState(
+        targetValue = if (expanded) 10.dp else 7.dp,
+        animationSpec = tween(300, easing = MiaoMotion.Standard),
+        label = "balanceMorphHeadV",
+    )
+    val capsuleTextColor by animateColorAsState(
+        targetValue = when {
+            m.lowBalance || m.hasError -> palette.danger
+            m.local -> palette.success
+            else -> palette.text
+        },
+        animationSpec = tween(220),
+        label = "balanceMorphTextColor",
+    )
+    val shape = RoundedCornerShape(shapeRadius)
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+        Column(
+            modifier = Modifier
+                .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
+                .animateContentSize(animationSpec = tween(360, easing = MiaoMotion.Standard))
+                .shadow(
+                    elevation = elevation,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = accent.copy(alpha = 0.18f),
+                    spotColor = accent.copy(alpha = 0.10f),
                 )
-                if (!m.breakdownText.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(text = m.breakdownText, color = palette.textSub, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                .clip(shape)
+                .background(palette.surface.copy(alpha = 0.97f))
+                .border(1.dp, borderColor, shape),
+        ) {
+            // 头部：折叠态 = 原胶囊；展开态 = 卡片头部（同一状态点持续渲染，脉动动效不中断地融入卡片）
+            Row(
+                modifier = Modifier
+                    .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
+                    .heightIn(min = 38.dp)
+                    .clickable(onClick = { if (expanded) onClose() else onToggle() })
+                    .semantics {
+                        contentDescription = if (expanded) "余额详情已展开，点击收起"
+                        else "余额 ${m.capsuleText}，点击展开余额详情"
+                    }
+                    .padding(horizontal = headHorizontal, vertical = headVertical),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BalanceStatusDot(color = m.dotColor, pulsing = m.loading)
+                Spacer(Modifier.width(if (expanded) 7.dp else 5.dp))
+                // 收起态不占权重（胶囊按内容宽度紧贴右侧）；展开态占满剩余宽度（生长为卡片头部）
+                val headSlotModifier = if (expanded) Modifier.weight(1f) else Modifier
+                Box(modifier = headSlotModifier, contentAlignment = Alignment.CenterStart) {
+                    Crossfade(targetState = expanded, animationSpec = tween(240), label = "balanceHeadMorph") { open ->
+                        if (!open) {
+                            Text(
+                                text = m.capsuleText,
+                                color = capsuleTextColor,
+                                style = TextStyle(
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                maxLines = 1,
+                            )
+                        } else {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = m.providerName,
+                                        color = palette.text,
+                                        fontSize = 13.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = m.statusLabel,
+                                        color = if (m.lowBalance || m.hasError) palette.danger else palette.textSub,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(
+                                    text = "收起",
+                                    color = palette.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            Column(Modifier.weight(1f)) {
-                Text("本次会话", color = palette.textSub, fontSize = 10.5.sp)
-                Spacer(Modifier.height(2.dp))
-                Text(text = m.sessionLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
-                if (!m.turnLabel.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(text = m.turnLabel, color = palette.textSub, fontSize = 10.5.sp, maxLines = 1)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = fadeIn(tween(240, delayMillis = 60)) + expandVertically(
+                    animationSpec = tween(360, easing = MiaoMotion.Standard),
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(220, easing = MiaoMotion.Standard)),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 11.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Column(Modifier.weight(1f)) {
+                            Text("可用余额", color = palette.textSub, fontSize = 10.5.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = m.amountText,
+                                color = when {
+                                    m.local -> palette.success
+                                    m.lowBalance || m.hasError -> palette.danger
+                                    else -> palette.primary
+                                },
+                                style = TextStyle(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                            )
+                            if (!m.breakdownText.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(text = m.breakdownText, color = palette.textSub, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("本次会话", color = palette.textSub, fontSize = 10.5.sp)
+                            Spacer(Modifier.height(2.dp))
+                            Text(text = m.sessionLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
+                            if (!m.turnLabel.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(text = m.turnLabel, color = palette.textSub, fontSize = 10.5.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline.copy(alpha = 0.7f)))
+                    Spacer(Modifier.height(7.dp))
+                    BalanceFactRow("当前模型", m.modelLabel)
+                    Spacer(Modifier.height(3.dp))
+                    BalanceFactRow("缓存命中率", m.cacheLabel)
+                    Spacer(Modifier.height(3.dp))
+                    BalanceFactRow("计费货币", m.currencyText)
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (m.loading) "刷新中…" else "刷新余额",
+                            color = palette.primary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable(enabled = !m.loading) { onRefreshBalance() }.padding(vertical = 4.dp),
+                        )
+                        if (m.isDeepSeek) {
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "去充值",
+                                color = palette.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { openTopUp() }.padding(vertical = 4.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "余额预警",
+                            color = palette.textSub,
+                            fontSize = 11.5.sp,
+                            modifier = Modifier.clickable { settingsOpen = true }.padding(vertical = 4.dp),
+                        )
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline.copy(alpha = 0.7f)))
-        Spacer(Modifier.height(7.dp))
-        BalanceFactRow("当前模型", m.modelLabel)
-        Spacer(Modifier.height(3.dp))
-        BalanceFactRow("缓存命中率", m.cacheLabel)
-        Spacer(Modifier.height(3.dp))
-        BalanceFactRow("计费货币", m.currencyText)
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (m.loading) "刷新中…" else "刷新余额",
-                color = palette.primary,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable(enabled = !m.loading) { onRefreshBalance() }.padding(vertical = 4.dp),
-            )
-            if (m.isDeepSeek) {
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = "去充值",
-                    color = palette.primary,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { openTopUp() }.padding(vertical = 4.dp),
-                )
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "余额预警",
-                color = palette.textSub,
-                fontSize = 11.5.sp,
-                modifier = Modifier.clickable { settingsOpen = true }.padding(vertical = 4.dp),
-            )
         }
     }
     if (settingsOpen) {
@@ -1207,5 +1280,108 @@ fun BalanceDetailPanel(
                 }
             },
         )
+    }
+}
+
+/**
+ * v0.3.06：思考框右侧的余额水滴按钮。
+ * - 对话运行中，余额从右上角胶囊像水滴一样融进思考框：水滴形胶囊（右下角收尖 + 高光呼吸）以回弹缩放落入；
+ * - 点击仅在「剩余余额」与「已消耗（本次会话）」之间切换，再点恢复剩余余额；
+ * - 不打开详情面板（详情面板由非运行态的余额胶囊展开）。
+ */
+@Composable
+fun DropletBalanceButton(
+    state: MiaoUiState,
+    modifier: Modifier = Modifier,
+    preview: Boolean = false,
+) {
+    val palette = MiaoColors.current
+    val m = balanceUiModel(state, palette)
+    var showSpent by remember { mutableStateOf(false) }
+    LaunchedEffect(state.currentConversationId) { showSpent = false }
+    // 入场水滴动效：出现时从 0.35 回弹到 1（低阻尼 spring，略拉长后回弹），带透明度渐显
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+    val dropScale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.35f,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
+        label = "dropletScale",
+    )
+    val dropAlpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(220),
+        label = "dropletAlpha",
+    )
+    val shimmer by rememberInfiniteTransition(label = "dropletShimmer").animateFloat(
+        initialValue = 0.16f,
+        targetValue = 0.58f,
+        animationSpec = infiniteRepeatable(tween(1200), repeatMode = RepeatMode.Reverse),
+        label = "dropletShimmerAlpha",
+    )
+    val hasBalance = state.balance != null
+    val canToggle = !preview && hasBalance && !m.local && m.configured
+    val remainingText = when {
+        preview -> "余额 —"
+        m.local -> "本地"
+        !m.configured -> "未配置"
+        m.loading && !hasBalance -> "查询中"
+        m.hasError -> "余额重试"
+        hasBalance -> "余额 ${m.capsuleText}"
+        else -> "余额 —"
+    }
+    val display = if (canToggle && showSpent) m.spentText else remainingText
+    val accent = when {
+        m.local -> palette.success
+        m.lowBalance || m.hasError -> palette.danger
+        showSpent -> palette.warning
+        else -> palette.primary
+    }
+    val shape = RoundedCornerShape(topStart = 999.dp, topEnd = 999.dp, bottomStart = 999.dp, bottomEnd = 12.dp)
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                transformOrigin = TransformOrigin(1f, 0.5f)
+                alpha = dropAlpha
+                scaleX = 0.62f + 0.38f * dropScale
+                scaleY = 1.18f - 0.18f * dropScale
+            }
+            .animateContentSize(animationSpec = tween(240, easing = MiaoMotion.Standard))
+            .heightIn(min = 34.dp)
+            .shadow(
+                elevation = 3.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = accent.copy(alpha = 0.20f),
+                spotColor = accent.copy(alpha = 0.12f),
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), accent.copy(alpha = 0.08f))))
+            .border(1.dp, accent.copy(alpha = 0.30f), shape)
+            .clickable(enabled = canToggle) { showSpent = !showSpent }
+            .semantics {
+                contentDescription = if (canToggle) {
+                    if (showSpent) "余额按钮：当前显示已消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复剩余余额"
+                    else "余额按钮：当前显示剩余余额 ${m.capsuleText}，点击查看已消耗"
+                } else "余额按钮：$display"
+            }
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // 水滴高光（左上角小亮斑，呼吸闪烁）
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = shimmer * 0.55f),
+                radius = size.minDimension * 0.17f,
+                center = Offset(size.width * 0.20f, size.height * 0.26f),
+            )
+        }
+        Crossfade(targetState = display, animationSpec = tween(190), label = "dropletText") { text ->
+            Text(
+                text = text,
+                color = accent,
+                style = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+        }
     }
 }

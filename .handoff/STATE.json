@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T17:05:00+08:00",
+  "updated_at": "2026-12-28T17:50:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,19 +9,19 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.05：硬闸门菜单开关/工具行通用化与报错优先/时间隐藏与间距收紧/余额胶囊+详情面板+思考框余额；单测 201/201；未真机",
+  "phase": "v0.3.06：余额形态融合卡片、运行中水滴余额融入思考框（点击切换剩余/已消耗）、执行条目与思考框过渡动画；单测 201/201；未真机",
   "now": {
-    "task": "v0.3.05 对话界面交互精简（硬闸门/思考与工具行/余额）+ 测试构建发布",
-    "started_at": "2026-12-28T16:59:00+08:00",
+    "task": "v0.3.06 余额形态融合/水滴余额按钮/执行输出过渡动画 + 测试构建发布",
+    "started_at": "2026-12-28T17:37:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.05/versionCode 110；APK 108,114,993 字节 sha256 acb617c557ce5a6b37220abcc70e57ea34a617b78daa3444cdcad5434b461962；归档 e开发产物/测试版/a沐云杪AI-v0.3.05-20261228测试版.apk；单测 201/201；未模拟器/真机"
+    "note": "0.3.06/versionCode 111；APK 108,134,041 字节 sha256 6ab73e1d803fc8ff33d947fc31c2f9346295af1e21f502b3b97efe06447295db；归档 e开发产物/测试版/a沐云杪AI-v0.3.06-20261228测试版.apk；单测 201/201；未模拟器/真机"
   },
   "next": [
-    "真机验收 v0.3.05：硬闸门菜单开关、工具行通用文案与报错卡、余额胶囊/详情面板/思考框余额、间距与时间戳隐藏",
+    "真机验收 v0.3.06：余额形态融合展开、水滴余额切换、执行条目入场/高度过渡观感与流畅度",
     "待确认：审批前缀记忆/硬闸门默认同意是否跨会话落盘",
     "D16/D19 待用户裁决；L2 真虚拟屏需真机特权通道"
   ],
@@ -37,7 +37,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（201/201 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T17:05:00+08:00"
+    "last_checked": "2026-12-28T17:50:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -51,11 +51,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.05",
-    "tag": "v0.3.05",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.05",
-    "asset": "MuyunMiaoAI-v0.3.05-test.apk",
-    "size": 108114993,
-    "sha256": "acb617c557ce5a6b37220abcc70e57ea34a617b78daa3444cdcad5434b461962"
+    "version": "0.3.06",
+    "tag": "v0.3.06",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.06",
+    "asset": "MuyunMiaoAI-v0.3.06-test.apk",
+    "size": 108134041,
+    "sha256": "6ab73e1d803fc8ff33d947fc31c2f9346295af1e21f502b3b97efe06447295db"
   }
 }
