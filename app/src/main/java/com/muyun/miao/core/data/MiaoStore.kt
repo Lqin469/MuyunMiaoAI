@@ -143,6 +143,8 @@ class MiaoStore(private val context: Context) {
         val IMAGE_THEME_BG_BOTTOM = longPreferencesKey("image_theme_bg_bottom")
         val IMAGE_THEME_ACTIVE = stringPreferencesKey("image_theme_active")
         val ONBOARDING_DONE = stringPreferencesKey("onboarding_done")
+        val DEVICE_GRANTS = stringPreferencesKey("device_folder_grants")
+        val AUTO_RUNS = stringPreferencesKey("auto_runs_v1")
     }
 
     suspend fun load(): StoredState {
@@ -608,6 +610,10 @@ class MiaoStore(private val context: Context) {
             .put("asrBaseUrl", features.asrBaseUrl)
             .put("asrApiKey", features.asrApiKey)
             .put("asrModel", features.asrModel)
+            .put("localFileAccess", features.localFileAccess)
+            .put("deviceShellEnabled", features.deviceShellEnabled)
+            .put("backgroundScreenRead", features.backgroundScreenRead)
+            .put("autoRunEnabled", features.autoRunEnabled)
         context.miaoDataStore.edit { it[Keys.FEATURES] = obj.toString() }
     }
 
@@ -1040,6 +1046,10 @@ class MiaoStore(private val context: Context) {
             asrBaseUrl = o.optString("asrBaseUrl", ""),
             asrApiKey = o.optString("asrApiKey", ""),
             asrModel = o.optString("asrModel", ""),
+            localFileAccess = o.optBoolean("localFileAccess", false),
+            deviceShellEnabled = o.optBoolean("deviceShellEnabled", false),
+            backgroundScreenRead = o.optBoolean("backgroundScreenRead", false),
+            autoRunEnabled = o.optBoolean("autoRunEnabled", true),
         )
     }
 
@@ -1171,4 +1181,33 @@ class MiaoStore(private val context: Context) {
             updatedAt = o.optLong("updatedAt", 0L),
         )
     }
+    /** v0.3.00：设备直连文件夹授权单（11 §3.3）。 */
+    suspend fun saveDeviceGrants(grants: List<com.muyun.miao.core.device.link.FolderGrant>) {
+        val arr = JSONArray()
+        grants.forEach { g ->
+            arr.put(JSONObject()
+                .put("id", g.id).put("displayPath", g.displayPath).put("canonicalPath", g.canonicalPath)
+                .put("mode", g.mode.name).put("source", g.source)
+                .put("createdAt", g.createdAt).put("expiresAt", g.expiresAt))
+        }
+        context.miaoDataStore.edit { it[Keys.DEVICE_GRANTS] = arr.toString() }
+    }
+
+    suspend fun loadDeviceGrants(): List<com.muyun.miao.core.device.link.FolderGrant> {
+        val raw = context.miaoDataStore.data.first()[Keys.DEVICE_GRANTS] ?: return emptyList()
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            com.muyun.miao.core.device.link.FolderGrant(
+                id = o.optString("id"), displayPath = o.optString("displayPath"),
+                canonicalPath = o.optString("canonicalPath"),
+                mode = runCatching { com.muyun.miao.core.device.link.DeviceLinkMode.valueOf(o.optString("mode")) }
+                    .getOrDefault(com.muyun.miao.core.device.link.DeviceLinkMode.READ_ONLY),
+                source = o.optString("source", "USER_PICKER"),
+                createdAt = o.optLong("createdAt"),
+                expiresAt = if (o.has("expiresAt") && !o.isNull("expiresAt")) o.optLong("expiresAt") else null,
+            )
+        }
+    }
+
 }

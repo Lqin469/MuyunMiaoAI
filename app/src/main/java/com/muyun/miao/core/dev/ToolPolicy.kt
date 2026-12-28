@@ -1,5 +1,7 @@
 package com.muyun.miao.core.dev
 
+import com.muyun.miao.core.module.BuiltinDescriptors
+import com.muyun.miao.core.module.ToolRisk
 import org.json.JSONObject
 
 /**
@@ -54,22 +56,34 @@ object ToolPolicy {
 
     fun askModeOf(key: String?): AskMode = AskMode.fromKey(key)
 
-    fun riskOf(tool: String, args: JSONObject): Risk = when (tool) {
-        in ALWAYS_CONFIRM -> Risk.CONFIRM
-        "device_ui" -> if (args.optString("action").trim().lowercase() in DEVICE_UI_CONFIRM) Risk.CONFIRM else Risk.SAFE
-        else -> Risk.SAFE
+    /** A1：风险从单一 ToolDescriptor 派生（device_ui 按 action 细分），不再维护第二份工具名表。 */
+    fun riskOf(tool: String, args: JSONObject): Risk = when (BuiltinDescriptors.riskOf(tool, args)) {
+        ToolRisk.CONFIRM, ToolRisk.HIGH -> Risk.CONFIRM
+        ToolRisk.SAFE -> Risk.SAFE
     }
 
     /**
      * 当前询问模式下，本次工具调用/执行前是否需要弹确认卡片。
      * force=true 用于外部 MCP（RISK 模式下也一律确认），但 NONE 模式下所有确认都被用户显式关闭。
      */
-    fun needsApproval(tool: String, args: JSONObject, mode: AskMode, force: Boolean = false): Boolean =
-        when (mode) {
-            AskMode.NONE -> false
+    fun needsApproval(
+        tool: String, args: JSONObject, mode: AskMode,
+        force: Boolean = false, hardGate: Boolean = false,
+    ): Boolean {
+        // 硬闸门在 AskMode.NONE 判断之前生效：模块工具/高危动作/敏感操作不可一键放行
+        if (hardGate) return true
+        return when (mode) {
+            AskMode.NONE -> force
             AskMode.ALL -> true
             AskMode.RISK -> force || riskOf(tool, args) == Risk.CONFIRM
         }
+    }
+
+    /** 高危硬闸门名单：这些工具即使 AskMode.NONE 也要确认（A2/A6 结构兜底）。 */
+    val HARD_GATE_TOOLS: Set<String> = setOf(
+        "device_shell", "app_send_message", "delete_file", "env_install", "env_remove",
+        "js_run", "env_call", "run", "subagent", "apk_build",
+    )
 
     /** 确认框标题：高危工具用中文名称，未知/外部 MCP 用工具原名。 */
     fun titleOf(tool: String): String = when {

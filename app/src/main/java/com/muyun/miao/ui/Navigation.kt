@@ -40,6 +40,10 @@ sealed interface Screen {
     data object SettingsOverlay : Screen
     /** 内置环境与 AI 统一工具目录（Android / 快速开发 / 逆向 / 编译 APK）。 */
     data object SettingsEnv : Screen
+    /** v0.3.00：AI 功能模块（安装/启用/停用/卸载撤销/开发者模式）。 */
+    data object SettingsModules : Screen
+    /** v0.3.00：设备连接与本地文件（总开关/授权单/后台读屏）。 */
+    data object SettingsDeviceLink : Screen
     data object SettingsLocalModel : Screen
     data object SettingsSkills : Screen
     data class SettingsSkillEdit(val skillId: Long?) : Screen

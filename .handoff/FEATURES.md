@@ -834,3 +834,19 @@
 | 功能 | 域 | 状态 | 位置 | 备注 |
 |---|---|---|---|---|
 | 原生 function calling 工具调用环境（对齐 Aiqyll） | ai, vm | done | `core/ai/CloudProtocols.kt`（ChatTurn/StreamState/ToolCallAcc/ChatChunk.ToolCall、tools 声明与三家消息/tool 结果回放、流式聚合、配对清理、endChunks）、`core/ai/NativeToolCatalog.kt`（32 工具 Schema、外部 MCP 原生工具、Aiqyll 风格 ToolResult/模型投影）、`CloudChatService.kt`、`Models.kt`+`MiaoStore.kt`、`MiaoViewModel.kt`（nativeTools、原生优先执行、MCP 原生分支、结果投影）、`TurnContinuationPolicy.kt` | v0.2.03；单测 147/147；模拟器 API34 mock SSE 端到端验证请求 tools/tool_choice、分片聚合、tool 结果回放；UI 与交付流程不变；文本 DEV_CALL 兼容回退；未真机 |
+
+
+## v0.3.00 模块化 Agent Harness（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 单一 ToolDescriptor / BuiltinDescriptors | core/module, core/ai | done | `BuiltinDescriptors.kt`、`NativeToolCatalog.kt`、`ToolPolicy.kt`、`BuiltinDescriptorsTest` | 32 内置工具顺序/描述/Schema 基线一致 |
+| 命令级权限 + 硬闸门 | core/module, ui | done | `CommandPolicyEngine.kt`、`ModuleApprovalGate.kt`、`ChatScreen.kt`、`ModulePlatformTest` | AskMode.NONE 不免模块/高危；审批卡隐藏不再询问 |
+| /sdcard 默认不绑定 | core/dev, core/module | done | `LinuxEnv.buildProotArgv`、`RuntimePolicy.kt`、设置页挂载选择 | 默认 NONE；LEGACY_RW 二次确认 + 审计 |
+| 模块生命周期/校验/持久化/审计/健康 | core/module | done | `ModuleManifest.kt`、`ModulePackageVerifier.kt`、`ModuleStore.kt`、`ModuleRepository.kt`、`ModuleHealthChecker.kt`、`ModuleAuditLog.kt` | 单测覆盖负例、撤销窗口、降级 |
+| 模块运行时注册/执行/官方逆向/模板 | core/module, assets | done | `ModuleToolRegistry.kt`、`ModuleToolExecutor.kt`、`HostModuleRuntime.kt`、`assets/modules/official_reverse`、`assets/developer-module-template` | 16 工具自动安装；设置页可导入/启用/停用/卸载 |
+| 设备直连路径闸门与执行闸门 | core/device/link, ui | done（核心+设置） | `DevicePathGate.kt`、`ContentTrust.kt`、`SettingsDeviceLinkScreen.kt`、`DeviceLinkAndExecTest` | 绝对路径接入 executeDevCall；授权单 JSON 持久化 |
+| 读屏质量门/截图单飞/虚拟屏分档 | core/device/screen | done（纯逻辑） | `ScreenPolicy.kt`、`ScreenPolicyTest` | 尚未替换无障碍服务调用 |
+| 执行展示 reducer/diff | core/ai/exec | done（纯逻辑） | `ExecutionUiState.kt`、`DiffSummarizer.kt`、`DeviceLinkAndExecTest` | 尚未接入 ChatScreen Compose |
+| 全自动 Run/Segment 状态机 | core/ai/autorun | done（纯逻辑） | `AutoRun.kt`、`AutoRunTest` | 尚未接管真实会话循环 |
+| A4 并行调度/循环状态机 | core/ai（文件位于 core/module） | done（纯逻辑+单测） | `AgentLoopRunner.kt`、`ToolBatchScheduler.kt`、`PathLockTable.kt` | ViewModel 主循环尚未替换 |

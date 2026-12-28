@@ -1,5 +1,48 @@
 package com.muyun.miao
 
+import com.muyun.miao.core.module.BuiltinDescriptors
+import com.muyun.miao.core.module.CommandPolicyEngine
+import com.muyun.miao.core.module.ExecutionContext
+import com.muyun.miao.core.module.FileModuleAuditLog
+import com.muyun.miao.core.module.FileModuleStore
+import com.muyun.miao.core.module.DefaultModuleHealthChecker
+import com.muyun.miao.core.module.HostModuleProbeRunner
+import com.muyun.miao.core.module.HostModuleToolExecutor
+import com.muyun.miao.core.module.ModuleApprovalUi
+import com.muyun.miao.core.module.ModuleBind
+import com.muyun.miao.core.module.ModuleInstallRecord
+import com.muyun.miao.core.module.ModuleLifecycleListener
+import com.muyun.miao.core.module.ModuleManifest
+import com.muyun.miao.core.module.ModuleManifestParser
+import com.muyun.miao.core.module.ModulePackageVerifier
+import com.muyun.miao.core.module.ModuleRepository
+import com.muyun.miao.core.module.ModuleSource
+import com.muyun.miao.core.module.ModuleToolDispatch
+import com.muyun.miao.core.module.ModuleToolRegistry
+import com.muyun.miao.core.module.ModuleToolResults
+import com.muyun.miao.core.module.PolicyDecision
+import com.muyun.miao.core.module.PolicyVerdict
+import com.muyun.miao.core.module.SessionApprovalGate
+import com.muyun.miao.core.module.SharedStorageMode
+import com.muyun.miao.core.module.ToolInvocation
+import com.muyun.miao.core.module.ToolPolicyAskMode
+import com.muyun.miao.core.module.ToolRisk
+import com.muyun.miao.core.module.ModuleState
+import com.muyun.miao.core.module.ModuleTrustLevel
+import com.muyun.miao.core.module.OfficialReverseHandlers
+import com.muyun.miao.core.module.ExecutorCodes
+import com.muyun.miao.core.module.ToolBinding
+import com.muyun.miao.core.module.ApprovalRequest
+import com.muyun.miao.core.module.UNTRUSTED_MODULE_CONTENT
+import com.muyun.miao.core.device.link.DevicePathGate
+import com.muyun.miao.core.device.link.ExecutionGate
+import com.muyun.miao.core.device.link.ExecutionRequest
+import com.muyun.miao.core.device.link.ContentTrust
+import com.muyun.miao.core.device.link.GateDecision
+import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import java.io.ByteArrayOutputStream
 import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -128,6 +171,8 @@ data class PendingApproval(
     val tool: String,
     val title: String,
     val detail: String,
+    /** v0.3.00：硬闸门不可被 AskMode.NONE 关闭，UI 隐藏「不再询问」。 */
+    val hardGate: Boolean = false,
 )
 
 /**
@@ -146,6 +191,13 @@ data class MiaoUiState(
     val folders: List<ChatFolder> = emptyList(),
     /** v0.1.96：沙盒项目快选列表（DataStore 同文件平级持久化）。 */
     val sandboxProjects: List<SandboxProject> = emptyList(),
+    /** v0.3.00：AI 功能模块安装记录（设置 → 模块）。 */
+    val modules: List<ModuleInstallRecord> = emptyList(),
+    val moduleDeveloperMode: Boolean = false,
+    val moduleBusy: Boolean = false,
+    val moduleMessage: String = "",
+    /** v0.3.00：手机文件夹授权单（11 §3.3）。 */
+    val deviceGrants: List<com.muyun.miao.core.device.link.FolderGrant> = emptyList(),
     val currentConversationId: Long = 0L,
     /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
     val providers: List<AiProvider> = emptyList(),
@@ -314,6 +366,79 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = MiaoStore(application)
     private val _ui = MutableStateFlow(MiaoUiState())
+
+    // ---- v0.3.00 模块化 Agent Harness：受管模块、运行时工具注册、硬闸门、审计与健康探测 ----
+    private val moduleStore by lazy { FileModuleStore(File(application.filesDir, "modules")) }
+    private val moduleVerifier by lazy { ModulePackageVerifier() }
+    private val moduleRegistry by lazy {
+        ModuleToolRegistry(
+            builtinNames = BuiltinDescriptors.ORDERED.map { it.name },
+            maxToolDefinitions = 48,
+        )
+    }
+    private val moduleAudit by lazy { FileModuleAuditLog(File(application.filesDir, "module-audit.jsonl")) }
+    private fun moduleWorkspace(): File = runCatching { DevWorkspace.resolveRoot(getApplication()).first }.getOrDefault(File(getApplication<Application>().filesDir, "Mychangwu"))
+    private val moduleExecutor by lazy {
+        HostModuleToolExecutor(application, com.muyun.miao.BuildConfig.VERSION_CODE) { moduleWorkspace() }
+    }
+    private val moduleProbeRunner by lazy { HostModuleProbeRunner(application) { moduleWorkspace() } }
+    private val moduleHealth by lazy {
+        DefaultModuleHealthChecker(
+            store = moduleStore,
+            probeRunner = moduleProbeRunner,
+            onDegraded = { pkg, _ ->
+                moduleRegistry.unregisterAll(pkg)
+                refreshModuleState()
+            },
+            hostAppVersionCode = com.muyun.miao.BuildConfig.VERSION_CODE,
+        )
+    }
+    private val modulePolicy = CommandPolicyEngine()
+    private val moduleDispatch by lazy {
+        ModuleToolDispatch(moduleRegistry, modulePolicy, moduleGate, moduleAudit, moduleHealth)
+    }
+    private val moduleGate: SessionApprovalGate by lazy {
+        SessionApprovalGate(object : ModuleApprovalUi {
+            override suspend fun showApproval(request: ApprovalRequest): Boolean {
+                val call = request.call
+                val reason = request.decision.reason
+                return awaitApproval(
+                    tool = call.tool,
+                    args = call.args,
+                    force = true,
+                    titleOverride = "模块工具 · ${call.modulePkg ?: ""}",
+                    detailOverride = "${reason}\n${call.args.toString().take(500)}",
+                    convId = call.convId,
+                    hardGate = true,
+                    memorable = false,
+                )
+            }
+        })
+    }
+    private val moduleRepo: ModuleRepository by lazy {
+        ModuleRepository(
+            store = moduleStore,
+            verifier = moduleVerifier,
+            probeRunner = moduleProbeRunner,
+            listener = object : ModuleLifecycleListener {
+                override fun onRegistered(manifest: ModuleManifest) {
+                    runCatching { moduleRegistry.registerAll(manifest, moduleExecutor) }
+                        .onFailure { FileLogger.w("Module", "模块工具注册失败 ${manifest.pkg}: ${it.message}") }
+                    refreshModuleState()
+                }
+                override fun onUnregistered(pkg: String) {
+                    moduleRegistry.unregisterAll(pkg)
+                    refreshModuleState()
+                }
+                override fun onAudit(event: String, pkg: String, detail: String) {
+                    FileLogger.i("Module", "$event $pkg $detail")
+                }
+            },
+            hostAppVersionCode = com.muyun.miao.BuildConfig.VERSION_CODE,
+        )
+    }
+    @Volatile private var moduleTurnCalls = 0
+    private val roboGate = ExecutionGate()
     val ui: StateFlow<MiaoUiState> = _ui.asStateFlow()
 
     // v0.1.60（安全审计问题 1）：高危工具执行前挂起等待用户确认
@@ -325,6 +450,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val approvalTools = ConcurrentHashMap<Long, String>()
     /** 待确认请求归属的会话（用于「本轮内同类工具不再询问」按会话记忆）。 */
     private val approvalConv = ConcurrentHashMap<Long, Long>()
+    /** 硬闸门请求登记：resolveApproval 拒绝把硬闸门工具写入会话记忆。 */
+    private val approvalHardGate = ConcurrentHashMap<Long, Boolean>()
     /** v0.2.01：图片随单次 sendMessage 参数传入 buildTurns，不再用全局可变字段，避免并发会话串图。 */
     private val MAX_TURN_IMAGES = 6
 
@@ -448,6 +575,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(stored.subAgentRuns.map { it.id })
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
+            com.muyun.miao.core.module.RuntimePolicy.localFileAccess = stored.features.localFileAccess
+            com.muyun.miao.core.module.RuntimePolicy.deviceShellEnabled = stored.features.deviceShellEnabled
+            com.muyun.miao.core.module.RuntimePolicy.backgroundScreenRead = stored.features.backgroundScreenRead
             val base = MiaoUiState(
                 loaded = true,
                 notes = stored.notes,
@@ -549,6 +679,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
             runCatching { LinuxEnv.ensureInstalled(getApplication()) }
+            // v0.3.00：模块受管目录初始化 + 官方逆向模块首次安装 + 已启用模块工具重新注册
+            runCatching { ensureOfficialModuleInstalled() }
+            runCatching { reloadModuleRuntime() }
+            runCatching { pushModuleState() }
+            runCatching {
+                val grants = store.loadDeviceGrants()
+                withContext(Dispatchers.Main) { _ui.update { it.copy(deviceGrants = grants) } }
+            }
             // v0.1.59：lite 离线即时就绪；WiFi 下自动后台安装 reverse/compile/quick/android；
             // 移动数据下不自动下载，改为弹窗询问用户是否安装。
             val app = getApplication<Application>()
@@ -579,6 +717,300 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 if (snapshot != null) withContext(Dispatchers.Main) { applyPhoneScanResult(snapshot) }
             }
         }
+    }
+
+
+    // ==================== v0.3.00 模块管理与设备直连/执行展示 ====================
+
+    private fun assetBytes(path: String): ByteArray? = runCatching {
+        getApplication<Application>().assets.open(path).use { it.readBytes() }
+    }.getOrNull()
+
+    private fun listAsset(path: String): List<String> = runCatching {
+        getApplication<Application>().assets.list(path)?.toList().orEmpty()
+    }.getOrDefault(emptyList())
+
+    /** 把 assets 目录打成 .miumod.zip 字节（用于官方内置模块首次安装）。 */
+    private fun zipAssetDir(root: String): ByteArray? {
+        var any = false
+        val baos = ByteArrayOutputStream()
+        runCatching {
+            ZipOutputStream(baos).use { zos ->
+                fun add(rel: String) {
+                    for (name in listAsset(rel)) {
+                        val full = "$rel/$name"
+                        if (listAsset(full).isNotEmpty()) add(full)
+                        else assetBytes(full)?.let { bytes ->
+                            any = true
+                            zos.putNextEntry(ZipEntry(full.removePrefix("$root/")))
+                            zos.write(bytes)
+                            zos.closeEntry()
+                        }
+                    }
+                }
+                add(root)
+            }
+        }.onFailure { FileLogger.w("Module", "zipAssetDir 失败: ${it.message}") }
+        return if (any) baos.toByteArray() else null
+    }
+
+    private suspend fun ensureOfficialModuleInstalled() {
+        val state = moduleStore.load()
+        if (state.modules.any { it.pkg == "official_reverse" }) return
+        val bytes = zipAssetDir("modules/official_reverse") ?: return
+        moduleRepo.installFromZip(bytes, ModuleSource.ASSET_BUILTIN)
+            .onFailure { FileLogger.w("Module", "内置逆向模块安装失败: ${it.message}") }
+    }
+
+    private suspend fun reloadModuleRuntime() {
+        val state = runCatching { moduleStore.load() }.getOrNull() ?: return
+        for (rec in state.modules.filter { it.state == ModuleState.HEALTHY }) {
+            val dir = File(moduleStore.installedRoot(), rec.pkg)
+            val manifest = runCatching {
+                ModuleManifestParser(com.muyun.miao.BuildConfig.VERSION_CODE)
+                    .parse(File(dir, "manifest.json").readText(Charsets.UTF_8)).getOrThrow()
+            }.getOrNull() ?: continue
+            runCatching {
+                moduleRegistry.unregisterAll(rec.pkg)
+                moduleRegistry.registerAll(manifest, moduleExecutor)
+            }
+        }
+    }
+
+    private suspend fun pushModuleState() {
+        val state = runCatching { moduleStore.load() }.getOrNull() ?: return
+        val records = state.modules
+        com.muyun.miao.core.module.RuntimePolicy.sharedStorageMode = state.sdcardMountMode
+        withContext(Dispatchers.Main) {
+            _ui.update { it.copy(modules = records, moduleDeveloperMode = state.developerMode) }
+        }
+    }
+
+    fun refreshModules() {
+        viewModelScope.launch(Dispatchers.IO) {
+            reloadModuleRuntime()
+            runCatching { moduleRepo.sweepExpiredUninstalls() }
+            pushModuleState()
+        }
+    }
+
+    private fun refreshModuleState() {
+        viewModelScope.launch(Dispatchers.IO) { pushModuleState() }
+    }
+
+    fun setModuleMessage(msg: String) {
+        _ui.update { it.copy(moduleMessage = msg) }
+    }
+
+    fun moduleInstallBytes(bytes: ByteArray, label: String = "zip") {
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(moduleBusy = true, moduleMessage = "正在校验并安装 $label…") }
+            val res = moduleRepo.installFromZip(bytes, ModuleSource.FILE_PICKER)
+            val msg = res.fold(
+                onSuccess = { "已安装 ${it.pkg} ${it.version}（${it.trustLevel}），请确认许可与能力后手动启用" },
+                onFailure = { "安装失败：${it.message ?: "未知错误"}" },
+            )
+            pushModuleState()
+            _ui.update { it.copy(moduleBusy = false, moduleMessage = msg) }
+        }
+    }
+
+    /** 扫描 MuyunData/模块/待安装/ 下所有 .miumod.zip 并逐个安装。 */
+    fun scanPendingModules() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(moduleBusy = true, moduleMessage = "扫描待安装目录…") }
+            val pending = File(moduleWorkspace().parentFile, "MuyunData/模块/待安装")
+            val zips = pending.listFiles { f -> f.isFile && f.name.endsWith(".zip") }.orEmpty()
+            if (zips.isEmpty()) {
+                pushModuleState()
+                _ui.update { it.copy(moduleBusy = false, moduleMessage = "待安装目录为空：${pending.absolutePath}") }
+                return@launch
+            }
+            val lines = mutableListOf<String>()
+            for (z in zips) {
+                val r = runCatching { moduleRepo.installFromZip(z.readBytes(), ModuleSource.IMPORT_STAGING) }
+                val rec = r.getOrNull()?.getOrNull()
+                lines += if (rec != null) "${z.name}：已安装 ${rec.pkg}" else "${z.name}：${r.exceptionOrNull()?.message ?: r.getOrNull()?.exceptionOrNull()?.message}"
+            }
+            pushModuleState()
+            _ui.update { it.copy(moduleBusy = false, moduleMessage = lines.joinToString("\n")) }
+        }
+    }
+
+    fun moduleEnable(pkg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _ui.update { it.copy(moduleBusy = true, moduleMessage = "正在启用 $pkg（校验 + 健康探测）…") }
+            val res = moduleRepo.enable(pkg)
+            pushModuleState()
+            _ui.update {
+                it.copy(
+                    moduleBusy = false,
+                    moduleMessage = res.fold(
+                        onSuccess = { "已启用 $pkg，工具已进入原生 function calling" },
+                        onFailure = { e -> "启用失败/已降级：${e.message ?: "未知错误"}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun moduleDisable(pkg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = moduleRepo.disable(pkg)
+            pushModuleState()
+            _ui.update { it.copy(moduleMessage = res.fold({ "已停用 $pkg" }, { "停用失败：${it.message}" })) }
+        }
+    }
+
+    fun moduleUninstall(pkg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = moduleRepo.uninstall(pkg)
+            pushModuleState()
+            _ui.update {
+                it.copy(moduleMessage = res.fold({ "已移入回收站：$pkg（60 秒内可撤销）" }, { e -> "卸载失败：${e.message}" }))
+            }
+        }
+    }
+
+    fun moduleUndoUninstall(pkg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rec = runCatching { moduleStore.load() }.getOrNull()?.modules?.firstOrNull { it.pkg == pkg }
+            if (rec == null) {
+                _ui.update { it.copy(moduleMessage = "模块记录不存在") }
+                return@launch
+            }
+            val res = moduleRepo.undoUninstall(com.muyun.miao.core.module.UninstallTicket(pkg, rec.undoDeadlineAt))
+            pushModuleState()
+            _ui.update { it.copy(moduleMessage = res.fold({ "已撤销卸载并恢复 $pkg" }, { e -> "撤销失败：${e.message}" })) }
+        }
+    }
+
+    fun moduleCommitUninstall(pkg: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = moduleRepo.commitUninstall(pkg, force = true)
+            pushModuleState()
+            _ui.update { it.copy(moduleMessage = res.fold({ "已永久删除受管目录 .trash/$pkg" }, { e -> "清理失败：${e.message}" })) }
+        }
+    }
+
+    fun setModuleDeveloperMode(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            moduleStore.withLock { cur -> cur.copy(developerMode = enabled) to Unit }
+            pushModuleState()
+        }
+    }
+
+    fun setSdcardMountMode(mode: SharedStorageMode) {
+        viewModelScope.launch(Dispatchers.IO) {
+            moduleStore.withLock { cur -> cur.copy(sdcardMountMode = mode) to Unit }
+            moduleAudit.append(
+                com.muyun.miao.core.module.ModuleAuditEntry(
+                    ts = System.currentTimeMillis(), callId = "", convId = 0L, pkg = "",
+                    fullName = "sdcard_mount_mode", risk = ToolRisk.SAFE, verdict = PolicyVerdict.ALLOW,
+                    durationMs = 0L, exitCode = 0, outputChars = 0, timeout = false,
+                    sha256OfArgs = ModulePackageVerifier.sha256Hex(mode.name.toByteArray()),
+                ),
+            )
+            pushModuleState()
+        }
+    }
+
+    fun setLocalFileAccess(enabled: Boolean) {
+        val next = _ui.value.features.copy(localFileAccess = enabled)
+        com.muyun.miao.core.module.RuntimePolicy.localFileAccess = enabled
+        _ui.update { it.copy(features = next) }
+        persist { store.saveFeatures(next) }
+    }
+
+    fun setDeviceShellEnabled(enabled: Boolean) {
+        val next = _ui.value.features.copy(deviceShellEnabled = enabled)
+        com.muyun.miao.core.module.RuntimePolicy.deviceShellEnabled = enabled
+        _ui.update { it.copy(features = next) }
+        persist { store.saveFeatures(next) }
+    }
+
+    fun setBackgroundScreenRead(enabled: Boolean) {
+        val next = _ui.value.features.copy(backgroundScreenRead = enabled)
+        com.muyun.miao.core.module.RuntimePolicy.backgroundScreenRead = enabled
+        _ui.update { it.copy(features = next) }
+        persist { store.saveFeatures(next) }
+    }
+
+    fun setAutoRunEnabled(enabled: Boolean) {
+        val next = _ui.value.features.copy(autoRunEnabled = enabled)
+        _ui.update { it.copy(features = next) }
+        persist { store.saveFeatures(next) }
+    }
+
+    fun addDeviceGrant(path: String, mode: com.muyun.miao.core.device.link.DeviceLinkMode) {
+        val raw = path.trim()
+        if (raw.isBlank()) { setModuleMessage("请输入文件夹绝对路径，例如 /storage/emulated/0/Documents"); return }
+        val normalized = DevicePathGate().normalize(raw)
+        val grant = com.muyun.miao.core.device.link.FolderGrant(
+            id = UUID.randomUUID().toString().take(8),
+            displayPath = normalized,
+            canonicalPath = normalized,
+            mode = mode,
+            source = "MANUAL",
+            createdAt = System.currentTimeMillis(),
+        )
+        val next = _ui.value.deviceGrants.filterNot { DevicePathGate().normalize(it.canonicalPath) == normalized } + grant
+        _ui.update { it.copy(deviceGrants = next) }
+        persist { store.saveDeviceGrants(next) }
+    }
+
+    fun removeDeviceGrant(id: String) {
+        val next = _ui.value.deviceGrants.filterNot { it.id == id }
+        _ui.update { it.copy(deviceGrants = next) }
+        persist { store.saveDeviceGrants(next) }
+    }
+
+    /** 模块工具统一执行入口：拦截链（schema→policy→hardGate→路径守卫→执行→限幅/标记/审计/健康）。 */
+    private suspend fun executeModuleTool(
+        binding: ToolBinding,
+        rawToolName: String,
+        args: JSONObject,
+        convId: Long,
+        notice: String = "",
+        onOutput: (String) -> Unit = {},
+    ): DevToolResult {
+        val callId = UUID.randomUUID().toString()
+        moduleTurnCalls += 1
+        val moduleDir = File(moduleStore.installedRoot(), binding.pkg)
+        val manifest = runCatching {
+            ModuleManifestParser(com.muyun.miao.BuildConfig.VERSION_CODE)
+                .parse(File(moduleDir, "manifest.json").readText(Charsets.UTF_8)).getOrThrow()
+        }.getOrNull()
+        val workspace = moduleWorkspace()
+        val timeout = (manifest?.runtime?.timeoutSec ?: 120)
+        val ctx = ExecutionContext(
+            convId = convId, callId = callId, projectRoot = workspace,
+            moduleBinds = listOf(ModuleBind(moduleDir, "/root/modules/${binding.pkg}")),
+            timeoutSec = timeout, outputLimitChars = binding.descriptor.outputLimitChars,
+        )
+        val inv = ToolInvocation(
+            callId = callId, convId = convId, tool = binding.fullName, args = args,
+            risk = binding.descriptor.risk, capabilities = binding.descriptor.capabilities,
+            pathArgs = binding.descriptor.pathArgs, modulePkg = binding.pkg,
+            hardGate = binding.descriptor.requiresHardGate(binding.trustLevel),
+            memorable = binding.descriptor.memorable,
+            commandText = args.optString("command").ifBlank { null },
+        )
+        val askMode = ToolPolicyAskMode.fromKey(_ui.value.features.askMode)
+        val result = moduleDispatch.dispatch(
+            call = inv, ctx = ctx, executor = moduleExecutor,
+            askMode = askMode, turnModuleCalls = moduleTurnCalls, approvedPrefixes = emptySet(),
+        )
+        val out = buildString {
+            if (notice.isNotBlank()) append(notice).append('\n')
+            append(result.output)
+        }
+        return result.copy(
+            tool = rawToolName,
+            output = out,
+            trust = UNTRUSTED_MODULE_CONTENT,
+            modulePkg = binding.pkg,
+        )
     }
 
     private fun nextId(): Long = idSeed++
@@ -612,7 +1044,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun resolveApproval(id: Long, allow: Boolean, remember: Boolean = false) {
         val tool = approvalTools.remove(id)
         val convId = approvalConv.remove(id) ?: 0L
-        if (allow && remember && tool != null) approvedToolsOf(convId).add(tool)
+        val hard = approvalHardGate.remove(id) == true
+        // 硬闸门/模块工具/高危工具永不写入会话记忆
+        if (allow && remember && tool != null && !hard && tool !in ToolPolicy.HARD_GATE_TOOLS && !tool.startsWith("mod__")) {
+            approvedToolsOf(convId).add(tool)
+        }
         approvalWaiters.remove(id)?.complete(allow)
     }
 
@@ -628,10 +1064,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (mode.key == _ui.value.features.askMode) return
         turnApprovedToolsByConv.clear()
         if (mode == ToolPolicy.AskMode.NONE) {
-            approvalWaiters.keys.toList().forEach { id ->
+            // 仅放行非硬闸门请求；硬闸门（模块/高危/删除/执行/对外发送）不可被「全部无需询问」一键绕过
+            approvalWaiters.keys.filter { approvalHardGate[it] != true }.toList().forEach { id ->
                 approvalWaiters.remove(id)?.complete(true)
             }
-            _pendingApproval.value = null
+            if (_pendingApproval.value?.hardGate != true) _pendingApproval.value = null
         }
         val next = _ui.value.features.copy(askMode = mode.key)
         _ui.update { it.copy(features = next) }
@@ -715,26 +1152,32 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         titleOverride: String? = null,
         detailOverride: String? = null,
         convId: Long = 0L,
+        hardGate: Boolean = false,
+        memorable: Boolean = true,
     ): Boolean {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
-        if (!ToolPolicy.needsApproval(tool, args, mode, force)) return true
-        if (tool in approvedToolsOf(convId)) return true
+        val effectiveHardGate = hardGate || tool in ToolPolicy.HARD_GATE_TOOLS || tool.startsWith("mod__")
+        if (!ToolPolicy.needsApproval(tool, args, mode, force, effectiveHardGate)) return true
+        if (!effectiveHardGate && memorable && tool in approvedToolsOf(convId)) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
             tool = tool,
             title = titleOverride ?: ToolPolicy.titleOf(tool),
             detail = detailOverride ?: ToolRegistry.detailOf(args).take(400),
+            hardGate = effectiveHardGate,
         )
         val waiter = CompletableDeferred<Boolean>()
         approvalWaiters[request.id] = waiter
         approvalTools[request.id] = tool
         approvalConv[request.id] = convId
+        approvalHardGate[request.id] = effectiveHardGate
         _pendingApproval.value = request
         return try {
             waiter.await()
         } finally {
             approvalWaiters.remove(request.id)
             approvalTools.remove(request.id)
+            approvalHardGate.remove(request.id)
             if (_pendingApproval.value?.id == request.id) _pendingApproval.value = null
         }
     }
@@ -3676,7 +4119,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // 动态尾：只放知识库节选（工具清单已由原生 tools 字段稳定下发，避免重复文本破坏 Prompt Cache）
         val knowledgeContext = buildKnowledgeContext(text)
         // v0.2.03：原生 function-calling 工具声明（内置全部工具 + 外部 MCP，顺序稳定）
-        val nativeTools = NativeToolCatalog.buildDefinitions(state.mcpServers)
+        // v0.3.00：内置 32 → MCP（按 id 升序）→ 已启用模块工具（按 pkg 字典序）稳定分区披露
+        val nativeTools = NativeToolCatalog.buildDefinitions(state.mcpServers, moduleRegistry)
         val turnStartMs = System.currentTimeMillis()
         val explicitSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() }
         // v0.1.42 保活增强：流式/长任务期间临时持有 CPU 唤醒锁，息屏也不挂起网络；结束/取消在 finally 释放
@@ -4856,6 +5300,83 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 output = outcome.text.take(4000).ifBlank { "（空结果）" },
             )
         }
+        // v0.3.00：模块工具（mod__*）或旧名 alias 命中已启用模块 → 走统一拦截链（schema→policy→hardGate→执行→审计）
+        moduleRegistry.resolve(devCall.tool)?.let { binding ->
+            return executeModuleTool(binding, devCall.tool, args, convId, onOutput = onOutput)
+        }
+        OfficialReverseHandlers.canonicalLegacyName(devCall.tool)?.let { target ->
+            moduleRegistry.resolve(target)?.let { binding ->
+                val notice = "旧工具名 ${devCall.tool} 已弃用，请改用 $target（alias 保留 2 个版本）"
+                return executeModuleTool(binding, devCall.tool, args, convId, notice = notice, onOutput = onOutput)
+            }
+        }
+        // v0.3.00（A5）：手机文件访问统一路径闸门（工作区外绝对路径需总开关 + 授权单；拒绝区一律 DENY）
+        val rawAbsPath = listOf("path", "dir", "file", "target").map { args.optString(it).trim() }
+            .firstOrNull { it.isNotBlank() && (it.startsWith("/") || it.startsWith("storage/", true) || it.startsWith("sdcard/", true)) }
+        if (rawAbsPath != null) {
+            val workspace = moduleWorkspace()
+            val linkMode = if (_ui.value.features.localFileAccess) com.muyun.miao.core.device.link.DeviceLinkMode.READ_WRITE
+            else com.muyun.miao.core.device.link.DeviceLinkMode.OFF
+            val action = when (toolName) {
+                "delete_file" -> com.muyun.miao.core.device.link.DeviceAction.DELETE
+                "write_file", "append_file", "edit_file", "make_dir" -> com.muyun.miao.core.device.link.DeviceAction.EDIT
+                else -> com.muyun.miao.core.device.link.DeviceAction.READ
+            }
+            val gate = DevicePathGate { workspace.absolutePath }
+            val dctx = com.muyun.miao.core.device.link.DeviceLinkContext(
+                linkMode = linkMode,
+                hasAllFilesAccess = !DevWorkspace.needsAllFilesAccess(getApplication()),
+                workspaceRoot = workspace.absolutePath,
+                grants = _ui.value.deviceGrants,
+                caller = "builtin:$toolName",
+                planMode = _ui.value.planMode,
+            )
+            // 含 .. 的路径逃逸直接拒绝（防止授权根外穿越）
+            if (rawAbsPath.replace('\\', '/').split('/').any { it == ".." }) {
+                return DevToolResult(
+                    ok = false, tool = devCall.tool, title = ToolPolicy.titleOf(toolName), detail = rawAbsPath.take(80),
+                    output = "[PATH_ESCAPE] 路径包含 .. 越界片段，已拒绝：$rawAbsPath", code = "PATH_ESCAPE",
+                )
+            }
+            when (val decision = gate.evaluate(rawAbsPath, action, dctx)) {
+                is com.muyun.miao.core.device.link.PathDecision.Deny -> return DevToolResult(
+                    ok = false, tool = devCall.tool, title = ToolPolicy.titleOf(toolName), detail = rawAbsPath.take(80),
+                    output = "[${decision.code}] ${decision.reason}", code = decision.code,
+                )
+                is com.muyun.miao.core.device.link.PathDecision.Ask -> {
+                    val ok = awaitApproval(
+                        tool = if (action == com.muyun.miao.core.device.link.DeviceAction.DELETE) "delete_file" else toolName,
+                        args = args, force = true, convId = convId,
+                        titleOverride = "访问手机文件 · ${decision.code}",
+                        detailOverride = "${decision.reason}\n路径：$rawAbsPath",
+                        hardGate = !decision.memorable || action == com.muyun.miao.core.device.link.DeviceAction.DELETE,
+                        memorable = decision.memorable,
+                    )
+                    if (!ok) return DevToolResult(
+                        ok = false, tool = devCall.tool, title = ToolPolicy.titleOf(toolName), detail = rawAbsPath.take(80),
+                        output = "用户拒绝访问手机文件：$rawAbsPath", code = "USER_REJECTED",
+                    )
+                }
+                is com.muyun.miao.core.device.link.PathDecision.Allow -> Unit
+            }
+        }
+        // v0.3.00（A6）：危险内容执行闸门 —— 下载后执行链 DENY、device_shell 需独立开关、敏感操作硬闸门
+        val execDecision = roboGate.evaluate(
+            ExecutionRequest(
+                tool = toolName,
+                commandText = args.optString("command").ifBlank { null },
+                trust = ContentTrust.AI_GENERATED,
+                planMode = _ui.value.planMode,
+                deviceShellEnabled = _ui.value.features.deviceShellEnabled,
+            ),
+        )
+        if (execDecision is GateDecision.Deny) {
+            return DevToolResult(
+                ok = false, tool = devCall.tool, title = ToolPolicy.titleOf(toolName),
+                detail = args.optString("command").take(80),
+                output = "[${execDecision.code}] ${execDecision.reason}",
+            )
+        }
         // 计划模式：只允许只读/规划类工具，阻止直接改文件或执行（v0.1.60：补齐漏掉的写改/发消息/设备操作/脚本类工具）
         if (_ui.value.planMode && toolName in setOf(
                 "write_file", "append_file", "edit_file", "make_dir", "delete_file", "run", "preview",
@@ -4870,7 +5391,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         // v0.1.60（安全审计问题 1）：高危工具执行前必须由用户逐次确认，拒绝则不执行
-        if (!awaitApproval(toolName, args, convId = convId)) {
+        // v0.3.00：高危/删除/执行/对外发送/敏感动作使用硬闸门（AskMode.NONE 不可关闭，且不提供「不再询问」）
+        val execHardGate = (execDecision as? GateDecision.Ask)?.hardGate == true || toolName in ToolPolicy.HARD_GATE_TOOLS
+        if (!awaitApproval(
+                toolName, args, convId = convId,
+                force = (execDecision as? GateDecision.Ask) != null,
+                hardGate = execHardGate,
+            )
+        ) {
             return DevToolResult(
                 ok = false, tool = devCall.tool, title = ToolRegistry.titleOf(toolName),
                 detail = ToolRegistry.detailOf(args).take(80),

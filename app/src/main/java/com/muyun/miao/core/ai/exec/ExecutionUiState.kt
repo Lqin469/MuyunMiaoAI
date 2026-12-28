@@ -1,0 +1,202 @@
+package com.muyun.miao.core.ai.exec
+
+/**
+ * v0.3.00（13 执行展示优化）：UI 只读执行状态模型 + 纯函数 reducer。
+ * - 历史轮默认收起，当前运行轮默认展开；
+ * - 同轮连续 ≥2 个工具调用归为一个分组；
+ * - TransientStatus/liveOutput 仅内存，不落库。
+ */
+enum class TurnStatus { RUNNING, DONE, FAILED, CANCELLED }
+enum class ToolCallStatus { QUEUED, RUNNING, OK, ERROR, REJECTED, CANCELLED }
+
+data class FileChangeStat(val path: String, val added: Int, val removed: Int)
+
+data class TurnSummary(
+    val turnId: String,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val toolCallCount: Int = 0,
+    val failedCallCount: Int = 0,
+    val changedFiles: List<FileChangeStat> = emptyList(),
+    val status: TurnStatus = TurnStatus.RUNNING,
+) {
+    val durationMs: Long get() = ((endedAt ?: startedAt) - startedAt).coerceAtLeast(0L)
+}
+
+data class ToolRunState(
+    val callId: String,
+    val toolName: String,
+    val actionLabel: String = toolName,
+    val argsPreview: String = "",
+    val status: ToolCallStatus = ToolCallStatus.QUEUED,
+    val startedAt: Long = 0L,
+    val endedAt: Long? = null,
+    val outputPreview: String = "",
+    val liveOutput: String? = null,
+    val diff: DiffSummary? = null,
+)
+
+sealed interface TransientStatus {
+    data class Retrying(val attempt: Int, val max: Int, val reason: String) : TransientStatus
+    data class KeySwitched(val from: String, val to: String) : TransientStatus
+    data class Compaction(val phase: String) : TransientStatus
+    data class SensitivePaused(val reason: String) : TransientStatus
+}
+
+data class ExpansionOverrides(
+    val turns: Map<String, Boolean> = emptyMap(),
+    val groups: Map<String, Boolean> = emptyMap(),
+    val tools: Map<String, Boolean> = emptyMap(),
+    val reasoning: Map<String, Boolean> = emptyMap(),
+)
+
+data class ToolGroup(
+    val groupId: String,
+    val turnId: String,
+    val callIds: List<String>,
+)
+
+data class ExecutionUiState(
+    val turns: Map<String, TurnSummary> = emptyMap(),
+    val turnOrder: List<String> = emptyList(),
+    val groups: Map<String, ToolGroup> = emptyMap(),
+    val tools: Map<String, ToolRunState> = emptyMap(),
+    /** callId → turnId（内部索引；不参与 UI 展示）。 */
+    val toolTurns: Map<String, String> = emptyMap(),
+    val transients: List<TransientStatus> = emptyList(),
+    val overrides: ExpansionOverrides = ExpansionOverrides(),
+) {
+    /** 整轮是否展开：用户覆盖优先，其次当前 RUNNING 轮默认展开、历史轮默认收起。 */
+    fun isTurnExpanded(turnId: String): Boolean =
+        overrides.turns[turnId] ?: (turns[turnId]?.status == TurnStatus.RUNNING)
+
+    fun isGroupExpanded(groupId: String): Boolean = overrides.groups[groupId] ?: false
+
+    fun isToolExpanded(callId: String): Boolean = overrides.tools[callId] ?: false
+
+    fun isReasoningExpanded(messageId: String): Boolean = overrides.reasoning[messageId] ?: false
+
+    fun groupOf(callId: String): ToolGroup? = groups.values.firstOrNull { callId in it.callIds }
+}
+
+sealed interface ExecutionEvent {
+    data class TurnStarted(val turnId: String, val at: Long) : ExecutionEvent
+    data class TurnFinished(val turnId: String, val at: Long, val failed: Boolean = false, val cancelled: Boolean = false) : ExecutionEvent
+    data class ToolStarted(val turnId: String, val callId: String, val toolName: String, val label: String = toolName, val argsPreview: String = "", val at: Long = 0L) : ExecutionEvent
+    data class ToolProgress(val callId: String, val liveOutput: String) : ExecutionEvent
+    data class ToolFinished(val callId: String, val ok: Boolean, val output: String, val at: Long = 0L, val diff: DiffSummary? = null, val changedFile: FileChangeStat? = null) : ExecutionEvent
+    data class ToolRejected(val callId: String, val at: Long = 0L) : ExecutionEvent
+    data class TransientAdded(val status: TransientStatus) : ExecutionEvent
+    data object TransientsCleared : ExecutionEvent
+    data class ToggleTurn(val turnId: String) : ExecutionEvent
+    data class ToggleGroup(val groupId: String) : ExecutionEvent
+    data class ToggleTool(val callId: String) : ExecutionEvent
+    data class ToggleReasoning(val messageId: String) : ExecutionEvent
+}
+
+object ExecutionUiReducer {
+    private const val LIVE_LIMIT = 64 * 1024
+
+    fun reduce(state: ExecutionUiState, event: ExecutionEvent): ExecutionUiState = when (event) {
+        is ExecutionEvent.TurnStarted -> {
+            val summary = TurnSummary(turnId = event.turnId, startedAt = event.at)
+            state.copy(
+                turns = state.turns + (event.turnId to summary),
+                turnOrder = (state.turnOrder + event.turnId).distinct(),
+            )
+        }
+        is ExecutionEvent.TurnFinished -> {
+            val cur = state.turns[event.turnId] ?: return state
+            val status = when {
+                event.cancelled -> TurnStatus.CANCELLED
+                event.failed -> TurnStatus.FAILED
+                else -> TurnStatus.DONE
+            }
+            state.copy(turns = state.turns + (event.turnId to cur.copy(endedAt = event.at, status = status)))
+        }
+        is ExecutionEvent.ToolStarted -> {
+            val run = ToolRunState(
+                callId = event.callId, toolName = event.toolName, actionLabel = event.label,
+                argsPreview = event.argsPreview, status = ToolCallStatus.RUNNING, startedAt = event.at,
+            )
+            var next = state.copy(
+                tools = state.tools + (event.callId to run),
+                toolTurns = state.toolTurns + (event.callId to event.turnId),
+            )
+            val turn = next.turns[event.turnId]
+            if (turn != null) {
+                next = next.copy(
+                    turns = next.turns + (event.turnId to turn.copy(toolCallCount = turn.toolCallCount + 1)),
+                )
+            }
+            next = regroupTurn(next, event.turnId)
+            next
+        }
+        is ExecutionEvent.ToolProgress -> {
+            val cur = state.tools[event.callId] ?: return state
+            val live = (cur.liveOutput.orEmpty() + event.liveOutput).takeLast(LIVE_LIMIT)
+            state.copy(tools = state.tools + (event.callId to cur.copy(liveOutput = live)))
+        }
+        is ExecutionEvent.ToolFinished -> {
+            val cur = state.tools[event.callId] ?: return state
+            val status = if (event.ok) ToolCallStatus.OK else ToolCallStatus.ERROR
+            var next = state.copy(
+                tools = state.tools + (event.callId to cur.copy(
+                    status = status, endedAt = event.at, outputPreview = event.output.take(2000),
+                    diff = event.diff ?: cur.diff, liveOutput = null,
+                )),
+            )
+            next.findTurnOf(event.callId)?.let { turnId ->
+                val turn = next.turns[turnId] ?: return@let
+                if (!event.ok) next = next.copy(turns = next.turns + (turnId to turn.copy(failedCallCount = turn.failedCallCount + 1)))
+                if (event.changedFile != null) {
+                    val t2 = next.turns[turnId] ?: return@let
+                    val files = t2.changedFiles.filterNot { it.path == event.changedFile.path } + event.changedFile
+                    next = next.copy(turns = next.turns + (turnId to t2.copy(changedFiles = files)))
+                }
+            }
+            next
+        }
+        is ExecutionEvent.ToolRejected -> {
+            val cur = state.tools[event.callId] ?: return state
+            state.copy(tools = state.tools + (event.callId to cur.copy(status = ToolCallStatus.REJECTED, endedAt = event.at, liveOutput = null)))
+        }
+        is ExecutionEvent.TransientAdded -> state.copy(transients = state.transients + event.status)
+        ExecutionEvent.TransientsCleared -> state.copy(transients = emptyList())
+        is ExecutionEvent.ToggleTurn -> state.copy(
+            overrides = state.overrides.copy(
+                turns = state.overrides.turns + (event.turnId to !state.isTurnExpanded(event.turnId)),
+            ),
+        )
+        is ExecutionEvent.ToggleGroup -> state.copy(
+            overrides = state.overrides.copy(
+                groups = state.overrides.groups + (event.groupId to !state.isGroupExpanded(event.groupId)),
+            ),
+        )
+        is ExecutionEvent.ToggleTool -> state.copy(
+            overrides = state.overrides.copy(
+                tools = state.overrides.tools + (event.callId to !state.isToolExpanded(event.callId)),
+            ),
+        )
+        is ExecutionEvent.ToggleReasoning -> state.copy(
+            overrides = state.overrides.copy(
+                reasoning = state.overrides.reasoning + (event.messageId to !state.isReasoningExpanded(event.messageId)),
+            ),
+        )
+    }
+
+    /** 同轮连续 ≥2 个工具归组；单条不分组。 */
+    private fun regroupTurn(state: ExecutionUiState, turnId: String): ExecutionUiState {
+        val callIds = state.tools.values.filter { state.findTurnOf(it.callId) == turnId }.map { it.callId }
+        val oldGroups = state.groups.filterValues { it.turnId == turnId }
+        val newGroups = HashMap(oldGroups)
+        newGroups.clear()
+        // 单轮内全部工具作为连续批次处理：>=2 归一组，1 个不分组
+        if (callIds.size >= 2) {
+            newGroups["$turnId:g0"] = ToolGroup("$turnId:g0", turnId, callIds)
+        }
+        return state.copy(groups = state.groups - oldGroups.keys + newGroups)
+    }
+
+    private fun ExecutionUiState.findTurnOf(callId: String): String? = toolTurns[callId]
+}

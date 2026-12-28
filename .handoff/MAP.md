@@ -349,3 +349,14 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改原生工具声明 / 三家协议工具调用 | `core/ai/NativeToolCatalog.kt`（Schema/结果格式化）、`core/ai/CloudProtocols.kt`（`ToolDefinition`/`ToolCallAcc`/`ChatChunk.ToolCall`、`chatRequest(...,tools)`、三家 `decodeFrame` 工具聚合、`sanitizeTurnsForRequest` 配对清理）、`CloudChatService.kt`（tools 透传/ToolCall/[DONE] flush） | v0.2.03；OpenAI Chat+Responses / Anthropic / Gemini |
 | 改聊天工具执行/回放/结果 | `MiaoViewModel.kt`（`nativeTools`、`pendingNativeCalls`、工具循环 `nativeCalls + textCalls`、`executeDevCall` MCP 原生分支、`toolResultJson/toolModelResult` 写回）、`code/model/Models.kt`（`ToolCallRecord`、`ChatMessage.toolCalls/toolCallId/toolResultJson/toolModelResult`）、`MiaoStore.kt` 消息编解码、`buildTurns` | v0.2.03；顺序执行并保留现有审批/工具行 UI |
 | 改工具提示/最终答复判定 | `MiaoViewModel.buildSystemPrompt`（原生协议说明/移除重复工具文本清单）、`TurnContinuationPolicy.looksLikeFinalAnswer`（结果摘要/关键变更/必要提示） | v0.2.03 |
+
+## v0.3.00 定位补充（模块化 Agent Harness）
+
+| 任务 | 看哪里 | 说明 |
+|---|---|---|
+| 改内置工具元数据（32 工具单源） | `core/module/BuiltinDescriptors.kt`、`core/ai/NativeToolCatalog.kt`、`core/dev/ToolPolicy.kt` | v0.3.00；`BuiltinDescriptors.ORDERED` 派生定义/Schema/风险；`ToolPolicy.HARD_GATE_TOOLS` |
+| 改模块 manifest/校验/状态机/注册表/执行/健康/审计 | `core/module/{ModuleManifest,ModulePackageVerifier,ModuleStore,ModuleRepository,ModuleToolRegistry,ModuleToolExecutor,ModuleHealthChecker,ModuleAuditLog,HostModuleRuntime,CommandPolicyEngine,ModuleApprovalGate}.kt` | v0.3.00；资产 `assets/modules/official_reverse`、`assets/developer-module-template`；设置页 `ui/settings/SettingsModulesScreen.kt` |
+| 改模块调用/硬闸门/审批 | `MiaoViewModel.kt`（`executeModuleTool`、`awaitApproval`、`resolveApproval`、`executeDevCall` 起始路由）、`ui/ChatScreen.kt` `InlineApprovalCard` | 硬闸门隐藏「不再询问」；`setAskMode(NONE)` 不放行硬闸门 |
+| 改容器挂载 / `/sdcard` / 模块绑定 | `core/dev/LinuxEnv.kt` `buildProotArgv`、`core/module/RuntimePolicy.kt` | v0.3.00；默认 NONE；`hostModuleRuntime` 传 moduleBinds |
+| 改设备直连/路径闸门/执行闸门/读屏策略 | `core/device/link/{DevicePathGate,ContentTrust}.kt`、`core/device/screen/ScreenPolicy.kt`、`ui/settings/SettingsDeviceLinkScreen.kt` | v0.3.00；`executeDevCall` 绝对路径闸门；功能开关在 `FeatureSettings` |
+| 改执行展示 / 全自动 | `core/ai/exec/{ExecutionUiState,DiffSummarizer}.kt`、`core/ai/autorun/AutoRun.kt` | v0.3.00 纯逻辑+单测；Compose/真实会话接线未做 |

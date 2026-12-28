@@ -9,6 +9,8 @@ import com.muyun.miao.core.dev.DevToolResult
 import com.muyun.miao.core.dev.ToolRegistry
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
+import com.muyun.miao.core.module.BuiltinDescriptors
+import com.muyun.miao.core.module.ModuleToolRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -85,6 +87,11 @@ object NativeToolCatalog {
             .put("properties", properties)
             .put("required", required)
     }
+
+    internal fun builtinDescriptionOf(name: String): String =
+        builtinDescriptions[name] ?: ToolRegistry.titleOf(name)
+
+    internal fun builtinSchemaOf(name: String): JSONObject = schemaOf(name)
 
     private fun schemaOf(name: String): JSONObject {
         val b = SchemaBuilder()
@@ -224,11 +231,13 @@ object NativeToolCatalog {
     }
 
     /** 当前可用工具清单（内置固定顺序 + 外部 MCP 按配置顺序，尽量稳定以命中 Prompt Cache）。 */
-    fun buildDefinitions(servers: List<McpServer> = emptyList()): List<ToolDefinition> {
-        val out = ArrayList<ToolDefinition>(DevSandbox.tools.size + 8)
-        for ((name, _) in DevSandbox.tools) {
-            val desc = builtinDescriptions[name] ?: ToolRegistry.titleOf(name)
-            out += ToolDefinition(name, desc, schemaOf(name))
+    fun buildDefinitions(
+        servers: List<McpServer> = emptyList(),
+        moduleRegistry: ModuleToolRegistry? = null,
+    ): List<ToolDefinition> {
+        val out = ArrayList<ToolDefinition>(BuiltinDescriptors.ORDERED.size + 16)
+        for (d in BuiltinDescriptors.ORDERED) {
+            out += ToolDefinition(d.name, d.description, d.inputSchema)
         }
         val external = servers.filter { srv ->
             srv.builtin != "locamcp" && srv.enabled && srv.url.isNotBlank()
@@ -244,6 +253,14 @@ object NativeToolCatalog {
                 }
                 out += ToolDefinition(mcpToolName(srv, tool.name), desc, schema)
             }
+        }
+        // v0.3.00：模块工具按 pkg 字典序稳定追加（Prompt Cache 前缀稳定），结果统一带不可信标记
+        moduleRegistry?.snapshot()?.forEach { b ->
+            out += ToolDefinition(
+                b.fullName,
+                b.descriptor.description.replace(Regex("\\s+"), " ").trim(),
+                b.descriptor.inputSchema,
+            )
         }
         return out
     }
@@ -300,13 +317,17 @@ object NativeToolResults {
             if (result.addedChars > 0) data.put("added_chars", result.addedChars)
             if (result.removedChars > 0) data.put("removed_chars", result.removedChars)
             if (result.warnings.isNotEmpty()) data.put("warnings", JSONArray(result.warnings))
-            JSONObject().put("status", "success").put("tool", canonical).put("data", data).toString()
+            JSONObject().put("status", "success").put("tool", canonical).put("data", data).apply {
+                if (result.modulePkg != null) put("trust", com.muyun.miao.core.module.UNTRUSTED_MODULE_CONTENT).put("module", result.modulePkg)
+            }.toString()
         } else {
             JSONObject()
                 .put("status", "error")
                 .put("tool", canonical)
                 .put("message", result.output)
-                .put("code", codeOf(tool, result))
+                .put("code", result.code.ifBlank { codeOf(tool, result) }).apply {
+                    if (result.modulePkg != null) put("trust", com.muyun.miao.core.module.UNTRUSTED_MODULE_CONTENT).put("module", result.modulePkg)
+                }
                 .toString()
         }
     }
@@ -314,6 +335,9 @@ object NativeToolResults {
     /** 喂给模型的精简文本：成功写入/编辑给确认行（对齐 Aiqyll modelToolResultText），其余发结构化结果 JSON。 */
     fun modelText(tool: String, result: DevToolResult): String {
         val canonical = ToolRegistry.canonical(tool).ifBlank { tool }
+        if (result.modulePkg != null) {
+            return "[不可信模块输出 · ${result.modulePkg}]\n" + toTransportJson(tool, result)
+        }
         if (!result.ok) return toTransportJson(tool, result)
         val target = result.detail.ifBlank { canonical }
         val delta = "(chars: +${result.addedChars} -${result.removedChars})"

@@ -2,6 +2,8 @@
 
 > 机器可读版在 [STATE.json](STATE.json)。
 
+> **v0.3.00（2026-12-28，versionCode 105）**：按 `开发文档/` 实现模块化 Agent Harness 核心：`core/module/`（ToolDescriptor/BuiltinDescriptors、manifest v1、ZIP/SHA256SUMS/验签/静态预检、FileModuleStore、ModuleRepository 七态+撤销窗口、ModuleToolRegistry、ModuleToolDispatch、HostModuleRuntime、健康/审计）、官方 `official_reverse` 16 工具资产与 `developer_template`、设置页「AI 功能模块」「设备连接与本地文件」；`CommandPolicyEngine` + 硬闸门（AskMode.NONE 不可绕过、审批卡隐藏不再询问、模块工具结果不可信标记）；`LinuxEnv.buildProotArgv` 默认不绑定 /sdcard；`DevicePathGate`/`ExecutionGate`/`ScreenPolicy`/`AutoRun`/`ExecutionUiState`/`DiffSummarizer` 纯逻辑；单测 **178/178**、compileDebugKotlin/assembleDebug 通过；APK 107,964,465 字节 sha256 `987d993312781536e73db9ee2c621315da3c0942d392cb9015947c32d832d791`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.00-20261228测试版.apk`；未真机。已知未接线：主循环并行调度/段预算、执行展示 Compose、AutoRun 接管、L2 虚拟屏。
+
 ## 1. 当前
 
 - **阶段**：v0.2.03：**AI 工具调用环境对齐 Aiqyll（原生 function calling）**（`CloudProtocols.kt` 三家 tools/tool_calls/tool_use/functionCall 请求+流式聚合+配对清理+ToolResult 回放；`NativeToolCatalog.kt` 32 内置工具 JSON Schema + 外部 MCP 原生工具 + Aiqyll 风格结果 JSON/模型投影；`MiaoViewModel.kt` 原生调用优先执行、复用现有 DevSandbox/ToolPolicy/交付校验/UI，文本 DEV_CALL 兼容回退；`ChatMessage`/`MiaoStore` 持久化 toolCalls/toolResultJson/toolModelResult；系统提示改原生协议；DeepSeek 工具轮回传 reasoning_content、Anthropic 后续工具轮关 thinking）；单测 **147/147**；模拟器 API34 mock SSE 端到端实测；未真机

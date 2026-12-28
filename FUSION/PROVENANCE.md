@@ -199,3 +199,13 @@
 | 项 | 来源 | 使用方式 |
 |---|---|---|
 | 原生 function calling 工具调用环境（对齐 Aiqyll） | Aiqyll V2.22 `feature/agent/domain/provider/{AIProvider,OpenAIAdapter,AnthropicAdapter,GeminiAdapter,ResponsesPayload}.kt`、`feature/agent/domain/tool/{AgentTool,ModelProjection}.kt`、`domain/workflow/{AgentWorkflow,StatefulAgentWorkflow}.kt`（GPL-3.0） | 参考工具调用触发/参数组织/回放配对/流式聚合/ToolResult 传输格式；`cloud/ai/CloudProtocols.kt` 用 org.json 独立实现三家原生 tools/tool_calls/tool_use/functionCall 请求与 SSE 解析；`core/ai/NativeToolCatalog.kt` 独立生成本项目工具 Schema 与 Aiqyll 风格结果 JSON/模型投影；`MiaoViewModel.kt` 复用现有 DevSandbox/ToolPolicy/交付校验执行工具，保留文本协议回退；未复制 Aiqyll 源码或 Hilt/SQLDelight 组件 |
+
+
+## v0.3.00 模块化 Harness 参考实现与官方逆向模块
+
+| 项 | 值 |
+|---|---|
+| 来源 | `D://Qyl//2026-12-27-15-59-42//03-code//reference//`（本项目开发文档配套参考实现，15 个 `.kt` + 2 组 fixture） |
+| 使用方式 | 合入 `app/src/main/java/com/muyun/miao/core/module/`，按本工程编译/接口修复（重复 companion、注释嵌套、`DevToolResult` 复用与字段扩展、`ToolSchemaValidator` 常量、模块调用计数累计、Shell 语法等）；注册表/状态机/校验/策略为参考实现适配 |
+| 许可 | 宿主 GPL-3.0；`official_reverse/scripts/re.sh` 适配自 13-Qyaill（GPL-3.0-only），随包附 GPL-3.0 全文 `LICENSE`；`developer_template` 为 MIT |
+| 资产 | `app/src/main/assets/modules/official_reverse/`、`app/src/main/assets/developer-module-template/` |

@@ -131,6 +131,8 @@ fun SettingsScreen(
             SettingEntry(MiaoIcons.Grid, "本地模型参数", localSummary, "模型与对话", Screen.SettingsLocalModel, "rnn mnn gguf 线程 上下文 本地模型"),
             SettingEntry(MiaoIcons.Spark, "插件/skills", skillSummary, "模型与对话", Screen.SettingsSkills, "插件 skills 技能 导入"),
             SettingEntry(MiaoIcons.Layers, "MCP 服务", mcpSummary, "模型与对话", Screen.SettingsMcp, "mcp 工具 服务器"),
+            SettingEntry(MiaoIcons.Grid, "AI 功能模块", "已安装 ${state.modules.size} 个 · 逆向分析模块 / 本地开发模块 / 硬闸门与审计", "模型与对话", Screen.SettingsModules, "模块 插件 逆向 工具 manifest miumod 开发者 启用 卸载 撤销 许可 能力"),
+            SettingEntry(MiaoIcons.Shield, "设备连接与本地文件", "本地文件访问${if (features.localFileAccess) "已开启" else "默认关闭"} · 授权单 ${state.deviceGrants.size} 个 · 后台读屏${if (features.backgroundScreenRead) "开" else "关"}", "扩展与帮助", Screen.SettingsDeviceLink, "设备直连 本地文件 授权 文件夹 读写 危险内容 虚拟屏 后台 全自动"),
             SettingEntry(MiaoIcons.Spark, "个性", personaSummary, "个性化", Screen.SettingsPersona, "个性 记忆 记忆库 语音 语音识别 本地识别 播报 称呼 昵称 提示词 人设 persona nickname memory voice"),
             SettingEntry(Icons.Rounded.Star, "外观主题", "$themeName · $modeLabel · 背景图", "个性化", Screen.SettingsAppearance, "主题 深色 浅色 壁纸 背景 颜色"),
             SettingEntry(Icons.Rounded.Notifications, "通知", notifySummary, "扩展与帮助", Screen.SettingsNotifications, "通知 完成 提醒 灵动岛 实时活动 横幅"),

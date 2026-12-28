@@ -16,6 +16,8 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
+import com.muyun.miao.core.module.ModuleBind
+import com.muyun.miao.core.module.SharedStorageMode
 
 /**
  * 内置真实 Linux 开发环境（v0.1.22，自有实现；PRoot 二进制与 Alpine rootfs 资产移植自 Aiqyll，GPL-3.0）：
@@ -369,6 +371,60 @@ object LinuxEnv {
         return posixTimeZoneFor(minutes)
     }
 
+    /**
+     * v0.3.00（A3）：抽出 PRoot argv 构建，默认 SharedStorageMode.NONE 不绑定 /sdcard；
+     * moduleBinds 仅把模块受管目录挂到 /root/modules/<pkg>（宿主侧已 chmod 只读）。
+     */
+    fun buildProotArgv(
+        context: Context,
+        rootfs: File,
+        prootDir: File,
+        workspaceRoot: File?,
+        workdir: String = "/root/workspace",
+        sharedStorageMode: SharedStorageMode = SharedStorageMode.NONE,
+        moduleBinds: List<ModuleBind> = emptyList(),
+        shellCommand: String,
+    ): List<String> {
+        val proot = File(prootDir, "libproot.so")
+        val argv = mutableListOf(
+            proot.absolutePath,
+            "-r", rootfs.absolutePath,
+            "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/system", "-0",
+            "--link2symlink", "--kill-on-exit",
+        )
+        if (sharedStorageMode != SharedStorageMode.NONE) {
+            val sharedStorage = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
+            if (sharedStorage != null && sharedStorage.isDirectory) {
+                File(rootfs, "sdcard").mkdirs()
+                argv.add("-b")
+                argv.add("${sharedStorage.absolutePath}:/sdcard")
+            }
+        }
+        File(rootfs, "root/workspace").mkdirs()
+        File(rootfs, "root/env").mkdirs()
+        if (workspaceRoot != null && workspaceRoot.exists()) {
+            argv.add("-b")
+            argv.add("${workspaceRoot.absolutePath}:/root/workspace")
+            val envDir = runCatching { DataWorkspace.envRootFor(workspaceRoot) }.getOrNull()
+            if (envDir != null && (envDir.exists() || envDir.mkdirs())) {
+                argv.add("-b")
+                argv.add("${envDir.absolutePath}:/root/env")
+            }
+        }
+        for (bind in moduleBinds) {
+            val guest = if (bind.guestPath.startsWith("/root/modules/")) bind.guestPath
+            else "/root/modules/" + bind.guestPath.substringAfterLast('/')
+            argv.add("-b")
+            argv.add("${bind.hostDir.absolutePath}:$guest")
+        }
+        argv.add("-w")
+        argv.add(workdir)
+        argv.add(shellFor(rootfs))
+        argv.add("-c")
+        argv.add(shellCommand)
+        return argv
+    }
+
     fun run(
         context: Context,
         workspaceRoot: File?,
@@ -378,6 +434,8 @@ object LinuxEnv {
         extraEnv: Map<String, String> = emptyMap(),
         cancel: () -> Boolean = { false },
         onOutput: (String) -> Unit = {},
+        sharedStorageMode: SharedStorageMode = com.muyun.miao.core.module.RuntimePolicy.sharedStorageMode,
+        moduleBinds: List<ModuleBind> = emptyList(),
     ): Result {
         if (!isInstalled(context)) {
             return Result(false, "Linux 环境尚未初始化：请先初始化内置 Alpine 环境（设置会保留本地，不联网下载）")
@@ -391,47 +449,17 @@ object LinuxEnv {
             return Result(false, "PRoot 运行库缺失：${prootDir.absolutePath}")
         }
         val tmpDir = File(rootfs, "tmp").apply { mkdirs() }
-        val argv = mutableListOf(
-            proot.absolutePath,
-            "-r", rootfs.absolutePath,
-            "-b", "/dev",
-            "-b", "/proc",
-            "-b", "/sys",
-            "-b", "/system",
-            "-0",
-            // v0.1.51：targetSdk 29+ 下 Android SELinux 拒绝应用创建硬链接（link/linkat 返回 EACCES），
-            // apk 安装含硬链接条目的包（如 unzip 的 usr/bin/zipinfo）会报 Permission denied / failed to rename；
-            // PRoot 的 link2symlink 扩展把容器内硬链接自动替换为等价的符号链接，解决环境安装失败。
-            "--link2symlink",
-            "--kill-on-exit",
+        // v0.3.00：PRoot 参数统一由 buildProotArgv 生成（默认不绑定 /sdcard，模块目录只读绑定）
+        val argv = buildProotArgv(
+            context = context,
+            rootfs = rootfs,
+            prootDir = prootDir,
+            workspaceRoot = workspaceRoot,
+            workdir = workdir,
+            sharedStorageMode = sharedStorageMode,
+            moduleBinds = moduleBinds,
+            shellCommand = command,
         )
-        // 安卓共享存储挂载到容器 /sdcard（读写能力由宿主权限决定，env_check 会实测并报告）
-        val sharedStorage = runCatching { Environment.getExternalStorageDirectory() }.getOrNull()
-        if (sharedStorage != null && sharedStorage.isDirectory) {
-            File(rootfs, "sdcard").mkdirs()
-            argv.add("-b")
-            argv.add("${sharedStorage.absolutePath}:/sdcard")
-        }
-        File(rootfs, "root/workspace").mkdirs()
-        File(rootfs, "root/env").mkdirs()
-        if (workspaceRoot != null && workspaceRoot.exists()) {
-            argv.add("-b")
-            argv.add("${workspaceRoot.absolutePath}:/root/workspace")
-            // 统一环境/工具目录（MuyunData/环境）挂载到容器 /root/env，env_call 脚本与本地导入工具可直接执行
-            val envDir = runCatching { DataWorkspace.envRootFor(workspaceRoot) }.getOrNull()
-            if (envDir != null && (envDir.exists() || envDir.mkdirs())) {
-                argv.add("-b")
-                argv.add("${envDir.absolutePath}:/root/env")
-            }
-            argv.add("-w")
-            argv.add(workdir)
-        } else {
-            argv.add("-w")
-            argv.add(workdir)
-        }
-        argv.add(shellFor(rootfs))
-        argv.add("-c")
-        argv.add(command)
 
         val pb = ProcessBuilder(argv)
         pb.directory(workspaceRoot?.takeIf { it.isDirectory } ?: linuxDir(context))

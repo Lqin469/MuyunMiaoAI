@@ -4767,32 +4767,43 @@ private fun InlineApprovalCard(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { rememberChoice = !rememberChoice }
-                .padding(vertical = 1.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = rememberChoice,
-                onCheckedChange = { rememberChoice = it },
-                modifier = Modifier.size(26.dp),
-                colors = CheckboxDefaults.colors(
-                    checkedColor = palette.primary,
-                    uncheckedColor = palette.textFaint,
-                    checkmarkColor = palette.onPrimary,
-                ),
-            )
-            Spacer(Modifier.width(4.dp))
+        if (request.hardGate) {
+            // v0.3.00：硬闸门（模块/高危/删除/执行/对外发送/敏感动作）不可记忆，AskMode.NONE 也不能关闭
             Text(
-                text = "本轮内不再询问「$rememberName」",
-                color = palette.textSub,
+                text = "硬闸门：该操作不可关闭确认，也不提供「不再询问」",
+                color = palette.warning,
                 fontSize = 10.5.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { rememberChoice = !rememberChoice }
+                    .padding(vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = rememberChoice,
+                    onCheckedChange = { rememberChoice = it },
+                    modifier = Modifier.size(26.dp),
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = palette.primary,
+                        uncheckedColor = palette.textFaint,
+                        checkmarkColor = palette.onPrimary,
+                    ),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "本轮内不再询问「$rememberName」",
+                    color = palette.textSub,
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -4807,7 +4818,7 @@ private fun InlineApprovalCard(
                 text = if (isMcp) "允许调用" else "允许执行",
                 filled = true,
                 tint = palette.primary,
-                onClick = { onAllow(rememberChoice) },
+                onClick = { onAllow(rememberChoice && !request.hardGate) },
                 modifier = Modifier.weight(1f),
             )
         }

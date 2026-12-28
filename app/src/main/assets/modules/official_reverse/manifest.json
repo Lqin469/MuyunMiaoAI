@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "pkg": "official_reverse",
+  "version": "1.0.0",
+  "versionCode": 1,
+  "minAppVersionCode": 104,
+  "maxAppVersionCode": null,
+  "trustLevel": "OFFICIAL_BUILTIN",
+  "displayName": "逆向分析模块",
+  "description": "APK/DEX/AXML 只读解析与 apktool/jadx 解包、重打包、重签编排",
+  "author": "MuyunAI Official",
+  "license": "GPL-3.0-only",
+  "licenseFile": "LICENSE",
+  "capabilities": [
+    "READ_WORKSPACE",
+    "WRITE_WORKSPACE",
+    "EXECUTE_CONTAINER_COMMAND",
+    "READ_MODULE_OWN_DIR"
+  ],
+  "runtime": {
+    "kind": "BUILTIN_HANDLER",
+    "containerEnv": "reverse",
+    "entry": "scripts/re.sh",
+    "dependencies": ["java", "apktool", "aapt2", "jadx", "zipalign", "apksigner"],
+    "timeoutSec": 600,
+    "requiredChargingWifi": true
+  },
+  "tools": [
+    {
+      "name": "apk_info",
+      "title": "APK 基本信息",
+      "description": "解析 APK 的包名、版本、SDK、权限、组件、启动入口与签名证书 SHA-256；输出结构化文本。path 为工作区内 APK 路径，例如 path=\"app-debug.apk\"；越界路径需二次确认。旧名 apk_info 保留 2 个版本 alias。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.apkInfo",
+      "outputLimitChars": 6000
+    },
+    {
+      "name": "apk_analyze",
+      "title": "APK 深度分析",
+      "description": "合并解析 APK 包信息、ZIP 结构、DEX 类与方法统计、v1/v2/v3 签名，输出结构化文本；path 须为工作区内 APK 相对路径，例如 path=\"samples/target.apk\"。只读，不改变源文件。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.apkAnalyze",
+      "outputLimitChars": 8000
+    },
+    {
+      "name": "apk_verify",
+      "title": "APK 签名校验",
+      "description": "校验 APK 的 v1/v2/v3 签名方案与证书 SHA-256，输出逐方案校验结论；path 为工作区内 APK 路径，例如 path=\"release.apk\"。旧名 apk_verify_v2 归一到本工具。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.apkVerify",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "axml_dump",
+      "title": "二进制 Manifest 解析",
+      "description": "原生解析 APK 内二进制 AndroidManifest.xml 并以可读文本输出权限与组件清单；path 为工作区内 APK 相对路径，例如 path=\"base.apk\"。只读，不依赖 apktool。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.axmlDump",
+      "outputLimitChars": 8000
+    },
+    {
+      "name": "dex_info",
+      "title": "DEX 统计与类清单",
+      "description": "解析 APK 内 classes*.dex 的数量、方法/字段统计与类清单，输出结构化文本；path 为工作区内 APK 相对路径，例如 path=\"app-debug.apk\"。大包建议先用 apk_info 确认体积。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.dexInfo",
+      "outputLimitChars": 8000
+    },
+    {
+      "name": "dex_strings",
+      "title": "DEX 字符串表",
+      "description": "列出 APK DEX 字符串表并可按 query 子串过滤，输出按命中数截断的文本行；path 为工作区内 APK 相对路径，limit 为 1..500 的整数（默认 80），例如 path=\"a.apk\", query=\"http\", limit=40。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "query": { "type": "string", "maxLength": 256 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.dexStrings",
+      "outputLimitChars": 8000
+    },
+    {
+      "name": "dex_search",
+      "title": "DEX 关键字搜索",
+      "description": "在 DEX 类名与字符串中搜索 query，输出匹配条目与所在位置；path 与 query 必填，limit 为 1..200 的整数（默认 60），例如 path=\"app.apk\", query=\"Authorize\", limit=25。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "query": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+        },
+        "required": ["path", "query"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "ApkInspector.dexSearch",
+      "outputLimitChars": 8000
+    },
+    {
+      "name": "re_check",
+      "title": "逆向工具链探测",
+      "description": "探测 reverse 容器内 java/apktool/aapt2/jadx/zipalign/apksigner 是否就绪，输出 JSON 工具清单或缺失项；无参数，例如 {}。缺依赖时模块进入 DEGRADED 并提示先执行 env_install env=reverse。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": [],
+      "handler": "re_check",
+      "outputLimitChars": 2000
+    },
+    {
+      "name": "re_info",
+      "title": "APK 文件信息",
+      "description": "输出目标 APK 文件大小、SHA-256、aapt2 badging 与签名方案信息；path 为工作区内 APK 相对路径，例如 path=\"samples/target.apk\"。只读编排，不修改源文件。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "re_info",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "re_entry",
+      "title": "启动入口解析",
+      "description": "使用 aapt2 解析 APK 的 launchable-activity 启动入口并输出单行文本；path 为工作区内 APK 相对路径，例如 path=\"app-debug.apk\"。只读。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "re_entry",
+      "outputLimitChars": 2000
+    },
+    {
+      "name": "re_manifest",
+      "title": "解码 AndroidManifest",
+      "description": "以 apktool d -f -s 在临时目录解码 APK 并输出明文 AndroidManifest.xml；path 为工作区内 APK 相对路径，例如 path=\"base.apk\"。临时输出由宿主在调用结束后清理。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": ["path"],
+      "handler": "re_manifest",
+      "outputLimitChars": 12000
+    },
+    {
+      "name": "re_unpack",
+      "title": "APK 解包",
+      "description": "使用 apktool 解包 APK 到工作区目录并输出解包目录与文件数；resources=false 等价 apktool d -s 以加速大包，outdir 必须落在当前项目根内，例如 path=\"app.apk\", outdir=\"unpacked\", resources=false。执行前强制确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "outdir": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "resources": { "type": "boolean" }
+        },
+        "required": ["path", "outdir"],
+        "additionalProperties": false
+      },
+      "risk": "CONFIRM",
+      "capabilities": ["READ_WORKSPACE", "WRITE_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": true,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": ["path", "outdir"],
+      "handler": "unpack",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "re_java",
+      "title": "DEX 反编译为 Java",
+      "description": "使用 jadx 反编译 APK，输出先写容器临时目录再复制到工作区 outdir，返回文件数；path 与 outdir 必填且须在工作区内，例如 path=\"app.apk\", outdir=\"java_src\"。耗时较长，执行前强制确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "outdir": { "type": "string", "minLength": 1, "maxLength": 256 }
+        },
+        "required": ["path", "outdir"],
+        "additionalProperties": false
+      },
+      "risk": "CONFIRM",
+      "capabilities": ["READ_WORKSPACE", "WRITE_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": true,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": ["path", "outdir"],
+      "handler": "java",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "re_build",
+      "title": "APK 重打包",
+      "description": "使用 apktool b 把已解包目录 dir 重打包为工作区内 .apk 文件 out，输出路径与 SHA-256；dir 与 out 必填，例如 dir=\"unpacked\", out=\"rebuilt.apk\"。执行前强制确认。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "out": { "type": "string", "minLength": 4, "maxLength": 256, "pattern": "^.+\\.apk$" }
+        },
+        "required": ["dir", "out"],
+        "additionalProperties": false
+      },
+      "risk": "CONFIRM",
+      "capabilities": ["READ_WORKSPACE", "WRITE_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": true,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": ["dir", "out"],
+      "handler": "build",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "re_sign",
+      "title": "APK 对齐与重签",
+      "description": "使用 zipalign + apksigner 以容器内一次性调试密钥对 inApk 重签并产出 outApk，输出路径与 SHA-256；例如 inApk=\"rebuilt.apk\", outApk=\"signed.apk\"。HIGH 风险，AskMode.NONE 下仍强制确认且不可记忆。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inApk": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "outApk": { "type": "string", "minLength": 4, "maxLength": 256, "pattern": "^.+\\.apk$" }
+        },
+        "required": ["inApk", "outApk"],
+        "additionalProperties": false
+      },
+      "risk": "HIGH",
+      "capabilities": ["READ_WORKSPACE", "WRITE_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": true,
+      "memorable": false,
+      "parallelSafe": false,
+      "pathArgs": ["inApk", "outApk"],
+      "handler": "sign",
+      "outputLimitChars": 4000
+    },
+    {
+      "name": "re_verify",
+      "title": "APK 验签与哈希",
+      "description": "使用 apksigner verify --verbose 校验目标 APK 签名并输出 SHA-256；path 为工作区内 APK 相对路径，例如 path=\"signed.apk\"。只读；工具返回码不等于产物正确，需核对输出内容。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": false,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "verify",
+      "outputLimitChars": 4000
+    }
+  ],
+  "healthProbe": {
+    "command": "command -v apktool || test -f /root/env/tools/apktool.jar",
+    "timeoutSec": 15,
+    "expectedExitCode": 0
+  },
+  "checksums": {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "scripts/re.sh": "1fd7606c816a8ad41e9c8734b1e8b5726b136278f01fe177317c1211ea311104"
+  },
+  "signature": null
+}

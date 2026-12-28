@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.1.76（测试版，versionCode 77）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.1.76 （单 APK 资产 `MuyunMiaoAI-v0.1.76-test.apk`）
+> 当前版本：**v0.3.00（测试版，versionCode 105）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.00 （单 APK 资产 `MuyunMiaoAI-v0.3.00-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -25,6 +25,13 @@
 - **插件/skills**：插件与 Skills 严格分开——手动新建归「插件」，导入的 SKILL/文件/ZIP/文件夹合并为一个归「Skills」；添加从底部弹出；启用后注入对话系统提示
 - **MCP 服务**：全局/项目两种作用域；连接测试、工具清单缓存；编辑页「配置 / 工具」双标签，工具页带搜索与单个工具独立开关；对话内支持工具调用标记执行与自动续写
 - **数据**：DataStore 本地持久化（JSON），无数据库、无 DI 框架
+
+## v0.3.00 模块化 Agent Harness（按 `开发文档/` 实现）
+- **AI 功能模块**：声明式 `manifest.json` + 容器脚本/官方 Handler + `SHA256SUMS` 校验 + 受管目录 + 安装/启用/停用/卸载（60 秒撤销窗口）/健康探测/审计；内置官方逆向分析模块 `official_reverse`（16 工具）与 `LOCAL_DEV` 模板。
+- **运行时工具注册**：`mod__<pkg>__<tool>` 按 pkg 字典序稳定进入原生 function calling；内置 32 工具由 `BuiltinDescriptors` 单一事实源派生。
+- **安全闸门**：模块工具与高危动作硬闸门（`AskMode.NONE` 不可关闭、不提供「不再询问」）；命令级 DENY/ASK/ALLOW；设备文件统一路径闸门与文件夹授权单；下载后执行链 DENY。
+- **设置入口**：设置 →「AI 功能模块」「设备连接与本地文件」。
+- **纯逻辑内核**：`AgentLoopRunner`（步数/墙钟/模块调用预算、打转检测）、`ToolBatchScheduler` + `PathLockTable`、执行展示 reducer/差异摘要、全自动 Run/Segment 状态机与验收门（单测覆盖）。
 
 ## 动效与界面
 

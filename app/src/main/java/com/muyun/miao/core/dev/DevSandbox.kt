@@ -42,6 +42,11 @@ data class DevToolResult(
     val screenshots: List<String> = emptyList(),
     /** v0.1.57：写入/编辑后的内容完整性警告（未闭合/占位/HTML 结构不完整），用于交付前校验，避免把半成品当成品完成。 */
     val warnings: List<String> = emptyList(),
+    /** v0.3.00：结构化错误码（如 INVALID_ARGUMENTS / USER_REJECTED / DANGEROUS_RM）。 */
+    val code: String = "",
+    /** v0.3.00：模块工具结果强制不可信标记与归属包名。 */
+    val trust: String = "",
+    val modulePkg: String? = null,
 )
 
 object DevSandbox {

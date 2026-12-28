@@ -469,6 +469,14 @@ data class FeatureSettings(
     val asrBaseUrl: String = "",
     val asrApiKey: String = "",
     val asrModel: String = "",
+    /** v0.3.00（11/A5）：本地文件访问总开关，默认关闭；关闭时 AI 仅能访问当前项目工作区。 */
+    val localFileAccess: Boolean = false,
+    /** v0.3.00（11/A6）：device_shell 独立开关，默认关闭。 */
+    val deviceShellEnabled: Boolean = false,
+    /** v0.3.00（12）：后台只读读取当前屏幕开关，默认关闭。 */
+    val backgroundScreenRead: Boolean = false,
+    /** v0.3.00（15）：全自动持续执行（段界自动续接），默认开启。 */
+    val autoRunEnabled: Boolean = true,
 )
 
 /** v0.1.92：「个性」内置默认提示词（可在设置中修改，留空使用本默认值）。 */

@@ -179,6 +179,8 @@ import com.muyun.miao.ui.settings.SettingsAppearanceScreen
 import com.muyun.miao.ui.settings.SettingsConversationScreen
 import com.muyun.miao.ui.settings.SettingsDataScreen
 import com.muyun.miao.ui.settings.SettingsEnvScreen
+import com.muyun.miao.ui.settings.SettingsModulesScreen
+import com.muyun.miao.ui.settings.SettingsDeviceLinkScreen
 import com.muyun.miao.ui.settings.SettingsLocalModelScreen
 import com.muyun.miao.ui.settings.SettingsMcpEditScreen
 import com.muyun.miao.ui.settings.SettingsMcpScreen
@@ -410,7 +412,7 @@ private fun Screen.depth(): Int = when (this) {
     is Screen.Browser -> 1
     Screen.Memory, Screen.SettingsAppearance, Screen.SettingsPersona, Screen.SettingsConversation, Screen.SettingsAi,
     Screen.SettingsPhoneControl, Screen.SettingsNotifications, Screen.SettingsAntiBurn,
-    Screen.SettingsOverlay, Screen.SettingsEnv, Screen.Manual,
+    Screen.SettingsOverlay, Screen.SettingsEnv, Screen.SettingsModules, Screen.SettingsDeviceLink, Screen.Manual,
     Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
     Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout, Screen.SettingsBackup, Screen.FileScan, Screen.RunLog -> 2
     is Screen.SettingsSkillEdit, is Screen.SettingsMcpEdit,
@@ -440,6 +442,8 @@ private fun routeKey(screen: Screen): String = when (screen) {
     Screen.SettingsAntiBurn -> "settings_anti_burn"
     Screen.SettingsOverlay -> "settings_overlay"
     Screen.SettingsEnv -> "settings_env"
+    Screen.SettingsModules -> "settings_modules"
+    Screen.SettingsDeviceLink -> "settings_device_link"
     Screen.Manual -> "manual"
     Screen.SettingsAppearance -> "settings_appearance"
     Screen.SettingsPersona -> "settings_persona"
@@ -473,6 +477,8 @@ private fun settingsChildFor(key: String): Screen? = when (key) {
     "settings_anti_burn" -> Screen.SettingsAntiBurn
     "settings_overlay" -> Screen.SettingsOverlay
     "settings_env" -> Screen.SettingsEnv
+    "settings_modules" -> Screen.SettingsModules
+    "settings_device_link" -> Screen.SettingsDeviceLink
     "settings_locamcp" -> Screen.SettingsPhoneControl
     "manual" -> Screen.Manual
     "settings_generation", "settings_local_model" -> Screen.SettingsLocalModel
@@ -562,7 +568,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             Screen.SettingsAppearance, Screen.SettingsPersona, Screen.SettingsConversation, Screen.SettingsAi,
             Screen.SettingsLocalModel, Screen.SettingsSkills, Screen.SettingsMcp,
             Screen.SettingsUsage, Screen.SettingsData, Screen.SettingsAbout,
-            Screen.SettingsBackup, Screen.FileScan, Screen.SettingsEnv,
+            Screen.SettingsBackup, Screen.FileScan, Screen.SettingsEnv, Screen.SettingsModules, Screen.SettingsDeviceLink,
             Screen.SettingsPhoneControl, Screen.SettingsNotifications,
             Screen.SettingsAntiBurn, Screen.SettingsOverlay, Screen.RunLog -> listOf(Screen.Settings, target)
             else -> listOf(Screen.Chat, target)
@@ -908,6 +914,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         Screen.SettingsAntiBurn -> SettingsAntiBurnScreen(state, vm, onBack = { back() })
                         Screen.SettingsOverlay -> SettingsOverlayScreen(state, vm, onBack = { back() })
                         Screen.SettingsEnv -> SettingsEnvScreen(vm = vm, onBack = { back() })
+                        Screen.SettingsModules -> SettingsModulesScreen(vm = vm, onBack = { back() })
+                        Screen.SettingsDeviceLink -> SettingsDeviceLinkScreen(vm = vm, onBack = { back() })
                         Screen.Manual -> ManualScreen(onBack = { back() }, onNavigate = { push(it) })
                         Screen.SettingsData -> SettingsDataScreen(state, vm, onBack = { back() })
                         Screen.SettingsAbout -> SettingsAboutScreen(state, vm, onBack = { back() })

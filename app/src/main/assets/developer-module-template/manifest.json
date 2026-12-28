@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "pkg": "my_helper",
+  "version": "0.1.0",
+  "versionCode": 1,
+  "minAppVersionCode": 104,
+  "trustLevel": "LOCAL_DEV",
+  "displayName": "我的辅助模块",
+  "description": "在工作区内统计文件行数",
+  "author": "local-dev",
+  "license": "MIT",
+  "licenseFile": "LICENSE",
+  "capabilities": [
+    "READ_WORKSPACE",
+    "EXECUTE_CONTAINER_COMMAND",
+    "READ_MODULE_OWN_DIR"
+  ],
+  "runtime": {
+    "kind": "CONTAINER_SCRIPT",
+    "containerEnv": "lite",
+    "entry": "scripts/count.sh",
+    "dependencies": [],
+    "timeoutSec": 60,
+    "requiredChargingWifi": false
+  },
+  "tools": [
+    {
+      "name": "line_count",
+      "title": "统计文本行数",
+      "description": "统计工作区内指定文本文件的行数，输出 JSON {ok:bool,lines:int,path:string}；path 为工作区相对路径且不得含 ..，例如 path=\"notes.txt\"。路径越界将返回参数错误。",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "path": { "type": "string", "minLength": 1, "maxLength": 512 } },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "risk": "SAFE",
+      "capabilities": ["READ_WORKSPACE", "EXECUTE_CONTAINER_COMMAND"],
+      "confirmable": true,
+      "memorable": false,
+      "parallelSafe": true,
+      "pathArgs": ["path"],
+      "handler": "line_count",
+      "outputLimitChars": 1000
+    }
+  ],
+  "checksums": {
+    "LICENSE": "9fe1c5dd39fd86db5ae9df209aafe7bcea7c37bd0bc9836fa547e8a7f437df20",
+    "scripts/count.sh": "cc5a47ee433b28ab1843926a6055e8bbfef6fdd63469f0daccdd9e03a837d475"
+  }
+}
