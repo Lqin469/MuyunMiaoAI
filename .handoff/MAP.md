@@ -404,3 +404,9 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 模式与审批：`core/dev/ToolPolicy.kt` `AskMode`（RISK/PLAN/NONE）与 `needsApproval`；`core/module/ModuleApprovalGate.kt` `HardGatePolicy`；`MiaoViewModel.setAskMode`/`awaitApproval`；`MiaoStore` askMode 解码（all→plan）；`ChatScreen.kt` `AskModeChip`（三档，无硬闸门开关）、`InlineApprovalCard`（无本会话始终允许）；计划提示词在 `MiaoViewModel.buildSystemPrompt`（`## 计划模式（先计划再输出）`）。
 - 流水动画：`ui/WhaleBalance.kt` `BalanceMorphCard`（flow/AnimatedContentSize/drawWithContent 水带）；`ChatScreen.kt` 思考框 `AnimatedVisibility` 的 `expandHorizontally/shrinkHorizontally`。
 - D19 预算：`core/ai/autorun/AutoRun.kt` `AutoRunConfig`（0=不限）；`AutoRunController.onSegmentReached`。
+
+
+## v0.3.08 定位补充（水球收起与执行态动画）
+- 余额收起水球：`ui/BalanceCollapseBurst.kt`（`BalanceCollapseSpec`、`BalanceCollapseBurst`，三阶段 Canvas 绘制）；`ChatScreen.kt` 状态 `balanceCollapseSpec/balanceCollapseSeed/balanceCapsuleRevealed/rootOrigin/balanceCardOrigin/balanceCardSize/balanceRevealAlpha` 与 `startBalanceCollapse()`；余额槽 `onGloballyPositioned` 采集坐标；root Box 末尾挂载 overlay。
+- 思考框动画/淡胶囊：`ChatScreen.kt` 思考框 `AnimatedVisibility`（expand 560ms / exit 420ms）；`ui/WhaleBalance.kt` `DropletBalanceButton`（淡胶囊样式）。
+- 执行态动画条件：`ChatScreen.kt` items 的 `animModifier`/`ExecItemEnter(animate = convStreaming)`、`MessageBubble(animateTransitions = convStreaming)` → `AssistantCard`/`DevToolMessage`/`ReasoningStrip(animateTransitions)`。

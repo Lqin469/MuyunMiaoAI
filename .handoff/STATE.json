@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T18:45:00+08:00",
+  "updated_at": "2026-12-28T18:55:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,33 +9,21 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.07：三档模式（默认/计划/危险，危险全自动同意）、余额收起水流回胶囊、思考框从右向左展开/左向右收缩、D16 保持现状/D19 同款 Aiqyll+dsh-Go/L2 延后；单测 203/203；未真机",
+  "phase": "v0.3.08：余额收起水球掉落回胶囊、思考框慢速连贯左向展开、思考框内淡化胶囊、仅执行态动画（从右向左插入）；单测 203/203；未真机",
   "now": {
-    "task": "v0.3.07 三档模式、流水动画与 D16/D19/L2 裁决落地 + 测试构建发布",
-    "started_at": "2026-12-28T18:05:00+08:00",
+    "task": "v0.3.08 余额水球收起动画、思考框慢速展开与淡胶囊、执行态动画收敛 + 测试构建发布",
+    "started_at": "2026-12-28T18:36:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
-      "app/src/main/java/com/muyun/miao/core/module/ModuleApprovalGate.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/BalanceCollapseBurst.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/SpotlightTour.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/ManualScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/model/Models.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/autorun/AutoRun.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/autorun/AutoRunController.kt",
-      "app/src/test/java/com/muyun/miao/core/dev/AskModePolicyTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/AutoRunControllerTest.kt",
-      "app/src/test/java/com/muyun/miao/core/module/ModulePlatformTest.kt",
-      "开发文档/09-风险与待裁决事项台账.md",
-      "开发文档/15-全自动持续执行技术设计文档.md"
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/build.gradle.kts"
     ],
-    "note": "0.3.07/versionCode 112；APK 108,126,765 字节 sha256 732399209c15e22cd14bdc30ba7149abb89b89b2fc5cf7cb1fe045bfc533ef04；归档 e开发产物/测试版/a沐云杪AI-v0.3.07-20261228测试版.apk；单测 203/203；未模拟器/真机"
+    "note": "0.3.08/versionCode 113；APK 108,146,645 字节 sha256 4b6e4a6beb40f4e551a3965bf6eb63fe9b9684a306486f8c89ee60909c93dacc；归档 e开发产物/测试版/a沐云杪AI-v0.3.08-20261228测试版.apk；单测 203/203；未模拟器/真机"
   },
   "next": [
-    "真机验收 v0.3.07：三档模式切换（危险无弹窗/默认与计划弹窗/计划先计划再输出）、余额收起水流回胶囊、思考框左右展开收缩",
-    "待确认：审批前缀记忆是否落盘；计划模式是否需要阻止写工具或先确认计划再执行；危险模式是否需按会话隔离",
+    "真机验收 v0.3.08：余额水球收起动画连贯度与落点、思考框慢速展开、淡胶囊样式、仅执行态动画/从右向左插入",
+    "待确认：审批前缀记忆是否落盘；计划模式是否阻止写工具或先确认计划；危险模式是否按会话隔离",
     "L2 真虚拟屏：已裁决后期再做（维持 L1 只读）"
   ],
   "blockers": [
@@ -50,7 +38,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（203/203 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T18:45:00+08:00"
+    "last_checked": "2026-12-28T18:55:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -64,12 +52,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.07",
-    "tag": "v0.3.07",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.07",
-    "asset": "MuyunMiaoAI-v0.3.07-test.apk",
-    "size": 108126765,
-    "sha256": "732399209c15e22cd14bdc30ba7149abb89b89b2fc5cf7cb1fe045bfc533ef04"
+    "version": "0.3.08",
+    "tag": "v0.3.08",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.08",
+    "asset": "MuyunMiaoAI-v0.3.08-test.apk",
+    "size": 108146645,
+    "sha256": "4b6e4a6beb40f4e551a3965bf6eb63fe9b9684a306486f8c89ee60909c93dacc"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

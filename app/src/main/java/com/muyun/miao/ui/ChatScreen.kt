@@ -11,6 +11,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -160,6 +162,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -178,6 +182,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -291,6 +296,34 @@ fun ChatScreen(
     var selectingMessageId by remember { mutableStateOf<Long?>(null) }
     // v0.3.05：余额圆形胶囊详情面板展开态（右上角胶囊点击切换；切换会话自动收起）
     var balancePanelOpen by remember { mutableStateOf(false) }
+    // v0.3.08：余额卡片点击收起 → 卡片四周收缩成水球、随机下落、弹回胶囊位置并融回胶囊
+    var balanceCollapseSpec by remember { mutableStateOf<BalanceCollapseSpec?>(null) }
+    var balanceCollapseSeed by remember { mutableIntStateOf(0) }
+    var balanceCapsuleRevealed by remember { mutableStateOf(true) }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var balanceCardOrigin by remember { mutableStateOf(Offset.Zero) }
+    var balanceCardSize by remember { mutableStateOf(IntSize.Zero) }
+    val balanceRevealAlpha by animateFloatAsState(
+        targetValue = if (balanceCollapseSpec != null && !balanceCapsuleRevealed) 0f else 1f,
+        animationSpec = tween(if (balanceCapsuleRevealed) 180 else 0, easing = MiaoMotion.Standard),
+        label = "balanceRevealAlpha",
+    )
+    fun startBalanceCollapse() {
+        if (balancePanelOpen && balanceCollapseSpec == null && balanceCardSize.width > 0 && balanceCardSize.height > 0) {
+            balanceCollapseSeed += 1
+            balanceCapsuleRevealed = false
+            balanceCollapseSpec = BalanceCollapseSpec(
+                id = balanceCollapseSeed,
+                left = (balanceCardOrigin.x - rootOrigin.x).toInt(),
+                top = (balanceCardOrigin.y - rootOrigin.y).toInt(),
+                width = balanceCardSize.width,
+                height = balanceCardSize.height,
+            )
+            balancePanelOpen = false
+        } else {
+            balancePanelOpen = false
+        }
+    }
     // 引用文件、对话与技能合并为一个 Skills 面板（输入框 @ 或 Skills 按钮触发）
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
@@ -718,6 +751,8 @@ fun ChatScreen(
         followBottom = true
         selectingMessageId = null
         balancePanelOpen = false
+        balanceCollapseSpec = null
+        balanceCapsuleRevealed = true
         if (displayMessages.isNotEmpty()) {
             withFrameNanos { }
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
@@ -779,7 +814,7 @@ fun ChatScreen(
             followBottom = true
         }
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
         // 消息层占满整个区域（输入框直接悬浮其上，半透明输入框能直接看到背后的消息内容）
         if (state.messages.isEmpty()) {
             WelcomePane(
@@ -808,23 +843,26 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(execItems, key = { it.key }) { item ->
-                    // v0.3.06：思考链 / 工具调用等执行条目出现、移位、移除统一加过渡动画，消除突然插入撑开的割裂感
-                    Box(
-                        modifier = Modifier
+                    // v0.3.08：只有当前会话执行中才播放插入/展开过渡动画；未执行对话（历史查看）直接静态呈现、无动画。
+                    // 执行中输出从右向左插入（新条目从右侧滑入并淡入）。
+                    val animModifier = if (convStreaming) {
+                        Modifier
                             .fillMaxWidth()
                             .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
                             .animateItem(
-                                fadeInSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
-                                fadeOutSpec = tween(MiaoMotion.QUICK_MS),
+                                fadeInSpec = null,
+                                fadeOutSpec = null,
                                 placementSpec = spring(
                                     stiffness = Spring.StiffnessMediumLow,
                                     dampingRatio = 0.86f,
                                     visibilityThreshold = IntOffset(0, 1),
                                 ),
-                            ),
-                    ) {
-                    // v0.3.06：新出现的执行条目上浮淡入（配合下面的 placement 弹性动画），消除突然冒出的割裂感
-                    ExecItemEnter {
+                            )
+                    } else {
+                        Modifier.fillMaxWidth()
+                    }
+                    Box(modifier = animModifier) {
+                    ExecItemEnter(animate = convStreaming) {
                     when (item) {
                         is ExecItem.TurnHeader -> TurnCollapseHeader(
                             summary = item.summary,
@@ -862,6 +900,7 @@ fun ChatScreen(
                                 onToggleReasoning = { vm.toggleExecReasoning(message.id) },
                                 toolExpanded = execState.overrides.tools[message.toolCallId.ifBlank { "c${message.id}" }] ?: false,
                                 onToggleToolExpand = { vm.toggleExecTool(message.toolCallId.ifBlank { "c${message.id}" }) },
+                                animateTransitions = convStreaming,
                             )
                         }
                     }
@@ -892,7 +931,8 @@ fun ChatScreen(
                         .padding(bottom = 4.dp),
                 )
             }
-            // v0.3.06：对话运行中余额像水滴一样融进思考框（由思考框右侧水滴余额按钮承载），独立胶囊收缩吸收
+            // v0.3.06：对话运行中余额像水滴一样融进思考框（由思考框右侧余额胶囊承载），独立胶囊收缩吸收
+            // v0.3.08：吸收退场放慢与思考框左向展开同步；点击收起走水球掉落回弹过渡（BalanceCollapseBurst）
             val balanceAbsorbed = convStreaming || state.promptOptimizing
             LaunchedEffect(balanceAbsorbed) { if (balanceAbsorbed) balancePanelOpen = false }
             AnimatedVisibility(
@@ -904,27 +944,37 @@ fun ChatScreen(
                         transformOrigin = TransformOrigin(1f, 1f),
                     ) +
                     expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                exit = fadeOut(tween(380, easing = MiaoMotion.Standard)) +
                     scaleOut(
-                        targetScale = 0.30f,
-                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                        targetScale = 0.24f,
+                        animationSpec = tween(480, easing = MiaoMotion.Standard),
                         transformOrigin = TransformOrigin(1f, 1f),
                     ),
             ) {
-                BalanceMorphCard(
-                    state = state,
-                    expanded = balancePanelOpen,
-                    onToggle = {
-                        balancePanelOpen = !balancePanelOpen
-                        if (balancePanelOpen) vm.refreshBalance()
-                    },
-                    onRefreshBalance = { vm.refreshBalance() },
-                    onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
-                    onClose = { balancePanelOpen = false },
+                Box(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .padding(horizontal = 16.dp)
+                        .onGloballyPositioned { coords ->
+                            balanceCardOrigin = coords.positionInRoot()
+                            balanceCardSize = coords.size
+                        }
+                        .graphicsLayer { alpha = balanceRevealAlpha }
                         .tourAnchor("chat.balance"),
-                )
+                ) {
+                    BalanceMorphCard(
+                        state = state,
+                        expanded = balancePanelOpen,
+                        onToggle = {
+                            balancePanelOpen = !balancePanelOpen
+                            balanceCapsuleRevealed = true
+                            if (balancePanelOpen) vm.refreshBalance()
+                        },
+                        onRefreshBalance = { vm.refreshBalance() },
+                        onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
+                        onClose = { startBalanceCollapse() },
+                    )
+                }
             }
             Spacer(Modifier.height(2.dp))
             // v0.3.02（EX-05）：当前轮瞬时状态行（重试 / 切换 Key / 上下文压缩 / 敏感暂停；不落库，轮结束消失）
@@ -1073,16 +1123,17 @@ fun ChatScreen(
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
             val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
             // v0.3.07：思考框从余额位置（右上角）向左展开显示；对话结束从左向右收缩回余额位置。
+            // v0.3.08：展开放慢并采用连贯缓动（560ms），与余额胶囊吸收退场同步；收缩 420ms 平滑回位。
             AnimatedVisibility(
                 visible = convStreaming || state.promptOptimizing || showStreamingTourDemo,
-                enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
+                enter = fadeIn(tween(420, easing = MiaoMotion.Standard)) +
                     expandHorizontally(
-                        animationSpec = tween(MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Emphasized),
+                        animationSpec = tween(560, easing = MiaoMotion.Standard),
                         expandFrom = Alignment.End,
                     ),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                exit = fadeOut(tween(260, easing = MiaoMotion.Standard)) +
                     shrinkHorizontally(
-                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                        animationSpec = tween(420, easing = MiaoMotion.Standard),
                         shrinkTowards = Alignment.End,
                     ),
             ) {
@@ -1461,6 +1512,18 @@ fun ChatScreen(
         // 交付文件预览（HTML 在 WebView 沙盒运行 / 图片 / 文本）
         previewPath?.let { path ->
             DevFilePreviewDialog(relPath = path, onDismiss = { previewPath = null })
+        }
+
+        // v0.3.08：余额卡片收起水球过渡层（盖在输入框之上）：四周收球 → 随机下落 → 弹回胶囊位置并融回胶囊
+        balanceCollapseSpec?.let { spec ->
+            BalanceCollapseBurst(
+                spec = spec,
+                onNearEnd = { balanceCapsuleRevealed = true },
+                onFinished = {
+                    balanceCapsuleRevealed = true
+                    balanceCollapseSpec = null
+                },
+            )
         }
     }
 }
@@ -2423,6 +2486,8 @@ private fun MessageBubble(
     onToggleReasoning: () -> Unit = {},
     toolExpanded: Boolean = false,
     onToggleToolExpand: () -> Unit = {},
+    /** v0.3.08：仅执行中播放展开/插入动画；非执行态（历史查看）直接静态呈现。 */
+    animateTransitions: Boolean = false,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
@@ -2442,6 +2507,7 @@ private fun MessageBubble(
                 toolState = toolState,
                 expanded = toolExpanded,
                 onToggleExpand = onToggleToolExpand,
+                animateTransitions = animateTransitions,
             )
         } else {
             ToolResultBubble(message = message, modifier = modifier)
@@ -2536,6 +2602,7 @@ private fun MessageBubble(
                 } else {
                     // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
+                        animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
                         reasoningExpanded = reasoningExpanded,
                         onToggleReasoning = onToggleReasoning,
@@ -2701,9 +2768,11 @@ private fun DevToolMessage(
     toolState: ToolRunState? = null,
     expanded: Boolean = false,
     onToggleExpand: () -> Unit = {},
+    /** v0.3.08：仅执行中播放展开动画；非执行态直接静态呈现。 */
+    animateTransitions: Boolean = false,
 ) {
     val palette = MiaoColors.current
-    // v0.3.02（EX-01）：展开态由 ViewModel 展开覆盖表驱动并持久化（跨重组/旋转/重启保留）
+    // v0.3.02（EX-01）：展开态由 ViewModel 展开覆盖表并持久化（跨重组/旋转/重启保留）
     val open = expanded
     val tool = remember(message.toolName) { ToolRegistry.canonical(message.toolName) }
     // v0.3.05：工具行只显示「调用工具」状态，不再暴露具体工具名/参数（详细调用信息仅在展开后查看）
@@ -2739,11 +2808,14 @@ private fun DevToolMessage(
         source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n").take(420)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
-    // v0.3.06：状态切换（调用中→完成/失败）与展开/收起时高度平滑过渡
+    // v0.3.06：状态切换（调用中→完成/失败）与展开/收起时高度平滑过渡（v0.3.08：仅执行中启用）
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+            .then(
+                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+                else Modifier,
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Column(
@@ -2789,7 +2861,7 @@ private fun DevToolMessage(
                 Spacer(Modifier.width(4.dp))
                 val rotation by animateFloatAsState(
                     targetValue = if (open) 180f else 0f,
-                    animationSpec = tween(MiaoMotion.QUICK_MS),
+                    animationSpec = tween(if (animateTransitions) MiaoMotion.QUICK_MS else 0),
                     label = "toolArrow",
                 )
                 Icon(
@@ -2847,10 +2919,14 @@ private fun DevToolMessage(
             }
             AnimatedVisibility(
                 visible = open,
-                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
-                    animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-                ),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
+                enter = if (animateTransitions) {
+                    fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                    )
+                } else EnterTransition.None,
+                exit = if (animateTransitions) {
+                    fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS))
+                } else ExitTransition.None,
             ) {
                 Column(
                     modifier = Modifier
@@ -3572,6 +3648,8 @@ private fun AssistantCard(
     reasoningElapsedMs: Long? = null,
     reasoningExpanded: Boolean? = null,
     onToggleReasoning: () -> Unit = {},
+    /** v0.3.08：仅执行中播放展开/高度过渡动画；非执行态直接静态呈现。 */
+    animateTransitions: Boolean = false,
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -3597,11 +3675,14 @@ private fun AssistantCard(
     val showTyping = message.pending && bodyText.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || message.error
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
-    // v0.3.06：根容器 animateContentSize —— 思考条/正文/交付卡增减时高度平滑过渡，不再突然撑开
+    // v0.3.06：根容器 animateContentSize —— 思考条/正文/交付卡增减时高度平滑过渡（v0.3.08：仅执行中启用）
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+            .then(
+                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+                else Modifier,
+            ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (hasSkill) {
@@ -3622,13 +3703,18 @@ private fun AssistantCard(
                 elapsedMs = reasoningElapsedMs,
                 expandedOverride = reasoningExpanded,
                 onToggleExpanded = onToggleReasoning,
+                animateTransitions = animateTransitions,
             )
         }
-        // v0.3.06：正文区从「思考中」过渡到正文时淡入 + 展开，不直接跳出
+        // v0.3.06：正文区从「思考中」过渡到正文时淡入 + 展开（v0.3.08：仅执行中启用）
         AnimatedVisibility(
             visible = showBody,
-            enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+            enter = if (animateTransitions) {
+                fadeIn(tween(MiaoMotion.SETTLE_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+            } else EnterTransition.None,
+            exit = if (animateTransitions) {
+                fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard))
+            } else ExitTransition.None,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when {
@@ -3892,6 +3978,8 @@ private fun ReasoningStrip(
     elapsedMs: Long? = null,
     expandedOverride: Boolean? = null,
     onToggleExpanded: (() -> Unit)? = null,
+    /** v0.3.08：仅执行中播放展开动画；非执行态直接静态呈现。 */
+    animateTransitions: Boolean = false,
 ) {
     val palette = MiaoColors.current
     // v0.1.90：思考过程支持点击展开/收起；展开后始终展示完整思考链（进行中也可展开看全文），不再只停留在三行摘要
@@ -3940,7 +4028,10 @@ private fun ReasoningStrip(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+            .then(
+                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
+                else Modifier,
+            )
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -3992,7 +4083,7 @@ private fun ReasoningStrip(
             Spacer(Modifier.width(1.dp))
             val rotation by animateFloatAsState(
                 targetValue = if (showBody) 180f else 0f,
-                animationSpec = tween(MiaoMotion.QUICK_MS),
+                animationSpec = tween(if (animateTransitions) MiaoMotion.QUICK_MS else 0),
                 label = "thinkArrow",
             )
             Icon(
@@ -4006,10 +4097,14 @@ private fun ReasoningStrip(
         }
         AnimatedVisibility(
             visible = showBody,
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
-                animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-            ),
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS)),
+            enter = if (animateTransitions) {
+                fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
+                    animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                )
+            } else EnterTransition.None,
+            exit = if (animateTransitions) {
+                fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS))
+            } else ExitTransition.None,
         ) {
             Column(
                 modifier = Modifier
@@ -4151,30 +4246,35 @@ private fun TypingDots() {
     }
 }
 
-/** v0.3.06：执行条目入场过渡（上浮 8dp + 淡入，240ms 强调缓动，只播一次）。 */
+/** v0.3.08：执行中输出条目从右向左插入（右侧滑入 + 淡入）；非执行态不播放任何动画、直接静态呈现。 */
 @Composable
 private fun ExecItemEnter(
+    animate: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    if (!animate) {
+        Box(modifier = modifier.fillMaxWidth()) { content() }
+        return
+    }
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val enterAlpha by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
+        animationSpec = tween(320, easing = MiaoMotion.Emphasized),
         label = "execItemEnterAlpha",
     )
-    val enterOffset by animateDpAsState(
-        targetValue = if (shown) 0.dp else 8.dp,
-        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized),
-        label = "execItemEnterOffset",
+    val enterShiftX by animateDpAsState(
+        targetValue = if (shown) 0.dp else 56.dp,
+        animationSpec = tween(340, easing = MiaoMotion.Emphasized),
+        label = "execItemEnterShiftX",
     )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 alpha = enterAlpha
-                translationY = enterOffset.toPx()
+                translationX = enterShiftX.toPx() // 从右侧插入向左归位
             },
     ) {
         content()

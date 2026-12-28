@@ -1327,9 +1327,10 @@ fun BalanceMorphCard(
 }
 
 /**
- * v0.3.06：思考框右侧的余额水滴按钮。
- * - 对话运行中，余额从右上角胶囊像水滴一样融进思考框：水滴形胶囊（右下角收尖 + 高光呼吸）以回弹缩放落入；
- * - 点击仅在「剩余余额」与「已消耗（本次会话）」之间切换，再点恢复剩余余额；
+ * v0.3.08：思考框右侧的轻量余额胶囊。
+ * - 沿用原余额胶囊样式（状态点 + 余额文案），整体淡化（低透明度 + 细描边 + 无阴影）；
+ * - 入场随思考框一起淡入（不再单独做水滴弹跳）；
+ * - 点击仅在「剩余余额（胶囊原文案）」与「已消耗（本次会话）」之间切换，再点恢复剩余余额；
  * - 不打开详情面板（详情面板由非运行态的余额胶囊展开）。
  */
 @Composable
@@ -1342,35 +1343,28 @@ fun DropletBalanceButton(
     val m = balanceUiModel(state, palette)
     var showSpent by remember { mutableStateOf(false) }
     LaunchedEffect(state.currentConversationId) { showSpent = false }
-    // 入场水滴动效：出现时从 0.35 回弹到 1（低阻尼 spring，略拉长后回弹），带透明度渐显
     var appeared by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { appeared = true }
-    val dropScale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.35f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
-        label = "dropletScale",
-    )
-    val dropAlpha by animateFloatAsState(
+    val appearAlpha by animateFloatAsState(
         targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(220),
-        label = "dropletAlpha",
+        animationSpec = tween(460, easing = MiaoMotion.Standard),
+        label = "softCapsuleAlpha",
     )
-    val shimmer by rememberInfiniteTransition(label = "dropletShimmer").animateFloat(
-        initialValue = 0.16f,
-        targetValue = 0.58f,
-        animationSpec = infiniteRepeatable(tween(1200), repeatMode = RepeatMode.Reverse),
-        label = "dropletShimmerAlpha",
+    val appearScale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.88f,
+        animationSpec = tween(460, easing = MiaoMotion.Standard),
+        label = "softCapsuleScale",
     )
     val hasBalance = state.balance != null
     val canToggle = !preview && hasBalance && !m.local && m.configured
     val remainingText = when {
-        preview -> "余额 —"
+        preview -> "—"
         m.local -> "本地"
         !m.configured -> "未配置"
         m.loading && !hasBalance -> "查询中"
-        m.hasError -> "余额重试"
-        hasBalance -> "余额 ${m.capsuleText}"
-        else -> "余额 —"
+        m.hasError -> "重试"
+        hasBalance -> m.capsuleText
+        else -> "—"
     }
     val display = if (canToggle && showSpent) m.spentText else remainingText
     val accent = when {
@@ -1379,50 +1373,48 @@ fun DropletBalanceButton(
         showSpent -> palette.warning
         else -> palette.primary
     }
-    val shape = RoundedCornerShape(topStart = 999.dp, topEnd = 999.dp, bottomStart = 999.dp, bottomEnd = 12.dp)
-    Box(
+    val shape = RoundedCornerShape(999.dp)
+    Row(
         modifier = modifier
             .graphicsLayer {
                 transformOrigin = TransformOrigin(1f, 0.5f)
-                alpha = dropAlpha
-                scaleX = 0.62f + 0.38f * dropScale
-                scaleY = 1.18f - 0.18f * dropScale
+                alpha = appearAlpha * 0.78f
+                scaleX = appearScale
+                scaleY = appearScale
             }
-            .animateContentSize(animationSpec = tween(240, easing = MiaoMotion.Standard))
-            .heightIn(min = 34.dp)
-            .shadow(
-                elevation = 3.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = accent.copy(alpha = 0.20f),
-                spotColor = accent.copy(alpha = 0.12f),
-            )
+            .animateContentSize(animationSpec = tween(220, easing = MiaoMotion.Standard))
+            .heightIn(min = 32.dp)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(accent.copy(alpha = 0.16f), accent.copy(alpha = 0.08f))))
-            .border(1.dp, accent.copy(alpha = 0.30f), shape)
+            .background(palette.surface.copy(alpha = 0.55f))
+            .border(1.dp, accent.copy(alpha = 0.22f), shape)
             .clickable(enabled = canToggle) { showSpent = !showSpent }
             .semantics {
                 contentDescription = if (canToggle) {
-                    if (showSpent) "余额按钮：当前显示已消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复剩余余额"
-                    else "余额按钮：当前显示剩余余额 ${m.capsuleText}，点击查看已消耗"
-                } else "余额按钮：$display"
+                    if (showSpent) "余额胶囊：当前显示已消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复剩余余额"
+                    else "余额胶囊：当前显示剩余余额 ${m.capsuleText}，点击查看已消耗"
+                } else "余额胶囊：$display"
             }
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 水滴高光（左上角小亮斑，呼吸闪烁）
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = shimmer * 0.55f),
-                radius = size.minDimension * 0.17f,
-                center = Offset(size.width * 0.20f, size.height * 0.26f),
-            )
-        }
-        Crossfade(targetState = display, animationSpec = tween(190), label = "dropletText") { text ->
+        // 原胶囊同款状态点（淡化）
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.70f)),
+        )
+        Spacer(Modifier.width(4.dp))
+        Crossfade(targetState = display, animationSpec = tween(180), label = "softCapsuleText") { text ->
             Text(
                 text = text,
-                color = accent,
-                style = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = accent.copy(alpha = 0.86f),
+                style = TextStyle(
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
                 maxLines = 1,
             )
         }

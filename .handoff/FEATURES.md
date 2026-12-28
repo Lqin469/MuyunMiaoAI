@@ -923,3 +923,13 @@
 | 思考框左右展开/收缩 | ChatScreen | done（未真机） | `expandHorizontally(expandFrom = End)` / `shrinkHorizontally(shrinkTowards = End)` | 运行中从余额位置向左展开，结束从左向右收缩 |
 | D19 同款持续执行 | core/ai/autorun | done | `AutoRunConfig.MAX_SEGMENTS_PER_RUN=0`、`MAX_TASK_WALL_MS=0L`、`onSegmentReached` >0 才检查、`AutoRunControllerTest` 新增 30 段持续执行用例 | 与 Aiqyll/dsh-Go 同款：无任务级硬预算；段内软配额到顶仅检查点续接 |
 | D16 保持现状 / L2 后期再做 | 文档 | 已裁决 | `开发文档/09` D16/D14/D19、`开发文档/15 §4/§9` | L2 暂缓立项 |
+
+
+## v0.3.08 余额水球收起与执行态动画（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 余额收起水球掉落回胶囊 | ui/BalanceCollapseBurst, ChatScreen | done（未真机） | `BalanceCollapseBurst.kt`（1500ms 三阶段 + 随机参数 + 尾随水滴 + easeOutBack 弹回 + 末尾交叉淡入）、`startBalanceCollapse`/`balanceRevealAlpha`/坐标采集 | 点击收起整卡四周收缩成球 → 随机下落 → 弹回胶囊位 → 压扁成胶囊 |
+| 思考框慢速连贯左向展开 | ChatScreen | done（未真机） | `expandHorizontally(560ms Standard, End)` + `fadeIn(420ms)`；退出 `shrinkHorizontally(420ms, End)`；胶囊吸收 `scaleOut(480ms)` | 从余额位置向左展开，结束从左向右收缩 |
+| 思考框内淡化胶囊 | WhaleBalance | done（未真机） | `DropletBalanceButton` 重写为淡胶囊（状态点 + 胶囊文案；55% 背景、22% 描边、0.78 透明度、无阴影；点击切换剩余↔已消耗） | 沿用原胶囊样式 |
+| 仅执行态动画 + 从右向左插入 | ChatScreen | done（未真机） | 列表项 `animateItem`/`animateContentSize`/`ExecItemEnter` 以 `convStreaming` 为条件；`ExecItemEnter` translationX 56dp→0 + 淡入 340ms；`animateTransitions` 透传 AssistantCard/DevToolMessage/ReasoningStrip（非执行态 Enter/ExitTransition.None + tween(0) + 关闭 animateContentSize） | 历史查看/切换会话无动画 |
