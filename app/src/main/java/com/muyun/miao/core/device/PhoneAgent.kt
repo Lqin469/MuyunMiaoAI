@@ -3,6 +3,8 @@ package com.muyun.miao.core.device
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.app.ActivityManager
+import android.os.Process
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -13,6 +15,11 @@ import android.provider.CalendarContract
 import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.device.link.BackgroundExecutionPolicy
+import com.muyun.miao.core.device.screen.ScreenNode
+import com.muyun.miao.core.device.screen.ScreenReadPolicy
+import com.muyun.miao.core.device.screen.ScreenSnapshot
+import com.muyun.miao.core.module.RuntimePolicy
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.io.File
@@ -531,10 +538,14 @@ object PhoneAgent {
         val svc = MiaoAccessibilityService.instance() ?: return AgentResult(false, "设备界面", action, ACCESSIBILITY_HINT)
         return when (action) {
             "screen", "foreground", "current", "status" -> {
+                backgroundReadDenied(context, svc)?.let { return AgentResult(false, "当前界面", "后台读屏", it) }
                 val root = svc.rootNode()
                 val pkg = svc.packageOf(root)
                 val dump = svc.dumpNodes(24)
                 val count = treeTextCount(svc)
+                // v0.3.01：读屏质量门（节点数/文本量/可操作控件/TTL），低质量快照显式提示但不丢可用内容
+                val verdict = ScreenReadPolicy.accept(snapshotOf(svc, root), System.currentTimeMillis())
+                val gateNote = if (!verdict.accepted) "\n[读屏质量门] ${verdict.code}：${verdict.reason}" else ""
                 if (count < 3) {
                     // 参考 Mika phone_observe：树文本稀疏（<3 个）时补充截图 OCR 文字与点击中心，且不因 OCR 失败把读取界面判成失败
                     val snap = ocrSnap(context, svc)
@@ -548,10 +559,11 @@ object PhoneAgent {
                         AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n控件树文字较少（$count 个）；截图识别不可用：${snap.text}$treeBlock")
                     }
                 } else {
-                    AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n当前界面节点：\n$dump")
+                    AgentResult(true, "当前界面", pkg, "前台应用：$pkg\n当前界面节点：\n$dump$gateNote")
                 }
             }
             "observe", "look" -> {
+                backgroundReadDenied(context, svc)?.let { return AgentResult(false, "观察当前界面", "后台读屏", it) }
                 // 参考 Mika phone_observe（Apache-2.0 设计思路，独立实现）：同时返回控件树 + 本地 OCR 文字与中心坐标
                 val root = svc.rootNode()
                 val pkg = svc.packageOf(root)
@@ -998,6 +1010,42 @@ object PhoneAgent {
     }
 
     private data class OcrSnap(val ok: Boolean, val lines: List<ScreenshotOcr.Line>, val text: String)
+
+    /** v0.3.01：应用是否在前台（Importance 判定；后台读屏默认关闭，需显式开关 + 非敏感页）。 */
+    private fun appInForeground(context: Context): Boolean = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return@runCatching true
+        val info = am.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }
+        info == null || info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }.getOrDefault(true)
+
+    /** 后台读屏闸门：返回拒绝说明；null 表示允许读取。 */
+    private fun backgroundReadDenied(context: Context, svc: MiaoAccessibilityService): String? {
+        if (appInForeground(context)) return null
+        val pkg = runCatching { svc.packageOf(svc.rootNode()) }.getOrDefault("")
+        if (!RuntimePolicy.backgroundScreenRead) {
+            return "[BACKGROUND_READ_DISABLED] 后台读取当前屏幕默认关闭：请先在 设置→设备连接与本地文件 打开「后台读取当前屏幕」，或回到应用前台再读取。"
+        }
+        if (BackgroundExecutionPolicy.isSensitiveApp(pkg)) {
+            return "[BACKGROUND_SENSITIVE_PAUSE] 当前前台为支付/密码/安装/权限等敏感页面，后台读屏已暂停，请回到应用前台或切换页面后重试。"
+        }
+        return null
+    }
+
+    /** 当前界面快照（供读屏质量门 ScreenReadPolicy 校验；密码框掩码）。 */
+    private fun snapshotOf(svc: MiaoAccessibilityService, root: AccessibilityNodeInfo?, maxNodes: Int = 200): ScreenSnapshot {
+        val nodes = runCatching {
+            svc.collectNodes(maxNodes, root).mapIndexed { idx, n ->
+                ScreenNode(
+                    id = "n${idx}:${svc.idOf(n).substringAfterLast('/')}:${svc.boundsOf(n).flattenToString().hashCode()}",
+                    text = svc.textOf(n).take(120),
+                    desc = svc.descOf(n).take(80),
+                    clickable = runCatching { n.isClickable }.getOrDefault(false),
+                    password = runCatching { n.isPassword }.getOrDefault(false),
+                )
+            }
+        }.getOrDefault(emptyList())
+        return ScreenSnapshot(nodes = nodes, capturedAt = System.currentTimeMillis(), packageName = runCatching { svc.packageOf(root) }.getOrDefault(""))
+    }
 
     private fun ocrSnap(context: Context, svc: MiaoAccessibilityService): OcrSnap = runBlocking {
         val (bmp, out) = ScreenshotOcr.capture(svc, context)

@@ -360,3 +360,10 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 | 改容器挂载 / `/sdcard` / 模块绑定 | `core/dev/LinuxEnv.kt` `buildProotArgv`、`core/module/RuntimePolicy.kt` | v0.3.00；默认 NONE；`hostModuleRuntime` 传 moduleBinds |
 | 改设备直连/路径闸门/执行闸门/读屏策略 | `core/device/link/{DevicePathGate,ContentTrust}.kt`、`core/device/screen/ScreenPolicy.kt`、`ui/settings/SettingsDeviceLinkScreen.kt` | v0.3.00；`executeDevCall` 绝对路径闸门；功能开关在 `FeatureSettings` |
 | 改执行展示 / 全自动 | `core/ai/exec/{ExecutionUiState,DiffSummarizer}.kt`、`core/ai/autorun/AutoRun.kt` | v0.3.00 纯逻辑+单测；Compose/真实会话接线未做 |
+
+
+## v0.3.01 定位补充（接线）
+- AutoRun 控制器/状态机：`core/ai/autorun/{AutoRun,AutoRunController}.kt`；宿主接入：`MiaoViewModel.kt` 的 `activeAutoRunOf`/`onSegmentReached`/`onModelDone`/`recoverAutoRunsOnStart`/`resolveAutoBudget`/`resumeAutoRun` 与主循环 `runExec`、`loopState` 段。
+- 并行调度：`MiaoViewModel.kt` 主循环 `precomputed`/`parallelSafeTools`；`core/ai/ToolBatchScheduler.kt`。
+- 执行展示：`core/ai/exec/ExecListBuilder.kt`、`ui/exec/ExecUi.kt`；`ChatScreen.kt` 的 `execItems`/`items(execItems)`；ViewModel 的 `emitExec`/`toggleExec*`/`persistExecOverrides`。
+- 读屏：`core/device/MiaoAccessibilityService.kt`（`captureGate`/`screenshot`/`dumpNodes` 掩码）、`core/device/PhoneAgent.kt`（`backgroundReadDenied`/`snapshotOf`）。

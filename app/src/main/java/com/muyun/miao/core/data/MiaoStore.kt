@@ -145,6 +145,8 @@ class MiaoStore(private val context: Context) {
         val ONBOARDING_DONE = stringPreferencesKey("onboarding_done")
         val DEVICE_GRANTS = stringPreferencesKey("device_folder_grants")
         val AUTO_RUNS = stringPreferencesKey("auto_runs_v1")
+        /** v0.3.01：执行展示展开态覆盖（按会话保存，13/EX-01）。 */
+        val EXEC_OVERRIDES = stringPreferencesKey("exec_overrides_v1")
     }
 
     suspend fun load(): StoredState {
@@ -1209,5 +1211,23 @@ class MiaoStore(private val context: Context) {
             )
         }
     }
+
+    /** v0.3.01：全自动 Run 持久化（15 §3.9，`auto_runs_v1`）。 */
+    suspend fun saveAutoRuns(runs: List<com.muyun.miao.core.ai.autorun.RunState>) {
+        val raw = com.muyun.miao.core.ai.autorun.AutoRunsCodec.encode(runs)
+        context.miaoDataStore.edit { it[Keys.AUTO_RUNS] = raw }
+    }
+
+    suspend fun loadAutoRuns(): List<com.muyun.miao.core.ai.autorun.RunState> {
+        val raw = context.miaoDataStore.data.first()[Keys.AUTO_RUNS] ?: return emptyList()
+        return runCatching { com.muyun.miao.core.ai.autorun.AutoRunsCodec.decode(raw) }.getOrDefault(emptyList())
+    }
+
+    /** v0.3.01：执行展示展开/折叠覆盖（仅覆盖表，不存瞬时状态与 live 输出）。 */
+    suspend fun saveExecOverrides(raw: String) {
+        context.miaoDataStore.edit { it[Keys.EXEC_OVERRIDES] = raw }
+    }
+
+    suspend fun loadExecOverrides(): String? = context.miaoDataStore.data.first()[Keys.EXEC_OVERRIDES]
 
 }

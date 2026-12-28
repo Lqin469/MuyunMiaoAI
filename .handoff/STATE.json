@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T13:45:00+08:00",
+  "updated_at": "2026-12-28T14:40:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,34 +9,30 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.00：按开发文档实现模块化 Agent Harness 核心（core/module + official_reverse 16 工具 + 硬闸门 + 设备路径/执行闸门 + 纯逻辑 AutoRun/执行展示/读屏）；单测 178/178；未真机",
+  "phase": "v0.3.01：AutoRun + AgentLoopRunner + ToolBatchScheduler 接入主循环；执行展示整轮折叠/工具分组/差异卡；读屏质量门/截图单飞/后台读屏闸门；单测 189/189；未真机",
   "now": {
-    "task": "v0.3.00 模块化 Harness / 设备直连 / 读屏 / 执行展示 / AutoRun 核心 + 测试 + 构建 + 发布",
-    "started_at": "2026-12-28T13:20:00+08:00",
+    "task": "v0.3.01 未完成功能接线与测试、构建、发布",
+    "started_at": "2026-12-28T13:56:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/module",
-      "app/src/main/java/com/muyun/miao/core/device/link",
-      "app/src/main/java/com/muyun/miao/core/device/screen",
-      "app/src/main/java/com/muyun/miao/core/ai/exec",
-      "app/src/main/java/com/muyun/miao/core/ai/autorun",
+      "app/src/main/java/com/muyun/miao/core/ai/autorun/AutoRunController.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/autorun/AutoRun.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/exec/ExecListBuilder.kt",
+      "app/src/main/java/com/muyun/miao/ui/exec/ExecUi.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/LinuxEnv.kt",
-      "app/src/main/java/com/muyun/miao/core/dev/ToolPolicy.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/NativeToolCatalog.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsModulesScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsDeviceLinkScreen.kt",
-      "app/src/main/assets/modules",
-      "app/src/main/assets/developer-module-template",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/main/java/com/muyun/miao/core/device/MiaoAccessibilityService.kt",
+      "app/src/main/java/com/muyun/miao/core/device/PhoneAgent.kt",
+      "app/src/main/java/com/muyun/miao/core/data/MiaoStore.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/AutoRunControllerTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/ExecListBuilderTest.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.00/versionCode 105；APK 107,964,465 字节 sha256 987d993312781536e73db9ee2c621315da3c0942d392cb9015947c32d832d791；归档 e开发产物/测试版/a沐云杪AI-v0.3.00-20261228测试版.apk；单测 178/178；未模拟器/真机"
+    "note": "0.3.01/versionCode 106；APK 108,050,097 字节 sha256 60407ef396f00bef2271db4267b2850c36a0429af542f24311834c2398e932fa；归档 e开发产物/测试版/a沐云杪AI-v0.3.01-20261228测试版.apk；单测 189/189；未模拟器/真机"
   },
   "next": [
-    "真机验收 v0.3.00：模块启停/硬闸门/路径闸门/AutoRun/执行展示",
-    "接线：主循环接入 ToolBatchScheduler 与 AgentLoopRunner 段预算",
-    "接线：ExecutionUiState/DiffSummarizer 接入 ChatScreen",
-    "接线：AutoRun 接管会话循环；L2 虚拟屏条件立项",
-    "真机验收历史项"
+    "真机验收 v0.3.01：AutoRun 续接/阻断/预算弹窗/停止恢复，并行只读工具，折叠分组差异卡，读屏开关",
+    "接线剩余：瞬时状态行（需 CloudChatService 事件）、思考耗时、审批前缀记忆/滚动淡化、OverlayFeed 单一数据源",
+    "L2 真虚拟屏需真机特权通道"
   ],
   "blockers": [
     {
@@ -46,17 +42,17 @@
     }
   ],
   "health": {
-    "install": "未验证（本次未连接模拟器/真机）",
+    "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（v0.3.00 :app:testDebugUnitTest 178/178 通过）",
+    "test": "ok（189/189 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T13:45:00+08:00"
+    "last_checked": "2026-12-28T14:40:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（178/178 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（189/189 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -64,11 +60,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.00",
-    "tag": "v0.3.00",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.00",
-    "asset": "MuyunMiaoAI-v0.3.00-test.apk",
-    "size": 107964465,
-    "sha256": "987d993312781536e73db9ee2c621315da3c0942d392cb9015947c32d832d791"
+    "version": "0.3.01",
+    "tag": "v0.3.01",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.01",
+    "asset": "MuyunMiaoAI-v0.3.01-test.apk",
+    "size": 108050097,
+    "sha256": "60407ef396f00bef2271db4267b2850c36a0429af542f24311834c2398e932fa"
   }
 }

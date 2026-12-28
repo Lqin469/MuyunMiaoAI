@@ -1,0 +1,289 @@
+package com.muyun.miao.ui.exec
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.muyun.miao.core.ai.autorun.RunState
+import com.muyun.miao.core.ai.exec.DiffSummary
+import com.muyun.miao.core.ai.exec.TurnStatus
+import com.muyun.miao.core.ai.exec.TurnSummary
+import com.muyun.miao.core.ui.MiaoColors
+
+/**
+ * v0.3.01（13 执行展示优化）：整轮折叠头 / 工具调用分组头 / 差异卡 / 自动任务提示。
+ * 仅借用 13-Qyaill 交互模式（整轮折叠、N 次工具调用分组、差异卡），Compose 实现为本项目独立编写。
+ */
+
+@Composable
+fun TurnCollapseHeader(
+    summary: TurnSummary,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val secs = "%.1f".format(summary.durationMs / 1000.0)
+    val filesCount = summary.changedFiles.size
+    val label = buildString {
+        append(if (summary.status == TurnStatus.RUNNING) "正在执行 " else "已执行 ")
+        append(summary.toolCallCount).append(" 步 · 用时 ").append(secs).append(" 秒")
+        if (filesCount > 0) append(" · 修改 ").append(filesCount).append(" 个文件")
+        if (summary.failedCallCount > 0) append(" · 失败 ").append(summary.failedCallCount).append(" 次")
+    }
+    val dot = when (summary.status) {
+        TurnStatus.RUNNING -> palette.primary
+        TurnStatus.DONE -> palette.success
+        TurnStatus.FAILED -> palette.danger
+        TurnStatus.CANCELLED -> palette.textFaint
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.glassSoft)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics { contentDescription = "本轮执行，$label，${if (expanded) "已展开" else "已折叠"}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            color = palette.textSub,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(text = if (expanded) "▾" else "▸", color = palette.textFaint, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun ToolCallGroupHeader(
+    count: Int,
+    failed: Int,
+    expanded: Boolean,
+    running: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val pulse = if (running) {
+        val t = rememberInfiniteTransition(label = "tool_group_pulse")
+        val a by t.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
+            label = "tool_group_alpha",
+        )
+        a
+    } else 1f
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(palette.glassSoft)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 11.dp, vertical = 7.dp)
+            .semantics {
+                contentDescription = "$count 次工具调用" +
+                    (if (failed > 0) "，失败 $failed 次" else "") +
+                    (if (running) "，运行中" else "") +
+                    "，${if (expanded) "已展开" else "已折叠"}"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "$count 次工具调用" + if (running) " · 运行中" else "",
+            color = palette.textSub.copy(alpha = pulse),
+            fontSize = 11.5.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (failed > 0) {
+            Text(text = "失败 $failed", color = palette.danger, fontSize = 10.5.sp)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text = if (expanded) "▾" else "▸", color = palette.textFaint, fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+fun DiffCard(summary: DiffSummary, modifier: Modifier = Modifier) {
+    if (summary.identical || (summary.added == 0 && summary.removed == 0)) return
+    val palette = MiaoColors.current
+    var expanded by remember(summary.added, summary.removed, summary.lines.size) {
+        mutableStateOf(!summary.collapsedByDefault)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(palette.glassSoft)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "差异 +${summary.added} / -${summary.removed}",
+                color = palette.textSub,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            if (summary.lines.size > DIFF_PREVIEW_LINES) {
+                Text(
+                    text = if (expanded) "收起" else "展开全部",
+                    color = palette.primary,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier.clickable { expanded = !expanded },
+                )
+            }
+        }
+        val shown = if (expanded) summary.lines else summary.lines.take(DIFF_PREVIEW_LINES)
+        Column(
+            modifier = Modifier
+                .heightIn(max = 240.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            shown.forEach { line ->
+                val prefix = when (line.type) {
+                    '+' -> "+ "
+                    '-' -> "- "
+                    else -> "  "
+                }
+                Text(
+                    text = prefix + line.text,
+                    color = when (line.type) {
+                        '+' -> palette.success
+                        '-' -> palette.danger
+                        else -> palette.textSub
+                    },
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (summary.truncated) {
+            Text(text = "差异已截断（最多显示 200 行）", color = palette.warning, fontSize = 9.5.sp)
+        } else if (!expanded && summary.lines.size > DIFF_PREVIEW_LINES) {
+            Text(text = "… 还有 ${summary.lines.size - DIFF_PREVIEW_LINES} 行", color = palette.textFaint, fontSize = 9.5.sp)
+        }
+    }
+}
+
+private const val DIFF_PREVIEW_LINES = 20
+
+/** 自动执行预算到顶 / 验收阻断 / 暂停时的内联决策卡（停靠输入框上方）。 */
+@Composable
+fun AutoBudgetPromptCard(
+    run: RunState,
+    suspendedBudget: Boolean,
+    onExtend: () -> Unit,
+    onPartial: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val title = when {
+        suspendedBudget -> "自动执行 · 任务级预算到顶（第 ${run.segmentIndex + 1} 段 / 共 20 段）"
+        run.status.name == "BLOCKED" -> "自动执行 · 验收连续 ${run.completionFailCount} 次未通过"
+        else -> "自动执行已暂停（第 ${run.segmentIndex + 1} 段）"
+    }
+    val gaps = run.lastCheckpoint?.openGaps.orEmpty()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.glass)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .semantics { contentDescription = title },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(text = title, color = palette.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        if (gaps.isNotEmpty()) {
+            Text(
+                text = "未完成项：" + gaps.take(3).joinToString("；") + if (gaps.size > 3) " …" else "",
+                color = palette.warning,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Text(
+                text = "需求：" + run.spec.requirement.replace("\n", " ").take(80),
+                color = palette.textSub,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PromptAction(
+                text = if (suspendedBudget) "追加 10 段继续" else "继续",
+                primary = true,
+                onClick = onExtend,
+            )
+            PromptAction(text = "接受部分交付", primary = false, onClick = onPartial)
+            PromptAction(text = "放弃", primary = false, onClick = onCancel)
+        }
+    }
+}
+
+@Composable
+private fun PromptAction(text: String, primary: Boolean, onClick: () -> Unit) {
+    val palette = MiaoColors.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (primary) palette.primary else palette.hairline)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (primary) palette.onPrimary else palette.textSub,
+            fontSize = 11.5.sp,
+            fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}

@@ -850,3 +850,16 @@
 | 执行展示 reducer/diff | core/ai/exec | done（纯逻辑） | `ExecutionUiState.kt`、`DiffSummarizer.kt`、`DeviceLinkAndExecTest` | 尚未接入 ChatScreen Compose |
 | 全自动 Run/Segment 状态机 | core/ai/autorun | done（纯逻辑） | `AutoRun.kt`、`AutoRunTest` | 尚未接管真实会话循环 |
 | A4 并行调度/循环状态机 | core/ai（文件位于 core/module） | done（纯逻辑+单测） | `AgentLoopRunner.kt`、`ToolBatchScheduler.kt`、`PathLockTable.kt` | ViewModel 主循环尚未替换 |
+
+
+## v0.3.01 接线轮（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| AutoRun 接管主循环 | core/ai/autorun, MiaoViewModel | done（未真机） | `AutoRunController.kt`、`AutoRunControllerTest`、主循环 `activeAutoRunOf`/`onSegmentReached`/`onModelDone` | 段预算续接、验收门缺口回喂、3 次阻断、预算弹窗、停止继续、启动恢复、持久化 |
+| AgentLoopRunner 接入 | MiaoViewModel | done（未真机） | 主循环 `loopState` 步数/墙钟/模块调用/打转；`AgentLoopRunnerTest` | 段界不杀任务 |
+| ToolBatchScheduler 并行只读 | MiaoViewModel | done（未真机） | `precomputed` 批预执行 + `ToolBatchScheduler`/`PathLockTable` | 仅只读+无需审批+非模块 ≥2 个 |
+| 执行展示 | core/ai/exec, ui/exec, ChatScreen | partial | `ExecListBuilder.kt`、`ExecUi.kt`、`ExecListBuilderTest`、`MiaoStore.EXEC_OVERRIDES` | 已完成整轮折叠/工具分组/差异卡/决策卡/展开覆盖持久化；未做瞬时状态行/思考耗时/审批前缀/Overlay 单一源 |
+| 读屏闸门 | core/device | done（逻辑） | `MiaoAccessibilityService.screenshot/dumpNodes`、`PhoneAgent.backgroundReadDenied/snapshotOf` | 截图单飞、密码掩码、质量门提示、后台读屏默认关闭/敏感页暂停 |
+| D16 历史轮默认折叠 | — | 按默认实现，待用户裁决 | `ExecutionUiState.isTurnExpanded` | 当前：运行轮展开、结束后收起 |
+| L2 真虚拟屏 | — | 未实现/受阻 | — | 需 Android 14+ 真机 + Shizuku UserService/Root 探针 |

@@ -51,6 +51,27 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.muyun.miao.core.ai.AgentLoopPolicy
+import com.muyun.miao.core.ai.AgentLoopRunner
+import com.muyun.miao.core.ai.BatchItem
+import com.muyun.miao.core.ai.BatchResult
+import com.muyun.miao.core.ai.LoopAction
+import com.muyun.miao.core.ai.LoopBudgets
+import com.muyun.miao.core.ai.LoopState
+import com.muyun.miao.core.ai.LoopStatus
+import com.muyun.miao.core.ai.LoopStopReason
+import com.muyun.miao.core.ai.ToolBatchScheduler
+import com.muyun.miao.core.ai.exec.DiffSummarizer
+import com.muyun.miao.core.ai.exec.ExecutionEvent
+import com.muyun.miao.core.ai.exec.ExecutionUiReducer
+import com.muyun.miao.core.ai.exec.ExecutionUiState
+import com.muyun.miao.core.ai.exec.ExpansionOverrides
+import com.muyun.miao.core.ai.exec.FileChangeStat
+import com.muyun.miao.core.ai.autorun.AutoRunController
+import com.muyun.miao.core.ai.autorun.AutoRunOutcome
+import com.muyun.miao.core.ai.autorun.BudgetUsage
+import com.muyun.miao.core.ai.autorun.RunState
+import com.muyun.miao.core.ai.autorun.RunStatus
+import com.muyun.miao.core.ai.autorun.SideEffect
 import com.muyun.miao.core.ai.ChatChunk
 import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
@@ -439,6 +460,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
     @Volatile private var moduleTurnCalls = 0
     private val roboGate = ExecutionGate()
+
+    // ---- v0.3.01 全自动 Run 接入 + 执行展示事件流 ----
+    private val autoRuns = java.util.concurrent.ConcurrentHashMap<Long, RunState>()
+    private val _autoRun = MutableStateFlow<RunState?>(null)
+    val autoRun: StateFlow<RunState?> = _autoRun.asStateFlow()
+    private val _autoBudgetPrompt = MutableStateFlow<RunState?>(null)
+    val autoBudgetPrompt: StateFlow<RunState?> = _autoBudgetPrompt.asStateFlow()
+    private val _execState = MutableStateFlow(ExecutionUiState())
+    val execState: StateFlow<ExecutionUiState> = _execState.asStateFlow()
     val ui: StateFlow<MiaoUiState> = _ui.asStateFlow()
 
     // v0.1.60（安全审计问题 1）：高危工具执行前挂起等待用户确认
@@ -556,6 +586,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { store.saveConversations(recoveredConversations, stored.currentConversationId) }
                     .onFailure { FileLogger.w("MiaoStore", "中断恢复落盘失败：${it.message}") }
             }
+            runCatching { store.loadAutoRuns().forEach { r -> autoRuns[r.conversationId] = r } }
+            runCatching { store.loadExecOverrides()?.let { loadExecOverrides(it) } }
             val now = System.currentTimeMillis()
             val firstUse = if (stored.firstUseAt <= 0L) {
                 store.saveFirstUse(now)
@@ -683,6 +715,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { ensureOfficialModuleInstalled() }
             runCatching { reloadModuleRuntime() }
             runCatching { pushModuleState() }
+            runCatching { recoverAutoRunsOnStart() }
             runCatching {
                 val grants = store.loadDeviceGrants()
                 withContext(Dispatchers.Main) { _ui.update { it.copy(deviceGrants = grants) } }
@@ -1011,6 +1044,197 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             trust = UNTRUSTED_MODULE_CONTENT,
             modulePkg = binding.pkg,
         )
+    }
+
+
+    // ==================== v0.3.01 AutoRun 接入 / 执行展示事件 ====================
+
+    private fun persistAutoRunsAsync() {
+        val snapshot = autoRuns.values.toList()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveAutoRuns(snapshot) } }
+    }
+
+    private fun setAutoRun(run: RunState) {
+        autoRuns[run.conversationId] = run
+        _autoRun.value = run
+        persistAutoRunsAsync()
+    }
+
+    fun activeAutoRunOf(convId: Long): RunState? = autoRuns[convId]?.takeIf { !it.status.terminal }
+
+    private fun emitExec(event: ExecutionEvent) {
+        _execState.value = ExecutionUiReducer.reduce(_execState.value, event)
+    }
+
+    private fun persistExecOverrides() {
+        val ov = _execState.value.overrides
+        val o = JSONObject()
+            .put("turns", JSONObject(ov.turns as Map<*, *>))
+            .put("groups", JSONObject(ov.groups as Map<*, *>))
+            .put("tools", JSONObject(ov.tools as Map<*, *>))
+            .put("reasoning", JSONObject(ov.reasoning as Map<*, *>))
+        val raw = o.toString()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveExecOverrides(raw) } }
+    }
+
+    private fun loadExecOverrides(raw: String) {
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        fun boolMap(key: String): Map<String, Boolean> {
+            val obj = o.optJSONObject(key) ?: return emptyMap()
+            val out = HashMap<String, Boolean>()
+            obj.keys().forEach { k -> out[k] = obj.optBoolean(k) }
+            return out
+        }
+        val ov = ExpansionOverrides(
+            turns = boolMap("turns"), groups = boolMap("groups"),
+            tools = boolMap("tools"), reasoning = boolMap("reasoning"),
+        )
+        _execState.value = _execState.value.copy(overrides = ov)
+    }
+
+    fun toggleExecTurn(turnId: String) {
+        emitExec(ExecutionEvent.ToggleTurn(turnId))
+        persistExecOverrides()
+    }
+
+    fun toggleExecGroup(groupId: String) {
+        emitExec(ExecutionEvent.ToggleGroup(groupId))
+        persistExecOverrides()
+    }
+
+    fun toggleExecTool(callId: String) {
+        emitExec(ExecutionEvent.ToggleTool(callId))
+        persistExecOverrides()
+    }
+
+    fun toggleExecReasoning(messageId: Long) {
+        emitExec(ExecutionEvent.ToggleReasoning("msg-$messageId"))
+        persistExecOverrides()
+    }
+
+    /** 预算到顶 / 验收阻断时的用户选择：extend/continue 追加预算继续，partial 接受部分交付，cancel 放弃。 */
+    fun resolveAutoBudget(action: String) {
+        val run = _autoBudgetPrompt.value ?: return
+        _autoBudgetPrompt.value = null
+        val now = System.currentTimeMillis()
+        when (action) {
+            "extend", "continue" -> {
+                val next = AutoRunController.onUserContinue(run, now)
+                setAutoRun(next)
+                resumeAutoRunInternal(next, AutoRunController.resumePrompt(next))
+            }
+            "partial" -> {
+                setAutoRun(AutoRunController.onAcceptPartial(run, now))
+                toast("已接受部分交付，未完成项保留在检查点")
+            }
+            else -> {
+                setAutoRun(AutoRunController.onCancel(run, now))
+                toast("已放弃该自动任务")
+            }
+        }
+    }
+
+    /** 接受部分交付（保留未完成项清单）或放弃当前自动任务。 */
+    fun acceptPartialAutoRun(convId: Long = _ui.value.currentConversationId) {
+        val run = autoRuns[convId] ?: return
+        setAutoRun(AutoRunController.onAcceptPartial(run, System.currentTimeMillis()))
+        _autoBudgetPrompt.value = null
+        toast("已接受部分交付，未完成项保留在检查点")
+    }
+
+    fun abandonAutoRun(convId: Long = _ui.value.currentConversationId) {
+        val run = autoRuns[convId] ?: return
+        setAutoRun(AutoRunController.onCancel(run, System.currentTimeMillis()))
+        _autoBudgetPrompt.value = null
+        toast("已放弃该自动任务")
+    }
+
+    /** 用户主动恢复暂停/阻断/预算挂起的 Run（从检查点续跑，不重复已完成副作用）。 */
+    fun resumeAutoRun(convId: Long = _ui.value.currentConversationId) {
+        val run = autoRuns[convId] ?: return
+        if (run.status.terminal) return
+        if (run.status == RunStatus.EXECUTING) return
+        if (run.status == RunStatus.SUSPENDED_BUDGET) {
+            _autoBudgetPrompt.value = run
+            return
+        }
+        val next = AutoRunController.onUserContinue(run, System.currentTimeMillis())
+        setAutoRun(next)
+        if (next.status == RunStatus.EXECUTING) resumeAutoRunInternal(next, AutoRunController.resumePrompt(next))
+    }
+
+    private fun resumeAutoRunInternal(run: RunState, prompt: String?) {
+        if (prompt.isNullOrBlank()) return
+        if (_ui.value.isStreamingConversation(run.conversationId)) return
+        if (_ui.value.conversations.none { it.id == run.conversationId }) return
+        sendMessage(
+            raw = run.spec.requirement,
+            targetConvId = run.conversationId,
+            resumePrompt = prompt,
+        )
+    }
+
+    /** 启动恢复（15 §3.8）：执行中的 Run 转 PAUSED_RECOVERABLE 并按重启次数决定自动续接或等待用户。 */
+    private fun recoverAutoRunsOnStart() {
+        val now = System.currentTimeMillis()
+        var changed = false
+        val autoResumed = mutableListOf<RunState>()
+        for (r in autoRuns.values.toList()) {
+            if (r.status == RunStatus.EXECUTING || r.status == RunStatus.CHECKPOINTING || r.status == RunStatus.VERIFYING) {
+                val dead = AutoRunController.onProcessDeath(r, now)
+                val (next, auto) = AutoRunController.onRecovered(dead, now)
+                autoRuns[next.conversationId] = next
+                changed = true
+                if (auto) autoResumed += next
+            }
+        }
+        if (changed) {
+            _autoRun.value = autoRuns.values.maxByOrNull { it.updatedAt }
+            persistAutoRunsAsync()
+        }
+        // 仅自动恢复「当前会话」的活跃 Run（避免启动抢焦点）；其他会话待用户切换后由界面提供继续
+        val cur = _ui.value.currentConversationId
+        val toResume = autoResumed.firstOrNull { it.conversationId == cur }
+        if (toResume != null && _ui.value.features.autoRunEnabled) {
+            viewModelScope.launch(Dispatchers.Main) {
+                delay(1200L)
+                if (!_ui.value.isStreamingConversation(toResume.conversationId)) {
+                    resumeAutoRunInternal(toResume, AutoRunController.resumePrompt(toResume))
+                }
+            }
+        }
+    }
+
+    private fun isContinueIntent(text: String): Boolean {
+        val t = text.trim().lowercase()
+        return t in setOf("继续", "继续执行", "接着做", "接着", "continue", "resume", "go on") ||
+            (t.length <= 12 && (t.startsWith("继续") || t.startsWith("continue")))
+    }
+
+    /** v0.3.01：同批可并行执行的只读内置工具（无审批/非模块/无副作用）。 */
+    private val parallelSafeTools: Set<String> = setOf(
+        "read_file", "list_files", "search_files", "system_info", "phone_files", "env_list", "env_check",
+    )
+
+    /** 执行展示用：写/改类工具的结构化差异（无差异返回 null）。 */
+    private fun diffSummaryOfTool(tool: String, args: JSONObject): Pair<com.muyun.miao.core.ai.exec.DiffSummary?, FileChangeStat?> {
+        if (tool !in setOf("write_file", "append_file", "create_file", "edit_file")) return null to null
+        val path = args.optString("path").ifBlank { args.optString("file") }
+        return when (tool) {
+            "edit_file" -> {
+                val old = args.optString("old_string").ifBlank { args.optString("old") }
+                val new = args.optString("new_string").ifBlank { args.optString("new") }
+                val d = DiffSummarizer.summarize(old, new)
+                if (d.identical) null to null else d to FileChangeStat(path, d.added, d.removed)
+            }
+            else -> {
+                val content = args.optString("content")
+                if (content.isEmpty()) null to null else {
+                    val d = DiffSummarizer.summarize(null, content)
+                    d to FileChangeStat(path, d.added, d.removed)
+                }
+            }
+        }
     }
 
     private fun nextId(): Long = idSeed++
@@ -3841,6 +4065,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         pendingEchoId: Long? = null,
         /** v0.2.00：指定发送到哪个会话（跨会话排队任务完成后的续发；null=当前会话）。 */
         targetConvId: Long? = null,
+        /** v0.3.01：内部自动续接/恢复提示（不产生用户消息、不清空审批记忆）。 */
+        resumePrompt: String? = null,
     ) {
         val text = raw.trim()
         if (text.isEmpty()) return
@@ -3907,7 +4133,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         failState.total.set(0)
         failState.autoRepairAttempts.set(0)
         turnBrowseReadsByConv.remove(convId)
-        if (!steer) {
+        if (!steer && resumePrompt == null) {
             approvedToolsOf(convId).clear()
             steerCarryByConv.remove(convId)
         }
@@ -3978,12 +4204,30 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             it.role == "tool" || (it.role == "assistant" && it.files.isNotEmpty())
         } || projectOf(working, state.folders).isNotBlank()
 
-        val userMsg = ChatMessage(id = nextId(), role = "user", content = text, ts = now)
+        val userMsg = if (resumePrompt == null) ChatMessage(id = nextId(), role = "user", content = text, ts = now) else null
         val aiId = nextId()
         val matchedSkill = forcedSkillName?.trim()?.takeIf { it.isNotBlank() } ?: matchSkill(text, state.skills)?.name.orEmpty()
         val aiMsg = ChatMessage(id = aiId, role = "assistant", content = "", ts = now + 1, pending = true, skillName = matchedSkill)
         val newTitle = working.title.ifBlank { autoTitle.ifBlank { text.replace("\n", " ").take(20) } }
-        val updatedMessages = priorMessages + userMsg + aiMsg
+        val updatedMessages = priorMessages + listOfNotNull(userMsg) + aiMsg
+
+        // v0.3.01：任务型输入在自动执行开启时创建 Run；「继续」恢复暂停 Run（内部续接不产生用户消息）
+        val runBeforeTurn = autoRuns[convId]
+        var resumeNudgeForTurn: String? = resumePrompt
+        when {
+            resumePrompt != null -> Unit
+            steer -> Unit
+            state.features.autoRunEnabled && runBeforeTurn != null && !runBeforeTurn.status.terminal &&
+                runBeforeTurn.status != RunStatus.EXECUTING &&
+                isContinueIntent(text) -> {
+                val next = AutoRunController.onUserContinue(runBeforeTurn, now)
+                setAutoRun(next)
+                resumeNudgeForTurn = AutoRunController.resumePrompt(next)
+            }
+            state.features.autoRunEnabled && (isDevTaskRequest(text) || looksLikeActionRequest(text) || devContextBefore) -> {
+                setAutoRun(AutoRunController.start(convId, text, now))
+            }
+        }
         val updatedConvs = convs.map {
             if (it.id == convId) working.copy(title = newTitle, messages = updatedMessages, updatedAt = now) else it
         }
@@ -4128,6 +4372,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            val execTurnId = "turn-$aiId"
+            runCatching {
+                _execState.value = _execState.value.copy(transients = emptyList())
+                emitExec(ExecutionEvent.TurnStarted(execTurnId, System.currentTimeMillis()))
+            }
             val baseSystem = buildSystemPrompt(explicitSkill, text, convId)
             val system = if (steer) {
                 baseSystem + "\n\n【任务中插话】用户在当前任务执行过程中插入了新消息：请先阅读以上已完成的思考、工具调用、结果与产物以及当前页面状态，在此基础上继续参与操作完成新要求；已完成的部分不要重复。"
@@ -4168,13 +4417,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // v0.1.58：自动续跑时被跳过 API 上下文的「只说不做」助手消息（UI 仍展示，避免模型反复复读同一句说明）
             val skippedTurnIds = LinkedHashSet<Long>()
             // v0.1.56：任务未完成但模型停在说明/计划时自动续跑（用户只需发一遍消息）
-            var autoNudge: String? = null
+            var autoNudge: String? = resumeNudgeForTurn
             var autoContinues = 0
             // v0.1.99：截断自动续写独立计数（与工具步数、自动续跑解耦，仅防止服务端持续截断造成无限续写）
             var truncationContinues = 0
             // v0.1.79（报告 B7）：检测模型「只说不做」反复复述同一说明，提前终止自动续跑而非空转 12 轮
             var lastAutoBody = ""
             var repeatedAutoCount = 0
+            // v0.3.01：段内循环状态机（步数/墙钟/模块调用/打转）、副作用与产物哈希（供检查点与续接）
+            var loopState = LoopState()
+            var segmentStartedAt = System.currentTimeMillis()
+            var segmentCutReason: LoopStopReason? = null
+            val autoChangedFiles = LinkedHashMap<String, FileChangeStat>()
+            val autoArtifacts = LinkedHashMap<String, String>()
+            var autoLastGaps: List<String> = emptyList()
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
@@ -4446,6 +4702,108 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         val calls = nativeDevCalls + textCalls
                         val nativeCallIds = nativeCalls.map { it.id } + List(textCalls.size) { "" }
                         if (calls.isNotEmpty()) {
+                            // v0.3.01（15 §3.3）：段内配额在批次开始前检查；到顶不杀任务 → 落检查点 + 自动续接
+                            val runAtBatch = activeAutoRunOf(convId)?.takeIf { it.status == RunStatus.EXECUTING }
+                            if (runAtBatch != null && !localMode) {
+                                val elapsedSeg = (System.currentTimeMillis() - segmentStartedAt).coerceAtLeast(0L)
+                                val nextLoop = AgentLoopRunner.reduce(loopState, LoopAction.BatchStarted(calls.size, elapsedSeg))
+                                val cut = nextLoop.status == LoopStatus.TERMINATED &&
+                                    (nextLoop.stopReason == LoopStopReason.STEP_BUDGET || nextLoop.stopReason == LoopStopReason.WALL_BUDGET)
+                                if (cut) {
+                                    val (runNext, outcome) = AutoRunController.onSegmentReached(
+                                        run = runAtBatch,
+                                        now = System.currentTimeMillis(),
+                                        completedSteps = autoChangedFiles.values.toList().takeLast(12).map { "已修改 ${it.path}（+${it.added}/-${it.removed}）" } +
+                                            "已完成工具调用 ${nextLoop.step} 步",
+                                        pendingSteps = autoLastGaps.ifEmpty { listOf("继续完成剩余验收项") },
+                                        openGaps = autoLastGaps,
+                                        artifactHashes = autoArtifacts.toMap(),
+                                        nextActionHint = "按验收单继续完成剩余步骤，不要重复已完成步骤",
+                                        segmentUsage = BudgetUsage(steps = calls.size, wallMs = elapsedSeg, moduleCalls = nextLoop.moduleCalls),
+                                    )
+                                    setAutoRun(runNext)
+                                    loopState = LoopState()
+                                    segmentStartedAt = System.currentTimeMillis()
+                                    when (outcome) {
+                                        is AutoRunOutcome.Continue -> {
+                                            autoContinues++
+                                            autoNudge = outcome.prompt
+                                            skippedTurnIds += currentAiId
+                                            updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
+                                            currentAiId = nextId()
+                                            appendMessage(
+                                                convId,
+                                                ChatMessage(id = currentAiId, role = "assistant", content = "", ts = System.currentTimeMillis() + 1, pending = true),
+                                            )
+                                            liveStage = "think"
+                                            publishLive(
+                                                "$liveCompleted/$liveTotal",
+                                                "段预算到顶，自动续接第 ${runNext.segmentIndex + 1} 段",
+                                                phase = "自动续接",
+                                                detail = "第 ${runNext.segmentIndex + 1} 段",
+                                            )
+                                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
+                                            continue
+                                        }
+                                        is AutoRunOutcome.BudgetHard -> {
+                                            _autoBudgetPrompt.value = runNext
+                                            updateMessage(currentAiId) {
+                                                it.copy(
+                                                    content = (it.content.trimEnd() + "\n\n（自动执行已暂停：任务级预算到顶，请选择「追加预算继续 / 结束并汇报 / 放弃」）").trim(),
+                                                    pending = false,
+                                                    error = true,
+                                                )
+                                            }
+                                            outputIncomplete = true
+                                            break
+                                        }
+                                        else -> Unit
+                                    }
+                                } else {
+                                    loopState = nextLoop
+                                }
+                            }
+                            // v0.3.01（04 §3.8 / 05 A4）：同批「只读 + 无需审批 + 非模块」工具经 ToolBatchScheduler 并行执行，
+                            // 结果按原索引回填；其余调用与后续更新保持原有顺序（任一异常只影响该项）。
+                            val precomputed = HashMap<Int, DevToolResult>()
+                            if (calls.size >= 2 && !localMode) {
+                                val askModeNow = ToolPolicy.askModeOf(_ui.value.features.askMode)
+                                val safeFlags = calls.map { c ->
+                                    val canon = ToolRegistry.canonical(c.tool)
+                                    canon in parallelSafeTools &&
+                                        moduleRegistry.resolve(c.tool) == null &&
+                                        !ToolPolicy.needsApproval(canon, c.args, askModeNow, force = false, hardGate = false)
+                                }
+                                if (safeFlags.count { it } >= 2) {
+                                    runCatching {
+                                        val scheduler = ToolBatchScheduler(ToolBatchScheduler.MAX_PARALLEL_TOOLS)
+                                        val pathKeys = listOf("path", "dir", "file", "target")
+                                        val items = calls.mapIndexed { idx, c ->
+                                            BatchItem(
+                                                call = ToolInvocation(
+                                                    callId = "b$idx", convId = convId, tool = c.tool, args = c.args,
+                                                    risk = ToolRisk.SAFE, capabilities = emptySet(), pathArgs = pathKeys,
+                                                    modulePkg = null, hardGate = false, memorable = false, commandText = null,
+                                                ),
+                                                parallelSafe = safeFlags[idx],
+                                                pathArgs = pathKeys,
+                                            )
+                                        }
+                                        val payload = java.util.Collections.synchronizedMap(HashMap<Int, DevToolResult>())
+                                        val batchResults = scheduler.executeBatch(
+                                            items = items,
+                                            scope = this,
+                                            runOne = { inv ->
+                                                val idx = inv.callId.removePrefix("b").toIntOrNull() ?: 0
+                                                val r = executeDevCall(cfg, calls[idx], convId, onOutput = {})
+                                                payload[idx] = r
+                                                BatchResult(index = idx, callId = inv.callId, ok = r.ok, output = r.output, errorCode = r.code)
+                                            },
+                                        )
+                                        batchResults.forEach { br -> payload[br.index]?.let { precomputed[br.index] = it } }
+                                    }.onFailure { FileLogger.w("AgentLoop", "同批并行执行降级为顺序：${it.message}") }
+                                }
+                            }
                             val stripped = DevSandbox.stripCalls(rawFinal)
                             val assistantToolCalls = nativeCalls.map {
                                 ToolCallRecord(
@@ -4469,7 +4827,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             for ((callIndex, devCall) in calls.withIndex()) {
                                 val nativeCallId = nativeCallIds.getOrElse(callIndex) { "" }
                                 val toolMsgId = nextId()
+                                val execCallId = if (nativeCallId.isNotBlank()) nativeCallId else "c$toolMsgId"
                                 val canonTool = ToolRegistry.canonical(devCall.tool)
+                                val diffInfo = diffSummaryOfTool(canonTool, devCall.args)
                                 val mcpRoute = NativeToolCatalog.resolveMcp(_ui.value.mcpServers, devCall.tool)
                                 val prefix = when {
                                     mcpRoute != null -> "外部 MCP · "
@@ -4520,6 +4880,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         toolCallId = nativeCallId,
                                     ),
                                 )
+                                runCatching {
+                                    emitExec(
+                                        ExecutionEvent.ToolStarted(
+                                            turnId = execTurnId,
+                                            callId = execCallId,
+                                            toolName = canonTool,
+                                            label = prefix.trimEnd().removeSuffix("·").trim(),
+                                            argsPreview = initialDetail,
+                                            at = System.currentTimeMillis(),
+                                        ),
+                                    )
+                                }
                                 // v0.1.77：实时输出尾巴 —— 工具执行时把最新输出行回传到工具行，解决长时间执行看似无反应
                                 val liveTail = java.lang.StringBuilder()
                                 fun appendLive(line: String) {
@@ -4581,7 +4953,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 // v0.1.57：移除「同参数失败缓存跳过」——OCR 初始化/环境首次就绪等瞬时失败后模型重试会直接执行，
                                 // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
                                 var result: DevToolResult = try {
-                                    executeDevCall(cfg, devCall, convId, onOutput = ::appendLive)
+                                    // v0.3.01：并行预执行结果按原索引回填；未预执行的调用保持顺序执行
+                                    precomputed[callIndex] ?: executeDevCall(cfg, devCall, convId, onOutput = ::appendLive)
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
                                     updateMessage(toolMsgId) {
@@ -4659,6 +5032,39 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     phase = if (result.ok) "工具完成" else "工具失败",
                                     detail = listOf(stepPrefix.trimEnd().removeSuffix("·").trim(), result.detail.ifBlank { result.title }).filter { it.isNotBlank() }.joinToString(" · "),
                                 )
+                                // v0.3.01：循环状态机（模块调用/结果预算、同指纹打转纠偏、副作用记录、产物哈希）
+                                if (activeAutoRunOf(convId) != null && !localMode) {
+                                    val isModCall = moduleRegistry.resolve(devCall.tool) != null ||
+                                        OfficialReverseHandlers.canonicalLegacyName(devCall.tool)?.let { moduleRegistry.resolve(it) } != null
+                                    val act = if (result.ok) {
+                                        LoopAction.ToolSucceeded(devCall.tool, devCall.args, isModCall, result.output.length)
+                                    } else {
+                                        LoopAction.ToolFailed(devCall.tool, devCall.args, result.code.ifBlank { "FAILED" })
+                                    }
+                                    loopState = AgentLoopRunner.reduce(loopState, act)
+                                    if (loopState.status == LoopStatus.CORRECTION_INJECTED && loopState.correctionPrompt.isNotBlank()) {
+                                        result = result.copy(output = result.output.trimEnd() + "\n\n【系统纠偏】" + loopState.correctionPrompt)
+                                        loopState = AgentLoopRunner.reduce(loopState, LoopAction.CorrectionAcknowledged)
+                                    }
+                                    if (result.ok && canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "apk_build")) {
+                                        activeAutoRunOf(convId)?.let { runNow ->
+                                            val summary = canonTool + " " + devCall.args.optString("path").ifBlank { result.files.firstOrNull().orEmpty() }
+                                            setAutoRun(AutoRunController.recordSideEffect(runNow, SideEffect(execCallId, canonTool, summary, "")))
+                                        }
+                                    }
+                                    if (result.ok && result.files.isNotEmpty()) {
+                                        runCatching {
+                                            val wsRoot = DevWorkspace.resolveRoot(getApplication()).first
+                                            result.files.take(4).forEach { rel ->
+                                                val f = File(wsRoot, rel)
+                                                if (f.isFile && f.length() in 1..8_000_000) {
+                                                    val d = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes())
+                                                    autoArtifacts[rel] = d.joinToString("") { "%02x".format(it) }.take(32)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 // 长输出保留头尾（Gradle / 安装报错通常在尾部，不能只看开头）
                                 val clippedOutput = if (result.output.length <= 6000) result.output
                                 else result.output.take(1200) + "\n…（中间省略）…\n" + result.output.takeLast(4800)
@@ -4689,7 +5095,62 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         toolModelResult = toolModelResult,
                                     )
                                 }
+                                runCatching {
+                                    emitExec(
+                                        ExecutionEvent.ToolFinished(
+                                            callId = execCallId,
+                                            ok = result.ok,
+                                            output = result.output,
+                                            at = System.currentTimeMillis(),
+                                            diff = diffInfo.first,
+                                            changedFile = diffInfo.second,
+                                        ),
+                                    )
+                                }
+                                if (result.ok && diffInfo.second != null) {
+                                    val cf = diffInfo.second!!
+                                    autoChangedFiles[cf.path.ifBlank { result.files.firstOrNull().orEmpty().ifBlank { "未命名文件" } }] = cf
+                                }
                                 devRounds++
+                                if (loopState.status == LoopStatus.TERMINATED && activeAutoRunOf(convId) != null) {
+                                    // 段内预算/打转熔断：跳出本批剩余调用，批后进入段界续接
+                                    segmentCutReason = loopState.stopReason
+                                    break
+                                }
+                            }
+                            // v0.3.01：批内触发段预算/打转熔断 → 落检查点并注入续接提示（下一轮自动新段）
+                            if (segmentCutReason != null) {
+                                val runCut = activeAutoRunOf(convId)?.takeIf { it.status == RunStatus.EXECUTING }
+                                val reasonCut = segmentCutReason!!
+                                segmentCutReason = null
+                                val elapsedSeg = (System.currentTimeMillis() - segmentStartedAt).coerceAtLeast(0L)
+                                if (runCut != null) {
+                                    val spin = reasonCut == LoopStopReason.SPIN_DETECTED
+                                    val (runNext, outcome) = AutoRunController.onSegmentReached(
+                                        run = runCut,
+                                        now = System.currentTimeMillis(),
+                                        completedSteps = autoChangedFiles.values.toList().takeLast(12).map { "已修改 ${it.path}（+${it.added}/-${it.removed}）" },
+                                        pendingSteps = autoLastGaps.ifEmpty { listOf("换用不同策略继续完成未通过验收项") },
+                                        openGaps = autoLastGaps + if (spin) listOf("本段检测到重复相同工具调用，已熔断") else emptyList(),
+                                        artifactHashes = autoArtifacts.toMap(),
+                                        nextActionHint = if (spin) "上一段重复调用相同工具与参数，必须换策略/换参数/说明原因" else "继续完成剩余验收项",
+                                        segmentUsage = BudgetUsage(steps = loopState.step, wallMs = elapsedSeg, moduleCalls = loopState.moduleCalls),
+                                    )
+                                    setAutoRun(runNext)
+                                    loopState = LoopState()
+                                    segmentStartedAt = System.currentTimeMillis()
+                                    when (outcome) {
+                                        is AutoRunOutcome.Continue -> {
+                                            autoContinues++
+                                            autoNudge = outcome.prompt + if (spin) "\n上一段检测到重复相同调用（打转）已熔断，本段必须换策略/换参数。" else ""
+                                        }
+                                        is AutoRunOutcome.BudgetHard -> {
+                                            _autoBudgetPrompt.value = runNext
+                                            autoNudge = "任务级预算到顶：请立即停止调用工具，用简短文字总结已完成内容与剩余未完成项，等待用户选择。"
+                                        }
+                                        else -> Unit
+                                    }
+                                }
                             }
                             currentAiId = nextId()
                             appendMessage(
@@ -4872,13 +5333,65 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (normalizedBody.isNotBlank()) lastAutoBody = normalizedBody
                     if (sameAsLast && (pendingStop || deliveryBlocked)) repeatedAutoCount++ else if (!pendingStop && !deliveryBlocked) repeatedAutoCount = 0
                     val repeatBlocked = repeatedAutoCount >= 2
+                    // v0.3.01（15 §3.4）：AutoRun 验收门 —— 模型结束 ≠ 完成；Complete 才结束，Incomplete 缺口回喂自动续接，
+                    // 同一缺口连续 3 次未过 → BLOCKED 并弹窗；打转/段预算在批次处处理（不杀任务）。
+                    var autoRunPrompt: String? = null
+                    val runExec = if (!localMode) activeAutoRunOf(convId)?.takeIf { it.status == RunStatus.EXECUTING } else null
+                    if (runExec != null) {
+                        val gaps = ArrayList<String>()
+                        gaps += deliveryIssues
+                        if (pendingStop) {
+                            gaps += "任务尚未完成：上一段只输出说明或空回复，尚未给出最终交付" +
+                                bodyNow.replace("\n", " ").take(60).let { if (it.isBlank()) "" else "（片段：$it）" }
+                        }
+                        if (repeatBlocked) gaps += "连续 ${repeatedAutoCount + 1} 次复述相同说明，没有实际调用工具推进"
+                        val gateDeliveryOk = gaps.isEmpty() && !turnFailed
+                        val (runAfter, outcome) = AutoRunController.onModelDone(runExec, System.currentTimeMillis(), gateDeliveryOk, gaps)
+                        when (outcome) {
+                            is AutoRunOutcome.Done -> {
+                                setAutoRun(outcome.run)
+                                autoLastGaps = emptyList()
+                                runCatching {
+                                    FileLogger.i("AutoRun", "验收通过 run=${outcome.run.runId} 段=${outcome.run.segmentIndex + 1} 步=${outcome.run.budgetUsed.steps}")
+                                }
+                            }
+                            is AutoRunOutcome.Continue -> {
+                                setAutoRun(outcome.run)
+                                autoRunPrompt = outcome.prompt
+                                autoLastGaps = outcome.run.lastCheckpoint?.openGaps.orEmpty().ifEmpty { gaps }
+                            }
+                            is AutoRunOutcome.Blocked -> {
+                                setAutoRun(outcome.run)
+                                autoLastGaps = outcome.gaps
+                                _autoBudgetPrompt.value = outcome.run
+                                updateMessage(currentAiId) { msg ->
+                                    if (msg.role != "assistant") msg else msg.copy(
+                                        content = (msg.content.trimEnd() + "\n\n（自动执行已暂停：连续 ${outcome.run.completionFailCount} 次验收未通过，等待你选择「继续 / 接受部分交付 / 放弃」）").trim(),
+                                        pending = false,
+                                        error = true,
+                                    )
+                                }
+                            }
+                            is AutoRunOutcome.BudgetHard -> {
+                                setAutoRun(outcome.run)
+                                _autoBudgetPrompt.value = outcome.run
+                            }
+                            is AutoRunOutcome.Paused -> setAutoRun(outcome.run)
+                        }
+                    }
                     // v0.1.99：不设自动续跑次数上限（参考 Aiqyll/dsh-Go 持续执行）；仅连续复述相同说明（repeatBlocked）才停止
-                    val wantContinue = !localMode &&
-                        AgentLoopPolicy.shouldAutoContinue(autoContinues, pendingStop, deliveryBlocked, repeatBlocked)
+                    // v0.3.01：AutoRun 激活时以验收门结果为准（避免旧启发式绕过验收）
+                    val wantContinue = when {
+                        localMode -> false
+                        autoRunPrompt != null -> true
+                        runExec != null -> false
+                        else -> AgentLoopPolicy.shouldAutoContinue(autoContinues, pendingStop, deliveryBlocked, repeatBlocked)
+                    }
                     if (wantContinue) {
                         autoContinues++
                         val bodySnippet = bodyNow.replace("\n", " ").take(90)
                         autoNudge = when {
+                            autoRunPrompt != null -> autoRunPrompt
                             deliveryBlocked && !pendingStop -> {
                                 "（系统交付校验 · 第 $autoContinues 次自动续跑）你上一段交付的还不是合格成品，问题：\n" +
                                     deliveryIssues.joinToString("\n") { "· $it" } +
@@ -5038,6 +5551,37 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val deliveryOk = finalDeliveryIssues.isEmpty()
                     val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
                     val willComplete = contentReady && deliveryOk
+                    // v0.3.01：执行展示轮结束 + AutoRun 收尾同步（正常完成 / 请求失败）
+                    runCatching {
+                        emitExec(
+                            ExecutionEvent.TurnFinished(
+                                turnId = execTurnId,
+                                at = System.currentTimeMillis(),
+                                failed = turnFailed || outputIncomplete || (!willComplete && !cancelledRun),
+                                cancelled = cancelledRun,
+                            ),
+                        )
+                    }
+                    runCatching {
+                        val runNow = autoRuns[convId]
+                        if (runNow != null && !runNow.status.terminal) {
+                            val tNow = System.currentTimeMillis()
+                            when {
+                                willComplete && !cancelledRun && (runNow.status == RunStatus.EXECUTING || runNow.status == RunStatus.VERIFYING) -> {
+                                    val (doneRun, _) = AutoRunController.onModelDone(runNow, tNow, true, emptyList())
+                                    autoRuns[convId] = doneRun
+                                    _autoRun.value = doneRun
+                                    persistAutoRunsAsync()
+                                }
+                                turnFailed && !cancelledRun && runNow.status == RunStatus.EXECUTING -> {
+                                    val failedRun = runNow.copy(status = RunStatus.FAILED, lastError = "本轮请求失败", updatedAt = tNow, finishedAt = tNow, budgetUsed = runNow.budgetUsed.copy(steps = runNow.budgetUsed.steps + loopState.step, wallMs = runNow.budgetUsed.wallMs + (tNow - segmentStartedAt).coerceAtLeast(0L)))
+                                    autoRuns[convId] = failedRun
+                                    _autoRun.value = failedRun
+                                    persistAutoRunsAsync()
+                                }
+                            }
+                        }
+                    }
                     // v0.1.81（修复「AI 任务未完成就会话结束交付文件」）：
                     // 未通过交付校验 → 追加未完成说明并标红，不把半成品挂成「交付文件」，也不触发 onTaskDelivered。
                     if (!willComplete && !cancelledRun && !turnFailed && !steerCut && finalDeliveryIssues.isNotEmpty()) {
@@ -5993,6 +6537,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val targetSet = targets.toSet()
         targets.forEach { id ->
+            // v0.3.01：用户停止 → Run 进入 PAUSED_BY_USER（不自动续接，保留检查点；用户点继续/说继续恢复）
+            autoRuns[id]?.takeIf { it.status == RunStatus.EXECUTING || it.status == RunStatus.CHECKPOINTING || it.status == RunStatus.VERIFYING || it.status == RunStatus.WAITING_USER }
+                ?.let { run -> setAutoRun(AutoRunController.onUserStop(run, System.currentTimeMillis())) }
             steerAbortConvIds.remove(id)
             chatJobs.remove(id)?.cancel()
         }

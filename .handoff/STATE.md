@@ -2,6 +2,8 @@
 
 > 机器可读版在 [STATE.json](STATE.json)。
 
+> **v0.3.01（2026-12-28，versionCode 106）**：接线轮 —— `AutoRunController` + `AgentLoopRunner` 接管主循环（段界检查点自动续接、CompletionGate 验收门/缺口回喂、3 次阻断、任务预算弹窗、停止继续、启动恢复、`auto_runs_v1` 持久化）；`ToolBatchScheduler` 同批只读工具并行；执行展示（`ExecListBuilder` + `TurnCollapseHeader`/`ToolCallGroupHeader`/`DiffCard`/`AutoBudgetPromptCard` + 展开覆盖持久化）；读屏质量门/截图单飞/密码掩码/后台读屏闸门接入 `PhoneAgent`；单测 **189/189**、`assembleDebug` 通过；APK 108,050,097 字节 sha256 `60407ef396f00bef2271db4267b2850c36a0429af542f24311834c2398e932fa`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.01-20261228测试版.apk`；未真机。剩余：瞬时状态行/思考耗时/审批前缀记忆/OverlayFeed 单一数据源/L2 虚拟屏/D16 待裁决。
+
 > **v0.3.00（2026-12-28，versionCode 105）**：按 `开发文档/` 实现模块化 Agent Harness 核心：`core/module/`（ToolDescriptor/BuiltinDescriptors、manifest v1、ZIP/SHA256SUMS/验签/静态预检、FileModuleStore、ModuleRepository 七态+撤销窗口、ModuleToolRegistry、ModuleToolDispatch、HostModuleRuntime、健康/审计）、官方 `official_reverse` 16 工具资产与 `developer_template`、设置页「AI 功能模块」「设备连接与本地文件」；`CommandPolicyEngine` + 硬闸门（AskMode.NONE 不可绕过、审批卡隐藏不再询问、模块工具结果不可信标记）；`LinuxEnv.buildProotArgv` 默认不绑定 /sdcard；`DevicePathGate`/`ExecutionGate`/`ScreenPolicy`/`AutoRun`/`ExecutionUiState`/`DiffSummarizer` 纯逻辑；单测 **178/178**、compileDebugKotlin/assembleDebug 通过；APK 107,964,465 字节 sha256 `987d993312781536e73db9ee2c621315da3c0942d392cb9015947c32d832d791`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.00-20261228测试版.apk`；未真机。已知未接线：主循环并行调度/段预算、执行展示 Compose、AutoRun 接管、L2 虚拟屏。
 
 ## 1. 当前

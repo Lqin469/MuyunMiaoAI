@@ -99,6 +99,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import com.muyun.miao.core.ai.autorun.RunStatus
+import com.muyun.miao.core.ai.exec.ExecItem
+import com.muyun.miao.core.ai.exec.ExecListBuilder
+import com.muyun.miao.core.ai.exec.ToolRunState
+import com.muyun.miao.ui.exec.AutoBudgetPromptCard
+import com.muyun.miao.ui.exec.DiffCard
+import com.muyun.miao.ui.exec.ToolCallGroupHeader
+import com.muyun.miao.ui.exec.TurnCollapseHeader
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -242,6 +250,10 @@ fun ChatScreen(
     val envProgress by DevEnvironment.progress.collectAsState()
     // v0.1.62：工具调用/执行确认改为在输入框顶部内联展示（原 MainActivity AlertDialog 已移除）
     val pendingApproval by vm.pendingApproval.collectAsState()
+    // v0.3.01：执行展示只读事件流 + 全自动 Run 状态（预算/阻断提示）
+    val execState by vm.execState.collectAsState()
+    val autoRun by vm.autoRun.collectAsState()
+    val autoBudgetPrompt by vm.autoBudgetPrompt.collectAsState()
     // v0.1.73：功能教学引导步骤（「思考状态条」一步在未执行任务时显示演示态，便于聚光灯精确对准真实位置）
     val tourStepId = SpotlightTour.step.collectAsState().value?.let { SpotlightTour.steps.getOrNull(it)?.id }
     // v0.1.31：草稿保存在 ViewModel，切换常规/AI Tab 或进设置后回来仍保留
@@ -644,7 +656,11 @@ fun ChatScreen(
 
     // 交付文件卡片统一挂到对应 AI 回复下方（旧会话中挂在工具行上的文件也迁移到回复下方显示）
     val displayMessages = remember(state.messages) { attachDeliveredFilesToReply(state.messages) }
-    val bottomAnchorIndex = displayMessages.size
+    // v0.3.01（13）：整轮折叠头（历史轮默认收起、运行轮展开）+ 连续工具分组（≥2 归组）
+    val execItems = remember(displayMessages, execState.turns, execState.groups, execState.tools, execState.overrides) {
+        ExecListBuilder.build(displayMessages, execState)
+    }
+    val bottomAnchorIndex = execItems.size
 
     // —— 贴底跟随（v0.1.25，移植 Aiqyll AIChatPanel 的锚点式逐帧校准） ——
     // 旧实现每个 token 触发一次 scrollToItem：思考/正文成块到达时整段一跳一跳（视频里的「思考抽搐」）。
@@ -677,7 +693,7 @@ fun ChatScreen(
             }
     }
     // 新消息入列 / 流式结束（思考收起、正文定型）时补一次贴底校准；流式期间只由上面的逐帧跟随负责，避免每个 token 触发滚动协程造成抖动
-    LaunchedEffect(displayMessages.size, convStreaming) {
+    LaunchedEffect(execItems.size, convStreaming) {
         if (!followBottom) return@LaunchedEffect
         withFrameNanos { }
         if (listState.canScrollForward) {
@@ -777,20 +793,40 @@ fun ChatScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(displayMessages, key = { it.id }) { message ->
-                    MessageBubble(
-                        message = message,
-                        showReasoning = state.showReasoning,
-                        translateThinking = state.features.thinkingTranslate,
-                        onTranslate = { raw, cb -> vm.translateText(raw, cb) },
-                        onOpenFile = { previewPath = it },
-                        onLongPress = { msg -> actionMessage = msg },
-                        onRetry = { msg -> vm.retryInterruptedTurn(state.currentConversationId, msg.id) },
-                        selectionActive = selectingMessageId == message.id,
-                        onEnterSelection = { msg -> selectingMessageId = msg.id },
-                        onExitSelection = { selectingMessageId = null },
-                        voicePersona = state.persona,
-                    )
+                items(execItems, key = { it.key }) { item ->
+                    when (item) {
+                        is ExecItem.TurnHeader -> TurnCollapseHeader(
+                            summary = item.summary,
+                            expanded = item.expanded,
+                            onToggle = { vm.toggleExecTurn(item.turnId) },
+                        )
+                        is ExecItem.GroupHeader -> ToolCallGroupHeader(
+                            count = item.count,
+                            failed = item.failed,
+                            expanded = item.expanded,
+                            running = item.running,
+                            onToggle = { vm.toggleExecGroup(item.groupId) },
+                        )
+                        is ExecItem.Message -> {
+                            val message = item.message
+                            MessageBubble(
+                                message = message,
+                                showReasoning = state.showReasoning,
+                                translateThinking = state.features.thinkingTranslate,
+                                onTranslate = { raw, cb -> vm.translateText(raw, cb) },
+                                onOpenFile = { previewPath = it },
+                                onLongPress = { msg -> actionMessage = msg },
+                                onRetry = { msg -> vm.retryInterruptedTurn(state.currentConversationId, msg.id) },
+                                selectionActive = selectingMessageId == message.id,
+                                onEnterSelection = { msg -> selectingMessageId = msg.id },
+                                onExitSelection = { selectingMessageId = null },
+                                voicePersona = state.persona,
+                                toolState = if (message.role == "tool") {
+                                    execState.tools[message.toolCallId.ifBlank { "c${message.id}" }]
+                                } else null,
+                            )
+                        }
+                    }
                 }
                 // 底部锚点：滚到这一项 = 贴到底部（最后一条消息再长也不会被滚到消息顶部）
                 item(key = "__bottom_anchor") {
@@ -815,6 +851,32 @@ fun ChatScreen(
                 envProgress = envProgress.takeIf { it.active },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp).tourAnchor("chat.balance"),
             )
+            // v0.3.01：自动执行预算到顶 / 验收阻断 / 暂停时的内联决策卡（复用审批卡位置，不遮挡输入框）
+            val autoCardRun = autoBudgetPrompt?.takeIf { it.conversationId == state.currentConversationId }
+                ?: autoRun?.takeIf {
+                    it.conversationId == state.currentConversationId && !it.status.terminal &&
+                        (it.status == RunStatus.PAUSED_BY_USER || it.status == RunStatus.PAUSED_RECOVERABLE ||
+                            it.status == RunStatus.BLOCKED || it.status == RunStatus.SUSPENDED_BUDGET || it.status == RunStatus.WAITING_USER)
+                }
+            if (autoCardRun != null) {
+                AutoBudgetPromptCard(
+                    run = autoCardRun,
+                    suspendedBudget = autoCardRun.status == RunStatus.SUSPENDED_BUDGET,
+                    onExtend = {
+                        if (autoBudgetPrompt != null) vm.resolveAutoBudget("extend")
+                        else vm.resumeAutoRun(autoCardRun.conversationId)
+                    },
+                    onPartial = {
+                        if (autoBudgetPrompt != null) vm.resolveAutoBudget("partial")
+                        else vm.acceptPartialAutoRun(autoCardRun.conversationId)
+                    },
+                    onCancel = {
+                        if (autoBudgetPrompt != null) vm.resolveAutoBudget("cancel")
+                        else vm.abandonAutoRun(autoCardRun.conversationId)
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             // v0.1.62：工具调用/执行确认与移动数据安装确认显示在输入框顶部（参考 dsh-Go 审批卡 + Aiqyll 内联权限面板）
             // v0.1.67：确认卡与输入框上方的其他浮层统一放在「思考框」上面，思考框固定紧贴输入框
             InlineToolApprovalHost(
@@ -2254,6 +2316,7 @@ private fun MessageBubble(
     onExitSelection: () -> Unit = {},
     voicePersona: PersonaConfig = PersonaConfig(),
     modifier: Modifier = Modifier,
+    toolState: ToolRunState? = null,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
@@ -2266,7 +2329,7 @@ private fun MessageBubble(
             message.files.isNotEmpty() ||
             message.content.startsWith("内置沙盒")
         if (isDevTool) {
-            DevToolMessage(message = message, onOpenFile = onOpenFile, modifier = modifier)
+            DevToolMessage(message = message, onOpenFile = onOpenFile, modifier = modifier, toolState = toolState)
         } else {
             ToolResultBubble(message = message, modifier = modifier)
         }
@@ -2515,6 +2578,7 @@ private fun DevToolMessage(
     message: ChatMessage,
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
+    toolState: ToolRunState? = null,
 ) {
     val palette = MiaoColors.current
     var open by remember(message.id) { mutableStateOf(false) }
@@ -2753,6 +2817,12 @@ private fun DevToolMessage(
                             accent = palette.primary,
                             mono = true,
                         )
+                    }
+                    // v0.3.01（13/EX-04）：写/改类工具的结构化差异卡（>20 行折叠，展开上限 200 行并标注已截断）
+                    toolState?.diff?.let { diff ->
+                        if (!diff.identical && (diff.added > 0 || diff.removed > 0)) {
+                            DiffCard(summary = diff)
+                        }
                     }
                     // 3) 其它工具调用参数（或执行中但内容为空的写入工具调用）
                     if (!hasWriteContent && message.toolInput.isNotBlank()) {

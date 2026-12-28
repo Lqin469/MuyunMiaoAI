@@ -248,7 +248,37 @@ object AutoRunsCodec {
                 })
                 .put("createdAt", r.createdAt).put("updatedAt", r.updatedAt)
                 .put("finishedAt", r.finishedAt ?: JSONObject.NULL)
-                .put("lastError", r.lastError ?: JSONObject.NULL))
+                .put("lastError", r.lastError ?: JSONObject.NULL)
+                .put("decisionLog", JSONArray().apply {
+                    r.decisionLog.forEach { d ->
+                        put(JSONObject().put("question", d.question).put("chosen", d.chosen)
+                            .put("automatic", d.automatic).put("ts", d.ts))
+                    }
+                })
+                .put("pendingDecisionId", r.pendingDecisionId ?: JSONObject.NULL)
+                .put("lastCheckpoint", r.lastCheckpoint?.let { cp ->
+                    JSONObject()
+                        .put("runId", cp.runId).put("segmentIndex", cp.segmentIndex).put("createdAt", cp.createdAt)
+                        .put("acceptedIds", JSONArray(cp.acceptedIds))
+                        .put("completedSteps", JSONArray(cp.completedSteps))
+                        .put("pendingSteps", JSONArray(cp.pendingSteps))
+                        .put("openGaps", JSONArray(cp.openGaps))
+                        .put("nextActionHint", cp.nextActionHint)
+                        .put("lastError", cp.lastError ?: JSONObject.NULL)
+                        .put("sideEffects", JSONArray().apply {
+                            cp.sideEffects.forEach { s ->
+                                put(JSONObject().put("callId", s.callId).put("tool", s.tool)
+                                    .put("summary", s.summary).put("hash", s.hash))
+                            }
+                        })
+                        .put("decisions", JSONArray().apply {
+                            cp.decisions.forEach { d ->
+                                put(JSONObject().put("question", d.question).put("chosen", d.chosen)
+                                    .put("automatic", d.automatic).put("ts", d.ts))
+                            }
+                        })
+                        .put("artifactHashes", JSONObject(cp.artifactHashes as Map<*, *>))
+                } ?: JSONObject.NULL))
         }
         return arr.toString()
     }
@@ -297,6 +327,42 @@ object AutoRunsCodec {
                 createdAt = o.optLong("createdAt"), updatedAt = o.optLong("updatedAt"),
                 finishedAt = if (o.has("finishedAt") && !o.isNull("finishedAt")) o.optLong("finishedAt") else null,
                 lastError = if (o.has("lastError") && !o.isNull("lastError")) o.optString("lastError") else null,
+                decisionLog = o.optJSONArray("decisionLog")?.let { a ->
+                    (0 until a.length()).mapNotNull { j ->
+                        val d = a.optJSONObject(j) ?: return@mapNotNull null
+                        DecisionRecord(d.optString("question"), d.optString("chosen"), d.optBoolean("automatic"), d.optLong("ts"))
+                    }
+                }.orEmpty(),
+                pendingDecisionId = if (o.has("pendingDecisionId") && !o.isNull("pendingDecisionId")) o.optString("pendingDecisionId") else null,
+                lastCheckpoint = o.optJSONObject("lastCheckpoint")?.let { c ->
+                    fun strList(key: String): List<String> = c.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                    RunCheckpoint(
+                        runId = c.optString("runId", o.optString("runId")),
+                        segmentIndex = c.optInt("segmentIndex"),
+                        createdAt = c.optLong("createdAt"),
+                        acceptedIds = strList("acceptedIds"),
+                        completedSteps = strList("completedSteps"),
+                        pendingSteps = strList("pendingSteps"),
+                        sideEffects = c.optJSONArray("sideEffects")?.let { a ->
+                            (0 until a.length()).mapNotNull { j ->
+                                val s = a.optJSONObject(j) ?: return@mapNotNull null
+                                SideEffect(s.optString("callId"), s.optString("tool"), s.optString("summary"), s.optString("hash"))
+                            }
+                        }.orEmpty(),
+                        decisions = c.optJSONArray("decisions")?.let { a ->
+                            (0 until a.length()).mapNotNull { j ->
+                                val d = a.optJSONObject(j) ?: return@mapNotNull null
+                                DecisionRecord(d.optString("question"), d.optString("chosen"), d.optBoolean("automatic"), d.optLong("ts"))
+                            }
+                        }.orEmpty(),
+                        openGaps = strList("openGaps"),
+                        artifactHashes = c.optJSONObject("artifactHashes")?.let { h ->
+                            h.keys().asSequence().associateWith { k -> h.optString(k) }
+                        }.orEmpty(),
+                        nextActionHint = c.optString("nextActionHint"),
+                        lastError = if (c.has("lastError") && !c.isNull("lastError")) c.optString("lastError") else null,
+                    )
+                },
             )
         }
     }

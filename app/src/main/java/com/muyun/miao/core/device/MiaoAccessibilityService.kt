@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -13,6 +14,9 @@ import android.provider.Settings
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.muyun.miao.core.device.screen.ScreenCaptureGate
+import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -203,9 +207,28 @@ class MiaoAccessibilityService : AccessibilityService() {
         ok
     }.getOrDefault(false)
 
-    /** 无障碍截图（Android 11+，需配置 canTakeScreenshot）；低版本返回 null。 */
+    /** v0.3.01：截图单飞闸门（12 §3 / ScreenPolicy）：同一时刻只允许一次截图，200ms 内复用/拒绝重复截图。 */
+    private val captureGate = ScreenCaptureGate()
+
+    /** 无障碍截图（Android 11+，需配置 canTakeScreenshot）；低版本返回 null；经单飞闸门约束。 */
     fun screenshot(): Bitmap? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        return runBlocking {
+            val bytes = captureGate.capture(timeoutMs = 1800L) {
+                val raw = captureRawBitmap() ?: return@capture null
+                try {
+                    val baos = ByteArrayOutputStream()
+                    raw.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                    baos.toByteArray()
+                } finally {
+                    runCatching { raw.recycle() }
+                }
+            }
+            bytes?.let { b -> runCatching { BitmapFactory.decodeByteArray(b, 0, b.size) }.getOrNull() }
+        }
+    }
+
+    private fun captureRawBitmap(): Bitmap? {
         val latch = CountDownLatch(1)
         var bitmap: Bitmap? = null
         runCatching {
@@ -239,7 +262,9 @@ class MiaoAccessibilityService : AccessibilityService() {
         val sb = StringBuilder()
         var count = 0
         for (n in nodes) {
-            val text = textOf(n)
+            // v0.3.01：密码框内容掩码，读屏文本一律视为不可信来源（12 §3 / ScreenReadPolicy.sanitizeForModel）
+            val rawText = textOf(n)
+            val text = if (rawText.isNotBlank() && runCatching { n.isPassword }.getOrDefault(false)) "***" else rawText
             val desc = descOf(n)
             val id = idOf(n).substringAfterLast('/')
             if (text.isBlank() && desc.isBlank() && id.isBlank()) continue
