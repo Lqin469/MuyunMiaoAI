@@ -48,6 +48,8 @@ class ModuleToolDispatch(
         askMode: ToolPolicyAskMode = ToolPolicyAskMode.RISK,
         turnModuleCalls: Int = 0,
         approvedPrefixes: Set<String> = emptySet(),
+        /** v0.3.04：同批同模块同风险合并确认卡片的预审批结果（null=逐条走审批闸门）。仅覆盖 ASK 放行，不绕过 DENY。 */
+        preApproval: Boolean? = null,
     ): DevToolResult {
         val start = clock()
         val binding = registry.resolve(call.tool)
@@ -87,7 +89,12 @@ class ModuleToolDispatch(
             writeAudit(call, binding, decision, start, 0, "", false)
             return fail(call, decision.code, decision.reason)
         }
-        if (!gate.requestApproval(effectiveCall, decision, ctx.convId)) {
+        val allowedByGate = when {
+            decision.verdict == PolicyVerdict.ALLOW -> true
+            preApproval != null -> preApproval
+            else -> gate.requestApproval(effectiveCall, decision, ctx.convId)
+        }
+        if (!allowedByGate) {
             writeAudit(call, binding, PolicyDecision(PolicyVerdict.DENY, "user rejected", ExecutorCodes.USER_REJECTED, false, null), start, 0, "", false)
             return fail(call, ExecutorCodes.USER_REJECTED, "用户拒绝执行该工具，本次未执行。")
         }

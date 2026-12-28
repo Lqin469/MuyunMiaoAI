@@ -366,4 +366,49 @@ class ModulePlatformTest {
         assertEquals(2, audit.readLast(10).size)
         assertTrue(audit.readLast(10).any { it.verdict == PolicyVerdict.ALLOW && it.fullName == "mod__official_reverse__apk_info" })
     }
+    @Test fun dispatch_pre_approval_skips_gate_for_ask_but_never_bypasses_deny() = runBlocking {
+        val dev = ModuleManifestParser(104).parse(File(assetDir("developer-module-template"), "manifest.json").readText()).getOrThrow()
+        val registry = ModuleToolRegistry(builtinNames = BuiltinDescriptors.ORDERED.map { it.name })
+        registry.registerAll(dev, DummyExecutor())
+        val auditFile = File.createTempFile("audit-batch", ".jsonl").also { it.delete() }
+        val gate = object : ModuleApprovalGate {
+            var asked = 0
+            var answer = true
+            override suspend fun requestApproval(call: ToolInvocation, decision: PolicyDecision, convId: Long): Boolean {
+                asked++
+                return answer
+            }
+        }
+        val dispatch = ModuleToolDispatch(registry, CommandPolicyEngine(), gate, FileModuleAuditLog(auditFile), FakeHealth())
+        val ctx = ExecutionContext(1L, "b-1", File("/tmp/ws"), emptyList(), 60, 4000)
+        fun call(id: String, path: String = "a.txt") = ToolInvocation(
+            callId = id, convId = 1L, tool = "mod__my_helper__line_count", args = JSONObject().put("path", path),
+            risk = ToolRisk.SAFE, capabilities = setOf("READ_WORKSPACE"), pathArgs = listOf("path"),
+            modulePkg = "my_helper", hardGate = false, memorable = false, commandText = null,
+        )
+        // 正常路径：ASK 询问一次闸门
+        gate.asked = 0
+        val normal = dispatch.dispatch(call("b-1"), ctx.copy(callId = "b-1"), DummyExecutor())
+        assertTrue(normal.ok)
+        assertEquals(1, gate.asked)
+        // 预审批放行：不再询问闸门
+        gate.asked = 0
+        gate.answer = false // 即便闸门默认拒绝，预审批 true 也覆盖 ASK
+        val preOk = dispatch.dispatch(call("b-2"), ctx.copy(callId = "b-2"), DummyExecutor(), preApproval = true)
+        assertTrue(preOk.ok)
+        assertEquals(0, gate.asked)
+        // 预审批拒绝：不执行、不询问、返回 USER_REJECTED
+        gate.asked = 0
+        val preDeny = dispatch.dispatch(call("b-3"), ctx.copy(callId = "b-3"), DummyExecutor(), preApproval = false)
+        assertFalse(preDeny.ok)
+        assertEquals(ExecutorCodes.USER_REJECTED, preDeny.code)
+        assertEquals(0, gate.asked)
+        // 即使预审批 true，策略 DENY 仍然拦截（灾难性 rm）
+        val denied = dispatch.dispatch(
+            call("b-4"), ctx.copy(callId = "b-4"), DummyExecutor(),
+            commandText = "rm -rf /", preApproval = true,
+        )
+        assertFalse(denied.ok)
+        assertEquals(PolicyCodes.DANGEROUS_RM, denied.code)
+    }
 }

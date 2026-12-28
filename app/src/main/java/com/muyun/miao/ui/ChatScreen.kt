@@ -829,6 +829,8 @@ fun ChatScreen(
                                 reasoningElapsedMs = if (message.role == "assistant") {
                                     execState.reasoningElapsedMs("msg-${message.id}")
                                 } else null,
+                                reasoningExpanded = execState.overrides.reasoning["msg-${message.id}"],
+                                onToggleReasoning = { vm.toggleExecReasoning(message.id) },
                                 toolExpanded = execState.overrides.tools[message.toolCallId.ifBlank { "c${message.id}" }] ?: false,
                                 onToggleToolExpand = { vm.toggleExecTool(message.toolCallId.ifBlank { "c${message.id}" }) },
                             )
@@ -2340,6 +2342,8 @@ private fun MessageBubble(
     modifier: Modifier = Modifier,
     toolState: ToolRunState? = null,
     reasoningElapsedMs: Long? = null,
+    reasoningExpanded: Boolean? = null,
+    onToggleReasoning: () -> Unit = {},
     toolExpanded: Boolean = false,
     onToggleToolExpand: () -> Unit = {},
 ) {
@@ -2456,6 +2460,8 @@ private fun MessageBubble(
                     // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
                         reasoningElapsedMs = reasoningElapsedMs,
+                        reasoningExpanded = reasoningExpanded,
+                        onToggleReasoning = onToggleReasoning,
                         message = message,
                         showReasoning = showReasoning,
                         translateThinking = translateThinking,
@@ -3531,6 +3537,8 @@ private fun AssistantCard(
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
     reasoningElapsedMs: Long? = null,
+    reasoningExpanded: Boolean? = null,
+    onToggleReasoning: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -3564,6 +3572,8 @@ private fun AssistantCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp)),
             elapsedMs = reasoningElapsedMs,
+            expandedOverride = reasoningExpanded,
+            onToggleExpanded = onToggleReasoning,
         )
         return
     }
@@ -3589,6 +3599,8 @@ private fun AssistantCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)),
                 elapsedMs = reasoningElapsedMs,
+                expandedOverride = reasoningExpanded,
+                onToggleExpanded = onToggleReasoning,
             )
         }
         if (showBody) {
@@ -3850,10 +3862,14 @@ private fun ReasoningStrip(
     onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
     elapsedMs: Long? = null,
+    expandedOverride: Boolean? = null,
+    onToggleExpanded: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     // v0.1.90：思考过程支持点击展开/收起；展开后始终展示完整思考链（进行中也可展开看全文），不再只停留在三行摘要
-    var expanded by remember { mutableStateOf(false) }
+    // v0.3.04（EX-01）：展开态可接入 ViewModel 覆盖表（exec_overrides_v1）跨重组/旋转/重启持久化
+    var expandedLocal by remember { mutableStateOf(false) }
+    val expanded = expandedOverride ?: expandedLocal
     var userToggled by remember { mutableStateOf(false) }
     var translated by remember(text) { mutableStateOf("") }
     var translating by remember { mutableStateOf(false) }
@@ -3863,15 +3879,16 @@ private fun ReasoningStrip(
     // 一轮结束（streaming true→false）时：用户没手动展开过则自动收成一行动态摘要；用户主动展开则保留阅读
     var wasStreaming by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
-        if (wasStreaming && !streaming && !userToggled) expanded = false
+        // 用户未手动切换且无持久化覆盖时，一轮结束自动收起；有覆盖时尊重用户选择
+        if (wasStreaming && !streaming && !userToggled && expandedOverride == null) expandedLocal = false
         wasStreaming = streaming
     }
     val showTicker = active && !expanded
     val showFull = expanded
     val showBody = showTicker || showFull
     fun toggle() {
-        expanded = !expanded
         userToggled = true
+        if (onToggleExpanded != null) onToggleExpanded() else expandedLocal = !expandedLocal
     }
     // v0.3.02（EX-06）：完成后显示「思考 X.X 秒」（由轮内首/末推理增量时间戳计算）
     val elapsedLabel = elapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }

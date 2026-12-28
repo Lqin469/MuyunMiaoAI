@@ -2,6 +2,8 @@
 
 > 机器可读版在 [STATE.json](STATE.json)。
 
+> **v0.3.04（2026-12-28，versionCode 109）**：补齐三项未完成功能 —— ① 同批同模块同风险 2–5 个模块工具合并硬闸门审批卡（`ModuleToolDispatch.dispatch(preApproval)` 仅覆盖 ASK，DENY/路径守卫/审计逐条执行，>5/单条逐条）；② 新增 `ExecutionProjection` 执行投影，悬浮窗阶段与 `MiaoLiveActivity` 改由 `ExecutionUiState`/`TurnSummary` 单一数据源派生（`syncLiveFromExec`，移除零散 `onPhase`，`publishLive` 只留阶段文案提示，MCP 调用纳入执行事件）；③ 思考折叠行展开态接入 `exec_overrides_v1` 持久化；单测 **201/201**、`assembleDebug` 通过；APK 108,087,177 字节 sha256 `7af76b5dd5491bbe24e4af40175eb579699c59193e9c1c7e44209e13e5d918f0`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.04-20261228测试版.apk`；未真机。剩余：审批前缀/默认同意跨会话落盘待确认、D16/D19、L2 虚拟屏、真机验收。
+
 > **v0.3.03（2026-12-28，versionCode 108）**：硬闸门「默认同意（当前会话一直自动允许）」—— 新增 `HardGateConsentRegistry`（按 conversationId 隔离、内存态、并发安全）；`MiaoViewModel.awaitApproval` 仅对硬闸门且当前会话已同意时自动放行；`setHardGateAutoApprove`/`toggleHardGateAutoApprove`/`allowHardGateForSession` 管理开关并联动放行本会话挂起硬闸门；删除/清空/清空全部会话清理授权；输入栏 `HardGateConsentChip` + 硬闸门审批卡「本会话始终允许」；前置 DENY/计划模式/路径拒绝不受影响；单测 **196/196**、`assembleDebug` 通过；APK 108,072,765 字节 sha256 `89c6a9764cb04ac713d8e8958c2a3256dc8d5c851219f8d99e03bf3a6dddd694`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.03-20261228测试版.apk`；未真机。剩余：同批合并确认卡、OverlayFeed/LiveActivity 单一源、思考展开态持久化、D16/D19、L2 虚拟屏。
 
 > **v0.3.02（2026-12-28，versionCode 107）**：执行体验与审批补全 —— `CloudChatService.stream` 外层包装（未产出内容前失败退避重试 ≤2 次 + 多 Key 切换瞬时事件）；`ExecutionUiState` 新增 `reasonings` 计时与轮结束清瞬时状态；`ApprovalMemory` 前缀规则 + 三键审批卡（拒绝/始终允许/允许一次）+ 滚动淡化 0.4；工具行展开态接入 `exec_overrides_v1`；`buildTurns` 压缩瞬时提示；单测 **192/192**、`assembleDebug` 通过；APK 108,063,433 字节 sha256 `9cd88612d23c6b05778ee8bca10a44fe06647d79260cf86d70306ef4c9474c23`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.02-20261228测试版.apk`；未真机。剩余：OverlayFeed/LiveActivity 单一数据源、思考展开态持久化、审批前缀落盘、D16/D19、L2 虚拟屏。

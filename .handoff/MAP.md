@@ -379,3 +379,9 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 会话级授权状态/判定：`core/dev/HardGateConsentRegistry.kt`；ViewModel `hardGateConsent`/`isHardGateAutoApproved`/`setHardGateAutoApprove`/`toggleHardGateAutoApprove`/`allowHardGateForSession`；自动放行在 `awaitApproval`（`shouldAutoAllow(effectiveHardGate, convId)`）。
 - 清理点：`deleteConversations`/`deleteConversation`/`clearChat`/`clearAllConversations` 清理授权。
 - UI：`ChatScreen.kt` 的 `HardGateConsentChip`（输入栏左下角）、`InlineApprovalCard` 硬闸门「本会话始终允许」按钮。
+
+
+## v0.3.04 定位补充
+- 合并审批：`core/module/ModuleToolExecutor.kt` 的 `dispatch(preApproval)`；`MiaoViewModel.kt` 主循环 `modulePreApprovals`（按 `resolveModuleBinding` 归组）+ `executeModuleTool/executeDevCall(modulePreApproval)`。
+- 执行投影：`core/ai/exec/ExecutionProjection.kt`；ViewModel `syncLiveFromExec`/`emitExec`/`publishLive`（只写阶段文案提示）；MCP 分支补 `ToolStarted/ToolFinished`。
+- 思考展开持久化：`ChatScreen.kt` `ReasoningStrip(expandedOverride/onToggleExpanded)`、`MessageBubble`/`AssistantCard` 透传 `execState.overrides.reasoning` 与 `vm.toggleExecReasoning`。

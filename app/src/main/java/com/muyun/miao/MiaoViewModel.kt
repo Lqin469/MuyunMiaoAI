@@ -67,6 +67,8 @@ import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.ai.exec.ExecutionUiReducer
 import com.muyun.miao.core.ai.exec.ExecutionUiState
 import com.muyun.miao.core.ai.exec.ExpansionOverrides
+import com.muyun.miao.core.ai.exec.ExecutionProjection
+import com.muyun.miao.core.ai.exec.LivePhase
 import com.muyun.miao.core.ai.exec.FileChangeStat
 import com.muyun.miao.core.ai.autorun.AutoRunController
 import com.muyun.miao.core.ai.autorun.AutoRunOutcome
@@ -476,6 +478,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     val autoBudgetPrompt: StateFlow<RunState?> = _autoBudgetPrompt.asStateFlow()
     private val _execState = MutableStateFlow(ExecutionUiState())
     val execState: StateFlow<ExecutionUiState> = _execState.asStateFlow()
+    /** v0.3.04：turnId → conversationId（实时活动/悬浮窗投影时定位会话标题与 sessionId）。 */
+    private val execTurnConv = ConcurrentHashMap<String, Long>()
+    private val liveSyncLock = Any()
+    @Volatile private var liveTextHint = ""
+    @Volatile private var livePhaseHint = ""
+    @Volatile private var liveDetailHint = ""
+    @Volatile private var liveModelName = ""
+    @Volatile private var liveProviderName = ""
+    private var lastLiveSyncSig = ""
+    private var lastOverlayPhase: OverlayPhase? = null
     val ui: StateFlow<MiaoUiState> = _ui.asStateFlow()
 
     // v0.1.60（安全审计问题 1）：高危工具执行前挂起等待用户确认
@@ -1017,6 +1029,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         convId: Long,
         notice: String = "",
         onOutput: (String) -> Unit = {},
+        preApproval: Boolean? = null,
     ): DevToolResult {
         val callId = UUID.randomUUID().toString()
         moduleTurnCalls += 1
@@ -1044,6 +1057,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val result = moduleDispatch.dispatch(
             call = inv, ctx = ctx, executor = moduleExecutor,
             askMode = askMode, turnModuleCalls = moduleTurnCalls, approvedPrefixes = emptySet(),
+            preApproval = preApproval,
         )
         val out = buildString {
             if (notice.isNotBlank()) append(notice).append('\n')
@@ -1075,6 +1089,77 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun emitExec(event: ExecutionEvent) {
         _execState.value = ExecutionUiReducer.reduce(_execState.value, event)
+        runCatching { syncLiveFromExec(event) }
+    }
+
+    /**
+     * v0.3.04（13 §3.6 / EX-09）：悬浮窗阶段与实时活动改为由 `ExecutionUiState` 单一事实源派生。
+     * - 运行轮：有 RUNNING 工具 → WORKING，否则 THINKING；步骤/失败数/修改文件数/耗时取 `TurnSummary`。
+     * - 终止态仍由 finally 的 finish/stop 路径统一收口，避免重复通知或闪空。
+     */
+    private fun syncLiveFromExec(event: ExecutionEvent? = null) {
+        synchronized(liveSyncLock) {
+            if (event is ExecutionEvent.TurnFinished) {
+                lastLiveSyncSig = ""
+                lastOverlayPhase = null
+                return
+            }
+            val proj = ExecutionProjection.project(_execState.value, System.currentTimeMillis()) ?: return
+            if (!proj.running) return
+            val overlayPhase = if (proj.phase == LivePhase.WORKING) OverlayPhase.WORKING else OverlayPhase.THINKING
+            if (lastOverlayPhase != overlayPhase) {
+                lastOverlayPhase = overlayPhase
+                runCatching { MiaoServices.overlayFeed.onPhase(overlayPhase) }
+            }
+            if (!_ui.value.features.liveActivity) return
+            val convId = execTurnConv[proj.turnId] ?: _ui.value.currentConversationId
+            val conv = _ui.value.conversations.firstOrNull { it.id == convId }
+            val title = conv?.title?.takeIf { it.isNotBlank() && !ConversationTitler.isPlaceholder(it) } ?: "沐云杪AI"
+            val phaseLabel = livePhaseHint.ifBlank {
+                when (proj.phase) {
+                    LivePhase.WORKING -> "执行工具"
+                    LivePhase.THINKING -> "思考中"
+                    else -> ""
+                }
+            }
+            val text = liveTextHint.ifBlank { proj.statusText }
+            val detail = liveDetailHint.ifBlank {
+                listOfNotNull(proj.activeTool, proj.activeDetail?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            }
+            val summary = buildString {
+                append("工具 ").append(proj.doneSteps).append(" 步")
+                if (proj.failedSteps > 0) append(" · 失败 ").append(proj.failedSteps)
+                if (proj.changedFiles > 0) append(" · 修改 ").append(proj.changedFiles).append(" 个文件")
+                if (proj.changedFiles == 0 && proj.doneSteps == 0) append(" · 用时 ").append(proj.elapsedMs / 1000).append("s")
+            }
+            val sig = listOf(
+                title, text, phaseLabel, detail, proj.doneSteps, proj.totalSteps,
+                proj.statusText, summary, convId, liveModelName, liveProviderName,
+            ).joinToString("|")
+            if (sig == lastLiveSyncSig) return
+            lastLiveSyncSig = sig
+            runCatching {
+                MiaoLiveActivity.update(
+                    getApplication(),
+                    MiaoLiveActivity.Content(
+                        title = title,
+                        text = text,
+                        chip = "${proj.doneSteps}/${proj.totalSteps}",
+                        sinceMs = proj.startedAt,
+                        sessionId = convId.toString(),
+                        step = proj.doneSteps,
+                        totalSteps = proj.totalSteps,
+                        kind = proj.kind,
+                        phase = phaseLabel,
+                        detail = detail,
+                        model = liveModelName,
+                        provider = liveProviderName,
+                        queued = queuedCount(),
+                        summary = summary,
+                    ),
+                )
+            }
+        }
     }
 
     private fun persistExecOverrides() {
@@ -1221,6 +1306,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         return t in setOf("继续", "继续执行", "接着做", "接着", "continue", "resume", "go on") ||
             (t.length <= 12 && (t.startsWith("继续") || t.startsWith("continue")))
     }
+
+    /** v0.3.04：模块工具解析（含旧名 alias 映射），返回已启用绑定；未启用/非模块返回 null。 */
+    private fun resolveModuleBinding(tool: String): ToolBinding? =
+        moduleRegistry.resolve(tool) ?: OfficialReverseHandlers.canonicalLegacyName(tool)?.let { moduleRegistry.resolve(it) }
 
     /** v0.3.01：同批可并行执行的只读内置工具（无审批/非模块/无副作用）。 */
     private val parallelSafeTools: Set<String> = setOf(
@@ -4394,31 +4483,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(liveSummary = progressSummary) }
             }
             if (!liveEnabled) return
-            runCatching {
-                MiaoLiveActivity.update(
-                    getApplication(),
-                    MiaoLiveActivity.Content(
-                        title = newTitle.ifBlank { "沐云杪AI" },
-                        text = text,
-                        chip = chip,
-                        sinceMs = now,
-                        sessionId = convId.toString(),
-                        step = step,
-                        totalSteps = total,
-                        kind = kind,
-                        phase = phase,
-                        detail = detail,
-                        model = cfg.model.takeIf { it.isNotBlank() }.orEmpty(),
-                        provider = when (cfg.provider) {
-                            CloudProvider.ANTHROPIC -> "Claude"
-                            CloudProvider.GEMINI -> "Gemini"
-                            else -> "OpenAI"
-                        },
-                        queued = queuedCount(),
-                        summary = progressSummary,
-                    ),
-                )
+            // v0.3.04（EX-09）：不再直接拼 Content；只记录阶段文案提示，由 syncLiveFromExec 结合 TurnSummary 统一更新
+            liveTextHint = text
+            livePhaseHint = phase
+            liveDetailHint = detail
+            if (cfg.model.isNotBlank()) liveModelName = cfg.model
+            liveProviderName = when (cfg.provider) {
+                CloudProvider.ANTHROPIC -> "Claude"
+                CloudProvider.GEMINI -> "Gemini"
+                else -> "OpenAI"
             }
+            syncLiveFromExec()
         }
         if (liveEnabled) publishLive("0/$liveTotal", "正在分析需求并规划步骤", step = 0, total = liveTotal, phase = "思考中", detail = "分析需求") else runCatching { MiaoLiveActivity.stop(getApplication()) }
 
@@ -4473,6 +4548,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val execTurnId = "turn-$aiId"
+            execTurnConv[execTurnId] = convId
+            liveTextHint = ""
+            livePhaseHint = ""
+            liveDetailHint = ""
+            liveModelName = requestCfg.model.takeIf { it.isNotBlank() }.orEmpty()
+            liveProviderName = when (requestCfg.provider) {
+                CloudProvider.ANTHROPIC -> "Claude"
+                CloudProvider.GEMINI -> "Gemini"
+                else -> "OpenAI"
+            }
             runCatching {
                 _execState.value = _execState.value.copy(transients = emptyList())
                 emitExec(ExecutionEvent.TurnStarted(execTurnId, System.currentTimeMillis()))
@@ -4870,7 +4955,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                                 phase = "自动续接",
                                                 detail = "第 ${runNext.segmentIndex + 1} 段",
                                             )
-                                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                                             continue
                                         }
                                         is AutoRunOutcome.BudgetHard -> {
@@ -4932,6 +5016,37 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }.onFailure { FileLogger.w("AgentLoop", "同批并行执行降级为顺序：${it.message}") }
                                 }
                             }
+                            // v0.3.04（06 #9 / 09 R2）：同批同模块同风险 2..5 个模块工具合并为一张确认卡片一次决定，
+                            // 预审批结果传入模块拦截链（仅覆盖 ASK 放行，DENY/路径守卫/审计仍逐条执行）；>5 个或单个仍逐条确认。
+                            val modulePreApprovals = HashMap<Int, Boolean>()
+                            if (!localMode) {
+                                val moduleCalls = calls.mapIndexedNotNull { idx, c -> resolveModuleBinding(c.tool)?.let { idx to it } }
+                                if (moduleCalls.size >= 2) {
+                                    val grouped = moduleCalls.groupBy { (_, b) ->
+                                        Triple(b.pkg, b.descriptor.risk, b.descriptor.requiresHardGate(b.trustLevel))
+                                    }
+                                    for ((_, group) in grouped) {
+                                        if (group.size !in 2..5) continue
+                                        val pkg = group.first().second.pkg
+                                        val detailText = group.joinToString("\n") { (idx, b) ->
+                                            val c = calls[idx]
+                                            val name = b.descriptor.title.ifBlank { c.tool.removePrefix("mod__${pkg}__") }
+                                            "· $name：${devCallDetailOf(c.args).ifBlank { c.tool }.take(70)}"
+                                        }.take(600)
+                                        val allowed = awaitApproval(
+                                            tool = "模块批量:${pkg}",
+                                            args = JSONObject(),
+                                            force = true,
+                                            titleOverride = "模块工具批量批准（${group.size} 项）",
+                                            detailOverride = detailText,
+                                            convId = convId,
+                                            hardGate = true,
+                                            memorable = false,
+                                        )
+                                        group.forEach { (idx, _) -> modulePreApprovals[idx] = allowed }
+                                    }
+                                }
+                            }
                             val stripped = DevSandbox.stripCalls(rawFinal)
                             val assistantToolCalls = nativeCalls.map {
                                 ToolCallRecord(
@@ -4948,7 +5063,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                             flushOverlay(force = true)
-                            runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
                             liveStage = "tool"
                             if (liveTotal < liveCompleted + calls.size) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + calls.size)
                             // 一次回复可能包含多个调用块：先立即插入「执行中」工具行，再顺序执行并实时刷新进度/结果
@@ -5082,7 +5196,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
                                 var result: DevToolResult = try {
                                     // v0.3.01：并行预执行结果按原索引回填；未预执行的调用保持顺序执行
-                                    precomputed[callIndex] ?: executeDevCall(cfg, devCall, convId, onOutput = ::appendLive)
+                                    // v0.3.04：模块工具批量预审批结果按索引传入
+                                    precomputed[callIndex] ?: executeDevCall(
+                                        cfg, devCall, convId,
+                                        onOutput = ::appendLive,
+                                        modulePreApproval = modulePreApprovals[callIndex],
+                                    )
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
                                     updateMessage(toolMsgId) {
@@ -5294,7 +5413,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             handled = true
                             liveStage = "think"
                             publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
-                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
                     // 外部 MCP 工具调用（仅用户自行配置的外部服务器；内置能力全部走 DEV_CALL，不走 MCP）
@@ -5324,7 +5442,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 ),
                             )
                             flushOverlay(force = true)
-                            runCatching { overlayFeed.onPhase(OverlayPhase.WORKING) }
+                            runCatching {
+                                emitExec(ExecutionEvent.ToolStarted(
+                                    turnId = execTurnId,
+                                    callId = "mcp-$toolMsgId",
+                                    toolName = "mcp:${call.tool}",
+                                    label = "外部 MCP · ${server.name}",
+                                    argsPreview = call.tool,
+                                    at = System.currentTimeMillis(),
+                                ))
+                            }
                             liveStage = "tool"
                             if (liveTotal < liveCompleted + 2) liveTotal = maxOf(LIVE_STEP_BASELINE, liveCompleted + 2)
                             publishLive("$liveCompleted/$liveTotal", "正在调用外部 MCP 工具", step = liveCompleted, total = liveTotal, phase = "外部 MCP", detail = "${server.name}/${call.tool}")
@@ -5344,6 +5471,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             updateMessage(toolMsgId) {
                                 it.copy(content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
                             }
+                            runCatching {
+                                emitExec(ExecutionEvent.ToolFinished(
+                                    callId = "mcp-$toolMsgId",
+                                    ok = !outcome.isError,
+                                    output = outcome.text,
+                                    at = System.currentTimeMillis(),
+                                ))
+                            }
                             liveCompleted++
                             publishLive("$liveCompleted/$liveTotal", if (outcome.isError) "外部 MCP 调用失败" else "外部 MCP 调用完成", step = liveCompleted, total = liveTotal, phase = if (outcome.isError) "MCP 失败" else "MCP 完成", detail = call.tool)
                             currentAiId = nextId()
@@ -5361,7 +5496,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             handled = true
                             liveStage = "think"
                             publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
-                            runCatching { overlayFeed.onPhase(OverlayPhase.THINKING) }
                         }
                     }
                     if (handled) continue
@@ -5941,6 +6075,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         devCall: DevCall,
         convId: Long,
         onOutput: (String) -> Unit = {},
+        modulePreApproval: Boolean? = null,
     ): DevToolResult {
         val args = devCall.args
         val toolName = ToolRegistry.canonical(devCall.tool).ifBlank { devCall.tool }
@@ -5974,12 +6109,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         // v0.3.00：模块工具（mod__*）或旧名 alias 命中已启用模块 → 走统一拦截链（schema→policy→hardGate→执行→审计）
         moduleRegistry.resolve(devCall.tool)?.let { binding ->
-            return executeModuleTool(binding, devCall.tool, args, convId, onOutput = onOutput)
+            return executeModuleTool(binding, devCall.tool, args, convId, onOutput = onOutput, preApproval = modulePreApproval)
         }
         OfficialReverseHandlers.canonicalLegacyName(devCall.tool)?.let { target ->
             moduleRegistry.resolve(target)?.let { binding ->
                 val notice = "旧工具名 ${devCall.tool} 已弃用，请改用 $target（alias 保留 2 个版本）"
-                return executeModuleTool(binding, devCall.tool, args, convId, notice = notice, onOutput = onOutput)
+                return executeModuleTool(binding, devCall.tool, args, convId, notice = notice, onOutput = onOutput, preApproval = modulePreApproval)
             }
         }
         // v0.3.00（A5）：手机文件访问统一路径闸门（工作区外绝对路径需总开关 + 授权单；拒绝区一律 DENY）

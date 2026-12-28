@@ -882,3 +882,13 @@
 |---|---|---|---|---|
 | 硬闸门默认同意（会话级开关） | core/dev, ViewModel, ChatScreen | done（未真机） | `HardGateConsentRegistry.kt`、`HardGateConsentRegistryTest`、`MiaoViewModel.setHardGateAutoApprove/allowHardGateForSession/awaitApproval`、`HardGateConsentChip` + 审批卡「本会话始终允许」 | 仅内存、按 conversationId 隔离；关闭/删除/清空/清空全部/重启恢复原拦截；仅 hardGate 自动放行；开启时联动放行本会话挂起审批 |
 | 同批同模块合并确认卡片 | core/module（SessionApprovalGate.requestBatchApproval） | 未接线 | — | 主循环仍逐条确认 |
+
+
+## v0.3.04 未完成功能补齐（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 同批同模块同风险合并确认卡片 | core/module, ViewModel | done（未真机） | `ModuleToolDispatch.dispatch(preApproval)`、主循环 `modulePreApprovals`、`ModulePlatformTest.dispatch_pre_approval_*` | 2..5 合并一次批准；>5/单条逐条；预审批只覆盖 ASK，DENY/路径守卫/审计逐条执行 |
+| 执行投影单一数据源 | core/ai/exec, ViewModel | done（未真机） | `ExecutionProjection.kt`、`ExecutionProjectionTest`、`syncLiveFromExec`、`publishLive` 只留提示、MCP 补 Tool 事件 | `OverlayFeed.onPhase` 与 `MiaoLiveActivity.Content` 由 ExecutionUiState/TurnSummary 派生；终止态仍由 finally 收口 |
+| 思考展开态持久化 | ChatScreen, execution overrides | done | `ReasoningStrip(expandedOverride/onToggleExpanded)`、`vm.toggleExecReasoning`、`exec_overrides_v1` | 有覆盖时流式结束不强制收起；无覆盖保持原行为 |
+| 审批前缀/硬闸门默认同意跨会话落盘 | — | 待确认 | — | 当前会话内内存态 |
