@@ -911,3 +911,15 @@
 | 余额胶囊→卡片形态融合 | WhaleBalance, ChatScreen | done（未真机） | `BalanceMorphCard`（圆角/阴影/描边/内边距动画 + animateContentSize + 头部 Crossfade + 状态点脉动连续） | 展开/收起为同一容器形变；旧 `BalanceCapsule`/`BalanceDetailPanel` 已移除 |
 | 运行中余额融进思考框（水滴按钮） | WhaleBalance, ChatScreen | done（未真机） | `DropletBalanceButton`（水滴形/高光呼吸/spring 落入）、`balanceAbsorbed` 时胶囊 scaleOut 吸收、`StreamingStatusPill` 左右布局 | 左：阶段+工具进度+已思考时间；右：水滴余额；点击剩余↔已消耗切换，再点恢复 |
 | 执行输出过渡动画 | ChatScreen | done（未真机） | `ExecItemEnter`、`animateItem`+`animateContentSize`、AssistantCard 正文 AnimatedVisibility、思考框 AnimatedVisibility、移除纯思考提前 return | 消除思考链/工具调用突然出现的割裂感 |
+
+
+## v0.3.07 三档模式与流水动画（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 三档模式 默认/计划/危险 | core/dev, ViewModel, ChatScreen | done（未真机） | `ToolPolicy.AskMode`（RISK/PLAN/NONE）、`needsApproval`、`HardGatePolicy`、`AskModePolicyTest`、`MiaoStore` 旧 all→plan | 危险=全部工具调用默认同意无需询问；默认/计划=硬闸门/风险/外部 MCP 弹窗；计划模式提示词先计划再输出 |
+| 移除硬闸门独立开关/注册表 | ViewModel, ChatScreen | done | 删除 `HardGateConsentRegistry.kt` 与测试；移除菜单开关、审批卡「本会话始终允许」 | 「危险」模式承接原默认同意语义（全局模式） |
+| 余额卡片收起水流回胶囊 | WhaleBalance | done（未真机） | `BalanceMorphCard` flow 动画（右上角锚定压扁回弹 + 水带 drawWithContent + animateContentSize TopEnd + 详情 shrinkTowards Top） | 展开反向从胶囊向左铺开 |
+| 思考框左右展开/收缩 | ChatScreen | done（未真机） | `expandHorizontally(expandFrom = End)` / `shrinkHorizontally(shrinkTowards = End)` | 运行中从余额位置向左展开，结束从左向右收缩 |
+| D19 同款持续执行 | core/ai/autorun | done | `AutoRunConfig.MAX_SEGMENTS_PER_RUN=0`、`MAX_TASK_WALL_MS=0L`、`onSegmentReached` >0 才检查、`AutoRunControllerTest` 新增 30 段持续执行用例 | 与 Aiqyll/dsh-Go 同款：无任务级硬预算；段内软配额到顶仅检查点续接 |
+| D16 保持现状 / L2 后期再做 | 文档 | 已裁决 | `开发文档/09` D16/D14/D19、`开发文档/15 §4/§9` | L2 暂缓立项 |

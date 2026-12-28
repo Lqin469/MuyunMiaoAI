@@ -274,7 +274,9 @@ class ModulePlatformTest {
         assertEquals(PolicyVerdict.ALLOW, policy.evaluate(call("mod__official_reverse__apk_info", null, ToolRisk.SAFE, false, "official_reverse"), ctx()).verdict)
         assertEquals(PolicyVerdict.ASK, policy.evaluate(call("mod__my_helper__line_count", null, ToolRisk.SAFE, true, "my_helper"), ctx(ToolPolicyAskMode.NONE)).verdict)
 
-        assertTrue(HardGatePolicy.needsApproval(ToolPolicyAskMode.NONE, force = false, risk = ToolRisk.SAFE, hardGate = true))
+        // v0.3.07：危险模式（NONE）全部默认同意（硬闸门也无需询问）；RISK 模式下硬闸门仍确认
+        assertFalse(HardGatePolicy.needsApproval(ToolPolicyAskMode.NONE, force = false, risk = ToolRisk.SAFE, hardGate = true))
+        assertTrue(HardGatePolicy.needsApproval(ToolPolicyAskMode.RISK, force = false, risk = ToolRisk.SAFE, hardGate = true))
         assertFalse(HardGatePolicy.canOfferRemember(true, ToolRisk.SAFE, null))
         assertFalse(HardGatePolicy.canOfferRemember(false, ToolRisk.CONFIRM, null))
         assertTrue(HardGatePolicy.canOfferRemember(false, ToolRisk.SAFE, null))

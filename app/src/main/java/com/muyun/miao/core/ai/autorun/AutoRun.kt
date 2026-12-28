@@ -88,8 +88,14 @@ object AutoRunConfig {
     const val MAX_TOOL_STEPS_PER_SEGMENT = 60
     const val SEGMENT_WALL_MS = 900_000L
     const val MAX_MODULE_CALLS_PER_SEGMENT = 20
-    const val MAX_SEGMENTS_PER_RUN = 20
-    const val MAX_TASK_WALL_MS = 4 * 60 * 60 * 1000L
+    /**
+     * v0.3.07（D19 已裁决：与 Aiqyll / dsh-Go 持续执行同款）：
+     * 不设任务级硬预算 —— 0 表示不限段数 / 不限墙钟；持续执行直到验收通过、用户停止或打转/验收阻断。
+     * 段内软配额（60 步 / 900s / 20 次模块调用）到顶仅落检查点并自动续接下一段，不结束任务。
+     * 0 之外的正数仅供单测或未来可选配置使用（有限上限时才会走 SUSPENDED_BUDGET 弹窗）。
+     */
+    const val MAX_SEGMENTS_PER_RUN = 0
+    const val MAX_TASK_WALL_MS = 0L
     const val COMPLETION_FAIL_MAX = 3
     const val NO_PROGRESS_SEGMENTS = 2
     const val CHECKPOINT_EVERY_STEPS = 5

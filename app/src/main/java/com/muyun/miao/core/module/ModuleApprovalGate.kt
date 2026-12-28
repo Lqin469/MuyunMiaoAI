@@ -107,20 +107,22 @@ class SessionApprovalGate(
     suspend fun clearSessionMemory(convId: Long) = lock.withLock { memory.remove(convId) }
 }
 
-/** 与现有 ToolPolicy.needsApproval 对齐的硬闸门语义，供改造后的 ToolPolicy.kt 直接复用。 */
+/**
+ * 与宿主 ToolPolicy.needsApproval 对齐的硬闸门语义：
+ * - NONE（危险）：全部工具调用默认同意，硬闸门也不再询问；
+ * - ALL：每次调用都确认（兼容内部全询问）；
+ * - RISK：硬闸门 / force / 非 SAFE 风险确认。
+ */
 object HardGatePolicy {
     fun needsApproval(
         askMode: ToolPolicyAskMode,
         force: Boolean = false,
         risk: ToolRisk = ToolRisk.SAFE,
         hardGate: Boolean = false,
-    ): Boolean {
-        if (hardGate) return true
-        return when (askMode) {
-            ToolPolicyAskMode.NONE -> force
-            ToolPolicyAskMode.ALL -> true
-            ToolPolicyAskMode.RISK -> force || risk != ToolRisk.SAFE
-        }
+    ): Boolean = when (askMode) {
+        ToolPolicyAskMode.NONE -> false
+        ToolPolicyAskMode.ALL -> true
+        ToolPolicyAskMode.RISK -> hardGate || force || risk != ToolRisk.SAFE
     }
 
     fun canOfferRemember(

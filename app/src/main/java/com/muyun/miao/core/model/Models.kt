@@ -456,7 +456,7 @@ data class FeatureSettings(
     val autoPruneModels: Boolean = true,
     /** 思考过程翻译（切换思考行显示为中文提示 / 原文）。 */
     val thinkingTranslate: Boolean = false,
-    /** 询问模式（v0.1.62）：risk=按风险询问（默认）/ all=调用和执行都需要询问 / none=全部无需询问。 */
+    /** 左下角模式（v0.3.07 三档）：risk=默认（按风险弹窗）/ plan=计划（先计划再输出，工具调用仍弹窗）/ none=危险（全部工具调用默认同意无需询问；兼容旧 "all"→plan）。 */
     val askMode: String = "risk",
     /** v0.1.92：DeepSeek 余额预警阈值（<=0 关闭；余额低于该值时点击余额可跳转官方充值页）。 */
     val balanceAlertLow: Double = 0.0,

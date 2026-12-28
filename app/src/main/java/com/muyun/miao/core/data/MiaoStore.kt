@@ -1039,7 +1039,12 @@ class MiaoStore(private val context: Context) {
             autoPruneModels = o.optBoolean("autoPruneModels", true),
             thinkingTranslate = o.optBoolean("thinkingTranslate", false),
             askMode = o.optString("askMode", "risk").let { key ->
-                if (key == "all" || key == "none" || key == "risk") key else "risk"
+                when (key) {
+                    "plan", "all" -> "plan"
+                    "none" -> "none"
+                    "risk" -> "risk"
+                    else -> "risk"
+                }
             },
             balanceAlertLow = o.optDouble("balanceAlertLow", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
             modelRouteEnabled = o.optBoolean("modelRouteEnabled", false),

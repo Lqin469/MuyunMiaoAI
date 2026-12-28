@@ -23,11 +23,13 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -969,7 +971,6 @@ fun ChatScreen(
                 dimmed = listState.isScrollInProgress,
                 onAllow = { id, remember -> vm.resolveApproval(id, true, remember) },
                 onDeny = { id -> vm.resolveApproval(id, false) },
-                onAllowForSession = { id -> vm.allowHardGateForSession(id) },
             )
             AnimatedVisibility(
                 visible = state.showMeteredEnvPrompt,
@@ -1071,15 +1072,19 @@ fun ChatScreen(
             // v0.1.92：会话运行（生成/工具/优化提示词）时固定显示「思考中」状态框，且始终位于输入框上方第一位（最靠近输入框）
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
             val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
-            // v0.3.06：思考框出现/收起做上滑 + 展开过渡，避免突然弹出/消失的割裂感
+            // v0.3.07：思考框从余额位置（右上角）向左展开显示；对话结束从左向右收缩回余额位置。
             AnimatedVisibility(
                 visible = convStreaming || state.promptOptimizing || showStreamingTourDemo,
                 enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
-                    expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) +
-                    slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized)) { it / 3 },
+                    expandHorizontally(
+                        animationSpec = tween(MiaoMotion.COLLAPSE_MS, easing = MiaoMotion.Emphasized),
+                        expandFrom = Alignment.End,
+                    ),
                 exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
-                    shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) +
-                    slideOutVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)) { it / 3 },
+                    shrinkHorizontally(
+                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
+                        shrinkTowards = Alignment.End,
+                    ),
             ) {
                 Box(
                     modifier = Modifier
@@ -1130,8 +1135,6 @@ fun ChatScreen(
                 onExpand = { fullScreenOpen = true },
                 askMode = state.features.askMode,
                 onAskModeChange = { vm.setAskMode(it) },
-                hardGateAutoApprove = state.hardGateAutoApproveConvIds.contains(state.currentConversationId),
-                onToggleHardGateAutoApprove = { vm.toggleHardGateAutoApprove(state.currentConversationId) },
                 // v0.1.97：项目绑定按钮只在全新会话（尚无消息）显示；已有对话内容后消失，改由侧栏长按修改
                 showProjectBind = state.messages.isEmpty(),
                 projectLabel = state.currentConversation?.let { it.projectName.ifBlank { it.boundDirName } }.orEmpty(),
@@ -4406,8 +4409,6 @@ private fun Composer(
     onExpand: () -> Unit,
     askMode: String,
     onAskModeChange: (String) -> Unit,
-    hardGateAutoApprove: Boolean = false,
-    onToggleHardGateAutoApprove: () -> Unit = {},
     showProjectBind: Boolean = false,
     projectLabel: String = "",
     onProjectClick: () -> Unit = {},
@@ -4616,27 +4617,24 @@ private fun Composer(
                     },
                 )
             }
-            // 下排：左下角「询问模式」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
+            // 下排：左下角「模式（默认/计划/危险）」+「项目」绑定；右侧按钮组 [技能（Skills）] [@] [提示词优化（灯泡）] [＋] [发送]
             // v0.1.66：输入框本身恢复 v0.1.64 原大小（9/6 内边距 + 42dp 输入区 + 36dp 底排行高），仅按钮保持 30dp 缩小尺寸
             // v0.1.67：多行输入（出现全屏展开键）时底排改为底部对齐，左侧 30dp 占位与右侧发送行同高居中，避免左下角按钮悬空错位
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                // v0.1.62：左下角询问模式按钮（切换确认策略，立即影响后续工具调用与执行）
+                // v0.1.62：左下角模式按钮（v0.3.07 起为默认/计划/危险三档，立即影响后续工具调用与执行）
                 // v0.1.37：对话开始后隐藏绑定文件夹/项目按钮，给右侧操作按钮腾出空间
                 Row(
                     modifier = Modifier.weight(1f).heightIn(min = 30.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    // v0.3.05：硬闸门开关并入左下角询问模式按钮菜单（去除独立硬闸门按钮）
+                    // v0.3.07：左下角模式按钮（默认 / 计划 / 危险；原「硬闸门默认同意」开关已并入「危险」模式）
                     AskModeChip(
                         selectedKey = askMode,
                         onSelect = onAskModeChange,
-                        hardGateAutoApprove = hardGateAutoApprove,
-                        hardGateToggleEnabled = state.currentConversationId != 0L,
-                        onToggleHardGateAutoApprove = onToggleHardGateAutoApprove,
                         modifier = Modifier.weight(1f, fill = false).tourAnchor("chat.askmode"),
                     )
                 }
@@ -4712,25 +4710,22 @@ private fun AskModeChip(
     selectedKey: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    hardGateAutoApprove: Boolean = false,
-    hardGateToggleEnabled: Boolean = false,
-    onToggleHardGateAutoApprove: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val mode = ToolPolicy.askModeOf(selectedKey)
     var menuOpen by remember { mutableStateOf(false) }
     val contentColor = when (mode) {
-        ToolPolicy.AskMode.ALL -> palette.primary
+        ToolPolicy.AskMode.PLAN -> palette.primary
         ToolPolicy.AskMode.NONE, ToolPolicy.AskMode.RISK -> Color.White
     }
-    // v0.1.64：默认=绿色背景，询问=淡蓝色背景，危险=红色背景
+    // v0.3.07：默认=绿色背景，计划=淡蓝色背景，危险=红色背景
     val bg = when (mode) {
-        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.16f)
+        ToolPolicy.AskMode.PLAN -> palette.primary.copy(alpha = 0.16f)
         ToolPolicy.AskMode.NONE -> palette.danger
         ToolPolicy.AskMode.RISK -> palette.success
     }
     val borderColor = when (mode) {
-        ToolPolicy.AskMode.ALL -> palette.primary.copy(alpha = 0.35f)
+        ToolPolicy.AskMode.PLAN -> palette.primary.copy(alpha = 0.35f)
         ToolPolicy.AskMode.NONE -> palette.danger
         ToolPolicy.AskMode.RISK -> palette.success
     }
@@ -4745,9 +4740,11 @@ private fun AskModeChip(
                 // v0.1.67：左下角按钮再缩小一号（内边距 5×3dp、字号 9.5sp、图标 9dp）
                 .padding(horizontal = 5.dp, vertical = 3.dp)
                 .semantics {
-                    contentDescription = "询问模式：${mode.label}" +
-                        (if (hardGateAutoApprove) "，硬闸门默认同意已开启" else "") +
-                        "，点击切换"
+                    contentDescription = "模式：${mode.label}，" + when (mode) {
+                        ToolPolicy.AskMode.RISK -> "默认，工具调用按风险弹窗确认"
+                        ToolPolicy.AskMode.PLAN -> "计划，先给计划再输出，工具调用仍弹窗确认"
+                        ToolPolicy.AskMode.NONE -> "危险，全部工具调用默认同意无需询问"
+                    } + "，点击切换"
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -4759,7 +4756,7 @@ private fun AskModeChip(
             )
             Spacer(Modifier.width(2.dp))
             Text(
-                // 按当前策略显示短标签：默认 / 询问 / 危险
+                // 三档模式短标签：默认 / 计划 / 危险
                 text = mode.label,
                 color = contentColor,
                 fontSize = 9.5.sp,
@@ -4767,15 +4764,6 @@ private fun AskModeChip(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
-            if (hardGateAutoApprove) {
-                Spacer(Modifier.width(3.dp))
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(palette.warning),
-                )
-            }
             Spacer(Modifier.width(1.dp))
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -4793,7 +4781,7 @@ private fun AskModeChip(
             ToolPolicy.AskMode.entries.forEach { option ->
                 val active = option.key == mode.key
                 val optionAccent = when (option) {
-                    ToolPolicy.AskMode.ALL -> palette.primary
+                    ToolPolicy.AskMode.PLAN -> palette.primary
                     ToolPolicy.AskMode.NONE -> palette.danger
                     ToolPolicy.AskMode.RISK -> palette.success
                 }
@@ -4813,7 +4801,7 @@ private fun AskModeChip(
                                 color = palette.textSub,
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
-                                maxLines = 2,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -4844,56 +4832,6 @@ private fun AskModeChip(
                     },
                 )
             }
-            // v0.3.05：硬闸门「默认同意（当前会话一直自动允许）」移入左下角按钮菜单内切换
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-                    .height(1.dp)
-                    .background(palette.hairline),
-            )
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(
-                            text = "硬闸门默认同意",
-                            color = if (hardGateAutoApprove) palette.warning else palette.text,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (hardGateAutoApprove) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(1.dp))
-                        Text(
-                            text = when {
-                                !hardGateToggleEnabled -> "先发送一条消息进入会话后可开启（仅当前会话生效）"
-                                hardGateAutoApprove -> "已开启：当前会话内硬闸门自动放行；点击关闭恢复逐次确认（不影响其他会话）"
-                                else -> "未开启：硬闸门逐次确认；开启后仅当前会话内自动放行"
-                            },
-                            color = palette.textSub,
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                onClick = { if (hardGateToggleEnabled) onToggleHardGateAutoApprove() },
-                leadingIcon = {
-                    Icon(
-                        imageVector = MiaoIcons.Shield,
-                        contentDescription = null,
-                        tint = if (hardGateAutoApprove) palette.warning else palette.textSub,
-                        modifier = Modifier.size(15.dp),
-                    )
-                },
-                trailingIcon = {
-                    Switch(
-                        checked = hardGateAutoApprove,
-                        onCheckedChange = null,
-                        enabled = hardGateToggleEnabled,
-                    )
-                },
-            )
         }
     }
 }
@@ -4910,7 +4848,6 @@ private fun InlineToolApprovalHost(
     onDeny: (Long) -> Unit,
     modifier: Modifier = Modifier,
     dimmed: Boolean = false,
-    onAllowForSession: (Long) -> Unit = {},
 ) {
     // v0.3.02（EX-08）：消息列表滚动时审批卡淡化到 0.4，停止滚动恢复，避免遮挡阅读
     val approvalAlpha by animateFloatAsState(
@@ -4934,7 +4871,6 @@ private fun InlineToolApprovalHost(
                 request = req,
                 onAllow = { remember -> onAllow(req.id, remember) },
                 onDeny = { onDeny(req.id) },
-                onAllowForSession = { onAllowForSession(req.id) },
                 // 内边距放在可见内容内：无待确认请求时 AnimatedVisibility 不占据任何高度，避免改变输入框原有位置
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
@@ -4951,7 +4887,6 @@ private fun InlineApprovalCard(
     onAllow: (Boolean) -> Unit,
     onDeny: () -> Unit,
     modifier: Modifier = Modifier,
-    onAllowForSession: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val isMcp = request.tool.startsWith("mcp:")
@@ -5048,9 +4983,9 @@ private fun InlineApprovalCard(
         }
         Spacer(Modifier.height(6.dp))
         if (request.hardGate) {
-            // v0.3.00/v0.3.02：硬闸门（模块/高危/删除/执行/对外发送/敏感动作）不可记忆，AskMode.NONE 也不能关闭
+            // v0.3.07：硬闸门在「默认 / 计划」模式逐次弹窗确认；需要全部自动同意请切换左下角模式为「危险」
             Text(
-                text = "硬闸门：默认逐次确认；可点「本会话始终允许」开启当前会话默认同意（仅当前会话生效，可随时在输入栏关闭恢复确认）。",
+                text = "硬闸门：默认与计划模式逐次确认；如需全部工具调用自动同意，请把左下角模式切换为「危险」。",
                 color = palette.warning,
                 fontSize = 10.5.sp,
                 lineHeight = 14.sp,
@@ -5058,11 +4993,11 @@ private fun InlineApprovalCard(
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
-            // v0.3.02（EX-08）：非硬闸门按前缀记忆「始终允许（前缀）」，本轮有效，新消息/切换询问模式后失效
+            // v0.3.02（EX-08）：非硬闸门按前缀记忆「始终允许（前缀）」，本轮有效，新消息/切换模式后失效
             val pattern = request.prefixPattern
             Text(
                 text = if (pattern.isNotBlank()) {
-                    "始终允许仅按前缀「${ApprovalMemory.labelOf(pattern)}」在本轮内记忆；新消息或切换询问模式后失效。"
+                    "始终允许仅按前缀「${ApprovalMemory.labelOf(pattern)}」在本轮内记忆；新消息或切换模式后失效。"
                 } else {
                     "该操作未提供可记忆前缀，仅允许一次。"
                 },
@@ -5082,16 +5017,7 @@ private fun InlineApprovalCard(
                 onClick = onDeny,
                 modifier = Modifier.weight(1f),
             )
-            if (request.hardGate) {
-                // v0.3.03：本会话始终允许（开启该会话硬闸门默认同意并放行当前请求；不影响其他会话）
-                ConfirmActionButton(
-                    text = "本会话始终允许",
-                    filled = false,
-                    tint = palette.warning,
-                    onClick = onAllowForSession,
-                    modifier = Modifier.weight(1.25f),
-                )
-            } else if (request.prefixPattern.isNotBlank()) {
+            if (!request.hardGate && request.prefixPattern.isNotBlank()) {
                 ConfirmActionButton(
                     text = "始终允许",
                     filled = false,

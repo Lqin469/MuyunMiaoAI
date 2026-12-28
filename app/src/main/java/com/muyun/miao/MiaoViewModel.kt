@@ -102,7 +102,6 @@ import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
-import com.muyun.miao.core.dev.HardGateConsentRegistry
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LegacyMcpBridge
@@ -226,8 +225,6 @@ data class MiaoUiState(
     val moduleMessage: String = "",
     /** v0.3.00：手机文件夹授权单（11 §3.3）。 */
     val deviceGrants: List<com.muyun.miao.core.device.link.FolderGrant> = emptyList(),
-    /** v0.3.03：已开启「硬闸门默认同意（当前会话一直自动允许）」的会话 id 集合（仅内存、按会话隔离）。 */
-    val hardGateAutoApproveConvIds: Set<Long> = emptySet(),
     val currentConversationId: Long = 0L,
     /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
     val providers: List<AiProvider> = emptyList(),
@@ -503,8 +500,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val approvalHardGate = ConcurrentHashMap<Long, Boolean>()
     /** v0.3.02：审批请求 → 记忆前缀（resolveApproval 时写入会话前缀记忆）。 */
     private val approvalPatterns = ConcurrentHashMap<Long, String>()
-    /** v0.3.03：硬闸门「默认同意」会话级注册表（仅当前进程内存；会话删除/清空/进程结束即清空）。 */
-    private val hardGateConsent = HardGateConsentRegistry()
     /** v0.2.01：图片随单次 sendMessage 参数传入 buildTurns，不再用全局可变字段，避免并发会话串图。 */
     private val MAX_TURN_IMAGES = 6
 
@@ -1361,76 +1356,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ==================== v0.3.03 硬闸门「默认同意（当前会话一直自动允许）」 ====================
-
-    fun isHardGateAutoApproved(convId: Long): Boolean = hardGateConsent.isApproved(convId)
-
-    private fun syncHardGateConsentUi() {
-        val snapshot = hardGateConsent.snapshot()
-        _ui.update { it.copy(hardGateAutoApproveConvIds = snapshot) }
-    }
-
-    private fun clearHardGateConsent(convId: Long) {
-        hardGateConsent.clear(convId)
-        syncHardGateConsentUi()
-    }
-
-    private fun clearAllHardGateConsent() {
-        hardGateConsent.clearAll()
-        syncHardGateConsentUi()
-    }
-
-    /**
-     * 开启/关闭某会话的「硬闸门默认同意」：
-     * - 仅对 convId 对应会话生效，绝不影响其他会话；
-     * - 开启时同时放行该会话已挂起的硬闸门审批（不再阻塞等待）；
-     * - 关闭后该会话后续硬闸门立即恢复逐次确认；
-     * - 不绕过 DENY / 计划模式 / 路径闸门拒绝等前置拦截（不进入审批路径）。
-     */
-    fun setHardGateAutoApprove(convId: Long, enabled: Boolean) {
-        if (convId == 0L) {
-            toast("请先发送一条消息创建/进入会话后再设置硬闸门默认同意")
-            return
-        }
-        if (_ui.value.conversations.none { it.id == convId }) {
-            toast("当前会话不存在，无法设置硬闸门默认同意")
-            return
-        }
-        hardGateConsent.set(convId, enabled)
-        syncHardGateConsentUi()
-        if (enabled) {
-            runCatching { FileLogger.i("Approval", "开启硬闸门默认同意 conv=$convId") }
-            // 放行该会话已挂起的硬闸门审批；其他会话挂起请求保持原样
-            val pendingIds = approvalHardGate.entries.filter { it.value }.map { it.key }
-                .filter { approvalConv[it] == convId }
-            pendingIds.forEach { id -> approvalWaiters.remove(id)?.complete(true) }
-            val cur = _pendingApproval.value
-            if (cur != null && cur.hardGate && approvalConv[cur.id] == convId) _pendingApproval.value = null
-            toast("已开启：当前会话内硬闸门自动同意（可随时关闭恢复逐次确认）")
-        } else {
-            runCatching { FileLogger.i("Approval", "关闭硬闸门默认同意 conv=$convId") }
-            toast("已关闭：当前会话硬闸门恢复逐次确认")
-        }
-    }
-
-    fun toggleHardGateAutoApprove(convId: Long = _ui.value.currentConversationId) {
-        setHardGateAutoApprove(convId, !isHardGateAutoApproved(convId))
-    }
-
-    /** 硬闸门审批卡「本会话始终允许」：记录原始请求所属会话并开启该会话默认同意，同时放行当前请求。 */
-    fun allowHardGateForSession(approvalId: Long) {
-        val convId = approvalConv[approvalId] ?: _ui.value.currentConversationId
-        if (convId != 0L && _ui.value.conversations.any { it.id == convId } && !hardGateConsent.isApproved(convId)) {
-            hardGateConsent.set(convId, true)
-            syncHardGateConsentUi()
-            runCatching { FileLogger.i("Approval", "审批卡启用硬闸门默认同意 conv=$convId") }
-            toast("已开启：当前会话内硬闸门自动同意（可随时关闭恢复逐次确认）")
-        }
-        // 无论会话记录是否可用，都放行当前这一条请求
-        approvalWaiters.remove(approvalId)?.complete(true)
-        if (_pendingApproval.value?.id == approvalId) _pendingApproval.value = null
-    }
-
     /**
      * 输入框上方内联确认卡片「允许 / 拒绝」回调（v0.1.60；v0.1.62 由弹窗改为输入框顶部卡片）。
      * remember=true 时本轮内同类工具不再询问（v0.1.61）。
@@ -1448,27 +1373,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 切换询问模式（v0.1.62，输入框左下角按钮）：
-     * - RISK 按风险询问（默认，保持 v0.1.61 行为）；
-     * - ALL 调用和执行都需要询问（每次工具调用/执行前都确认）；
-     * - NONE 全部无需询问（后续工具调用/执行直接放行；当前挂起的确认也立即放行，避免卡住）。
-     * 切换后清空本轮「不再询问」记忆，确保新策略立即作用于后续工具调用与执行流程。
+     * 切换左下角模式（v0.3.07 三档：默认 / 计划 / 危险）：
+     * - 默认（RISK）：按风险弹窗确认；
+     * - 计划（PLAN）：先计划再输出，工具调用仍弹窗确认（规则同默认）；
+     * - 危险（NONE）：全部工具调用默认同意、不再询问；当前挂起的确认（含硬闸门）也立即放行。
+     * 切换后清空本轮「不再询问」记忆，新策略立即作用于后续工具调用与执行流程。
      */
     fun setAskMode(key: String) {
         val mode = ToolPolicy.askModeOf(key)
         if (mode.key == _ui.value.features.askMode) return
         turnApprovedToolsByConv.clear()
         if (mode == ToolPolicy.AskMode.NONE) {
-            // 仅放行非硬闸门请求；硬闸门（模块/高危/删除/执行/对外发送）不可被「全部无需询问」一键绕过
-            approvalWaiters.keys.filter { approvalHardGate[it] != true }.toList().forEach { id ->
-                approvalWaiters.remove(id)?.complete(true)
-            }
-            if (_pendingApproval.value?.hardGate != true) _pendingApproval.value = null
+            // 危险模式：全部工具调用（含硬闸门/模块/外部 MCP）默认同意，立即放行所有挂起确认
+            approvalWaiters.keys.toList().forEach { id -> approvalWaiters.remove(id)?.complete(true) }
+            _pendingApproval.value = null
+            runCatching { FileLogger.i("Approval", "切换到危险模式：全部工具调用默认同意") }
         }
         val next = _ui.value.features.copy(askMode = mode.key)
         _ui.update { it.copy(features = next) }
         persist { store.saveFeatures(next) }
-        toast("询问模式：${mode.label}")
+        toast("模式：${mode.label}")
     }
 
     private fun failureKeyOf(tool: String, args: JSONObject): String {
@@ -1534,11 +1458,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 工具调用/执行前挂起等待用户决定（v0.1.60；v0.1.62 支持询问模式；v0.1.63 环境自动补齐与阈值自愈）：
-     * - NONE：全部直接放行；
-     * - ALL：任何工具调用/执行都先确认；
-     * - RISK：仅 ToolPolicy 判定的高危工具与外部 MCP（force=true）确认，其余直接放行。
-     * 本轮内用户已勾选「不再询问」的同类工具直接放行；新一轮用户消息开始时记忆清空。
+     * 工具调用/执行前挂起等待用户决定（v0.3.07 三档模式）：
+     * - 危险（NONE）：全部工具调用默认同意（含硬闸门/模块/外部 MCP），直接放行不弹窗；
+     * - 默认（RISK）与计划（PLAN）：硬闸门、外部 MCP（force=true）、高危工具弹窗确认，其余直接放行。
+     * 本轮内用户已勾选「不再询问」/前缀记忆的同类工具直接放行；新一轮用户消息开始时记忆清空。
      */
     private suspend fun awaitApproval(
         tool: String,
@@ -1552,13 +1475,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     ): Boolean {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
         val effectiveHardGate = hardGate || tool in ToolPolicy.HARD_GATE_TOOLS || tool.startsWith("mod__")
-        // v0.3.03：当前会话已开启「硬闸门默认同意」→ 硬闸门自动放行（按 convId 隔离，不波及其他会话；
-        // 关闭开关/会话结束即恢复原规则；DENY/计划模式/路径闸门拒绝不进入审批路径，不受此开关影响）
-        if (hardGateConsent.shouldAutoAllow(effectiveHardGate, convId)) {
-            runCatching { FileLogger.i("Approval", "会话默认同意自动放行 hardGate tool=$tool conv=$convId") }
+        // v0.3.07：危险模式 = 全部工具调用默认同意无需询问；默认/计划模式按风险与硬闸门弹窗确认
+        if (!ToolPolicy.needsApproval(tool, args, mode, force, effectiveHardGate)) {
+            if (mode == ToolPolicy.AskMode.NONE && effectiveHardGate) {
+                runCatching { FileLogger.i("Approval", "危险模式自动同意 tool=$tool conv=$convId") }
+            }
             return true
         }
-        if (!ToolPolicy.needsApproval(tool, args, mode, force, effectiveHardGate)) return true
         // v0.3.02（EX-08）：非硬闸门按前缀命中记忆（命令=程序名+子命令；device_ui 按 action；MCP/其它按工具名）
         val pattern = if (!effectiveHardGate && memorable) ApprovalMemory.patternFor(tool, args) else ""
         if (pattern.isNotBlank() && ApprovalMemory.matches(approvedToolsOf(convId), tool, args)) return true
@@ -3886,9 +3809,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = if (st.currentConversationId in ids) null else it.lastTurnCost,
             )
         }
-        // v0.3.03：会话删除即清空其硬闸门默认同意授权，避免残留
-        ids.forEach { hardGateConsent.clear(it) }
-        syncHardGateConsentUi()
         persistConversations()
         toast("已删除 ${ids.size} 个会话")
     }
@@ -3999,7 +3919,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = if (st.currentConversationId == id) null else it.lastTurnCost,
             )
         }
-        clearHardGateConsent(id)
         persistConversations()
         toast("会话已删除")
     }
@@ -4020,8 +3939,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (it.id == active) it.copy(title = "新对话", messages = emptyList(), updatedAt = now) else it
         }
         _ui.update { it.copy(conversations = updated, lastTurnCost = null) }
-        // v0.3.03：清空当前会话消息视为该会话结束 → 撤销硬闸门默认同意
-        clearHardGateConsent(active)
         persistConversations()
         toast("当前对话已清空")
     }
@@ -4039,7 +3956,6 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = null,
             )
         }
-        clearAllHardGateConsent()
         persistConversations()
         toast("已清空全部会话历史")
     }
@@ -4118,6 +4034,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (state.planMode) {
             sb.append("\n\n## 计划模式\n只输出实现方案、步骤与文件清单，不调用 write_file/append_file/make_dir/delete_file/run 等修改或执行类工具。")
+        } else if (ToolPolicy.askModeOf(_ui.value.features.askMode) == ToolPolicy.AskMode.PLAN) {
+            sb.append("\n\n## 计划模式（先计划再输出）\n当前处于左下角「计划」模式：收到任务后，先在回复开头用简短清单给出本次计划（目标 / 步骤 / 涉及文件或工具），然后立即按计划继续输出完整内容或执行，不要只给计划就停下等待确认；工具调用仍会按当前规则弹窗，请等待用户逐次确认结果再继续。")
         }
         // ---------- v0.2.03：原生 function calling 工具调用协议（对齐 Aiqyll：工具由请求 tools 字段声明） ----------
         sb.append("\n\n## 工具调用协议（原生 function calling）")

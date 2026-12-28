@@ -105,8 +105,12 @@ class AutoRunControllerTest {
         val extended = AutoRunController.onUserContinue(r2, 4000L)
         assertEquals(RunStatus.EXECUTING, extended.status)
         assertEquals(2, extended.segmentIndex)
-        // 墙钟超 4h 同样触发
-        val (r3, o3) = AutoRunController.onSegmentReached(started(), 5000L, segmentUsage = BudgetUsage(wallMs = 4 * 60 * 60 * 1000L))
+        // 显式传入有限墙钟上限时，超限同样触发（默认 0=不限不触发，见 default_config 测试）
+        val (r3, o3) = AutoRunController.onSegmentReached(
+            started(), 5000L,
+            segmentUsage = BudgetUsage(wallMs = 4 * 60 * 60 * 1000L),
+            maxTaskWallMs = 4 * 60 * 60 * 1000L,
+        )
         assertTrue(o3 is AutoRunOutcome.BudgetHard)
         assertEquals(RunStatus.SUSPENDED_BUDGET, r3.status)
     }
@@ -158,5 +162,30 @@ class AutoRunControllerTest {
         assertEquals(1, d.lastCheckpoint?.sideEffects?.size)
         assertEquals("Kotlin", d.decisionLog.firstOrNull { it.question == "使用 Kotlin" }?.chosen)
         assertEquals(1, d.checklist.size)
+    }
+    @Test fun default_config_matches_aiqyll_dshgo_no_task_level_hard_budget() {
+        // D19 已裁决：不设任务级硬预算（段数/墙钟都不限），持续执行到验收完成或用户停止
+        assertEquals(0, com.muyun.miao.core.ai.autorun.AutoRunConfig.MAX_SEGMENTS_PER_RUN)
+        assertEquals(0L, com.muyun.miao.core.ai.autorun.AutoRunConfig.MAX_TASK_WALL_MS)
+        var run = started()
+        val hugeWall = 48L * 60 * 60 * 1000L
+        var continues = 0
+        repeat(30) { i ->
+            val (next, outcome) = AutoRunController.onSegmentReached(
+                run = run,
+                now = 2000L + i * 1000L,
+                segmentUsage = BudgetUsage(steps = 60, wallMs = hugeWall / 30, moduleCalls = 20),
+            )
+            assertTrue("段 ${i + 1} 应继续而不是弹预算", outcome is AutoRunOutcome.Continue)
+            assertEquals(RunStatus.EXECUTING, next.status)
+            assertEquals(i + 1, next.segmentIndex)
+            run = next
+            continues++
+        }
+        assertEquals(30, continues)
+        // 打转/完成门仍兜底：模型完成且验收未通过时仍会回喂续接，不会无限空转
+        val (afterDone, doneOutcome) = AutoRunController.onModelDone(run, 99999L, deliveryOk = false, deliveryGaps = listOf("未交付"))
+        assertTrue(doneOutcome is AutoRunOutcome.Continue)
+        assertEquals(RunStatus.EXECUTING, afterDone.status)
     }
 }

@@ -78,6 +78,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -1064,11 +1065,31 @@ fun BalanceMorphCard(
         label = "balanceMorphTextColor",
     )
     val shape = RoundedCornerShape(shapeRadius)
+    // v0.3.07：展开/收起「水流」过渡 —— flow 1=展开 0=收起；wave 两端为 0、中途为 1：
+    // - 收起时：卡片以右上角为原点轻微压扁回弹、宽高向右上角收拢，高光水带从左向右流回原位并缩成胶囊；
+    // - 展开时：方向相反，从右上角胶囊位置向左铺开成卡片。
+    val flow = remember { Animatable(if (expanded) 1f else 0f) }
+    LaunchedEffect(expanded) {
+        flow.animateTo(
+            targetValue = if (expanded) 1f else 0f,
+            animationSpec = tween(520, easing = MiaoMotion.Standard),
+        )
+    }
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
         Column(
             modifier = Modifier
                 .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
-                .animateContentSize(animationSpec = tween(360, easing = MiaoMotion.Standard))
+                .graphicsLayer {
+                    // 始终锚定右上角（原胶囊位置）做轻微水波压扁/回弹
+                    transformOrigin = TransformOrigin(1f, 0f)
+                    val w = sin(flow.value * PI.toFloat()).coerceAtLeast(0f)
+                    scaleX = 1f - 0.035f * w
+                    scaleY = 1f - 0.022f * w
+                }
+                .animateContentSize(
+                    animationSpec = tween(440, easing = MiaoMotion.Standard),
+                    alignment = Alignment.TopEnd,
+                )
                 .shadow(
                     elevation = elevation,
                     shape = shape,
@@ -1078,7 +1099,26 @@ fun BalanceMorphCard(
                 )
                 .clip(shape)
                 .background(palette.surface.copy(alpha = 0.97f))
-                .border(1.dp, borderColor, shape),
+                .border(1.dp, borderColor, shape)
+                .drawWithContent {
+                    drawContent()
+                    // 水流高光带：收起时从左向右扫回原胶囊位置，展开时从右向左铺开
+                    val p = flow.value
+                    val w = sin(p * PI.toFloat()).coerceAtLeast(0f)
+                    if (w > 0.01f) {
+                        val x = size.width * (1f - p)
+                        val band = size.width * 0.30f
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, accent.copy(alpha = 0.20f * w), Color.Transparent),
+                                startX = x - band,
+                                endX = x + band,
+                            ),
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, size.height),
+                        )
+                    }
+                },
         ) {
             // 头部：折叠态 = 原胶囊；展开态 = 卡片头部（同一状态点持续渲染，脉动动效不中断地融入卡片）
             Row(
@@ -1148,7 +1188,10 @@ fun BalanceMorphCard(
                 enter = fadeIn(tween(240, delayMillis = 60)) + expandVertically(
                     animationSpec = tween(360, easing = MiaoMotion.Standard),
                 ),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(220, easing = MiaoMotion.Standard)),
+                exit = fadeOut(tween(160)) + shrinkVertically(
+                    animationSpec = tween(320, easing = MiaoMotion.Standard),
+                    shrinkTowards = Alignment.Top,
+                ),
             ) {
                 Column(
                     modifier = Modifier

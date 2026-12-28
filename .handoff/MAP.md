@@ -398,3 +398,9 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 余额形态融合卡片：`ui/WhaleBalance.kt` 的 `BalanceMorphCard`（单个容器：`animateDpAsState` 圆角/内边距、`animateColorAsState` 描边、`animateContentSize`、头部 `Crossfade`、详情 `AnimatedVisibility`）；`ChatScreen.kt` 输入列 `balancePanelOpen` + `balanceAbsorbed` + `AnimatedVisibility(BalanceMorphCard)`。
 - 水滴余额按钮：`ui/WhaleBalance.kt` 的 `DropletBalanceButton`（`spentText` 取 `BalanceUiModel`）；`ChatScreen.kt` `StreamingStatusPill` 右侧调用、左侧阶段+`liveSummary`+`已思考 mm:ss`。
 - 执行过渡动画：`ChatScreen.kt` `ExecItemEnter`（上浮淡入）、LazyColumn 条目 `.animateItem(...)` + `.animateContentSize(...)`、`AssistantCard` 根容器与正文 `AnimatedVisibility`、`DevToolMessage`/`ReasoningStrip`/`StreamingStatusPill` 的 `animateContentSize`、思考框外层 `AnimatedVisibility`。
+
+
+## v0.3.07 定位补充（三档模式与流水动画）
+- 模式与审批：`core/dev/ToolPolicy.kt` `AskMode`（RISK/PLAN/NONE）与 `needsApproval`；`core/module/ModuleApprovalGate.kt` `HardGatePolicy`；`MiaoViewModel.setAskMode`/`awaitApproval`；`MiaoStore` askMode 解码（all→plan）；`ChatScreen.kt` `AskModeChip`（三档，无硬闸门开关）、`InlineApprovalCard`（无本会话始终允许）；计划提示词在 `MiaoViewModel.buildSystemPrompt`（`## 计划模式（先计划再输出）`）。
+- 流水动画：`ui/WhaleBalance.kt` `BalanceMorphCard`（flow/AnimatedContentSize/drawWithContent 水带）；`ChatScreen.kt` 思考框 `AnimatedVisibility` 的 `expandHorizontally/shrinkHorizontally`。
+- D19 预算：`core/ai/autorun/AutoRun.kt` `AutoRunConfig`（0=不限）；`AutoRunController.onSegmentReached`。

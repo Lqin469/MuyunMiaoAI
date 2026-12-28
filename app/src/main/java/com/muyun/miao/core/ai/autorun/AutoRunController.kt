@@ -83,8 +83,9 @@ object AutoRunController {
     }
 
     /**
-     * 段内配额到顶（步数/墙钟/模块调用/上下文压缩）：不结束 Run —— 落检查点并自动开下一段；
-     * 仅任务级硬预算到顶才转入 SUSPENDED_BUDGET 等待用户选择。
+     * 段内配额到顶（步数/墙钟/模块调用/上下文压缩）：不结束 Run —— 落检查点并自动开下一段。
+     * v0.3.07（D19）：默认与 Aiqyll / dsh-Go 同款，不设任务级硬预算（maxSegments / maxTaskWallMs <= 0 表示不限），
+     * 因此默认永远不会进入 SUSPENDED_BUDGET；仅显式传入有限上限时才触发预算挂起（保留给单测/可选配置）。
      */
     fun onSegmentReached(
         run: RunState,
@@ -114,9 +115,9 @@ object AutoRunController {
         next = AutoRunStateMachine.reduce(next, RunEvent.SEGMENT_BUDGET_REACHED).first
         if (next.status != RunStatus.CHECKPOINTING) return next to AutoRunOutcome.Paused(next)
 
-        // 任务级硬预算：下一段将超过段数上限，或总墙钟已达上限 → 弹窗（P4）
-        val wouldExceedSegments = next.segmentIndex + 1 >= maxSegments
-        val wallExceeded = next.budgetUsed.wallMs >= maxTaskWallMs
+        // 任务级硬预算仅当显式配置了有限上限（>0）才检查；默认 0=不限（Aiqyll / dsh-Go 同款持续执行）
+        val wouldExceedSegments = maxSegments > 0 && next.segmentIndex + 1 >= maxSegments
+        val wallExceeded = maxTaskWallMs > 0L && next.budgetUsed.wallMs >= maxTaskWallMs
         if (wouldExceedSegments || wallExceeded) {
             val suspended = AutoRunStateMachine.reduce(next, RunEvent.TASK_BUDGET_HARD).first
             return suspended to AutoRunOutcome.BudgetHard(suspended)
