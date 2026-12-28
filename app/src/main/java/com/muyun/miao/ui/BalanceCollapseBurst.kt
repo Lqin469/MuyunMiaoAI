@@ -33,7 +33,7 @@ data class BalanceCollapseSpec(
 )
 
 /**
- * v0.3.10：余额卡片收起「纯白 Q 弹水球」过渡（root 级覆盖层，绘制在输入框之上）：
+ * v0.3.11：余额卡片收起「主题色 Q 弹水球」过渡（root 级覆盖层，绘制在输入框之上；浅色为纯白、深色跟随深色 surface）：
  * 1. 整张展开卡片从四周向右侧余额位置收缩，缩成一颗小巧的纯白水球（约 30dp，280ms）；
  * 2. 水球沿胶囊所在竖线**直直向下**掉落到聊天输入框上方（无左右摆动/随机横移，420ms，加速下落 + 空中拉伸）；
  * 3. 触底 Q 弹：压扁 → 弹起一次（约 22dp 小跳）→ 落回压扁（320ms）；
@@ -49,6 +49,9 @@ fun BalanceCollapseBurst(
     val palette = MiaoColors.current
     val surface = palette.surface
     val accent = palette.primary
+    // v0.3.11：水球与胶囊跟随主题明暗——浅色为纯白，深色取深色 surface，避免深色模式出现白色水球与深色胶囊割裂
+    val rimColor = if (palette.isDark) accent.copy(alpha = 0.32f) else Color.Black.copy(alpha = 0.06f)
+    val shadowColor = Color.Black.copy(alpha = if (palette.isDark) 0.30f else 0.16f)
     val progress = remember(spec.id) { Animatable(0f) }
     val nearEndReported = remember(spec.id) { BooleanArray(1) }
 
@@ -97,7 +100,7 @@ fun BalanceCollapseBurst(
 
         fun drawShadow(cx: Float, cy: Float, rx: Float, ry: Float) {
             drawOval(
-                color = Color.Black.copy(alpha = 0.16f),
+                color = shadowColor,
                 topLeft = Offset(cx - rx * 0.92f, cy - ry * 0.72f + 2.5.dp.toPx()),
                 size = Size(rx * 1.84f, ry * 1.44f),
             )
@@ -107,12 +110,12 @@ fun BalanceCollapseBurst(
             if (alpha <= 0.01f || rx <= 0f || ry <= 0f) return
             drawShadow(cx, cy, rx, ry)
             drawOval(
-                color = Color.White.copy(alpha = alpha),
+                color = surface.copy(alpha = alpha),
                 topLeft = Offset(cx - rx, cy - ry),
                 size = Size(rx * 2f, ry * 2f),
             )
             drawOval(
-                color = Color.Black.copy(alpha = 0.06f * alpha),
+                color = rimColor.copy(alpha = rimColor.alpha * alpha),
                 topLeft = Offset(cx - rx, cy - ry),
                 size = Size(rx * 2f, ry * 2f),
                 style = Stroke(width = 1.dp.toPx()),
@@ -182,7 +185,7 @@ fun BalanceCollapseBurst(
                 val minY = cy - ry
                 if (fade > 0.01f) {
                     drawRoundRect(
-                        color = Color.White.copy(alpha = fade),
+                        color = surface.copy(alpha = fade),
                         topLeft = Offset(minX, minY),
                         size = Size(rx * 2f, ry * 2f),
                         cornerRadius = CornerRadius(ry, ry),

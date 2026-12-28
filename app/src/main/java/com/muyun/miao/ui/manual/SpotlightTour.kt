@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -93,19 +94,30 @@ data class TourStep(
 object TourAnchors {
     private val _bounds = androidx.compose.runtime.mutableStateMapOf<String, Rect>()
     val bounds: Map<String, Rect> get() = _bounds
+    // v0.3.11：未在引导期间时只写普通缓存，不写 SnapshotStateMap；避免余额展开/输入框高度变化等
+    // 任意布局动画每帧触发 onGloballyPositioned → 快照状态写入（重复重组/无效化来源之一）
+    private val cache = HashMap<String, Rect>()
 
     fun update(id: String, rect: Rect) {
         if (rect.width <= 1f || rect.height <= 1f) return
-        val old = _bounds[id]
-        if (old == null ||
-            old.left != rect.left || old.top != rect.top ||
-            old.right != rect.right || old.bottom != rect.bottom
+        val old = cache[id]
+        if (old != null &&
+            old.left == rect.left && old.top == rect.top &&
+            old.right == rect.right && old.bottom == rect.bottom
         ) {
-            _bounds[id] = rect
+            return
         }
+        cache[id] = rect
+        if (SpotlightTour.isActive) _bounds[id] = rect
+    }
+
+    /** 引导开始时把已有缓存同步到可观察 Map，供覆盖层首帧取到真实控件矩形。 */
+    fun syncActive() {
+        cache.forEach { (id, rect) -> _bounds[id] = rect }
     }
 
     fun remove(id: String) {
+        cache.remove(id)
         _bounds.remove(id)
     }
 }
@@ -345,6 +357,7 @@ object SpotlightTour {
     fun start(from: Int = 0) {
         val idx = from.coerceIn(0, steps.lastIndex)
         _step.value = idx
+        TourAnchors.syncActive()
         FileLogger.i("Tour", "开始功能引导 step=${idx + 1} id=${steps[idx].id}")
     }
 
@@ -389,6 +402,7 @@ fun SpotlightTourOverlay(
 ) {
     val palette = MiaoColors.current
     val step = SpotlightTour.steps.getOrNull(stepIndex) ?: return
+    LaunchedEffect(stepIndex) { TourAnchors.syncActive() }
     val anchors = TourAnchors.bounds
     // 仅采用与当前可视区域有交集的锚点：面板/抽屉滑入动画期间控件在屏幕外，避免生成非法矩形
     val measured = step.anchor?.let { anchors[it] }

@@ -22,9 +22,7 @@ import androidx.compose.animation.expandVertically
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -79,10 +77,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -846,19 +846,20 @@ private fun BalanceFactRow(title: String, value: String) {
 /** v0.2.00：余额气泡状态圆点；刷新余额时做克制的呼吸提示（仅进度态动画，不常驻循环）。 */
 @Composable
 private fun BalanceStatusDot(color: Color, pulsing: Boolean) {
-    val alpha = if (pulsing) {
+    // v0.3.11：呼吸透明度改为在绘制阶段读取（旧实现 .value 写在组合里，加载余额期间每帧重组状态点）
+    val alphaState = if (pulsing) {
         val transition = rememberInfiniteTransition(label = "balanceDot")
         transition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(700), repeatMode = RepeatMode.Reverse),
             label = "balanceDotAlpha",
-        ).value
-    } else 1f
+        )
+    } else null
     Box(
         modifier = Modifier
             .size(6.dp)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alphaState?.value ?: 1f }
             .clip(CircleShape)
             .background(color),
     )
@@ -1024,44 +1025,20 @@ fun BalanceMorphCard(
         m.lowBalance || m.hasError -> palette.danger
         else -> palette.primary
     }
-    val shapeRadius by animateDpAsState(
-        targetValue = if (expanded) 20.dp else 999.dp,
-        animationSpec = tween(360, easing = MiaoMotion.Standard),
-        label = "balanceMorphRadius",
-    )
-    // v0.3.10：阴影高度固定，不再逐帧动画 elevation（旧实现叠加 animateContentSize + 子项 expandVertically 三层动画，
-    // 每帧重绘阴影且布局反复测量导致展开/收起卡顿）；尺寸变化只由外层 animateContentSize 一处驱动。
-    val elevation = 6.dp
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            expanded -> palette.primary.copy(alpha = 0.55f)
-            m.lowBalance || m.hasError -> palette.danger.copy(alpha = 0.35f)
-            m.local -> palette.success.copy(alpha = 0.30f)
-            else -> palette.hairline
-        },
-        animationSpec = tween(260),
-        label = "balanceMorphBorder",
-    )
-    val headHorizontal by animateDpAsState(
-        targetValue = if (expanded) 14.dp else 11.dp,
-        animationSpec = tween(300, easing = MiaoMotion.Standard),
-        label = "balanceMorphHeadH",
-    )
-    val headVertical by animateDpAsState(
-        targetValue = if (expanded) 10.dp else 7.dp,
-        animationSpec = tween(300, easing = MiaoMotion.Standard),
-        label = "balanceMorphHeadV",
-    )
-    val capsuleTextColor by animateColorAsState(
-        targetValue = when {
-            m.lowBalance || m.hasError -> palette.danger
-            m.local -> palette.success
-            else -> palette.text
-        },
-        animationSpec = tween(220),
-        label = "balanceMorphTextColor",
-    )
-    val shape = RoundedCornerShape(shapeRadius)
+    // v0.3.11：恢复完整形态融合动效（圆角 / 阴影高度 / 宽度高度 / 边框色 / 水带），但全部移入绘制阶段计算：
+    // flow 在 graphicsLayer / drawWithContent 中读取，动画期间不再触发 BalanceMorphCard 重组（旧实现用
+    // animateDpAsState / animateColorAsState 每帧重组整张卡片 + shadow 修饰符每帧重算阴影，造成掉帧）。
+    val baseBorder = when {
+        m.lowBalance || m.hasError -> palette.danger.copy(alpha = 0.35f)
+        m.local -> palette.success.copy(alpha = 0.30f)
+        else -> palette.hairline
+    }
+    val activeBorder = palette.primary.copy(alpha = 0.55f)
+    val capsuleTextColor = when {
+        m.lowBalance || m.hasError -> palette.danger
+        m.local -> palette.success
+        else -> palette.text
+    }
     // v0.3.07：展开/收起「水流」过渡 —— flow 1=展开 0=收起；wave 两端为 0、中途为 1：
     // - 收起时：卡片以右上角为原点轻微压扁回弹、宽高向右上角收拢，高光水带从左向右流回原位并缩成胶囊；
     // - 展开时：方向相反，从右上角胶囊位置向左铺开成卡片。
@@ -1076,31 +1053,40 @@ fun BalanceMorphCard(
         Column(
             modifier = Modifier
                 .then(if (expanded) Modifier.fillMaxWidth() else Modifier)
-                .graphicsLayer {
-                    // 始终锚定右上角（原胶囊位置）做轻微水波压扁/回弹
-                    transformOrigin = TransformOrigin(1f, 0f)
-                    val w = sin(flow.value * PI.toFloat()).coerceAtLeast(0f)
-                    scaleX = 1f - 0.035f * w
-                    scaleY = 1f - 0.022f * w
-                }
                 .animateContentSize(
                     animationSpec = tween(440, easing = MiaoMotion.Standard),
                     alignment = Alignment.TopEnd,
                 )
-                .shadow(
-                    elevation = elevation,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = accent.copy(alpha = 0.18f),
-                    spotColor = accent.copy(alpha = 0.10f),
-                )
-                .clip(shape)
+                .graphicsLayer {
+                    // 始终锚定右上角（原胶囊位置）：圆角 999→20dp、阴影 4→9dp、轻微水波压扁/回弹
+                    val p = flow.value.coerceIn(0f, 1f)
+                    val radiusDp = 999.dp + (20.dp - 999.dp) * p
+                    shape = RoundedCornerShape(radiusDp)
+                    clip = true
+                    shadowElevation = (4.dp + (9.dp - 4.dp) * p).toPx()
+                    ambientShadowColor = accent.copy(alpha = 0.18f)
+                    spotShadowColor = accent.copy(alpha = 0.10f)
+                    transformOrigin = TransformOrigin(1f, 0f)
+                    val w = sin(p * PI.toFloat()).coerceAtLeast(0f)
+                    scaleX = 1f - 0.035f * w
+                    scaleY = 1f - 0.022f * w
+                }
                 .background(palette.surface.copy(alpha = 0.97f))
-                .border(1.dp, borderColor, shape)
                 .drawWithContent {
                     drawContent()
+                    val p = flow.value.coerceIn(0f, 1f)
+                    // 描边：展开时由基础色渐变到主色（旧实现 animateColorAsState 每帧重组）
+                    val inset = 0.5.dp.toPx()
+                    val radiusPx = (999.dp.toPx() + (20.dp.toPx() - 999.dp.toPx()) * p)
+                        .coerceAtMost(size.minDimension / 2f)
+                    drawRoundRect(
+                        color = lerp(baseBorder, activeBorder, p),
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
                     // 水流高光带：收起时从左向右扫回原胶囊位置，展开时从右向左铺开
-                    val p = flow.value
                     val w = sin(p * PI.toFloat()).coerceAtLeast(0f)
                     if (w > 0.01f) {
                         val x = size.width * (1f - p)
@@ -1127,7 +1113,8 @@ fun BalanceMorphCard(
                         contentDescription = if (expanded) "余额详情已展开，点击收起"
                         else "余额 ${m.capsuleText}，点击展开余额详情"
                     }
-                    .padding(horizontal = headHorizontal, vertical = headVertical),
+                    // v0.3.11：头部内边距固定，避免展开/收起时每帧重排文字（旧动画只差 3dp，视觉几乎无感）
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BalanceStatusDot(color = m.dotColor, pulsing = m.loading)
@@ -1182,9 +1169,14 @@ fun BalanceMorphCard(
             }
             AnimatedVisibility(
                 visible = expanded,
-                // v0.3.10：高度由外层 animateContentSize 统一过渡，这里只做内容淡入/淡出，避免两层高度动画互相抢帧
-                enter = fadeIn(tween(200, delayMillis = 90)),
-                exit = fadeOut(tween(120)),
+                // v0.3.11：恢复详情区展开/收起动效
+                enter = fadeIn(tween(240, delayMillis = 60)) + expandVertically(
+                    animationSpec = tween(360, easing = MiaoMotion.Standard),
+                ),
+                exit = fadeOut(tween(160)) + shrinkVertically(
+                    animationSpec = tween(320, easing = MiaoMotion.Standard),
+                    shrinkTowards = Alignment.Top,
+                ),
             ) {
                 Column(
                     modifier = Modifier
@@ -1336,6 +1328,9 @@ fun DropletBalanceButton(
     val m = balanceUiModel(state, palette)
     var showSpent by remember { mutableStateOf(false) }
     LaunchedEffect(state.currentConversationId) { showSpent = false }
+    // v0.3.11：恢复淡胶囊入场动画（透明度 + 缩放 460ms），但用 Animatable 在 graphicsLayer 读取，避免逐帧重组
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(460, easing = MiaoMotion.Standard)) }
     val hasBalance = state.balance != null
     val canToggle = !preview && hasBalance && !m.local && m.configured
     val remainingText = when {
@@ -1357,8 +1352,14 @@ fun DropletBalanceButton(
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = modifier
-            // v0.3.10：入场由外层思考框统一淡入+横向展开驱动，按钮本身不再叠加缩放/透明度动画，减少重绘与掉帧
-            .graphicsLayer { alpha = 0.78f }
+            .graphicsLayer {
+                val a = appear.value
+                transformOrigin = TransformOrigin(1f, 0.5f)
+                alpha = (0.78f * a).coerceIn(0f, 1f)
+                scaleX = 0.88f + 0.12f * a
+                scaleY = 0.88f + 0.12f * a
+            }
+            .animateContentSize(animationSpec = tween(220, easing = MiaoMotion.Standard))
             .heightIn(min = 32.dp)
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.55f))

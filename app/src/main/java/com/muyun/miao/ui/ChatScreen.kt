@@ -247,6 +247,13 @@ private val suggestions = listOf(
 private const val FULLSCREEN_INPUT_THRESHOLD = 150
 
 /** v0.2.00：当前会话是否正在执行任务（其他会话在后台执行时不算，界面按会话显示执行态）。 */
+/** v0.3.11：聊天页几何持有对象（根坐标 / 余额卡片槽坐标尺寸），只在收起水球时读取，不参与重组。 */
+private class ChatGeometry {
+    var rootOrigin: Offset = Offset.Zero
+    var balanceCardOrigin: Offset = Offset.Zero
+    var balanceCardSize: IntSize = IntSize.Zero
+}
+
 private fun MiaoUiState.isCurrentConversationStreaming(): Boolean =
     isStreamingConversation(currentConversationId)
 
@@ -302,24 +309,24 @@ fun ChatScreen(
     var balanceCollapseSpec by remember { mutableStateOf<BalanceCollapseSpec?>(null) }
     var balanceCollapseSeed by remember { mutableIntStateOf(0) }
     var balanceCapsuleRevealed by remember { mutableStateOf(true) }
-    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
-    var balanceCardOrigin by remember { mutableStateOf(Offset.Zero) }
-    var balanceCardSize by remember { mutableStateOf(IntSize.Zero) }
+    // v0.3.11：几何坐标只在点击「收起」时读取，改用普通持有对象，避免展开动画期间 onGloballyPositioned
+    // 每帧写 Snapshot 状态（旧实现每帧触发状态写入/快照通知，是动画掉帧来源之一）
+    val geom = remember { ChatGeometry() }
     val balanceRevealAlpha by animateFloatAsState(
         targetValue = if (balanceCollapseSpec != null && !balanceCapsuleRevealed) 0f else 1f,
         animationSpec = tween(if (balanceCapsuleRevealed) 180 else 0, easing = MiaoMotion.Standard),
         label = "balanceRevealAlpha",
     )
     fun startBalanceCollapse() {
-        if (balancePanelOpen && balanceCollapseSpec == null && balanceCardSize.width > 0 && balanceCardSize.height > 0) {
+        if (balancePanelOpen && balanceCollapseSpec == null && geom.balanceCardSize.width > 0 && geom.balanceCardSize.height > 0) {
             balanceCollapseSeed += 1
             balanceCapsuleRevealed = false
             balanceCollapseSpec = BalanceCollapseSpec(
                 id = balanceCollapseSeed,
-                left = (balanceCardOrigin.x - rootOrigin.x).toInt(),
-                top = (balanceCardOrigin.y - rootOrigin.y).toInt(),
-                width = balanceCardSize.width,
-                height = balanceCardSize.height,
+                left = (geom.balanceCardOrigin.x - geom.rootOrigin.x).toInt(),
+                top = (geom.balanceCardOrigin.y - geom.rootOrigin.y).toInt(),
+                width = geom.balanceCardSize.width,
+                height = geom.balanceCardSize.height,
             )
             balancePanelOpen = false
         } else {
@@ -384,19 +391,23 @@ fun ChatScreen(
 
     // v0.1.28：底部弹层打开时联动顶部栏一起变暗
     val anyBottomSheetOpen = attachOpen || apkSheetOpen || refSheetOpen || actionMessage != null || projectSheetOpen
+    // v0.3.11：弹层开关时立即同步变暗状态（Compose 状态），让全屏遮罩与顶栏遮罩同一帧生效，不再一帧延迟
+    fun syncSheetDimNow() {
+        SheetDimState.visible = attachOpen || apkSheetOpen || refSheetOpen || actionMessage != null || projectSheetOpen
+    }
     SideEffect {
-        SheetDimState.visible.value = anyBottomSheetOpen
+        if (SheetDimState.visible != anyBottomSheetOpen) SheetDimState.visible = anyBottomSheetOpen
         SheetDimState.onDismiss = when {
-            actionMessage != null -> { { actionMessage = null } }
-            projectSheetOpen -> { { projectSheetOpen = false } }
-            attachOpen -> { { attachOpen = false } }
-            apkSheetOpen -> { { apkSheetOpen = false } }
-            refSheetOpen -> { { refSheetOpen = false } }
+            actionMessage != null -> { { actionMessage = null; SheetDimState.visible = false } }
+            projectSheetOpen -> { { projectSheetOpen = false; SheetDimState.visible = false } }
+            attachOpen -> { { attachOpen = false; syncSheetDimNow() } }
+            apkSheetOpen -> { { apkSheetOpen = false; SheetDimState.visible = false } }
+            refSheetOpen -> { { refSheetOpen = false; SheetDimState.visible = false } }
             else -> null
         }
     }
     DisposableEffect(Unit) {
-        onDispose { SheetDimState.visible.value = false }
+        onDispose { SheetDimState.visible = false }
     }
     // v0.1.98：项目绑定面板打开时拦截返回键，先收起面板（原先会穿透到「再按一次返回桌面」）
     BackHandler(enabled = projectSheetOpen) { projectSheetOpen = false }
@@ -816,7 +827,7 @@ fun ChatScreen(
             followBottom = true
         }
     }
-    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { geom.rootOrigin = it.positionInRoot() }) {
         // v0.3.09：使用自定义壁纸时，在聊天页叠一层页面色薄纱，保证消息/思考/代码文字清晰可读（壁纸仍可见）
         if (LocalWallpaper.current.active) {
             Box(
@@ -955,18 +966,18 @@ fun ChatScreen(
             LaunchedEffect(balanceAbsorbed) { if (balanceAbsorbed) balancePanelOpen = false }
             AnimatedVisibility(
                 visible = !balanceAbsorbed,
-                enter = fadeIn(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) +
+                // v0.3.11：恢复 v0.3.09 余额胶囊入场/吸收动画（弹性缩放 + 高度展开 + 淡入；吸收时缩小淡出）
+                enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
                     scaleIn(
-                        initialScale = 0.86f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                        initialScale = 0.82f,
+                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
                         transformOrigin = TransformOrigin(1f, 1f),
                     ) +
                     expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                // v0.3.10：收起时向余额原位小幅缩小并淡出，与思考框左向展开衔接更顺滑（不再缩到过小造成跳变）
-                exit = fadeOut(tween(420, easing = MiaoMotion.Standard)) +
+                exit = fadeOut(tween(380, easing = MiaoMotion.Standard)) +
                     scaleOut(
-                        targetScale = 0.34f,
-                        animationSpec = tween(460, easing = MiaoMotion.Standard),
+                        targetScale = 0.24f,
+                        animationSpec = tween(480, easing = MiaoMotion.Standard),
                         transformOrigin = TransformOrigin(1f, 1f),
                     ),
             ) {
@@ -975,8 +986,8 @@ fun ChatScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .onGloballyPositioned { coords ->
-                            balanceCardOrigin = coords.positionInRoot()
-                            balanceCardSize = coords.size
+                            geom.balanceCardOrigin = coords.positionInRoot()
+                            geom.balanceCardSize = coords.size
                         }
                         .graphicsLayer { alpha = balanceRevealAlpha }
                         .tourAnchor("chat.balance"),
@@ -987,7 +998,8 @@ fun ChatScreen(
                         onToggle = {
                             balancePanelOpen = !balancePanelOpen
                             balanceCapsuleRevealed = true
-                            if (balancePanelOpen) vm.refreshBalance()
+                            // 展开动画（约 520ms）期间不立刻刷新余额，避免网络/状态回写插进动画中段造成掉帧
+                            if (balancePanelOpen) scope.launch { delay(520); vm.refreshBalance() }
                         },
                         onRefreshBalance = { vm.refreshBalance() },
                         onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
@@ -1086,18 +1098,17 @@ fun ChatScreen(
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
             val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
             // v0.3.07：思考框从余额位置（右上角）向左展开显示；对话结束从左向右收缩回余额位置。
-            // v0.3.08：展开放慢并采用连贯缓动；v0.3.10：去掉整页模糊后重排/绘制开销大降，
-            // 展开 500ms、淡入 380ms、收起 380ms/淡出 240ms，节奏更紧凑顺滑。
+            // v0.3.11：恢复 560ms 展开 / 420ms 收起 的连贯缓动，与余额胶囊吸收退场同步。
             AnimatedVisibility(
                 visible = convStreaming || state.promptOptimizing || showStreamingTourDemo,
-                enter = fadeIn(tween(380, easing = MiaoMotion.Standard)) +
+                enter = fadeIn(tween(420, easing = MiaoMotion.Standard)) +
                     expandHorizontally(
-                        animationSpec = tween(500, easing = MiaoMotion.Standard),
+                        animationSpec = tween(560, easing = MiaoMotion.Standard),
                         expandFrom = Alignment.End,
                     ),
-                exit = fadeOut(tween(240, easing = MiaoMotion.Standard)) +
+                exit = fadeOut(tween(260, easing = MiaoMotion.Standard)) +
                     shrinkHorizontally(
-                        animationSpec = tween(380, easing = MiaoMotion.Standard),
+                        animationSpec = tween(420, easing = MiaoMotion.Standard),
                         shrinkTowards = Alignment.End,
                     ),
             ) {
@@ -1135,6 +1146,7 @@ fun ChatScreen(
                 onAttach = {
                     hideImeForSheet()
                     attachOpen = true
+                    SheetDimState.visible = true
                 },
                 onVoice = { startVoiceInput() },
                 onVoiceEnd = { finishVoiceInput() },
@@ -1176,22 +1188,21 @@ fun ChatScreen(
         }
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
-        AnimatedVisibility(
-            visible = attachOpen,
-            modifier = Modifier.fillMaxSize(),
-            enter = fadeIn(tween(MiaoMotion.QUICK_MS)),
-            exit = fadeOut(tween(MiaoMotion.QUICK_MS)),
-        ) {
+        // v0.3.11：遮罩不再做 160ms 淡入，与顶栏遮罩同一帧直接出现，整屏背景同步变暗无延迟
+        if (attachOpen) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // v0.1.27：遮罩避开顶部栏区域，避免顶部毛玻璃采样到暗色遮罩而发黑
+                    // 顶部栏区域由 MainActivity 同色遮罩覆盖，这里避开避免叠加过暗
                     .padding(top = 64.dp)
                     .background(Color(0x52101420))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { attachOpen = false },
+                    ) {
+                        attachOpen = false
+                        syncSheetDimNow()
+                    },
             )
         }
         AnimatedVisibility(
@@ -1205,24 +1216,29 @@ fun ChatScreen(
             AttachmentBottomSheet(
                 onCamera = {
                     attachOpen = false
+                    syncSheetDimNow()
                     runCatching { photoLauncher.launch(null) }.onFailure { vm.notify("无法打开相机") }
                 },
                 onAlbum = {
                     attachOpen = false
+                    syncSheetDimNow()
                     runCatching { albumLauncher.launch("image/*") }.onFailure { vm.notify("无法打开相册") }
                 },
                 onFolder = {
                     attachOpen = false
+                    syncSheetDimNow()
                     runCatching { folderLauncher.launch(null) }.onFailure { vm.notify("无法打开文件夹选择器") }
                 },
                 onFile = {
                     attachOpen = false
+                    syncSheetDimNow()
                     runCatching { fileLauncher.launch(arrayOf("*/*")) }.onFailure { vm.notify("无法打开文件选择器") }
                 },
                 onExtractApk = {
                     attachOpen = false
                     hideImeForSheet()
                     apkSheetOpen = true
+                    SheetDimState.visible = true
                 },
             )
         }

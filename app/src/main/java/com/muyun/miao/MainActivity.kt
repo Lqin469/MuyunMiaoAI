@@ -105,12 +105,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -118,6 +126,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -702,7 +711,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                             var total = 0f
                             var fired = false
                             val threshold = 48.dp.toPx()
+                            // v0.3.11：仅 AI 聊天主页支持左滑抽屉、右滑开发工作台；其他页面均不响应
                             val drawerSwipeAllowed = current is Screen.Chat
+                            val workbenchSwipeAllowed = current is Screen.Chat
                             detectHorizontalDragGestures(
                                 onDragStart = { total = 0f; fired = false },
                                 onDragEnd = { total = 0f; fired = false },
@@ -716,6 +727,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                                     change.consume()
                                     drawerOpen = true
                                 } else if (total <= -threshold) {
+                                    if (!workbenchSwipeAllowed) return@detectHorizontalDragGestures
                                     fired = true
                                     change.consume()
                                     workbenchFullscreen = false
@@ -728,9 +740,45 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     },
                 ),
         ) {
-            // v0.3.10：普通页面容器（不再整页录制成 GraphicsLayer 做顶部实时模糊——整页离屏录制+每帧模糊
-            // 会在余额展开、思考框出现、输入框变化、新建会话等任意界面动画时重绘，导致明显掉帧卡顿）
-            Box(modifier = Modifier.fillMaxSize()) {
+            // v0.3.11：仅录制页面顶部一小条（状态栏 + 顶栏 + 24dp）供顶部磨砂羽化带局部模糊，
+            // 不再整页离屏录制/全屏模糊（v0.3.10 移除后卡顿消失；现在用小尺寸局部层恢复 dsh-Go 同款渐变磨砂观感）
+            val topStripLayer = rememberGraphicsLayer()
+            val uiDensity = LocalDensity.current
+            val topStripHeightPx = with(uiDensity) {
+                (
+                    androidx.compose.foundation.layout.WindowInsets.statusBars
+                        .asPaddingValues().calculateTopPadding() + 64.dp + 24.dp
+                    ).toPx()
+            }
+            val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val showTopBar = current.isTop()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (blurSupported && showTopBar) {
+                            Modifier.drawWithContent {
+                                val w = size.width.roundToInt()
+                                val h = size.height.roundToInt()
+                                val stripH = topStripHeightPx.roundToInt().coerceIn(0, h)
+                                if (w > 0 && stripH > 0) {
+                                    topStripLayer.record(
+                                        density = this,
+                                        layoutDirection = layoutDirection,
+                                        size = IntSize(w, stripH),
+                                    ) {
+                                        this@drawWithContent.drawContent()
+                                    }
+                                    drawLayer(topStripLayer)
+                                } else {
+                                    drawContent()
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
                 AnimatedContent(
                     targetState = current,
                     // v0.1.26：状态栏内边距放到页面内容自身，避免录制层坐标偏移造成顶部重影
@@ -927,12 +975,13 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         .align(Alignment.TopStart)
                         .fillMaxWidth(),
                 ) {
-                    // v0.3.10：顶部半透明薄纱渐变（不再整页实时模糊）：与页面背景同色系、向下平滑淡出，
-                    // 既透出下方内容又在颜色上连贯过渡，没有一条硬边/蒙版隔离感。
+                    // v0.3.11：dsh-Go 同款顶部渐变磨砂：上方为主题色渐变，下方羽化区透出经局部模糊的页面内容
                     TopBarFrostedBackdrop(
+                        layer = topStripLayer,
+                        blurSupported = blurSupported,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(64.dp + statusTop),
+                            .height(64.dp + statusTop + 16.dp),
                     )
                     AppTopBar(
                         state = state,
@@ -947,12 +996,13 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         },
                     )
                     // v0.1.28：底部弹窗出现时顶部栏跟随页面一起变暗（遮罩盖在顶栏之上，颜色与页面遮罩一致）
-                    val sheetDim by SheetDimState.visible.collectAsState()
+                    // v0.3.11：改为 Compose 状态同步读取，与页面遮罩同一帧覆盖整屏（不再延迟一帧）
+                    val sheetDim = SheetDimState.visible
                     if (sheetDim) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp + statusTop)
+                                .height(64.dp + statusTop + 16.dp)
                                 .background(Color(0x52101420))
                                 .clickable(
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -1353,28 +1403,53 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 // ============================================================
 
 /**
- * v0.3.10：顶部半透明薄纱背景。
- * 旧实现用 GraphicsLayer + BlurEffect 对整个页面内容层做实时模糊（半径 46），
- * 只要页面里有任意动画（余额卡片、思考框、输入框、列表滚动）都会触发整页离屏重录与高半径模糊，造成明显卡顿。
- * 现在改为页面底色同色系的半透明竖向渐变：顶部透出下方内容、向下平滑淡到完全透明，
- * 与页面背景颜色连续过渡，没有隔离感；同时彻底移除每帧模糊开销。
+ * v0.3.11：dsh-Go 同款顶部「上色下磨砂」渐变玻璃：
+ * 1. 顶部近纯色主题底（bgTop 高不透明度），向下渐透明，形成纯色 → 透明的过渡；
+ * 2. 底部羽化带叠加局部模糊后的页面顶部内容（模糊只作用于顶部约 120dp 的小尺寸离屏层，不是整页），
+ *    半透明颜色层再覆盖其上，形成透明磨砂玻璃质感且与下方背景自然衔接无硬边。
  */
 @Composable
 private fun TopBarFrostedBackdrop(
+    layer: GraphicsLayer,
+    blurSupported: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val wallpaperActive = LocalWallpaper.current.active
-    // 壁纸启用时下方本来就有页面色薄纱，顶部再淡一些仍能保持文字清晰；普通背景用同色渐变自然融合
-    val topAlpha = if (wallpaperActive) 0.78f else 0.82f
-    val midAlpha = if (wallpaperActive) 0.48f else 0.54f
+    val topAlpha = if (wallpaperActive) 0.86f else 0.94f
+    val midAlpha = if (wallpaperActive) 0.76f else 0.86f
+    val featherAnchor = if (wallpaperActive) 0.62f else 0.72f
     Box(
         modifier = modifier.drawBehind {
+            val h = size.height
+            if (h <= 0f) return@drawBehind
+            val featherH = 30.dp.toPx().coerceAtMost(h)
+            val featherTop = h - featherH
+            // 1) 底部羽化带：绘制局部模糊后的页面内容（radius 较小，纹理仅顶部小条）
+            if (blurSupported) {
+                runCatching {
+                    // 局部小条模糊，半径控制在约 9dp（换算为像素约 24~32px），避免旧版全屏 46px 模糊的 GPU 开销
+                    layer.renderEffect = BlurEffect(
+                        radiusX = 9.dp.toPx(),
+                        radiusY = 9.dp.toPx(),
+                        edgeTreatment = TileMode.Clamp,
+                    )
+                    clipRect(left = 0f, top = featherTop, right = size.width, bottom = h) {
+                        drawLayer(layer)
+                    }
+                }
+                layer.renderEffect = null
+            }
+            // 2) 颜色层：顶部纯色 → 向下平滑透明，露出下方透明磨砂玻璃
+            val solidEnd = (featherTop / h).coerceIn(0.35f, 0.95f)
+            val feather = 1f - solidEnd
             drawRect(
                 brush = Brush.verticalGradient(
                     0f to palette.bgTop.copy(alpha = topAlpha),
-                    0.46f to palette.bgTop.copy(alpha = midAlpha),
-                    0.76f to palette.bgTop.copy(alpha = 0.20f),
+                    solidEnd * 0.62f to palette.bgTop.copy(alpha = midAlpha),
+                    solidEnd to palette.bgTop.copy(alpha = featherAnchor),
+                    solidEnd + feather * 0.35f to palette.bgTop.copy(alpha = 0.42f),
+                    solidEnd + feather * 0.72f to palette.bgTop.copy(alpha = 0.14f),
                     1f to palette.bgTop.copy(alpha = 0f),
                 ),
             )

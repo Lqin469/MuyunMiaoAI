@@ -954,3 +954,14 @@
 | 全局卡顿修复 | MiaoViewModel, MainActivity, WhaleBalance, ChatScreen | done（未真机） | `persist` 使用 `withContext(Dispatchers.IO)`；移除整页离屏录制/模糊；`BalanceMorphCard` 固定阴影 6dp + 仅外层 animateContentSize 驱动高度 + 详情仅淡入淡出；`DropletBalanceButton` 去独立缩放/透明度入场与 animateContentSize | 新建会话/余额弹窗/思考框/输入框 |
 | 水球直落回弹 | ui/BalanceCollapseBurst | done（未真机） | 去随机摆动/漂移；卡片向余额位置收缩成 15dp 纯白球 → 沿竖线直直下落 → 压扁弹起 22dp 一次 → 落回压扁横向展开成胶囊交叉淡入（约 1220ms） | 直上直下后变回胶囊 |
 | 思考框展开流畅度 | ChatScreen, WhaleBalance | done（未真机） | 思考框进入 `fadeIn(380)+expandHorizontally(500, End)`、退出 `fadeOut(240)+shrinkHorizontally(380, End)`；余额退场 `fadeOut(420)+scaleOut(0.34, 460)` | 与思考框展开同步衔接 |
+
+
+## v0.3.11 动画恢复与卡顿治理、深色水球、顶栏磨砂、同步遮罩、工作台手势（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 余额展开/入场动画恢复且不卡顿 | WhaleBalance, ChatScreen | done（未真机） | `BalanceMorphCard` flow 在 graphicsLayer/drawWithContent 读圆角/阴影/边框/水带；恢复详情 expandVertically、胶囊弹性入场、淡胶囊 460ms 入场；`BalanceStatusDot` 绘制阶段读 alpha；`ChatGeometry` + `TourAnchors` 不再每帧写 Snapshot；展开 520ms 后才刷新余额 | 消除每帧重组/逐帧阴影/重复状态写入 |
+| 深色模式水球跟随主题 | BalanceCollapseBurst | done（未真机） | 球与胶囊填充 `palette.surface`（浅纯白/深色 surface），rimColor/shadowColor 随 isDark 调整 | 不再固定白色 |
+| 顶部 dsh-Go 渐变磨砂 | MainActivity | done（未真机） | 顶部录制约 status+88dp 小条 GraphicsLayer，羽化带 30dp 局部 BlurEffect(9dp) + bgTop 0.94→透明渐变 | 非整页/全屏模糊 |
+| 加号弹层整屏同步变暗 | SheetDimState, MainActivity, ChatScreen | done（未真机） | `SheetDimState.visible` Compose state；打开/关闭同步写入；附件遮罩去淡入即时出现；顶栏直接读取状态 | 同一帧整屏变暗无延迟 |
+| 工作台手势仅聊天主页 | MainActivity | done | 右滑增加 `current is Screen.Chat` 判断（左滑抽屉同） | 其他页面不可滑出 |
