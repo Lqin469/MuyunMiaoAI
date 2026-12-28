@@ -95,6 +95,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -281,6 +282,8 @@ fun ChatScreen(
     var previewPath by remember { mutableStateOf<String?>(null) }
     // v0.1.81：自由选择复制模式（快速双击 AI 输出或长按菜单「选择复制」进入）
     var selectingMessageId by remember { mutableStateOf<Long?>(null) }
+    // v0.3.05：余额圆形胶囊详情面板展开态（右上角胶囊点击切换；切换会话自动收起）
+    var balancePanelOpen by remember { mutableStateOf(false) }
     // 引用文件、对话与技能合并为一个 Skills 面板（输入框 @ 或 Skills 按钮触发）
     var references by remember { mutableStateOf<List<ChatReference>>(emptyList()) }
     var refSheetOpen by remember { mutableStateOf(false) }
@@ -707,6 +710,7 @@ fun ChatScreen(
     LaunchedEffect(state.currentConversationId) {
         followBottom = true
         selectingMessageId = null
+        balancePanelOpen = false
         if (displayMessages.isNotEmpty()) {
             withFrameNanos { }
             listState.scrollToItem(bottomAnchorIndex, Int.MAX_VALUE)
@@ -793,7 +797,8 @@ fun ChatScreen(
                     top = 68.dp,
                     bottom = if (convStreaming) 222.dp else 184.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // v0.3.05：思考链/工具调用等执行条目之间不再使用大间距，整体收紧为 6dp
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(execItems, key = { it.key }) { item ->
                     when (item) {
@@ -851,15 +856,48 @@ fun ChatScreen(
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
-            // v0.1.67：余额行与环境下载进度合并为同一行（进度条在左、余额在右）
-            ComposerTopRow(
-                state = state,
-                onDismissCost = { vm.dismissTurnCost() },
-                onRefreshBalance = { vm.refreshBalance() },
-                onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
-                envProgress = envProgress.takeIf { it.active },
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp).tourAnchor("chat.balance"),
-            )
+            // v0.3.05：环境下载进度仍在上方；余额改为输入框右上角圆形胶囊（点击展开详情面板）
+            envProgress.takeIf { it.active }?.let { ep ->
+                EnvProgressInline(
+                    progress = ep,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 4.dp),
+                )
+            }
+            AnimatedVisibility(
+                visible = balancePanelOpen,
+                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
+                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard)),
+            ) {
+                BalanceDetailPanel(
+                    state = state,
+                    onRefreshBalance = { vm.refreshBalance() },
+                    onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
+                    onClose = { balancePanelOpen = false },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 6.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .tourAnchor("chat.balance"),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                BalanceCapsule(
+                    state = state,
+                    expanded = balancePanelOpen,
+                    onToggle = {
+                        balancePanelOpen = !balancePanelOpen
+                        if (balancePanelOpen) vm.refreshBalance()
+                    },
+                )
+            }
+            Spacer(Modifier.height(2.dp))
             // v0.3.02（EX-05）：当前轮瞬时状态行（重试 / 切换 Key / 上下文压缩 / 敏感暂停；不落库，轮结束消失）
             if (execState.transients.isNotEmpty()) {
                 Column(
@@ -2483,6 +2521,9 @@ private fun MessageBubble(
                         },
                     )
                 }
+                // v0.3.05：思考链/工具调用等纯执行中间消息（正文为空）不显示时间，减少干扰与占位
+                val showTimeMeta = isUser || message.content.isNotBlank()
+                if (showTimeMeta) {
                 Spacer(Modifier.height(3.dp))
                 val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
                 val timeModifier = if (isUser) {
@@ -2561,6 +2602,7 @@ private fun MessageBubble(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -2625,54 +2667,13 @@ private fun DevToolMessage(
     // v0.3.02（EX-01）：展开态由 ViewModel 展开覆盖表驱动并持久化（跨重组/旋转/重启保留）
     val open = expanded
     val tool = remember(message.toolName) { ToolRegistry.canonical(message.toolName) }
-    val title = when (tool) {
-        "write_file" -> "写入文件"
-        "append_file" -> "追加写入文件"
-        "read_file" -> "读取文件"
-        "list_files" -> "列出文件"
-        "make_dir" -> "创建目录"
-        "run" -> "运行"
-        "preview" -> "预览"
-        "delete_file" -> "删除文件"
-        "edit_file" -> "编辑文件"
-        "search_files" -> "搜索文件"
-        "system_info" -> "系统信息"
-        "apk_info" -> "APK 信息"
-        "apk_analyze" -> "APK 深度分析"
-        "apk_verify" -> "APK 签名校验"
-        "axml_dump" -> "Manifest 解析"
-        "dex_info" -> "DEX 信息"
-        "dex_strings" -> "DEX 字符串"
-        "dex_search" -> "DEX 搜索"
-        "browse" -> "内置浏览器"
-        "subagent" -> "子代理"
-        "env_list" -> "环境与工具清单"
-        "env_check" -> "沙箱读写检测"
-        "env_install" -> "安装环境/工具"
-        "env_call" -> "正在调用工具"
-        "env_remove" -> "移除环境/工具"
-        "data_list" -> "统一数据清单"
-        "app_send_message" -> "应用发消息"
-        "device_ui" -> "设备界面操作"
-        "device_shell" -> "系统命令"
-        "js_run" -> "运行 JavaScript"
-        else -> "工具"
+    // v0.3.05：工具行只显示「调用工具」状态，不再暴露具体工具名/参数（详细调用信息仅在展开后查看）
+    val rowTitle = when {
+        message.error -> "工具调用失败"
+        message.pending -> "正在调用工具"
+        else -> "已调用工具"
     }
-    val icon = when (tool) {
-        "write_file", "append_file", "edit_file" -> Icons.Rounded.Edit
-        "read_file", "list_files", "search_files" -> Icons.Rounded.List
-        "system_info" -> MiaoIcons.Shield
-        "apk_info", "apk_analyze", "apk_verify", "axml_dump", "dex_info", "dex_strings", "dex_search" -> MiaoIcons.FileDoc
-        "make_dir" -> MiaoIcons.Folder
-        "run", "device_shell", "js_run" -> Icons.Rounded.PlayArrow
-        "preview" -> MiaoIcons.Image
-        "delete_file" -> Icons.Rounded.Delete
-        "browse" -> MiaoIcons.Layers
-        "subagent" -> MiaoIcons.Spark
-        "env_list", "env_check", "env_install", "env_call", "env_remove", "data_list" -> MiaoIcons.Folder
-        "app_send_message" -> MiaoIcons.Spark
-        else -> MiaoIcons.Grid
-    }
+    val icon = MiaoIcons.Grid
     val detail = message.toolDetail.ifBlank {
         message.content.lineSequence().firstOrNull().orEmpty().substringAfter("：").trim()
     }
@@ -2692,23 +2693,13 @@ private fun DevToolMessage(
         writeContent.take(12_000) + "\n…（后续内容已省略，完整内容见写入结果或工作区文件）…\n" + writeContent.takeLast(3_000)
     // v0.1.90：工具详情里的 AI 思考链展示完整内容（展开工具行即表示用户主动查看，不再截断前段思考）
     val shownReasoning = message.reasoning.trim()
-    val added = message.toolAddedChars
-    val removed = message.toolRemovedChars
+    // v0.3.05：报错日志优先级最高 —— 折叠态也直接给出可定位修复的多行报错摘要与复制入口
     val errorPreview = if (message.error) {
-        output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(2).joinToString(" ").take(160)
-    } else ""
-    // v0.1.77：执行中折叠行也显示工具最新动态（AI 正在调用什么、输出到哪了），避免长时间执行看似无反应
-    val pendingPreview = if (message.pending && !message.error) {
-        output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList().takeLast(2).joinToString(" · ").take(160)
+        // 优先提取报错关键字/系统报错段（可定位修复），提取不到时回退完整输出前几行
+        val source = extractErrorOnly(output).ifBlank { output }
+        source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n").take(420)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
-    // v0.1.87：执行中的工具行显示加载旋转动画与渐隐渐显文字，明确「仍在执行」
-    val pendingAlpha by rememberInfiniteTransition(label = "toolPendingPulse").animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
-        label = "toolPendingAlpha",
-    )
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(
             modifier = Modifier
@@ -2721,11 +2712,10 @@ private fun DevToolMessage(
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(palette.primary.copy(alpha = 0.10f)),
+                        .background((if (message.error) palette.danger else palette.primary).copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (message.pending && !message.error) {
-                        // v0.1.87：执行中显示加载旋转动画，明确工具/写入仍在进行
                         CircularProgressIndicator(
                             modifier = Modifier.size(12.dp),
                             color = palette.primary,
@@ -2742,8 +2732,8 @@ private fun DevToolMessage(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (detail.isNotBlank()) "$title · $detail" else title,
-                    color = palette.text,
+                    text = rowTitle,
+                    color = if (message.error) palette.danger else palette.text,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.Medium,
@@ -2751,37 +2741,6 @@ private fun DevToolMessage(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (message.pending && !message.error) {
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = if (isWriteTool) "写入中" else "执行中",
-                        color = palette.primary,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.alpha(pendingAlpha),
-                    )
-                }
-                if (isFileTool && (added > 0 || removed > 0)) {
-                    Spacer(Modifier.width(6.dp))
-                    if (added > 0) {
-                        Text(
-                            text = "+$added 字",
-                            color = palette.success,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    if (removed > 0) {
-                        if (added > 0) Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "-$removed 字",
-                            color = palette.danger,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
                 Spacer(Modifier.width(4.dp))
                 val rotation by animateFloatAsState(
                     targetValue = if (open) 180f else 0f,
@@ -2797,29 +2756,49 @@ private fun DevToolMessage(
                         .rotate(rotation),
                 )
             }
+            // v0.3.05：报错日志高优先级 —— 折叠态直接显示红色报错卡（多行报错 + 复制），无需先展开
             if (!open && message.error && errorPreview.isNotBlank()) {
-                Text(
-                    text = errorPreview,
-                    color = palette.danger,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 3.dp, start = 26.dp, end = 2.dp),
-                )
-            }
-            if (!open && pendingPreview.isNotBlank()) {
-                Text(
-                    text = pendingPreview,
-                    color = palette.textSub,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier
-                        .padding(top = 3.dp, start = 26.dp, end = 2.dp)
-                        .alpha(pendingAlpha),
-                )
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, start = 26.dp, end = 2.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.danger.copy(alpha = 0.07f))
+                        .border(1.dp, palette.danger.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "报错日志 · 优先定位修复",
+                        color = palette.danger,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = errorPreview,
+                        color = palette.danger,
+                        fontSize = 10.5.sp,
+                        lineHeight = 15.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ErrorLogCopyPill(
+                            id = message.id,
+                            logText = message.toolOutput.ifBlank { message.content },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "点击行展开完整报错与详情",
+                            color = palette.textSub,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
             AnimatedVisibility(
                 visible = open,
@@ -2835,6 +2814,19 @@ private fun DevToolMessage(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val running = message.pending && !message.error
+                    // v0.3.05：报错时优先展示完整报错日志与复制入口（放在所有详情块之前）
+                    if (message.error) {
+                        ToolDetailBlock(
+                            title = "报错日志（完整 · 可定位修复）",
+                            body = shownOutput.ifBlank { "（无输出）" },
+                            accent = palette.danger,
+                            mono = true,
+                        )
+                        ErrorLogCopyPill(
+                            id = message.id,
+                            logText = message.toolOutput.ifBlank { message.content },
+                        )
+                    }
                     // 1) AI 当前调用的工具（执行中）
                     if (running) {
                         ToolDetailBlock(
@@ -2884,31 +2876,27 @@ private fun DevToolMessage(
                             mono = false,
                         )
                     }
-                    // 5) 执行输出 / 状态
-                    if (!hasWriteContent || running || message.error) {
-                        Text(
-                            text = shownOutput.ifBlank { if (running) "正在执行…" else "（无输出）" },
-                            color = if (message.error) palette.danger else palette.textSub,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    } else {
-                        val statusLine = output.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-                        if (statusLine.isNotBlank()) {
+                    // 5) 执行输出 / 状态（报错输出已在顶部优先展示，此处不再重复）
+                    if (!message.error) {
+                        if (!hasWriteContent || running) {
                             Text(
-                                text = statusLine,
-                                color = palette.success,
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp,
+                                text = shownOutput.ifBlank { if (running) "正在执行…" else "（无输出）" },
+                                color = palette.textSub,
+                                fontSize = 11.sp,
+                                lineHeight = 16.sp,
+                                fontFamily = FontFamily.Monospace,
                             )
+                        } else {
+                            val statusLine = output.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                            if (statusLine.isNotBlank()) {
+                                Text(
+                                    text = statusLine,
+                                    color = palette.success,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp,
+                                )
+                            }
                         }
-                    }
-                    if (message.error) {
-                        ErrorLogCopyPill(
-                            id = message.id,
-                            logText = message.toolOutput.ifBlank { message.content },
-                        )
                     }
                 }
             }
@@ -4162,6 +4150,16 @@ private fun StreamingStatusPill(
         actualPhase.takeIf { it.isNotBlank() && it != "思考中" }.orEmpty(),
         state.liveSummary.trim(),
     ).filter { it.isNotBlank() }.joinToString(" · ")
+    // v0.3.05：对话执行/思考中把余额显示进思考框（与右上角余额胶囊同口径）
+    val balanceInline = when {
+        preview -> ""
+        state.engineMode == com.muyun.miao.core.model.EngineMode.LOCAL -> "余额 本地"
+        !state.config.isConfigured -> "余额 —"
+        state.balance != null -> "余额 " + CostEstimator.formatBalance(state.balance.amount, state.balance.currency) + if (state.balanceLoading) " ↻" else ""
+        state.balanceLoading -> "余额 查询中…"
+        state.balanceError.isNotBlank() -> "余额 查询失败"
+        else -> "余额 —"
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -4208,13 +4206,24 @@ private fun StreamingStatusPill(
                 )
             }
         }
-        Text(
-            text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
-            color = palette.textSub,
-            fontSize = 10.5.sp,
-            fontFamily = FontFamily.Monospace,
-            maxLines = 1,
-        )
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
+                color = palette.textSub,
+                fontSize = 10.5.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+            )
+            if (balanceInline.isNotBlank()) {
+                Text(
+                    text = balanceInline,
+                    color = palette.textSub,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -4560,18 +4569,15 @@ private fun Composer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
+                    // v0.3.05：硬闸门开关并入左下角询问模式按钮菜单（去除独立硬闸门按钮）
                     AskModeChip(
                         selectedKey = askMode,
                         onSelect = onAskModeChange,
+                        hardGateAutoApprove = hardGateAutoApprove,
+                        hardGateToggleEnabled = state.currentConversationId != 0L,
+                        onToggleHardGateAutoApprove = onToggleHardGateAutoApprove,
                         modifier = Modifier.weight(1f, fill = false).tourAnchor("chat.askmode"),
                     )
-                    // v0.3.03：硬闸门「默认同意（当前会话一直自动允许）」开关（仅当前会话生效，点击切换）
-                    if (state.currentConversationId != 0L) {
-                        HardGateConsentChip(
-                            enabled = hardGateAutoApprove,
-                            onToggle = onToggleHardGateAutoApprove,
-                        )
-                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(
@@ -4645,6 +4651,9 @@ private fun AskModeChip(
     selectedKey: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    hardGateAutoApprove: Boolean = false,
+    hardGateToggleEnabled: Boolean = false,
+    onToggleHardGateAutoApprove: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val mode = ToolPolicy.askModeOf(selectedKey)
@@ -4674,7 +4683,11 @@ private fun AskModeChip(
                 .pressable(onClick = { menuOpen = true }, shape = shape, scaleDown = 0.94f)
                 // v0.1.67：左下角按钮再缩小一号（内边距 5×3dp、字号 9.5sp、图标 9dp）
                 .padding(horizontal = 5.dp, vertical = 3.dp)
-                .semantics { contentDescription = "询问模式：${mode.label}，点击切换" },
+                .semantics {
+                    contentDescription = "询问模式：${mode.label}" +
+                        (if (hardGateAutoApprove) "，硬闸门默认同意已开启" else "") +
+                        "，点击切换"
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -4693,6 +4706,15 @@ private fun AskModeChip(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
+            if (hardGateAutoApprove) {
+                Spacer(Modifier.width(3.dp))
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(palette.warning),
+                )
+            }
             Spacer(Modifier.width(1.dp))
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -4761,53 +4783,57 @@ private fun AskModeChip(
                     },
                 )
             }
+            // v0.3.05：硬闸门「默认同意（当前会话一直自动允许）」移入左下角按钮菜单内切换
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .height(1.dp)
+                    .background(palette.hairline),
+            )
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text(
+                            text = "硬闸门默认同意",
+                            color = if (hardGateAutoApprove) palette.warning else palette.text,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (hardGateAutoApprove) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = when {
+                                !hardGateToggleEnabled -> "先发送一条消息进入会话后可开启（仅当前会话生效）"
+                                hardGateAutoApprove -> "已开启：当前会话内硬闸门自动放行；点击关闭恢复逐次确认（不影响其他会话）"
+                                else -> "未开启：硬闸门逐次确认；开启后仅当前会话内自动放行"
+                            },
+                            color = palette.textSub,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                onClick = { if (hardGateToggleEnabled) onToggleHardGateAutoApprove() },
+                leadingIcon = {
+                    Icon(
+                        imageVector = MiaoIcons.Shield,
+                        contentDescription = null,
+                        tint = if (hardGateAutoApprove) palette.warning else palette.textSub,
+                        modifier = Modifier.size(15.dp),
+                    )
+                },
+                trailingIcon = {
+                    Switch(
+                        checked = hardGateAutoApprove,
+                        onCheckedChange = null,
+                        enabled = hardGateToggleEnabled,
+                    )
+                },
+            )
         }
-    }
-}
-
-/**
- * v0.3.03：硬闸门默认同意开关（当前会话一直自动允许）。
- * 关闭态「硬闸门·确认」→ 点击开启仅对当前会话生效；开启态「硬闸门·已同意」→ 点击关闭恢复逐次确认。
- */
-@Composable
-private fun HardGateConsentChip(
-    enabled: Boolean,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    val bg = if (enabled) palette.warning.copy(alpha = 0.18f) else palette.hairline
-    val border = if (enabled) palette.warning.copy(alpha = 0.50f) else palette.hairline
-    val tint = if (enabled) palette.warning else palette.textSub
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(bg)
-            .border(1.dp, border, shape)
-            .pressable(onClick = onToggle, shape = shape, scaleDown = 0.94f)
-            .padding(horizontal = 5.dp, vertical = 3.dp)
-            .semantics {
-                contentDescription = if (enabled) "硬闸门默认同意：已开启（仅当前会话），点击关闭"
-                else "硬闸门默认同意：未开启，点击对当前会话开启"
-            },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = MiaoIcons.Shield,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(9.dp),
-        )
-        Spacer(Modifier.width(2.dp))
-        Text(
-            text = if (enabled) "硬闸门·已同意" else "硬闸门·确认",
-            color = tint,
-            fontSize = 9.5.sp,
-            lineHeight = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-        )
     }
 }
 

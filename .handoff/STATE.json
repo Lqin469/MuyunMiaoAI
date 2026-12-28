@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T15:50:00+08:00",
+  "updated_at": "2026-12-28T17:05:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,23 +9,19 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.04：同批同模块合并审批、ExecutionProjection 单一数据源（悬浮窗/实时活动）、思考展开态持久化；单测 201/201；未真机",
+  "phase": "v0.3.05：硬闸门菜单开关/工具行通用化与报错优先/时间隐藏与间距收紧/余额胶囊+详情面板+思考框余额；单测 201/201；未真机",
   "now": {
-    "task": "v0.3.04 未完成功能补齐（合并审批/执行投影/思考展开持久化）+ 测试构建发布",
-    "started_at": "2026-12-28T15:10:00+08:00",
+    "task": "v0.3.05 对话界面交互精简（硬闸门/思考与工具行/余额）+ 测试构建发布",
+    "started_at": "2026-12-28T16:59:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/exec/ExecutionProjection.kt",
-      "app/src/main/java/com/muyun/miao/core/module/ModuleToolExecutor.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/ExecutionProjectionTest.kt",
-      "app/src/test/java/com/muyun/miao/core/module/ModulePlatformTest.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.04/versionCode 109；APK 108,087,177 字节 sha256 7af76b5dd5491bbe24e4af40175eb579699c59193e9c1c7e44209e13e5d918f0；归档 e开发产物/测试版/a沐云杪AI-v0.3.04-20261228测试版.apk；单测 201/201；未模拟器/真机"
+    "note": "0.3.05/versionCode 110；APK 108,114,993 字节 sha256 acb617c557ce5a6b37220abcc70e57ea34a617b78daa3444cdcad5434b461962；归档 e开发产物/测试版/a沐云杪AI-v0.3.05-20261228测试版.apk；单测 201/201；未模拟器/真机"
   },
   "next": [
-    "真机验收 v0.3.04：批量合并审批卡（2..5 项一次批准、>5 逐条、DENY 不绕过）、悬浮窗/灵动岛步数耗时与执行状态一致、思考展开态跨重建保持",
+    "真机验收 v0.3.05：硬闸门菜单开关、工具行通用文案与报错卡、余额胶囊/详情面板/思考框余额、间距与时间戳隐藏",
     "待确认：审批前缀记忆/硬闸门默认同意是否跨会话落盘",
     "D16/D19 待用户裁决；L2 真虚拟屏需真机特权通道"
   ],
@@ -41,7 +37,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（201/201 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T15:50:00+08:00"
+    "last_checked": "2026-12-28T17:05:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -55,11 +51,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.04",
-    "tag": "v0.3.04",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.04",
-    "asset": "MuyunMiaoAI-v0.3.04-test.apk",
-    "size": 108087177,
-    "sha256": "7af76b5dd5491bbe24e4af40175eb579699c59193e9c1c7e44209e13e5d918f0"
+    "version": "0.3.05",
+    "tag": "v0.3.05",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.05",
+    "asset": "MuyunMiaoAI-v0.3.05-test.apk",
+    "size": 108114993,
+    "sha256": "acb617c557ce5a6b37220abcc70e57ea34a617b78daa3444cdcad5434b461962"
   }
 }

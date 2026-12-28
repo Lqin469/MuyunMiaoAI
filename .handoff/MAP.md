@@ -385,3 +385,10 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 合并审批：`core/module/ModuleToolExecutor.kt` 的 `dispatch(preApproval)`；`MiaoViewModel.kt` 主循环 `modulePreApprovals`（按 `resolveModuleBinding` 归组）+ `executeModuleTool/executeDevCall(modulePreApproval)`。
 - 执行投影：`core/ai/exec/ExecutionProjection.kt`；ViewModel `syncLiveFromExec`/`emitExec`/`publishLive`（只写阶段文案提示）；MCP 分支补 `ToolStarted/ToolFinished`。
 - 思考展开持久化：`ChatScreen.kt` `ReasoningStrip(expandedOverride/onToggleExpanded)`、`MessageBubble`/`AssistantCard` 透传 `execState.overrides.reasoning` 与 `vm.toggleExecReasoning`。
+
+
+## v0.3.05 定位补充（对话界面交互）
+- 硬闸门菜单开关：`ChatScreen.kt` `AskModeChip`（`hardGateAutoApprove/hardGateToggleEnabled/onToggleHardGateAutoApprove`，DropdownMenu 底部开关项）；已移除独立 `HardGateConsentChip`。
+- 工具行/报错：`ChatScreen.kt` `DevToolMessage`（`rowTitle` 通用文案、`errorPreview` 红色报错卡、展开区报错置顶、`ErrorLogCopyPill`）。
+- 时间/间距：`MessageBubble` `showTimeMeta = isUser || message.content.isNotBlank()`；LazyColumn `spacedBy(6.dp)`。
+- 余额：`WhaleBalance.kt` `BalanceCapsule`/`BalanceDetailPanel`/`balanceUiModel`；`ChatScreen` 输入列 `balancePanelOpen` + `BalanceCapsule` 行 + `BalanceDetailPanel` AnimatedVisibility；`StreamingStatusPill` 右侧余额行。

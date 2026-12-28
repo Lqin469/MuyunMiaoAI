@@ -892,3 +892,13 @@
 | 执行投影单一数据源 | core/ai/exec, ViewModel | done（未真机） | `ExecutionProjection.kt`、`ExecutionProjectionTest`、`syncLiveFromExec`、`publishLive` 只留提示、MCP 补 Tool 事件 | `OverlayFeed.onPhase` 与 `MiaoLiveActivity.Content` 由 ExecutionUiState/TurnSummary 派生；终止态仍由 finally 收口 |
 | 思考展开态持久化 | ChatScreen, execution overrides | done | `ReasoningStrip(expandedOverride/onToggleExpanded)`、`vm.toggleExecReasoning`、`exec_overrides_v1` | 有覆盖时流式结束不强制收起；无覆盖保持原行为 |
 | 审批前缀/硬闸门默认同意跨会话落盘 | — | 待确认 | — | 当前会话内内存态 |
+
+
+## v0.3.05 界面交互精简（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 硬闸门开关移入左下角菜单 | ChatScreen | done（未真机） | `AskModeChip` 菜单「硬闸门默认同意」开关项 + 模式胶囊状态点；移除 `HardGateConsentChip` | 无会话时禁用；逻辑沿用 ViewModel `setHardGateAutoApprove` |
+| 思考链/工具行精简 | ChatScreen | done（未真机） | `MessageBubble` 正文为空隐藏时间；LazyColumn `spacedBy(6.dp)`；`DevToolMessage` 通用标题 | 具体工具/参数/差异仅在展开后显示 |
+| 报错日志优先 | ChatScreen | done（未真机） | `DevToolMessage` 折叠态红色报错卡（`extractErrorOnly` 前 6 行 + 复制）+ 展开态报错置顶 | 报错时不再重复底部输出块 |
+| 余额胶囊/详情面板/思考框余额 | WhaleBalance, ChatScreen | done（未真机） | `BalanceCapsule`、`BalanceDetailPanel`、`StreamingStatusPill` 余额行；移除 `ComposerTopRow` 使用 | 旧 `WhaleBalanceBar` 组件保留未引用 |
