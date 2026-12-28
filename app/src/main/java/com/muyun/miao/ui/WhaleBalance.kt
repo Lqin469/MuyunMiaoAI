@@ -29,7 +29,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -1030,11 +1029,9 @@ fun BalanceMorphCard(
         animationSpec = tween(360, easing = MiaoMotion.Standard),
         label = "balanceMorphRadius",
     )
-    val elevation by animateDpAsState(
-        targetValue = if (expanded) 9.dp else 4.dp,
-        animationSpec = tween(360, easing = MiaoMotion.Standard),
-        label = "balanceMorphElevation",
-    )
+    // v0.3.10：阴影高度固定，不再逐帧动画 elevation（旧实现叠加 animateContentSize + 子项 expandVertically 三层动画，
+    // 每帧重绘阴影且布局反复测量导致展开/收起卡顿）；尺寸变化只由外层 animateContentSize 一处驱动。
+    val elevation = 6.dp
     val borderColor by animateColorAsState(
         targetValue = when {
             expanded -> palette.primary.copy(alpha = 0.55f)
@@ -1185,13 +1182,9 @@ fun BalanceMorphCard(
             }
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(tween(240, delayMillis = 60)) + expandVertically(
-                    animationSpec = tween(360, easing = MiaoMotion.Standard),
-                ),
-                exit = fadeOut(tween(160)) + shrinkVertically(
-                    animationSpec = tween(320, easing = MiaoMotion.Standard),
-                    shrinkTowards = Alignment.Top,
-                ),
+                // v0.3.10：高度由外层 animateContentSize 统一过渡，这里只做内容淡入/淡出，避免两层高度动画互相抢帧
+                enter = fadeIn(tween(200, delayMillis = 90)),
+                exit = fadeOut(tween(120)),
             ) {
                 Column(
                     modifier = Modifier
@@ -1343,18 +1336,6 @@ fun DropletBalanceButton(
     val m = balanceUiModel(state, palette)
     var showSpent by remember { mutableStateOf(false) }
     LaunchedEffect(state.currentConversationId) { showSpent = false }
-    var appeared by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { appeared = true }
-    val appearAlpha by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0f,
-        animationSpec = tween(460, easing = MiaoMotion.Standard),
-        label = "softCapsuleAlpha",
-    )
-    val appearScale by animateFloatAsState(
-        targetValue = if (appeared) 1f else 0.88f,
-        animationSpec = tween(460, easing = MiaoMotion.Standard),
-        label = "softCapsuleScale",
-    )
     val hasBalance = state.balance != null
     val canToggle = !preview && hasBalance && !m.local && m.configured
     val remainingText = when {
@@ -1376,13 +1357,8 @@ fun DropletBalanceButton(
     val shape = RoundedCornerShape(999.dp)
     Row(
         modifier = modifier
-            .graphicsLayer {
-                transformOrigin = TransformOrigin(1f, 0.5f)
-                alpha = appearAlpha * 0.78f
-                scaleX = appearScale
-                scaleY = appearScale
-            }
-            .animateContentSize(animationSpec = tween(220, easing = MiaoMotion.Standard))
+            // v0.3.10：入场由外层思考框统一淡入+横向展开驱动，按钮本身不再叠加缩放/透明度动画，减少重绘与掉帧
+            .graphicsLayer { alpha = 0.78f }
             .heightIn(min = 32.dp)
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.55f))

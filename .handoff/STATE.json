@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T19:20:00+08:00",
+  "updated_at": "2026-12-28T19:35:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,20 +9,22 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.09：纯白 Q 弹水球收起到输入框上方、思考面板与深色代码卡分明、壁纸可读性、间距收紧、回到最新置顶缩小；单测 203/203；未真机",
+  "phase": "v0.3.10：顶部半透明同色渐变（移除整页实时模糊）、新建会话/余额弹窗/思考框/输入框卡顿修复、水球直落回弹、思考框展开流畅度；单测 203/203；未真机",
   "now": {
-    "task": "v0.3.09 水球重做、思考/代码重设计、壁纸可读性、间距与回到最新置顶 + 测试构建发布",
-    "started_at": "2026-12-28T19:01:00+08:00",
+    "task": "v0.3.10 顶部半透明、全局卡顿修复、水球直落、思考框展开流畅度 + 测试构建发布",
+    "started_at": "2026-12-28T19:16:00+08:00",
     "files_touched": [
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/BalanceCollapseBurst.kt",
-      "app/src/main/java/com/muyun/miao/ui/AssistantMarkdown.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Wallpaper.kt",
+      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.09/versionCode 114；APK 108,149,945 字节 sha256 e21e95701315d4d1cd37601d7b3f31ad7b32350e018c57a93ebb4d7fc214552b；归档 e开发产物/测试版/a沐云杪AI-v0.3.09-20261228测试版.apk；单测 203/203；未模拟器/真机"
+    "note": "0.3.10/versionCode 115；APK 108,145,769 字节 sha256 798ce1d19927ea24a3590d6ba2130ec704b9a9cc20f7b6e4d048eb9090b0c960；归档 e开发产物/测试版/a沐云杪AI-v0.3.10-20261228测试版.apk；单测 203/203；未模拟器/真机"
   },
   "next": [
+    "真机验收 v0.3.10：顶部半透明观感、新建会话/余额弹窗/思考框/输入框无卡顿、水球直落回弹变胶囊、思考框展开流畅度",
     "真机验收 v0.3.09：纯白水球大小/落点/Q 弹手感、思考面板与深色代码卡对比度、壁纸可读性、回到最新顶部位置与字号",
     "待确认：审批前缀记忆是否落盘；计划模式是否阻止写工具或先确认计划；危险模式是否按会话隔离",
     "L2 真虚拟屏：已裁决后期再做（维持 L1 只读）"
@@ -39,7 +41,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（203/203 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T19:20:00+08:00"
+    "last_checked": "2026-12-28T19:35:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -53,12 +55,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.09",
-    "tag": "v0.3.09",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.09",
-    "asset": "MuyunMiaoAI-v0.3.09-test.apk",
-    "size": 108149945,
-    "sha256": "e21e95701315d4d1cd37601d7b3f31ad7b32350e018c57a93ebb4d7fc214552b"
+    "version": "0.3.10",
+    "tag": "v0.3.10",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.10",
+    "asset": "MuyunMiaoAI-v0.3.10-test.apk",
+    "size": 108145769,
+    "sha256": "798ce1d19927ea24a3590d6ba2130ec704b9a9cc20f7b6e4d048eb9090b0c960"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

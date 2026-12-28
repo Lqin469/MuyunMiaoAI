@@ -944,3 +944,13 @@
 | 壁纸下文字可读 | core/ui/Wallpaper, ChatScreen | done | `WallpaperVeil` guardMin 0.58/0.48 + 顶底渐强；`ChatScreen` 壁纸启用叠页面色薄纱（0.72/0.58/0.72） | 壁纸仍可见 |
 | 间距收紧 | ChatScreen, AssistantMarkdown | done | LazyColumn 2dp、AssistantCard/DevToolMessage 2dp、ReasoningStrip 纵向 2dp、Markdown 块 2dp | 新旧输出衔接更紧凑 |
 | 回到最新消息置顶缩小 | ChatScreen | done（未真机） | root 最上层 TopCenter + statusBarsPadding + top 66dp，10sp/12dp 图标，8×4 内边距 | 顶部居中 |
+
+
+## v0.3.10 顶部半透明、卡顿修复、水球直落回弹、思考框流畅度（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 顶部栏半透明协调 | MainActivity | done（未真机） | 移除 `pageLayer` 整页录制与 `BlurEffect(46)`；`TopBarFrostedBackdrop` 改 bgTop 同色半透明竖向渐变（0.82/0.54/0.20/0，壁纸 0.78/0.48） | 透出下方内容且无隔离硬边 |
+| 全局卡顿修复 | MiaoViewModel, MainActivity, WhaleBalance, ChatScreen | done（未真机） | `persist` 使用 `withContext(Dispatchers.IO)`；移除整页离屏录制/模糊；`BalanceMorphCard` 固定阴影 6dp + 仅外层 animateContentSize 驱动高度 + 详情仅淡入淡出；`DropletBalanceButton` 去独立缩放/透明度入场与 animateContentSize | 新建会话/余额弹窗/思考框/输入框 |
+| 水球直落回弹 | ui/BalanceCollapseBurst | done（未真机） | 去随机摆动/漂移；卡片向余额位置收缩成 15dp 纯白球 → 沿竖线直直下落 → 压扁弹起 22dp 一次 → 落回压扁横向展开成胶囊交叉淡入（约 1220ms） | 直上直下后变回胶囊 |
+| 思考框展开流畅度 | ChatScreen, WhaleBalance | done（未真机） | 思考框进入 `fadeIn(380)+expandHorizontally(500, End)`、退出 `fadeOut(240)+shrinkHorizontally(380, End)`；余额退场 `fadeOut(420)+scaleOut(0.34, 460)` | 与思考框展开同步衔接 |

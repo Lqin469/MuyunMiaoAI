@@ -105,16 +105,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -143,6 +136,7 @@ import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.EmptyHint
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.ui.LocalWallpaper
 import com.muyun.miao.core.ui.MiaoBackground
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
@@ -734,21 +728,12 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     },
                 ),
         ) {
-            // 页面内容层：录制成 GraphicsLayer，顶部栏区域对它做模糊采样（磨砂透明背景）
-            val pageLayer = rememberGraphicsLayer()
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        pageLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(pageLayer)
-                    },
-            ) {
+            // v0.3.10：普通页面容器（不再整页录制成 GraphicsLayer 做顶部实时模糊——整页离屏录制+每帧模糊
+            // 会在余额展开、思考框出现、输入框变化、新建会话等任意界面动画时重绘，导致明显掉帧卡顿）
+            Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = current,
-                    // v0.1.26：状态栏内边距放到页面内容自身，录制层保持与根坐标一致（全屏 0,0 起）。
-                    // 原来加在录制层 Box 上，页面层坐标整体下移了状态栏高度，顶部模糊采样时
-                    // drawLayer 又从 y=0 绘制，导致顶部栏映出错位的重复画面（镜像/重影）。
+                    // v0.1.26：状态栏内边距放到页面内容自身，避免录制层坐标偏移造成顶部重影
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding(),
@@ -942,9 +927,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                         .align(Alignment.TopStart)
                         .fillMaxWidth(),
                 ) {
-                    // 顶部栏与状态栏共用同一块一体化渐变+实时模糊背景，颜色完全统一
+                    // v0.3.10：顶部半透明薄纱渐变（不再整页实时模糊）：与页面背景同色系、向下平滑淡出，
+                    // 既透出下方内容又在颜色上连贯过渡，没有一条硬边/蒙版隔离感。
                     TopBarFrostedBackdrop(
-                        layer = pageLayer,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(64.dp + statusTop),
@@ -1368,33 +1353,28 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
 // ============================================================
 
 /**
- * 顶部透明容器背景：优先用 GraphicsLayer + BlurEffect 实时模糊顶部栏背后的页面内容（API 31+），
- * 叠加竖向渐隐磨砂薄纱；低版本仅保留半透明薄纱（透明容器效果一致）。
+ * v0.3.10：顶部半透明薄纱背景。
+ * 旧实现用 GraphicsLayer + BlurEffect 对整个页面内容层做实时模糊（半径 46），
+ * 只要页面里有任意动画（余额卡片、思考框、输入框、列表滚动）都会触发整页离屏重录与高半径模糊，造成明显卡顿。
+ * 现在改为页面底色同色系的半透明竖向渐变：顶部透出下方内容、向下平滑淡到完全透明，
+ * 与页面背景颜色连续过渡，没有隔离感；同时彻底移除每帧模糊开销。
  */
 @Composable
 private fun TopBarFrostedBackdrop(
-    layer: GraphicsLayer,
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val wallpaperActive = LocalWallpaper.current.active
+    // 壁纸启用时下方本来就有页面色薄纱，顶部再淡一些仍能保持文字清晰；普通背景用同色渐变自然融合
+    val topAlpha = if (wallpaperActive) 0.78f else 0.82f
+    val midAlpha = if (wallpaperActive) 0.48f else 0.54f
     Box(
         modifier = modifier.drawBehind {
-            if (blurSupported) {
-                runCatching {
-                    layer.renderEffect = BlurEffect(radiusX = 46f, radiusY = 46f, edgeTreatment = TileMode.Clamp)
-                    clipRect(left = 0f, top = 0f, right = size.width, bottom = size.height) {
-                        drawLayer(layer)
-                    }
-                }
-                layer.renderEffect = null
-            }
-            // v0.1.22：顶部栏容器一体化页面底色（与页面背景同色系），向下平滑过渡到透明模糊背景内容
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to palette.bgTop.copy(alpha = 0.99f),
-                    0.60f to palette.bgTop.copy(alpha = 0.94f),
-                    0.84f to palette.bgTop.copy(alpha = 0.46f),
+                    0f to palette.bgTop.copy(alpha = topAlpha),
+                    0.46f to palette.bgTop.copy(alpha = midAlpha),
+                    0.76f to palette.bgTop.copy(alpha = 0.20f),
                     1f to palette.bgTop.copy(alpha = 0f),
                 ),
             )

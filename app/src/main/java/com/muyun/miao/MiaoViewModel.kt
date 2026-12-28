@@ -1346,7 +1346,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun persist(block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
-                block()
+                // v0.3.10：会话 JSON 序列化与 DataStore 写入放到 IO 线程，避免新建/切换会话时在主线程
+                // 全量编码所有会话造成一次明显卡顿
+                withContext(Dispatchers.IO) { block() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

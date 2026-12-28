@@ -22,9 +22,8 @@ import com.muyun.miao.core.ui.MiaoColors
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.random.Random
 
-/** v0.3.09：余额展开卡片点击收起时的水球过渡参数（根坐标系，像素）。 */
+/** 余额展开卡片点击收起时的水球过渡参数（根坐标系，像素）。 */
 data class BalanceCollapseSpec(
     val id: Int,
     val left: Int,
@@ -34,12 +33,12 @@ data class BalanceCollapseSpec(
 )
 
 /**
- * v0.3.09：余额卡片收起「纯白 Q 弹水球」过渡（root 级覆盖层，绘制在输入框之上）：
- * 1. 整张展开卡片从四周向中心收缩，缩成一颗小巧的纯白水球（约 30dp，275ms）；
- * 2. 水球只掉落到聊天输入框上方（卡片区域底部即输入框正上方），下落带拉伸形变（450ms）；
- * 3. 触底 Q 弹：压扁 → 弹起一次（约 26dp 小跳）→ 再落地压扁（350ms）；
- * 4. 压扁的同时横向展开成胶囊（约 82dp 宽、37dp 高）并与真实余额胶囊交叉淡入（175ms）。
- * 无水球上方尾随小球；全程 1250ms 连续。左右微摆与落点微偏按 id 随机，每次略有差异。
+ * v0.3.10：余额卡片收起「纯白 Q 弹水球」过渡（root 级覆盖层，绘制在输入框之上）：
+ * 1. 整张展开卡片从四周向右侧余额位置收缩，缩成一颗小巧的纯白水球（约 30dp，280ms）；
+ * 2. 水球沿胶囊所在竖线**直直向下**掉落到聊天输入框上方（无左右摆动/随机横移，420ms，加速下落 + 空中拉伸）；
+ * 3. 触底 Q 弹：压扁 → 弹起一次（约 22dp 小跳）→ 落回压扁（320ms）；
+ * 4. 压扁的同时横向展开成胶囊（约 82dp 宽、37dp 高）并与真实余额胶囊交叉淡入（约 200ms）。
+ * 全程约 1220ms 连续。
  */
 @Composable
 fun BalanceCollapseBurst(
@@ -52,17 +51,13 @@ fun BalanceCollapseBurst(
     val accent = palette.primary
     val progress = remember(spec.id) { Animatable(0f) }
     val nearEndReported = remember(spec.id) { BooleanArray(1) }
-    val rnd = remember(spec.id) { Random(spec.id * 7919 + 17) }
-    val swayDir = remember(spec.id) { if (rnd.nextBoolean()) 1f else -1f }
-    val swayDp = remember(spec.id) { 3f + rnd.nextFloat() * 5f }
-    val driftDp = remember(spec.id) { (rnd.nextFloat() - 0.5f) * 10f }
 
     LaunchedEffect(spec.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 1250, easing = LinearEasing),
+            animationSpec = tween(durationMillis = 1220, easing = LinearEasing),
         ) {
-            if (value >= 0.86f && nearEndReported[0] == false) {
+            if (value >= 0.86f && !nearEndReported[0]) {
                 nearEndReported[0] = true
                 onNearEnd()
             }
@@ -85,21 +80,20 @@ fun BalanceCollapseBurst(
         if (w <= 0f || h <= 0f) return@Canvas
 
         val rBall = 15.dp.toPx()
-        val startX = w * 0.5f
-        val startY = h * 0.5f
-        // 落点：卡片区域底部（即聊天输入框正上方），横向对准右下角原胶囊位置
-        val landX = w - 41.dp.toPx()
-        val landY = h - rBall - 2.dp.toPx()
+        // 落点：卡片区域底部（即聊天输入框正上方），横向与收起后的余额胶囊中心对齐
         val capX = w - 41.dp.toPx()
         val capY = h - 19.dp.toPx()
-        val hopPx = 26.dp.toPx()
-        val swayPx = swayDp.dp.toPx()
-        val driftPx = driftDp.dp.toPx()
+        val startX = w * 0.5f
+        val startY = h * 0.5f
+        val landX = capX
+        val landY = h - rBall - 2.dp.toPx()
+        val hopPx = 22.dp.toPx()
 
         val p = progress.value
-        val pA = 0.22f
-        val pB = 0.58f
-        val pC = 0.86f
+        val pA = 0.24f   // 收球
+        val pB = 0.58f   // 直落
+        val pC = 0.84f   // 弹跳
+        // 余下 16% 压扁展开成胶囊
 
         fun drawShadow(cx: Float, cy: Float, rx: Float, ry: Float) {
             drawOval(
@@ -127,34 +121,35 @@ fun BalanceCollapseBurst(
 
         when {
             p < pA -> {
-                // 1) 整个展开卡片从四周向中心收缩成一颗纯白水球
+                // 1) 整个展开卡片从四周向余额胶囊所在的右侧位置收缩成一颗纯白水球
                 val t = easeInOutCubic((p / pA).coerceIn(0f, 1f))
+                val cx = lerpF(startX, landX, t)
+                val cy = startY
                 val rw = lerpF(w, rBall * 2f, t)
                 val rh = lerpF(h, rBall * 2f, t)
                 val radius = lerpF(20.dp.toPx(), rBall, t)
                 val cardAlpha = 1f - 0.55f * t
                 drawRoundRect(
                     color = surface.copy(alpha = 0.95f * cardAlpha),
-                    topLeft = Offset(startX - rw / 2f, startY - rh / 2f),
+                    topLeft = Offset(cx - rw / 2f, cy - rh / 2f),
                     size = Size(rw, rh),
                     cornerRadius = CornerRadius(radius, radius),
                 )
                 drawRoundRect(
                     color = accent.copy(alpha = 0.30f * cardAlpha),
-                    topLeft = Offset(startX - rw / 2f, startY - rh / 2f),
+                    topLeft = Offset(cx - rw / 2f, cy - rh / 2f),
                     size = Size(rw, rh),
                     cornerRadius = CornerRadius(radius, radius),
                     style = Stroke(width = 1.2.dp.toPx()),
                 )
-                // 纯白水球在卡片中心成形
+                // 纯白水球在卡片收缩终点成形
                 val ballR = rBall * lerpF(0.25f, 1f, easeInOutCubic(((t - 0.25f) / 0.75f).coerceIn(0f, 1f)))
-                drawWhiteBall(startX, startY, ballR, ballR, lerpF(0.4f, 1f, t))
+                drawWhiteBall(cx, cy, ballR, ballR, lerpF(0.4f, 1f, t))
             }
             p < pB -> {
-                // 2) 纯白水球只掉落到聊天输入框上方（加速下落 + 轻微摆动 + 空中拉伸）
+                // 2) 纯白水球沿竖线直直下落（加速 + 轻微空中拉伸），不再左右摆动/随机偏移
                 val t = ((p - pA) / (pB - pA)).coerceIn(0f, 1f)
-                val cx = lerpF(startX, landX + driftPx, easeInOutCubic(t)) +
-                    swayDir * swayPx * sin(t * PI.toFloat() * 2f) * (1f - t * 0.6f)
+                val cx = landX
                 val cy = lerpF(startY, landY, t * t)
                 val stretch = sin(t * PI.toFloat())
                 val rx = rBall * (1f - 0.14f * stretch)
@@ -162,23 +157,23 @@ fun BalanceCollapseBurst(
                 drawWhiteBall(cx, cy, rx, ry, 1f)
             }
             p < pC -> {
-                // 3) 触底 Q 弹：压扁 → 小跳一次 → 落地再压扁（弹性 squash & stretch）
+                // 3) 触底 Q 弹：压扁 → 小跳一次 → 落回再压扁（弹性 squash & stretch）
                 val t = ((p - pB) / (pC - pB)).coerceIn(0f, 1f)
                 val air = sin(t * PI.toFloat())
                 val contact = cos(t * PI.toFloat()) * cos(t * PI.toFloat())
-                val cx = landX + driftPx
+                val cx = landX
                 val cy = landY - hopPx * air
-                val rx = rBall * (1f - 0.12f * air + 0.34f * contact)
-                val ry = rBall * (1f + 0.24f * air - 0.26f * contact)
+                val rx = rBall * (1f - 0.12f * air + 0.32f * contact)
+                val ry = rBall * (1f + 0.24f * air - 0.24f * contact)
                 drawWhiteBall(cx, cy, rx, ry, 1f)
             }
             else -> {
-                // 4) 压扁状态横向展开成胶囊，并与真实余额胶囊交叉淡入
+                // 4) 落回压扁状态后横向展开成胶囊，并与真实余额胶囊交叉淡入
                 val t = ((p - pC) / (1f - pC)).coerceIn(0f, 1f)
                 val e = easeInOutCubic(t)
-                val startRx = rBall * 1.34f
-                val startRy = rBall * 0.74f
-                val cx = lerpF(landX + driftPx, capX, e)
+                val startRx = rBall * 1.32f
+                val startRy = rBall * 0.76f
+                val cx = lerpF(landX, capX, e)
                 val cy = lerpF(landY, capY, e)
                 val rx = lerpF(startRx, 41.dp.toPx(), e)
                 val ry = lerpF(startRy, 18.5.dp.toPx(), e)

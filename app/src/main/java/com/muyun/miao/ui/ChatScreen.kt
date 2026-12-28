@@ -955,17 +955,18 @@ fun ChatScreen(
             LaunchedEffect(balanceAbsorbed) { if (balanceAbsorbed) balancePanelOpen = false }
             AnimatedVisibility(
                 visible = !balanceAbsorbed,
-                enter = fadeIn(tween(MiaoMotion.SETTLE_MS)) +
+                enter = fadeIn(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)) +
                     scaleIn(
-                        initialScale = 0.82f,
-                        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+                        initialScale = 0.86f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
                         transformOrigin = TransformOrigin(1f, 1f),
                     ) +
                     expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
-                exit = fadeOut(tween(380, easing = MiaoMotion.Standard)) +
+                // v0.3.10：收起时向余额原位小幅缩小并淡出，与思考框左向展开衔接更顺滑（不再缩到过小造成跳变）
+                exit = fadeOut(tween(420, easing = MiaoMotion.Standard)) +
                     scaleOut(
-                        targetScale = 0.24f,
-                        animationSpec = tween(480, easing = MiaoMotion.Standard),
+                        targetScale = 0.34f,
+                        animationSpec = tween(460, easing = MiaoMotion.Standard),
                         transformOrigin = TransformOrigin(1f, 1f),
                     ),
             ) {
@@ -1085,17 +1086,18 @@ fun ChatScreen(
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
             val showStreamingTourDemo = tourStepId == "streaming" && !convStreaming
             // v0.3.07：思考框从余额位置（右上角）向左展开显示；对话结束从左向右收缩回余额位置。
-            // v0.3.08：展开放慢并采用连贯缓动（560ms），与余额胶囊吸收退场同步；收缩 420ms 平滑回位。
+            // v0.3.08：展开放慢并采用连贯缓动；v0.3.10：去掉整页模糊后重排/绘制开销大降，
+            // 展开 500ms、淡入 380ms、收起 380ms/淡出 240ms，节奏更紧凑顺滑。
             AnimatedVisibility(
                 visible = convStreaming || state.promptOptimizing || showStreamingTourDemo,
-                enter = fadeIn(tween(420, easing = MiaoMotion.Standard)) +
+                enter = fadeIn(tween(380, easing = MiaoMotion.Standard)) +
                     expandHorizontally(
-                        animationSpec = tween(560, easing = MiaoMotion.Standard),
+                        animationSpec = tween(500, easing = MiaoMotion.Standard),
                         expandFrom = Alignment.End,
                     ),
-                exit = fadeOut(tween(260, easing = MiaoMotion.Standard)) +
+                exit = fadeOut(tween(240, easing = MiaoMotion.Standard)) +
                     shrinkHorizontally(
-                        animationSpec = tween(420, easing = MiaoMotion.Standard),
+                        animationSpec = tween(380, easing = MiaoMotion.Standard),
                         shrinkTowards = Alignment.End,
                     ),
             ) {
