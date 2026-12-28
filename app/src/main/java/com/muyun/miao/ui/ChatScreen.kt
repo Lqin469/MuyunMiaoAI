@@ -99,6 +99,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.autorun.RunStatus
 import com.muyun.miao.core.ai.exec.ExecItem
 import com.muyun.miao.core.ai.exec.ExecListBuilder
@@ -107,6 +108,7 @@ import com.muyun.miao.ui.exec.AutoBudgetPromptCard
 import com.muyun.miao.ui.exec.DiffCard
 import com.muyun.miao.ui.exec.ToolCallGroupHeader
 import com.muyun.miao.ui.exec.TurnCollapseHeader
+import com.muyun.miao.ui.exec.TransientStatusRow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -824,6 +826,11 @@ fun ChatScreen(
                                 toolState = if (message.role == "tool") {
                                     execState.tools[message.toolCallId.ifBlank { "c${message.id}" }]
                                 } else null,
+                                reasoningElapsedMs = if (message.role == "assistant") {
+                                    execState.reasoningElapsedMs("msg-${message.id}")
+                                } else null,
+                                toolExpanded = execState.overrides.tools[message.toolCallId.ifBlank { "c${message.id}" }] ?: false,
+                                onToggleToolExpand = { vm.toggleExecTool(message.toolCallId.ifBlank { "c${message.id}" }) },
                             )
                         }
                     }
@@ -851,6 +858,17 @@ fun ChatScreen(
                 envProgress = envProgress.takeIf { it.active },
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp).tourAnchor("chat.balance"),
             )
+            // v0.3.02（EX-05）：当前轮瞬时状态行（重试 / 切换 Key / 上下文压缩 / 敏感暂停；不落库，轮结束消失）
+            if (execState.transients.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    execState.transients.takeLast(2).forEach { st ->
+                        TransientStatusRow(status = st)
+                    }
+                }
+            }
             // v0.3.01：自动执行预算到顶 / 验收阻断 / 暂停时的内联决策卡（复用审批卡位置，不遮挡输入框）
             val autoCardRun = autoBudgetPrompt?.takeIf { it.conversationId == state.currentConversationId }
                 ?: autoRun?.takeIf {
@@ -881,6 +899,7 @@ fun ChatScreen(
             // v0.1.67：确认卡与输入框上方的其他浮层统一放在「思考框」上面，思考框固定紧贴输入框
             InlineToolApprovalHost(
                 request = pendingApproval,
+                dimmed = listState.isScrollInProgress,
                 onAllow = { id, remember -> vm.resolveApproval(id, true, remember) },
                 onDeny = { id -> vm.resolveApproval(id, false) },
             )
@@ -2317,6 +2336,9 @@ private fun MessageBubble(
     voicePersona: PersonaConfig = PersonaConfig(),
     modifier: Modifier = Modifier,
     toolState: ToolRunState? = null,
+    reasoningElapsedMs: Long? = null,
+    toolExpanded: Boolean = false,
+    onToggleToolExpand: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
@@ -2329,7 +2351,14 @@ private fun MessageBubble(
             message.files.isNotEmpty() ||
             message.content.startsWith("内置沙盒")
         if (isDevTool) {
-            DevToolMessage(message = message, onOpenFile = onOpenFile, modifier = modifier, toolState = toolState)
+            DevToolMessage(
+                message = message,
+                onOpenFile = onOpenFile,
+                modifier = modifier,
+                toolState = toolState,
+                expanded = toolExpanded,
+                onToggleExpand = onToggleToolExpand,
+            )
         } else {
             ToolResultBubble(message = message, modifier = modifier)
         }
@@ -2423,6 +2452,7 @@ private fun MessageBubble(
                 } else {
                     // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
+                        reasoningElapsedMs = reasoningElapsedMs,
                         message = message,
                         showReasoning = showReasoning,
                         translateThinking = translateThinking,
@@ -2579,9 +2609,12 @@ private fun DevToolMessage(
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
     toolState: ToolRunState? = null,
+    expanded: Boolean = false,
+    onToggleExpand: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
-    var open by remember(message.id) { mutableStateOf(false) }
+    // v0.3.02（EX-01）：展开态由 ViewModel 展开覆盖表驱动并持久化（跨重组/旋转/重启保留）
+    val open = expanded
     val tool = remember(message.toolName) { ToolRegistry.canonical(message.toolName) }
     val title = when (tool) {
         "write_file" -> "写入文件"
@@ -2671,7 +2704,7 @@ private fun DevToolMessage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .pressable(onClick = { open = !open }, shape = rowShape, scaleDown = 0.985f)
+                .pressable(onClick = onToggleExpand, shape = rowShape, scaleDown = 0.985f)
                 .padding(horizontal = 2.dp, vertical = 4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3494,6 +3527,7 @@ private fun AssistantCard(
     onRetry: (() -> Unit)? = null,
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
+    reasoningElapsedMs: Long? = null,
 ) {
     val palette = MiaoColors.current
     val hasSkill = message.skillName.isNotBlank()
@@ -3526,6 +3560,7 @@ private fun AssistantCard(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp)),
+            elapsedMs = reasoningElapsedMs,
         )
         return
     }
@@ -3550,6 +3585,7 @@ private fun AssistantCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)),
+                elapsedMs = reasoningElapsedMs,
             )
         }
         if (showBody) {
@@ -3810,6 +3846,7 @@ private fun ReasoningStrip(
     translateEnabled: Boolean = false,
     onTranslate: ((String, (String) -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    elapsedMs: Long? = null,
 ) {
     val palette = MiaoColors.current
     // v0.1.90：思考过程支持点击展开/收起；展开后始终展示完整思考链（进行中也可展开看全文），不再只停留在三行摘要
@@ -3833,11 +3870,13 @@ private fun ReasoningStrip(
         expanded = !expanded
         userToggled = true
     }
+    // v0.3.02（EX-06）：完成后显示「思考 X.X 秒」（由轮内首/末推理增量时间戳计算）
+    val elapsedLabel = elapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }
     val label = when {
         active && expanded -> "思考中 · 完整思考链"
         active -> "思考中"
-        expanded -> "思考 · 完整思考链"
-        else -> "思考 · " + snippet + if (snippet.length >= 42) "…" else ""
+        expanded -> (elapsedLabel?.let { "$it · 完整思考链" } ?: "思考 · 完整思考链")
+        else -> (elapsedLabel?.let { "$it · $snippet" } ?: ("思考 · " + snippet + if (snippet.length >= 42) "…" else ""))
     }
     // 进行中呼吸透明度：在 graphicsLayer 绘制阶段读取动画值，避免 60fps 重组整个思考行
     val labelPulse: State<Float>? = if (active && !expanded) {
@@ -4708,13 +4747,20 @@ private fun InlineToolApprovalHost(
     onAllow: (Long, Boolean) -> Unit,
     onDeny: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    dimmed: Boolean = false,
 ) {
+    // v0.3.02（EX-08）：消息列表滚动时审批卡淡化到 0.4，停止滚动恢复，避免遮挡阅读
+    val approvalAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.4f else 1f,
+        animationSpec = tween(MiaoMotion.QUICK_MS),
+        label = "approvalDim",
+    )
     // 退场动画期间 request 已置空：保留最后一次请求，避免卡片闪空
     var lastRequest by remember { mutableStateOf<PendingApproval?>(null) }
     if (request != null) lastRequest = request
     AnimatedVisibility(
         visible = request != null,
-        modifier = modifier,
+        modifier = modifier.alpha(approvalAlpha),
         enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
             expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard)),
         exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
@@ -4743,7 +4789,6 @@ private fun InlineApprovalCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    var rememberChoice by remember(request.id) { mutableStateOf(false) }
     val isMcp = request.tool.startsWith("mcp:")
     val toolLabel = if (isMcp) request.tool.removePrefix("mcp:") else request.tool
     val title = if (isMcp) "允许调用外部 MCP 工具「${request.title.removePrefix("外部 MCP 工具「").removeSuffix("」")}」？" else "允许执行「${request.title}」？"
@@ -4838,45 +4883,32 @@ private fun InlineApprovalCard(
         }
         Spacer(Modifier.height(6.dp))
         if (request.hardGate) {
-            // v0.3.00：硬闸门（模块/高危/删除/执行/对外发送/敏感动作）不可记忆，AskMode.NONE 也不能关闭
+            // v0.3.00/v0.3.02：硬闸门（模块/高危/删除/执行/对外发送/敏感动作）不可记忆，AskMode.NONE 也不能关闭
             Text(
-                text = "硬闸门：该操作不可关闭确认，也不提供「不再询问」",
+                text = "硬闸门：该操作不可关闭确认，也不提供「始终允许」",
                 color = palette.warning,
                 fontSize = 10.5.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { rememberChoice = !rememberChoice }
-                    .padding(vertical = 1.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = rememberChoice,
-                    onCheckedChange = { rememberChoice = it },
-                    modifier = Modifier.size(26.dp),
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = palette.primary,
-                        uncheckedColor = palette.textFaint,
-                        checkmarkColor = palette.onPrimary,
-                    ),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "本轮内不再询问「$rememberName」",
-                    color = palette.textSub,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            // v0.3.02（EX-08）：非硬闸门按前缀记忆「始终允许（前缀）」，本轮有效，新消息/切换询问模式后失效
+            val pattern = request.prefixPattern
+            Text(
+                text = if (pattern.isNotBlank()) {
+                    "始终允许仅按前缀「${ApprovalMemory.labelOf(pattern)}」在本轮内记忆；新消息或切换询问模式后失效。"
+                } else {
+                    "该操作未提供可记忆前缀，仅允许一次。"
+                },
+                color = palette.textSub,
+                fontSize = 10.5.sp,
+                lineHeight = 15.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ConfirmActionButton(
                 text = "拒绝",
                 filled = false,
@@ -4884,11 +4916,20 @@ private fun InlineApprovalCard(
                 onClick = onDeny,
                 modifier = Modifier.weight(1f),
             )
+            if (!request.hardGate && request.prefixPattern.isNotBlank()) {
+                ConfirmActionButton(
+                    text = "始终允许",
+                    filled = false,
+                    tint = palette.primary,
+                    onClick = { onAllow(true) },
+                    modifier = Modifier.weight(1.05f),
+                )
+            }
             ConfirmActionButton(
-                text = if (isMcp) "允许调用" else "允许执行",
+                text = "允许一次",
                 filled = true,
                 tint = palette.primary,
-                onClick = { onAllow(rememberChoice && !request.hardGate) },
+                onClick = { onAllow(false) },
                 modifier = Modifier.weight(1f),
             )
         }

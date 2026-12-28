@@ -36,6 +36,11 @@ data class ToolRunState(
     val diff: DiffSummary? = null,
 )
 
+/** v0.3.02（13/EX-06）：思考耗时计时（绝对时间戳，正文开始或轮结束停表；仅内存）。 */
+data class ReasoningTimer(val messageId: String, val startedAt: Long, val endedAt: Long? = null) {
+    val elapsedMs: Long get() = ((endedAt ?: startedAt) - startedAt).coerceAtLeast(0L)
+}
+
 sealed interface TransientStatus {
     data class Retrying(val attempt: Int, val max: Int, val reason: String) : TransientStatus
     data class KeySwitched(val from: String, val to: String) : TransientStatus
@@ -63,6 +68,8 @@ data class ExecutionUiState(
     val tools: Map<String, ToolRunState> = emptyMap(),
     /** callId → turnId（内部索引；不参与 UI 展示）。 */
     val toolTurns: Map<String, String> = emptyMap(),
+    /** messageId（"msg-<id>"）→ 思考计时（不落库）。 */
+    val reasonings: Map<String, ReasoningTimer> = emptyMap(),
     val transients: List<TransientStatus> = emptyList(),
     val overrides: ExpansionOverrides = ExpansionOverrides(),
 ) {
@@ -76,6 +83,8 @@ data class ExecutionUiState(
 
     fun isReasoningExpanded(messageId: String): Boolean = overrides.reasoning[messageId] ?: false
 
+    fun reasoningElapsedMs(messageId: String): Long? = reasonings[messageId]?.elapsedMs
+
     fun groupOf(callId: String): ToolGroup? = groups.values.firstOrNull { callId in it.callIds }
 }
 
@@ -86,6 +95,8 @@ sealed interface ExecutionEvent {
     data class ToolProgress(val callId: String, val liveOutput: String) : ExecutionEvent
     data class ToolFinished(val callId: String, val ok: Boolean, val output: String, val at: Long = 0L, val diff: DiffSummary? = null, val changedFile: FileChangeStat? = null) : ExecutionEvent
     data class ToolRejected(val callId: String, val at: Long = 0L) : ExecutionEvent
+    data class ReasoningStarted(val messageId: String, val at: Long) : ExecutionEvent
+    data class ReasoningStopped(val messageId: String, val at: Long) : ExecutionEvent
     data class TransientAdded(val status: TransientStatus) : ExecutionEvent
     data object TransientsCleared : ExecutionEvent
     data class ToggleTurn(val turnId: String) : ExecutionEvent
@@ -112,7 +123,11 @@ object ExecutionUiReducer {
                 event.failed -> TurnStatus.FAILED
                 else -> TurnStatus.DONE
             }
-            state.copy(turns = state.turns + (event.turnId to cur.copy(endedAt = event.at, status = status)))
+            // 轮结束：瞬时状态行自动消失（不落库）
+            state.copy(
+                turns = state.turns + (event.turnId to cur.copy(endedAt = event.at, status = status)),
+                transients = emptyList(),
+            )
         }
         is ExecutionEvent.ToolStarted -> {
             val run = ToolRunState(
@@ -160,6 +175,16 @@ object ExecutionUiReducer {
         is ExecutionEvent.ToolRejected -> {
             val cur = state.tools[event.callId] ?: return state
             state.copy(tools = state.tools + (event.callId to cur.copy(status = ToolCallStatus.REJECTED, endedAt = event.at, liveOutput = null)))
+        }
+        is ExecutionEvent.ReasoningStarted -> if (state.reasonings.containsKey(event.messageId)) state else state.copy(
+            reasonings = state.reasonings + (event.messageId to ReasoningTimer(event.messageId, event.at)),
+        )
+        is ExecutionEvent.ReasoningStopped -> {
+            val cur = state.reasonings[event.messageId]
+            if (cur == null || cur.endedAt != null) state
+            else state.copy(
+                reasonings = state.reasonings + (event.messageId to cur.copy(endedAt = maxOf(event.at, cur.startedAt))),
+            )
         }
         is ExecutionEvent.TransientAdded -> state.copy(transients = state.transients + event.status)
         ExecutionEvent.TransientsCleared -> state.copy(transients = emptyList())

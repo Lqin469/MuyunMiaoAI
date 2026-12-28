@@ -42,6 +42,7 @@ import com.muyun.miao.core.ai.autorun.RunState
 import com.muyun.miao.core.ai.exec.DiffSummary
 import com.muyun.miao.core.ai.exec.TurnStatus
 import com.muyun.miao.core.ai.exec.TurnSummary
+import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.ui.MiaoColors
 
 /**
@@ -285,5 +286,32 @@ private fun PromptAction(text: String, primary: Boolean, onClick: () -> Unit) {
             fontSize = 11.5.sp,
             fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal,
         )
+    }
+}
+
+/** v0.3.02（13/EX-05）：瞬时状态行 —— 重试 / 切换 Key / 上下文压缩 / 敏感暂停；仅当前轮内存可见，不落库。 */
+@Composable
+fun TransientStatusRow(status: TransientStatus, modifier: Modifier = Modifier) {
+    val palette = MiaoColors.current
+    val (text, tint) = when (status) {
+        is TransientStatus.Retrying ->
+            "重试中 ${status.attempt}/${status.max} · ${status.reason}" to palette.warning
+        is TransientStatus.KeySwitched ->
+            "已切换 Key：${status.from} → ${status.to}" to palette.primary
+        is TransientStatus.Compaction ->
+            "正在压缩上下文：${status.phase}" to palette.textSub
+        is TransientStatus.SensitivePaused ->
+            "敏感操作已暂停：${status.reason}" to palette.warning
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.glassSoft)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = text, color = tint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -51,6 +51,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.muyun.miao.core.ai.AgentLoopPolicy
+import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.AgentLoopRunner
 import com.muyun.miao.core.ai.BatchItem
 import com.muyun.miao.core.ai.BatchResult
@@ -62,6 +63,7 @@ import com.muyun.miao.core.ai.LoopStopReason
 import com.muyun.miao.core.ai.ToolBatchScheduler
 import com.muyun.miao.core.ai.exec.DiffSummarizer
 import com.muyun.miao.core.ai.exec.ExecutionEvent
+import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.ai.exec.ExecutionUiReducer
 import com.muyun.miao.core.ai.exec.ExecutionUiState
 import com.muyun.miao.core.ai.exec.ExpansionOverrides
@@ -194,6 +196,8 @@ data class PendingApproval(
     val detail: String,
     /** v0.3.00：硬闸门不可被 AskMode.NONE 关闭，UI 隐藏「不再询问」。 */
     val hardGate: Boolean = false,
+    /** v0.3.02（EX-08）：非硬闸门可「始终允许（前缀）」时的记忆前缀；空串表示不可前缀记忆。 */
+    val prefixPattern: String = "",
 )
 
 /**
@@ -482,6 +486,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val approvalConv = ConcurrentHashMap<Long, Long>()
     /** 硬闸门请求登记：resolveApproval 拒绝把硬闸门工具写入会话记忆。 */
     private val approvalHardGate = ConcurrentHashMap<Long, Boolean>()
+    /** v0.3.02：审批请求 → 记忆前缀（resolveApproval 时写入会话前缀记忆）。 */
+    private val approvalPatterns = ConcurrentHashMap<Long, String>()
     /** v0.2.01：图片随单次 sendMessage 参数传入 buildTurns，不再用全局可变字段，避免并发会话串图。 */
     private val MAX_TURN_IMAGES = 6
 
@@ -1269,9 +1275,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val tool = approvalTools.remove(id)
         val convId = approvalConv.remove(id) ?: 0L
         val hard = approvalHardGate.remove(id) == true
-        // 硬闸门/模块工具/高危工具永不写入会话记忆
-        if (allow && remember && tool != null && !hard && tool !in ToolPolicy.HARD_GATE_TOOLS && !tool.startsWith("mod__")) {
-            approvedToolsOf(convId).add(tool)
+        val pattern = approvalPatterns.remove(id).orEmpty()
+        // 硬闸门/模块工具/高危工具永不写入会话记忆；非硬闸门按「前缀」记忆（A2 / EX-08）
+        if (allow && remember && tool != null && !hard && tool !in ToolPolicy.HARD_GATE_TOOLS && !tool.startsWith("mod__") && pattern.isNotBlank()) {
+            approvedToolsOf(convId).add(pattern)
         }
         approvalWaiters.remove(id)?.complete(allow)
     }
@@ -1382,19 +1389,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
         val effectiveHardGate = hardGate || tool in ToolPolicy.HARD_GATE_TOOLS || tool.startsWith("mod__")
         if (!ToolPolicy.needsApproval(tool, args, mode, force, effectiveHardGate)) return true
-        if (!effectiveHardGate && memorable && tool in approvedToolsOf(convId)) return true
+        // v0.3.02（EX-08）：非硬闸门按前缀命中记忆（命令=程序名+子命令；device_ui 按 action；MCP/其它按工具名）
+        val pattern = if (!effectiveHardGate && memorable) ApprovalMemory.patternFor(tool, args) else ""
+        if (pattern.isNotBlank() && ApprovalMemory.matches(approvedToolsOf(convId), tool, args)) return true
         val request = PendingApproval(
             id = approvalIds.getAndIncrement(),
             tool = tool,
             title = titleOverride ?: ToolPolicy.titleOf(tool),
             detail = detailOverride ?: ToolRegistry.detailOf(args).take(400),
             hardGate = effectiveHardGate,
+            prefixPattern = pattern,
         )
         val waiter = CompletableDeferred<Boolean>()
         approvalWaiters[request.id] = waiter
         approvalTools[request.id] = tool
         approvalConv[request.id] = convId
         approvalHardGate[request.id] = effectiveHardGate
+        if (pattern.isNotBlank()) approvalPatterns[request.id] = pattern
         _pendingApproval.value = request
         return try {
             waiter.await()
@@ -1402,6 +1413,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             approvalWaiters.remove(request.id)
             approvalTools.remove(request.id)
             approvalHardGate.remove(request.id)
+            approvalPatterns.remove(request.id)
             if (_pendingApproval.value?.id == request.id) _pendingApproval.value = null
         }
     }
@@ -4431,6 +4443,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val autoChangedFiles = LinkedHashMap<String, FileChangeStat>()
             val autoArtifacts = LinkedHashMap<String, String>()
             var autoLastGaps: List<String> = emptyList()
+            var compactionAnnounced = false
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
@@ -4463,6 +4476,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         systemChars = system.length,
                         tokenPerChar = _ui.value.tokenPerChar,
                         images = turnImages,
+                        onCompacted = { summaryChars ->
+                            if (!compactionAnnounced) {
+                                compactionAnnounced = true
+                                runCatching {
+                                    emitExec(ExecutionEvent.TransientAdded(TransientStatus.Compaction("已折叠早期历史（摘要 ${summaryChars} 字）")))
+                                }
+                            }
+                        },
                     )
                     val pendingNudge = autoNudge
                     if (pendingNudge != null) autoNudge = null
@@ -4473,6 +4494,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     var thinkingTok = 0
                     // v0.2.03：本轮原生 function calling 产出的工具调用（Aiqyll 同款）
                     val pendingNativeCalls = ArrayList<ChatChunk.ToolCall>()
+                    var reasoningStarted = false
+                    var reasoningStopped = false
                     val rawResponse = StringBuilder()
                     var lastVisible = ""
                     var roundReasoningChars = 0
@@ -4484,7 +4507,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
-                        CloudChatService.stream(requestCfg, system, turns, nativeTools)
+                        // v0.3.02（EX-05）：重试/换 Key 瞬时事件写入 ExecutionUiState（仅内存，不落库）
+                        CloudChatService.stream(requestCfg, system, turns, nativeTools) { st ->
+                            runCatching { emitExec(ExecutionEvent.TransientAdded(st)) }
+                        }
                     }
                     try {
                         chunks.collect { chunk ->
@@ -4524,8 +4550,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         liveStage = "reply"
                                         publishLive("$liveCompleted/$liveTotal", "正在输出回复", phase = "生成回复", detail = "第 ${liveCompleted + 1} 步")
                                     }
+                                    // 正文开始即视为思考结束（EX-06 停表）
+                                    if (reasoningStarted && !reasoningStopped) {
+                                        reasoningStopped = true
+                                        runCatching { emitExec(ExecutionEvent.ReasoningStopped("msg-$currentAiId", System.currentTimeMillis())) }
+                                    }
                                 }
                                 is ChatChunk.Reasoning -> {
+                                    if (!reasoningStarted) {
+                                        reasoningStarted = true
+                                        runCatching { emitExec(ExecutionEvent.ReasoningStarted("msg-$currentAiId", System.currentTimeMillis())) }
+                                    }
                                     roundReasoningChars += chunk.text.length
                                     pendingThink.append(chunk.text)
                                     flushOverlay()
@@ -4587,6 +4622,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         updateMessage(currentAiId) { msg ->
                             msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                         }
+                    }
+                    // 轮结束兜底停表（未输出正文或失败时）
+                    if (reasoningStarted && !reasoningStopped) {
+                        reasoningStopped = true
+                        runCatching { emitExec(ExecutionEvent.ReasoningStopped("msg-$currentAiId", System.currentTimeMillis())) }
                     }
                     if (turnFailed) break
 
@@ -6135,8 +6175,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         tokenPerChar: Float = 0f,
         /** v0.2.01：本轮图片随参数传入（不读全局字段），并发会话互不串图。 */
         images: List<String> = emptyList(),
+        /** v0.3.02（EX-05）：上下文实际发生压缩折叠时回调（摘要字符数），供瞬时状态行展示。 */
+        onCompacted: ((Int) -> Unit)? = null,
     ): List<ChatTurn> {
         val plan = ContextWindowPolicy.plan(messages, systemChars, config, tokenPerChar = tokenPerChar)
+        if (plan.compressed) runCatching { onCompacted?.invoke(plan.summary.length) }
         val kept = plan.kept
         val lastUserIndex = kept.indexOfLast { it.role == "user" && it.content.isNotBlank() }
         val toolIndices = kept.withIndex()

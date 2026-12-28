@@ -4,6 +4,7 @@
 // Modified by MuyunMiaoAI 2026-12-15（全新重写工程）: 面向 MVP 精简实现（无重试阶梯/多 Key/工具调用），独立编写。
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.Balance
 import com.muyun.miao.BuildConfig
@@ -68,12 +69,78 @@ object CloudChatService {
         }.getOrDefault(client)
     }
 
-    /** 流式对话。取消收集协程会同时取消底层 HTTP 请求；tools 传入原生 function-calling 工具定义。 */
+    /**
+     * v0.3.02（15 §3.5 / 13 EX-05）：流式对话外层包装 ——
+     * - 多 Key 失败切换时上报 `TransientStatus.KeySwitched`（不暴露密钥，仅 Key #N）；
+     * - 尚未产出任何正文/思考/工具调用即失败（429/5xx/超时/网络中断/空响应）时，按 0.5s→1s 退避重试最多 2 次，
+     *   并上报 `TransientStatus.Retrying(attempt, max, reason)`；重试耗尽才把最后一次错误交给上层。
+     * 取消收集协程会同时取消底层请求与退避等待。
+     */
     fun stream(
         config: AiConfig,
         system: String,
         turns: List<ChatTurn>,
         tools: List<ToolDefinition> = emptyList(),
+        onTransient: ((TransientStatus) -> Unit)? = null,
+    ): Flow<ChatChunk> = flow {
+        val maxRetries = 2
+        var attempt = 0
+        while (true) {
+            var emittedContent = false
+            var retryReason: String? = null
+            streamOnce(
+                config = config, system = system, turns = turns, tools = tools,
+                onKeySwitch = { from, to -> onTransient?.invoke(TransientStatus.KeySwitched(from, to)) },
+            ).collect { chunk ->
+                when (chunk) {
+                    is ChatChunk.Failure -> {
+                        if (!emittedContent && attempt < maxRetries && isRetryableFailure(chunk.message)) {
+                            retryReason = chunk.message
+                        } else {
+                            emit(chunk)
+                        }
+                    }
+                    else -> {
+                        if (chunk is ChatChunk.Delta || chunk is ChatChunk.Reasoning || chunk is ChatChunk.ToolCall) {
+                            emittedContent = true
+                        }
+                        emit(chunk)
+                    }
+                }
+            }
+            val reason = retryReason ?: break
+            attempt += 1
+            onTransient?.invoke(TransientStatus.Retrying(attempt, maxRetries + 1, summarizeRetryReason(reason)))
+            delay(500L * attempt)
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun isRetryableFailure(message: String): Boolean {
+        if (message.contains("不被服务商支持")) return false
+        val keys = listOf(
+            "请求过于频繁", "429", "服务端错误", "5xx", "请求超时", "超时", "网络不可用",
+            "无法连接服务器", "网络异常", "流式传输中断", "返回空响应", "没有返回内容", "超过 180 秒",
+        )
+        return keys.any { message.contains(it) }
+    }
+
+    private fun summarizeRetryReason(message: String): String = when {
+        message.contains("请求过于频繁") || message.contains("429") -> "429 请求过多"
+        message.contains("服务端错误") || message.contains("5xx") -> "5xx 服务端错误"
+        message.contains("超时") -> "请求超时"
+        message.contains("流式传输中断") || message.contains("连接") -> "连接中断"
+        message.contains("网络") -> "网络异常"
+        message.contains("空响应") || message.contains("没有返回内容") -> "服务商返回空响应"
+        else -> message.replace(Regex("\\s+"), " ").take(36)
+    }
+
+    /** 单次流式请求（多 Key 顺序切换在内层完成）；对外统一经 [stream] 包装重试与瞬时事件。 */
+    private fun streamOnce(
+        config: AiConfig,
+        system: String,
+        turns: List<ChatTurn>,
+        tools: List<ToolDefinition> = emptyList(),
+        onKeySwitch: ((String, String) -> Unit)? = null,
     ): Flow<ChatChunk> = flow {
         val codec = Codecs.forProvider(config.provider)
         val candidates = config.keyCandidates.ifEmpty { listOf(config.apiKey) }
@@ -95,6 +162,7 @@ object CloudChatService {
                         val raw = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
                         // 多 Key 模式：鉴权/限流失败时静默切换下一个 Key 重发
                         if (resp.code in KEY_SWITCH_CODES && index < candidates.lastIndex) {
+                            onKeySwitch?.invoke("Key #${index + 1}", "Key #${index + 2}")
                             retryNext = true
                             return@use
                         }

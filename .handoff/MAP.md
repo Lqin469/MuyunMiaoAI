@@ -367,3 +367,9 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 并行调度：`MiaoViewModel.kt` 主循环 `precomputed`/`parallelSafeTools`；`core/ai/ToolBatchScheduler.kt`。
 - 执行展示：`core/ai/exec/ExecListBuilder.kt`、`ui/exec/ExecUi.kt`；`ChatScreen.kt` 的 `execItems`/`items(execItems)`；ViewModel 的 `emitExec`/`toggleExec*`/`persistExecOverrides`。
 - 读屏：`core/device/MiaoAccessibilityService.kt`（`captureGate`/`screenshot`/`dumpNodes` 掩码）、`core/device/PhoneAgent.kt`（`backgroundReadDenied`/`snapshotOf`）。
+
+
+## v0.3.02 定位补充（执行体验与审批）
+- 瞬时状态/重试：`CloudChatService.kt` 的 `stream`（外层重试/Key 回调）与 `streamOnce`；`ExecutionUiState.kt` 的 `ReasoningTimer/TransientStatus/TransientAdded`；`MiaoViewModel.kt` 主循环 `CloudChatService.stream(...){ emitExec(TransientAdded) }` 与 `buildTurns(onCompacted=...)`；UI `ui/exec/ExecUi.kt` `TransientStatusRow`。
+- 审批前缀记忆：`core/ai/ApprovalMemory.kt`；`MiaoViewModel.kt` 的 `approvalPatterns`/`awaitApproval`/`resolveApproval`；`ChatScreen.kt` `InlineApprovalCard` 三键 + `InlineToolApprovalHost(dimmed)`。
+- 思考耗时与工具展开态：`ChatScreen.kt` `ReasoningStrip(elapsedMs)`、`DevToolMessage(expanded/onToggleExpand)`；ViewModel `execState.reasoningElapsedMs`/`toggleExecTool`。

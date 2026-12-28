@@ -863,3 +863,14 @@
 | 读屏闸门 | core/device | done（逻辑） | `MiaoAccessibilityService.screenshot/dumpNodes`、`PhoneAgent.backgroundReadDenied/snapshotOf` | 截图单飞、密码掩码、质量门提示、后台读屏默认关闭/敏感页暂停 |
 | D16 历史轮默认折叠 | — | 按默认实现，待用户裁决 | `ExecutionUiState.isTurnExpanded` | 当前：运行轮展开、结束后收起 |
 | L2 真虚拟屏 | — | 未实现/受阻 | — | 需 Android 14+ 真机 + Shizuku UserService/Root 探针 |
+
+
+## v0.3.02 执行体验与审批补全（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 重试/换 Key/压缩瞬时状态行 | core/ai, core/ai/exec, ui/exec, ChatScreen | done（未真机） | `CloudChatService.stream/streamOnce`、`ExecutionUiState.TransientStatus/TransientAdded/TurnFinished 清空`、`ExecUi.kt TransientStatusRow`、`ApprovalAndExecStateTest` | 未产出内容前失败退避重试 ≤2；Key #N→#N+1；压缩每轮一次；不落库 |
+| 思考耗时 | core/ai/exec, ViewModel, ChatScreen | done（未真机） | `ReasoningTimer/ReasoningStarted/ReasoningStopped`、`ReasoningStrip(elapsedMs)`、`ApprovalAndExecStateTest` | 正文开始或轮结束停表 |
+| 审批面板三键与前缀记忆 | core/ai/ApprovalMemory, ViewModel, ChatScreen | done（未真机） | `ApprovalMemory.kt`、`PendingApproval.prefixPattern`、`InlineApprovalCard`、`ApprovalAndExecStateTest` | 仅会话内记忆；硬闸门无始终允许；滚动淡化 0.4 |
+| 工具行展开态持久化 | ChatScreen, execution overrides | done | `DevToolMessage(expanded/onToggleExpand)`、`vm.toggleExecTool`、`exec_overrides_v1` | 思考展开态尚未接入 |
+| OverlayFeed/LiveActivity 单一数据源 | — | 未完成 | — | 仍由 publishLive/onPhase 驱动 |
