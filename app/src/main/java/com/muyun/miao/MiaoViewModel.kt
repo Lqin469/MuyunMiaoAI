@@ -100,6 +100,7 @@ import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevSandbox
 import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.dev.HardGateConsentRegistry
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LegacyMcpBridge
@@ -223,6 +224,8 @@ data class MiaoUiState(
     val moduleMessage: String = "",
     /** v0.3.00：手机文件夹授权单（11 §3.3）。 */
     val deviceGrants: List<com.muyun.miao.core.device.link.FolderGrant> = emptyList(),
+    /** v0.3.03：已开启「硬闸门默认同意（当前会话一直自动允许）」的会话 id 集合（仅内存、按会话隔离）。 */
+    val hardGateAutoApproveConvIds: Set<Long> = emptySet(),
     val currentConversationId: Long = 0L,
     /** 多供应商配置（参考 Aiqyll：每个供应商可启用、带模型列表与当前模型）。 */
     val providers: List<AiProvider> = emptyList(),
@@ -488,6 +491,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private val approvalHardGate = ConcurrentHashMap<Long, Boolean>()
     /** v0.3.02：审批请求 → 记忆前缀（resolveApproval 时写入会话前缀记忆）。 */
     private val approvalPatterns = ConcurrentHashMap<Long, String>()
+    /** v0.3.03：硬闸门「默认同意」会话级注册表（仅当前进程内存；会话删除/清空/进程结束即清空）。 */
+    private val hardGateConsent = HardGateConsentRegistry()
     /** v0.2.01：图片随单次 sendMessage 参数传入 buildTurns，不再用全局可变字段，避免并发会话串图。 */
     private val MAX_TURN_IMAGES = 6
 
@@ -1267,6 +1272,76 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ==================== v0.3.03 硬闸门「默认同意（当前会话一直自动允许）」 ====================
+
+    fun isHardGateAutoApproved(convId: Long): Boolean = hardGateConsent.isApproved(convId)
+
+    private fun syncHardGateConsentUi() {
+        val snapshot = hardGateConsent.snapshot()
+        _ui.update { it.copy(hardGateAutoApproveConvIds = snapshot) }
+    }
+
+    private fun clearHardGateConsent(convId: Long) {
+        hardGateConsent.clear(convId)
+        syncHardGateConsentUi()
+    }
+
+    private fun clearAllHardGateConsent() {
+        hardGateConsent.clearAll()
+        syncHardGateConsentUi()
+    }
+
+    /**
+     * 开启/关闭某会话的「硬闸门默认同意」：
+     * - 仅对 convId 对应会话生效，绝不影响其他会话；
+     * - 开启时同时放行该会话已挂起的硬闸门审批（不再阻塞等待）；
+     * - 关闭后该会话后续硬闸门立即恢复逐次确认；
+     * - 不绕过 DENY / 计划模式 / 路径闸门拒绝等前置拦截（不进入审批路径）。
+     */
+    fun setHardGateAutoApprove(convId: Long, enabled: Boolean) {
+        if (convId == 0L) {
+            toast("请先发送一条消息创建/进入会话后再设置硬闸门默认同意")
+            return
+        }
+        if (_ui.value.conversations.none { it.id == convId }) {
+            toast("当前会话不存在，无法设置硬闸门默认同意")
+            return
+        }
+        hardGateConsent.set(convId, enabled)
+        syncHardGateConsentUi()
+        if (enabled) {
+            runCatching { FileLogger.i("Approval", "开启硬闸门默认同意 conv=$convId") }
+            // 放行该会话已挂起的硬闸门审批；其他会话挂起请求保持原样
+            val pendingIds = approvalHardGate.entries.filter { it.value }.map { it.key }
+                .filter { approvalConv[it] == convId }
+            pendingIds.forEach { id -> approvalWaiters.remove(id)?.complete(true) }
+            val cur = _pendingApproval.value
+            if (cur != null && cur.hardGate && approvalConv[cur.id] == convId) _pendingApproval.value = null
+            toast("已开启：当前会话内硬闸门自动同意（可随时关闭恢复逐次确认）")
+        } else {
+            runCatching { FileLogger.i("Approval", "关闭硬闸门默认同意 conv=$convId") }
+            toast("已关闭：当前会话硬闸门恢复逐次确认")
+        }
+    }
+
+    fun toggleHardGateAutoApprove(convId: Long = _ui.value.currentConversationId) {
+        setHardGateAutoApprove(convId, !isHardGateAutoApproved(convId))
+    }
+
+    /** 硬闸门审批卡「本会话始终允许」：记录原始请求所属会话并开启该会话默认同意，同时放行当前请求。 */
+    fun allowHardGateForSession(approvalId: Long) {
+        val convId = approvalConv[approvalId] ?: _ui.value.currentConversationId
+        if (convId != 0L && _ui.value.conversations.any { it.id == convId } && !hardGateConsent.isApproved(convId)) {
+            hardGateConsent.set(convId, true)
+            syncHardGateConsentUi()
+            runCatching { FileLogger.i("Approval", "审批卡启用硬闸门默认同意 conv=$convId") }
+            toast("已开启：当前会话内硬闸门自动同意（可随时关闭恢复逐次确认）")
+        }
+        // 无论会话记录是否可用，都放行当前这一条请求
+        approvalWaiters.remove(approvalId)?.complete(true)
+        if (_pendingApproval.value?.id == approvalId) _pendingApproval.value = null
+    }
+
     /**
      * 输入框上方内联确认卡片「允许 / 拒绝」回调（v0.1.60；v0.1.62 由弹窗改为输入框顶部卡片）。
      * remember=true 时本轮内同类工具不再询问（v0.1.61）。
@@ -1388,6 +1463,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     ): Boolean {
         val mode = ToolPolicy.askModeOf(_ui.value.features.askMode)
         val effectiveHardGate = hardGate || tool in ToolPolicy.HARD_GATE_TOOLS || tool.startsWith("mod__")
+        // v0.3.03：当前会话已开启「硬闸门默认同意」→ 硬闸门自动放行（按 convId 隔离，不波及其他会话；
+        // 关闭开关/会话结束即恢复原规则；DENY/计划模式/路径闸门拒绝不进入审批路径，不受此开关影响）
+        if (hardGateConsent.shouldAutoAllow(effectiveHardGate, convId)) {
+            runCatching { FileLogger.i("Approval", "会话默认同意自动放行 hardGate tool=$tool conv=$convId") }
+            return true
+        }
         if (!ToolPolicy.needsApproval(tool, args, mode, force, effectiveHardGate)) return true
         // v0.3.02（EX-08）：非硬闸门按前缀命中记忆（命令=程序名+子命令；device_ui 按 action；MCP/其它按工具名）
         val pattern = if (!effectiveHardGate && memorable) ApprovalMemory.patternFor(tool, args) else ""
@@ -3716,6 +3797,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = if (st.currentConversationId in ids) null else it.lastTurnCost,
             )
         }
+        // v0.3.03：会话删除即清空其硬闸门默认同意授权，避免残留
+        ids.forEach { hardGateConsent.clear(it) }
+        syncHardGateConsentUi()
         persistConversations()
         toast("已删除 ${ids.size} 个会话")
     }
@@ -3826,6 +3910,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = if (st.currentConversationId == id) null else it.lastTurnCost,
             )
         }
+        clearHardGateConsent(id)
         persistConversations()
         toast("会话已删除")
     }
@@ -3846,6 +3931,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (it.id == active) it.copy(title = "新对话", messages = emptyList(), updatedAt = now) else it
         }
         _ui.update { it.copy(conversations = updated, lastTurnCost = null) }
+        // v0.3.03：清空当前会话消息视为该会话结束 → 撤销硬闸门默认同意
+        clearHardGateConsent(active)
         persistConversations()
         toast("当前对话已清空")
     }
@@ -3863,6 +3950,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 lastTurnCost = null,
             )
         }
+        clearAllHardGateConsent()
         persistConversations()
         toast("已清空全部会话历史")
     }

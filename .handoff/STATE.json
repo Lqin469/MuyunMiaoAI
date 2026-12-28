@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-28T14:50:00+08:00",
+  "updated_at": "2026-12-28T15:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,25 +9,22 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.02：重试/换Key/压缩瞬时状态、思考耗时、审批前缀记忆与滚动淡化、工具行展开态持久化；单测 192/192；未真机",
+  "phase": "v0.3.03：硬闸门默认同意（当前会话一直自动允许）开关/自动放行/恢复拦截/多会话隔离；单测 196/196；未真机",
   "now": {
-    "task": "v0.3.02 执行展示剩余项与审批面板补全、测试、构建、发布",
-    "started_at": "2026-12-28T14:34:00+08:00",
+    "task": "v0.3.03 硬闸门默认同意功能与边界验证、构建、发布",
+    "started_at": "2026-12-28T14:55:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/ApprovalMemory.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/CloudChatService.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/exec/ExecutionUiState.kt",
-      "app/src/main/java/com/muyun/miao/ui/exec/ExecUi.kt",
+      "app/src/main/java/com/muyun/miao/core/dev/HardGateConsentRegistry.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/ApprovalAndExecStateTest.kt",
+      "app/src/test/java/com/muyun/miao/core/dev/HardGateConsentRegistryTest.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.02/versionCode 107；APK 108,063,433 字节 sha256 9cd88612d23c6b05778ee8bca10a44fe06647d79260cf86d70306ef4c9474c23；归档 e开发产物/测试版/a沐云杪AI-v0.3.02-20261228测试版.apk；单测 192/192；未模拟器/真机"
+    "note": "0.3.03/versionCode 108；APK 108,072,765 字节 sha256 89c6a9764cb04ac713d8e8958c2a3256dc8d5c851219f8d99e03bf3a6dddd694；归档 e开发产物/测试版/a沐云杪AI-v0.3.03-20261228测试版.apk；单测 196/196；未模拟器/真机"
   },
   "next": [
-    "真机验收 v0.3.02：瞬时状态行、思考耗时、三键审批与前缀记忆、展开态持久化",
-    "接线剩余：OverlayFeed/LiveActivity 单一数据源、思考展开态持久化、审批前缀跨会话落盘（待确认）",
+    "真机验收 v0.3.03：硬闸门默认同意开关/审批卡按钮/挂起联动/关闭恢复/多会话隔离",
+    "接线：SessionApprovalGate.requestBatchApproval 同批同模块合并确认卡片；OverlayFeed/LiveActivity 单一数据源；思考展开态持久化",
     "D16/D19 待用户裁决；L2 真虚拟屏需真机特权通道"
   ],
   "blockers": [
@@ -40,15 +37,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（192/192 通过）",
+    "test": "ok（196/196 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-28T14:50:00+08:00"
+    "last_checked": "2026-12-28T15:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（192/192 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（196/196 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -56,11 +53,11 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.02",
-    "tag": "v0.3.02",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.02",
-    "asset": "MuyunMiaoAI-v0.3.02-test.apk",
-    "size": 108063433,
-    "sha256": "9cd88612d23c6b05778ee8bca10a44fe06647d79260cf86d70306ef4c9474c23"
+    "version": "0.3.03",
+    "tag": "v0.3.03",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.03",
+    "asset": "MuyunMiaoAI-v0.3.03-test.apk",
+    "size": 108072765,
+    "sha256": "89c6a9764cb04ac713d8e8958c2a3256dc8d5c851219f8d99e03bf3a6dddd694"
   }
 }

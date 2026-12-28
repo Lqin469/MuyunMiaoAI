@@ -2,6 +2,8 @@
 
 > 机器可读版在 [STATE.json](STATE.json)。
 
+> **v0.3.03（2026-12-28，versionCode 108）**：硬闸门「默认同意（当前会话一直自动允许）」—— 新增 `HardGateConsentRegistry`（按 conversationId 隔离、内存态、并发安全）；`MiaoViewModel.awaitApproval` 仅对硬闸门且当前会话已同意时自动放行；`setHardGateAutoApprove`/`toggleHardGateAutoApprove`/`allowHardGateForSession` 管理开关并联动放行本会话挂起硬闸门；删除/清空/清空全部会话清理授权；输入栏 `HardGateConsentChip` + 硬闸门审批卡「本会话始终允许」；前置 DENY/计划模式/路径拒绝不受影响；单测 **196/196**、`assembleDebug` 通过；APK 108,072,765 字节 sha256 `89c6a9764cb04ac713d8e8958c2a3256dc8d5c851219f8d99e03bf3a6dddd694`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.03-20261228测试版.apk`；未真机。剩余：同批合并确认卡、OverlayFeed/LiveActivity 单一源、思考展开态持久化、D16/D19、L2 虚拟屏。
+
 > **v0.3.02（2026-12-28，versionCode 107）**：执行体验与审批补全 —— `CloudChatService.stream` 外层包装（未产出内容前失败退避重试 ≤2 次 + 多 Key 切换瞬时事件）；`ExecutionUiState` 新增 `reasonings` 计时与轮结束清瞬时状态；`ApprovalMemory` 前缀规则 + 三键审批卡（拒绝/始终允许/允许一次）+ 滚动淡化 0.4；工具行展开态接入 `exec_overrides_v1`；`buildTurns` 压缩瞬时提示；单测 **192/192**、`assembleDebug` 通过；APK 108,063,433 字节 sha256 `9cd88612d23c6b05778ee8bca10a44fe06647d79260cf86d70306ef4c9474c23`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.02-20261228测试版.apk`；未真机。剩余：OverlayFeed/LiveActivity 单一数据源、思考展开态持久化、审批前缀落盘、D16/D19、L2 虚拟屏。
 
 > **v0.3.01（2026-12-28，versionCode 106）**：接线轮 —— `AutoRunController` + `AgentLoopRunner` 接管主循环（段界检查点自动续接、CompletionGate 验收门/缺口回喂、3 次阻断、任务预算弹窗、停止继续、启动恢复、`auto_runs_v1` 持久化）；`ToolBatchScheduler` 同批只读工具并行；执行展示（`ExecListBuilder` + `TurnCollapseHeader`/`ToolCallGroupHeader`/`DiffCard`/`AutoBudgetPromptCard` + 展开覆盖持久化）；读屏质量门/截图单飞/密码掩码/后台读屏闸门接入 `PhoneAgent`；单测 **189/189**、`assembleDebug` 通过；APK 108,050,097 字节 sha256 `60407ef396f00bef2271db4267b2850c36a0429af542f24311834c2398e932fa`；归档 `e开发产物/测试版/a沐云杪AI-v0.3.01-20261228测试版.apk`；未真机。剩余：瞬时状态行/思考耗时/审批前缀记忆/OverlayFeed 单一数据源/L2 虚拟屏/D16 待裁决。

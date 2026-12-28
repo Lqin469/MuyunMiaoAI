@@ -874,3 +874,11 @@
 | 审批面板三键与前缀记忆 | core/ai/ApprovalMemory, ViewModel, ChatScreen | done（未真机） | `ApprovalMemory.kt`、`PendingApproval.prefixPattern`、`InlineApprovalCard`、`ApprovalAndExecStateTest` | 仅会话内记忆；硬闸门无始终允许；滚动淡化 0.4 |
 | 工具行展开态持久化 | ChatScreen, execution overrides | done | `DevToolMessage(expanded/onToggleExpand)`、`vm.toggleExecTool`、`exec_overrides_v1` | 思考展开态尚未接入 |
 | OverlayFeed/LiveActivity 单一数据源 | — | 未完成 | — | 仍由 publishLive/onPhase 驱动 |
+
+
+## v0.3.03 硬闸门默认同意（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 硬闸门默认同意（会话级开关） | core/dev, ViewModel, ChatScreen | done（未真机） | `HardGateConsentRegistry.kt`、`HardGateConsentRegistryTest`、`MiaoViewModel.setHardGateAutoApprove/allowHardGateForSession/awaitApproval`、`HardGateConsentChip` + 审批卡「本会话始终允许」 | 仅内存、按 conversationId 隔离；关闭/删除/清空/清空全部/重启恢复原拦截；仅 hardGate 自动放行；开启时联动放行本会话挂起审批 |
+| 同批同模块合并确认卡片 | core/module（SessionApprovalGate.requestBatchApproval） | 未接线 | — | 主循环仍逐条确认 |

@@ -902,6 +902,7 @@ fun ChatScreen(
                 dimmed = listState.isScrollInProgress,
                 onAllow = { id, remember -> vm.resolveApproval(id, true, remember) },
                 onDeny = { id -> vm.resolveApproval(id, false) },
+                onAllowForSession = { id -> vm.allowHardGateForSession(id) },
             )
             AnimatedVisibility(
                 visible = state.showMeteredEnvPrompt,
@@ -1053,6 +1054,8 @@ fun ChatScreen(
                 onExpand = { fullScreenOpen = true },
                 askMode = state.features.askMode,
                 onAskModeChange = { vm.setAskMode(it) },
+                hardGateAutoApprove = state.hardGateAutoApproveConvIds.contains(state.currentConversationId),
+                onToggleHardGateAutoApprove = { vm.toggleHardGateAutoApprove(state.currentConversationId) },
                 // v0.1.97：项目绑定按钮只在全新会话（尚无消息）显示；已有对话内容后消失，改由侧栏长按修改
                 showProjectBind = state.messages.isEmpty(),
                 projectLabel = state.currentConversation?.let { it.projectName.ifBlank { it.boundDirName } }.orEmpty(),
@@ -4316,6 +4319,8 @@ private fun Composer(
     onExpand: () -> Unit,
     askMode: String,
     onAskModeChange: (String) -> Unit,
+    hardGateAutoApprove: Boolean = false,
+    onToggleHardGateAutoApprove: () -> Unit = {},
     showProjectBind: Boolean = false,
     projectLabel: String = "",
     onProjectClick: () -> Unit = {},
@@ -4543,6 +4548,13 @@ private fun Composer(
                         onSelect = onAskModeChange,
                         modifier = Modifier.weight(1f, fill = false).tourAnchor("chat.askmode"),
                     )
+                    // v0.3.03：硬闸门「默认同意（当前会话一直自动允许）」开关（仅当前会话生效，点击切换）
+                    if (state.currentConversationId != 0L) {
+                        HardGateConsentChip(
+                            enabled = hardGateAutoApprove,
+                            onToggle = onToggleHardGateAutoApprove,
+                        )
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 Column(
@@ -4737,6 +4749,52 @@ private fun AskModeChip(
 }
 
 /**
+ * v0.3.03：硬闸门默认同意开关（当前会话一直自动允许）。
+ * 关闭态「硬闸门·确认」→ 点击开启仅对当前会话生效；开启态「硬闸门·已同意」→ 点击关闭恢复逐次确认。
+ */
+@Composable
+private fun HardGateConsentChip(
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val shape = RoundedCornerShape(999.dp)
+    val bg = if (enabled) palette.warning.copy(alpha = 0.18f) else palette.hairline
+    val border = if (enabled) palette.warning.copy(alpha = 0.50f) else palette.hairline
+    val tint = if (enabled) palette.warning else palette.textSub
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .pressable(onClick = onToggle, shape = shape, scaleDown = 0.94f)
+            .padding(horizontal = 5.dp, vertical = 3.dp)
+            .semantics {
+                contentDescription = if (enabled) "硬闸门默认同意：已开启（仅当前会话），点击关闭"
+                else "硬闸门默认同意：未开启，点击对当前会话开启"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = MiaoIcons.Shield,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(9.dp),
+        )
+        Spacer(Modifier.width(2.dp))
+        Text(
+            text = if (enabled) "硬闸门·已同意" else "硬闸门·确认",
+            color = tint,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
  * v0.1.62：工具调用/执行确认内联宿主，放在聊天输入框顶部。
  * 参考 dsh-Go 的审批卡（警示细线 + 命令/参数区 + 拒绝/允许 + 本轮不再询问）与 Aiqyll 的
  * ToolPermissionPanel（悬浮在输入框上方、可折叠内联面板）；不复制其源码，按本工程主题与动效令牌实现。
@@ -4748,6 +4806,7 @@ private fun InlineToolApprovalHost(
     onDeny: (Long) -> Unit,
     modifier: Modifier = Modifier,
     dimmed: Boolean = false,
+    onAllowForSession: (Long) -> Unit = {},
 ) {
     // v0.3.02（EX-08）：消息列表滚动时审批卡淡化到 0.4，停止滚动恢复，避免遮挡阅读
     val approvalAlpha by animateFloatAsState(
@@ -4771,6 +4830,7 @@ private fun InlineToolApprovalHost(
                 request = req,
                 onAllow = { remember -> onAllow(req.id, remember) },
                 onDeny = { onDeny(req.id) },
+                onAllowForSession = { onAllowForSession(req.id) },
                 // 内边距放在可见内容内：无待确认请求时 AnimatedVisibility 不占据任何高度，避免改变输入框原有位置
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
@@ -4787,6 +4847,7 @@ private fun InlineApprovalCard(
     onAllow: (Boolean) -> Unit,
     onDeny: () -> Unit,
     modifier: Modifier = Modifier,
+    onAllowForSession: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val isMcp = request.tool.startsWith("mcp:")
@@ -4885,10 +4946,11 @@ private fun InlineApprovalCard(
         if (request.hardGate) {
             // v0.3.00/v0.3.02：硬闸门（模块/高危/删除/执行/对外发送/敏感动作）不可记忆，AskMode.NONE 也不能关闭
             Text(
-                text = "硬闸门：该操作不可关闭确认，也不提供「始终允许」",
+                text = "硬闸门：默认逐次确认；可点「本会话始终允许」开启当前会话默认同意（仅当前会话生效，可随时在输入栏关闭恢复确认）。",
                 color = palette.warning,
                 fontSize = 10.5.sp,
-                maxLines = 2,
+                lineHeight = 14.sp,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
@@ -4916,7 +4978,16 @@ private fun InlineApprovalCard(
                 onClick = onDeny,
                 modifier = Modifier.weight(1f),
             )
-            if (!request.hardGate && request.prefixPattern.isNotBlank()) {
+            if (request.hardGate) {
+                // v0.3.03：本会话始终允许（开启该会话硬闸门默认同意并放行当前请求；不影响其他会话）
+                ConfirmActionButton(
+                    text = "本会话始终允许",
+                    filled = false,
+                    tint = palette.warning,
+                    onClick = onAllowForSession,
+                    modifier = Modifier.weight(1.25f),
+                )
+            } else if (request.prefixPattern.isNotBlank()) {
                 ConfirmActionButton(
                     text = "始终允许",
                     filled = false,
