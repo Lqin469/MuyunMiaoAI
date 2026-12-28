@@ -410,3 +410,10 @@ Compose 页面 → `MiaoViewModel`（`MutableStateFlow<MiaoUiState>`）→ `Clou
 - 余额收起水球：`ui/BalanceCollapseBurst.kt`（`BalanceCollapseSpec`、`BalanceCollapseBurst`，三阶段 Canvas 绘制）；`ChatScreen.kt` 状态 `balanceCollapseSpec/balanceCollapseSeed/balanceCapsuleRevealed/rootOrigin/balanceCardOrigin/balanceCardSize/balanceRevealAlpha` 与 `startBalanceCollapse()`；余额槽 `onGloballyPositioned` 采集坐标；root Box 末尾挂载 overlay。
 - 思考框动画/淡胶囊：`ChatScreen.kt` 思考框 `AnimatedVisibility`（expand 560ms / exit 420ms）；`ui/WhaleBalance.kt` `DropletBalanceButton`（淡胶囊样式）。
 - 执行态动画条件：`ChatScreen.kt` items 的 `animModifier`/`ExecItemEnter(animate = convStreaming)`、`MessageBubble(animateTransitions = convStreaming)` → `AssistantCard`/`DevToolMessage`/`ReasoningStrip(animateTransitions)`。
+
+
+## v0.3.09 定位补充
+- 水球动画：`ui/BalanceCollapseBurst.kt`（四阶段 1250ms：收球 275ms / 下落 450ms / Q 弹 350ms / 变胶囊 175ms；落点输入框上方）。
+- 思考与代码样式：`ui/AssistantMarkdown.kt`（`MdBlock.Code` 深色代码卡片、`MdInlineText` 行内代码药丸、块间距 2dp）；`ui/ChatScreen.kt` `ReasoningStrip` 思考面板（浅主题色底 + 左竖条 + 推理标签）。
+- 壁纸可读性：`core/ui/Wallpaper.kt` `WallpaperVeil`；`ui/ChatScreen.kt` root 内壁纸页面色薄纱。
+- 回到最新消息：`ui/ChatScreen.kt` root Box 末尾 `AnimatedVisibility(showJumpToLatest, Modifier.align(Alignment.TopCenter))`；旧输入列内按钮已移除；间距常量见 LazyColumn `spacedBy(2.dp)` 与各卡片 `Arrangement.spacedBy(2.dp)`。

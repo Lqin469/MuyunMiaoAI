@@ -138,6 +138,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
@@ -208,6 +209,7 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.dev.ToolPolicy
 import com.muyun.miao.core.dev.ToolRegistry
+import com.muyun.miao.core.ui.LocalWallpaper
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
@@ -815,6 +817,22 @@ fun ChatScreen(
         }
     }
     Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
+        // v0.3.09：使用自定义壁纸时，在聊天页叠一层页面色薄纱，保证消息/思考/代码文字清晰可读（壁纸仍可见）
+        if (LocalWallpaper.current.active) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                palette.bgTop.copy(alpha = 0.72f),
+                                palette.bgTop.copy(alpha = 0.58f),
+                                palette.bgBottom.copy(alpha = 0.72f),
+                            ),
+                        ),
+                    ),
+            )
+        }
         // 消息层占满整个区域（输入框直接悬浮其上，半透明输入框能直接看到背后的消息内容）
         if (state.messages.isEmpty()) {
             WelcomePane(
@@ -839,8 +857,8 @@ fun ChatScreen(
                     top = 68.dp,
                     bottom = if (convStreaming) 222.dp else 184.dp,
                 ),
-                // v0.3.05：思考链/工具调用等执行条目之间不再使用大间距，整体收紧为 6dp
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                // v0.3.05：思考链/工具调用等执行条目收紧；v0.3.09：进一步收紧到 2dp，减少新输出与旧内容之间的间隔
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(execItems, key = { it.key }) { item ->
                     // v0.3.08：只有当前会话执行中才播放插入/展开过渡动画；未执行对话（历史查看）直接静态呈现、无动画。
@@ -1062,62 +1080,6 @@ fun ChatScreen(
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 6.dp),
                 )
-            }
-            // v0.1.90：离开最新消息位置时显示「回到最新消息」浮动按钮，点击平滑滚动并定位到最新消息
-            AnimatedVisibility(
-                visible = showJumpToLatest,
-                enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
-                    slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized)) { it / 2 } +
-                    scaleIn(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized), initialScale = 0.88f),
-                exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
-                    slideOutVertically(tween(MiaoMotion.QUICK_MS)) { it / 2 } +
-                    scaleOut(tween(MiaoMotion.QUICK_MS), targetScale = 0.9f),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .padding(bottom = 6.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    val pillShape = RoundedCornerShape(999.dp)
-                    Row(
-                        modifier = Modifier
-                            .shadow(
-                                elevation = 5.dp,
-                                shape = pillShape,
-                                clip = false,
-                                ambientColor = palette.primary.copy(alpha = 0.20f),
-                                spotColor = palette.primary.copy(alpha = 0.16f),
-                            )
-                            .clip(pillShape)
-                            // v0.1.91：跟随主题主色（palette.primary/onPrimary），默认半透明玻璃效果，透出背后消息与主题背景
-                            .background(palette.primary.copy(alpha = 0.78f))
-                            .border(1.dp, palette.onPrimary.copy(alpha = 0.18f), pillShape)
-                            .pressable(
-                                onClick = { jumpToLatest() },
-                                shape = pillShape,
-                                scaleDown = 0.94f,
-                            )
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = palette.onPrimary.copy(alpha = 0.95f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Text(
-                            text = "回到最新消息",
-                            color = palette.onPrimary.copy(alpha = 0.96f),
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
             }
             // v0.1.92：会话运行（生成/工具/优化提示词）时固定显示「思考中」状态框，且始终位于输入框上方第一位（最靠近输入框）
             // v0.1.73：教学引导「思考状态条」步骤期间若未在执行任务，显示同款演示态供聚光灯对准实际位置
@@ -1524,6 +1486,57 @@ fun ChatScreen(
                     balanceCollapseSpec = null
                 },
             )
+        }
+
+        // v0.3.09：「回到最新消息」移到屏幕最上层（顶部居中、顶栏下方），字体/图标缩小
+        AnimatedVisibility(
+            visible = showJumpToLatest,
+            modifier = Modifier.align(Alignment.TopCenter),
+            enter = fadeIn(tween(MiaoMotion.QUICK_MS)) +
+                slideInVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized)) { -it / 2 } +
+                scaleIn(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Emphasized), initialScale = 0.88f),
+            exit = fadeOut(tween(MiaoMotion.QUICK_MS)) +
+                slideOutVertically(tween(MiaoMotion.QUICK_MS)) { -it / 2 } +
+                scaleOut(tween(MiaoMotion.QUICK_MS), targetScale = 0.9f),
+        ) {
+            val pillShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(top = 66.dp)
+                    .shadow(
+                        elevation = 4.dp,
+                        shape = pillShape,
+                        clip = false,
+                        ambientColor = palette.primary.copy(alpha = 0.20f),
+                        spotColor = palette.primary.copy(alpha = 0.16f),
+                    )
+                    .clip(pillShape)
+                    .background(palette.primary.copy(alpha = 0.84f))
+                    .border(1.dp, palette.onPrimary.copy(alpha = 0.18f), pillShape)
+                    .pressable(
+                        onClick = { jumpToLatest() },
+                        shape = pillShape,
+                        scaleDown = 0.94f,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = palette.onPrimary.copy(alpha = 0.95f),
+                    modifier = Modifier.size(12.dp),
+                )
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = "回到最新消息",
+                    color = palette.onPrimary.copy(alpha = 0.96f),
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -2816,7 +2829,7 @@ private fun DevToolMessage(
                 if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
                 else Modifier,
             ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Column(
             modifier = Modifier
@@ -3683,7 +3696,8 @@ private fun AssistantCard(
                 if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
                 else Modifier,
             ),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        // v0.3.09：思考条/正文/交付卡之间间距 4dp→2dp，新旧输出衔接更紧凑
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (hasSkill) {
             Box(modifier = Modifier.fillMaxWidth()) {
@@ -4041,7 +4055,7 @@ private fun ReasoningStrip(
             .semantics {
                 contentDescription = if (expanded) "收起思考过程" else "展开完整思考过程"
             }
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -4106,18 +4120,51 @@ private fun ReasoningStrip(
                 fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS))
             } else ExitTransition.None,
         ) {
+            // v0.3.09：思考内容改为「浅色主题色思考面板」—— 左侧主题色竖条 + 浅主题色底 + 「思考过程 · 推理」标签，
+            // 与深色 `</>` 等宽代码卡片形成强烈对比：浅色面板=思考，深色卡片=代码，一眼可辨。
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(top = 5.dp, start = 25.dp, end = 2.dp, bottom = 2.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.primary.copy(alpha = 0.065f))
+                    .border(1.dp, palette.primary.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                    .drawBehind {
+                        drawRect(
+                            color = palette.primary.copy(alpha = 0.58f),
+                            topLeft = Offset.Zero,
+                            size = size.copy(width = 2.6.dp.toPx()),
+                        )
+                    }
                     .then(
                         if (!active) Modifier.pressable(
                             onClick = { toggle() },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(12.dp),
                             scaleDown = 1f,
                         ) else Modifier,
                     )
-                    .padding(top = 4.dp, start = 27.dp, end = 2.dp, bottom = 2.dp),
+                    .padding(start = 10.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
+                // 思考过程标签行（明确标识：这一块是推理过程，不是代码）
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.primary.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                    ) {
+                        Text(
+                            text = if (active) "思考中 · 推理过程" else "思考过程 · 推理",
+                            color = palette.primary,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f).height(1.dp).background(palette.primary.copy(alpha = 0.12f)))
+                }
                 if (active && expanded) {
                     // 思考进行中手动展开：展示完整思考链全文（实时追加），而不是三行滚动窗口
                     Text(

@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -160,8 +164,9 @@ private fun MdInlineText(
     fontWeight: FontWeight? = null,
 ) {
     val palette = MiaoColors.current
-    val annotated = remember(text, baseSizeSp, palette.primary, palette.text) {
-        inlineMd(text, baseSizeSp, palette.primary, palette.text.copy(alpha = 0.06f))
+    // v0.3.09：行内代码改为明显的主题色药丸底 + 主色等宽字，和普通思考/正文一眼区分
+    val annotated = remember(text, baseSizeSp, palette.primary, palette.primaryDeep) {
+        inlineMd(text, baseSizeSp, palette.primaryDeep, palette.primary.copy(alpha = 0.12f))
     }
     if (fontWeight != null) {
         Text(
@@ -212,7 +217,7 @@ fun AssistantMarkdownText(
     val tableSizeSp = (baseSp - 1f).coerceAtLeast(10f)
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         blocks.forEach { block ->
             when (block) {
@@ -298,55 +303,97 @@ fun AssistantMarkdownText(
                     )
                 }
                 is MdBlock.Code -> {
+                    // v0.3.09：代码块重设计为「深色代码卡片」—— 与浅色思考面板 / 正文形成强烈视觉区分：
+                    // 深色底 + 等宽字体 + 头部 `</>` 代码徽标与语言/行数统计 + 左侧主题色代码条；展开后浅色等宽文字。
                     val lines = remember(block.text) { block.text.split('\n') }
                     var expanded by remember(block.text) { mutableStateOf(false) }
-                    val langLabel = block.lang.lowercase().ifBlank { "code" }
+                    val langLabel = block.lang.lowercase().ifBlank { "text" }
+                    val codeBg = Color(0xFF141B26)
+                    val codeHeaderBg = Color(0xFF1D2636)
+                    val codeText = Color(0xFFE8EEF9)
+                    val codeMuted = Color(0xFF9AA8BE)
+                    val codeAccent = Color(0xFF9CC0FF)
+                    val codeShape = RoundedCornerShape(10.dp)
+                    val codeFont = (baseSp * 0.9f).coerceAtLeast(10.5f).sp
+                    val codeLine = (baseSp * 0.9f * 1.55f).coerceAtLeast(16f).sp
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.text.copy(alpha = 0.045f), RoundedCornerShape(8.dp))
-                            .border(1.dp, palette.hairline.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .padding(vertical = 5.dp),
+                            .clip(codeShape)
+                            .background(codeBg)
+                            .border(1.dp, Color(0x40303D55), codeShape),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(codeHeaderBg)
                                 .pressable(
                                     onClick = { expanded = !expanded },
-                                    shape = RoundedCornerShape(6.dp),
-                                    scaleDown = 0.985f,
+                                    shape = codeShape,
+                                    scaleDown = 0.99f,
                                 )
-                                .padding(horizontal = 9.dp, vertical = 1.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // 代码徽标（一眼识别「这是代码，不是思考内容」）
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(Color(0xFF2A3B57))
+                                    .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            ) {
+                                Text(
+                                    text = "</>",
+                                    color = codeAccent,
+                                    fontSize = 9.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "$langLabel · ${lines.size} 行 · ${block.text.length} 字",
-                                color = palette.textFaint,
+                                text = "代码 · $langLabel · ${lines.size} 行 · ${block.text.length} 字",
+                                color = codeMuted,
                                 fontSize = 10.sp,
+                                lineHeight = 13.sp,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
                                 text = if (expanded) "收起" else "查看代码",
-                                color = palette.primary,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                color = codeAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
                             )
                         }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         if (expanded) {
-                            Spacer(Modifier.height(3.dp))
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(horizontal = 9.dp),
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min),
                             ) {
-                                Text(
-                                    text = block.text,
-                                    color = mainColor,
-                                    fontSize = codeSize,
-                                    lineHeight = codeLineHeight,
-                                    fontFamily = FontFamily.Monospace,
+                                // 左侧代码强调条（与代码正文等高）
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.5.dp)
+                                        .fillMaxHeight()
+                                        .background(codeAccent.copy(alpha = 0.65f)),
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 9.dp, vertical = 7.dp),
+                                ) {
+                                    Text(
+                                        text = block.text,
+                                        color = codeText,
+                                        fontSize = codeFont,
+                                        lineHeight = codeLine,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
                             }
                         }
                     }

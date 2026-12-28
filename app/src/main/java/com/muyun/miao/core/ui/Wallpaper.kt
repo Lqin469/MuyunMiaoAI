@@ -82,7 +82,8 @@ fun WallpaperBackdrop(
 private fun WallpaperVeil(config: WallpaperConfig, palette: MiaoPalette) {
     val dark = palette.isDark
     val tone = config.toneFor(dark).coerceIn(0f, 1f)
-    val guardMin = if (dark) 0.42f else 0.30f
+    // v0.3.09：提高「自动保证文字清晰」的最低薄纱强度，避免复杂/高亮壁纸下聊天文字看不清
+    val guardMin = if (dark) 0.58f else 0.48f
     val veil = if (config.guard) maxOf(tone, guardMin) else tone
     val veilAlpha = (veil * 0.92f).coerceIn(0f, 0.94f)
     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -97,10 +98,10 @@ private fun WallpaperVeil(config: WallpaperConfig, palette: MiaoPalette) {
         if (config.guard) {
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to palette.bgTop.copy(alpha = 0.50f),
-                    0.22f to Color.Transparent,
-                    0.78f to Color.Transparent,
-                    1f to palette.bgBottom.copy(alpha = 0.42f),
+                    0f to palette.bgTop.copy(alpha = 0.62f),
+                    0.24f to Color.Transparent,
+                    0.76f to Color.Transparent,
+                    1f to palette.bgBottom.copy(alpha = 0.56f),
                 ),
             )
         }

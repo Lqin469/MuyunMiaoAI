@@ -933,3 +933,14 @@
 | 思考框慢速连贯左向展开 | ChatScreen | done（未真机） | `expandHorizontally(560ms Standard, End)` + `fadeIn(420ms)`；退出 `shrinkHorizontally(420ms, End)`；胶囊吸收 `scaleOut(480ms)` | 从余额位置向左展开，结束从左向右收缩 |
 | 思考框内淡化胶囊 | WhaleBalance | done（未真机） | `DropletBalanceButton` 重写为淡胶囊（状态点 + 胶囊文案；55% 背景、22% 描边、0.78 透明度、无阴影；点击切换剩余↔已消耗） | 沿用原胶囊样式 |
 | 仅执行态动画 + 从右向左插入 | ChatScreen | done（未真机） | 列表项 `animateItem`/`animateContentSize`/`ExecItemEnter` 以 `convStreaming` 为条件；`ExecItemEnter` translationX 56dp→0 + 淡入 340ms；`animateTransitions` 透传 AssistantCard/DevToolMessage/ReasoningStrip（非执行态 Enter/ExitTransition.None + tween(0) + 关闭 animateContentSize） | 历史查看/切换会话无动画 |
+
+
+## v0.3.09 水球/Q 弹、思考与代码分明、壁纸可读性（2026-12-28）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 纯白 Q 弹水球收起 | ui/BalanceCollapseBurst | done（未真机） | `BalanceCollapseBurst.kt`（15dp 半径纯白球、无尾随小球、落点 `h - rBall - 2dp` 输入框上方、压扁→26dp 小跳→再压扁、压扁横向展开成 82×37dp 胶囊交叉淡入，1250ms） | 落点/弹跳/变胶囊连续 |
+| 思考 vs 代码分明 | ui/ChatScreen, ui/AssistantMarkdown | done（未真机） | `ReasoningStrip` 浅主题色面板 + 左竖条 + 「思考过程 · 推理」标签；`AssistantMarkdown` 深色代码卡片（`</>` 徽标、代码·语言·行数·字数、等宽浅字、左侧强调条）；行内代码药丸底 | 视觉语言完全区分 |
+| 壁纸下文字可读 | core/ui/Wallpaper, ChatScreen | done | `WallpaperVeil` guardMin 0.58/0.48 + 顶底渐强；`ChatScreen` 壁纸启用叠页面色薄纱（0.72/0.58/0.72） | 壁纸仍可见 |
+| 间距收紧 | ChatScreen, AssistantMarkdown | done | LazyColumn 2dp、AssistantCard/DevToolMessage 2dp、ReasoningStrip 纵向 2dp、Markdown 块 2dp | 新旧输出衔接更紧凑 |
+| 回到最新消息置顶缩小 | ChatScreen | done（未真机） | root 最上层 TopCenter + statusBarsPadding + top 66dp，10sp/12dp 图标，8×4 内边距 | 顶部居中 |
