@@ -1148,8 +1148,6 @@ fun ChatScreen(
                     attachOpen = true
                     SheetDimState.visible = true
                 },
-                onVoice = { startVoiceInput() },
-                onVoiceEnd = { finishVoiceInput() },
                 onOptimize = { startOptimizePrompt() },
                 onOptimizeLong = {
                     if (state.promptOptimizing || promptCanRevert) startOptimizePrompt()
@@ -4563,8 +4561,6 @@ private fun Composer(
     onRemoveSkill: () -> Unit,
     onInputChange: (String) -> Unit,
     onAttach: () -> Unit,
-    onVoice: () -> Unit,
-    onVoiceEnd: () -> Unit,
     onOptimize: () -> Unit,
     onOptimizeLong: (() -> Unit)? = null,
     promptCanRevert: Boolean = false,
@@ -4710,8 +4706,6 @@ private fun Composer(
             // 上排：透明文本输入区（v0.1.95：改用 Android EditText 承载，importantForAutofill=NO +
             // 长按触发本地语音识别并消费事件，彻底规避 OPPO/真我 ColorOS 长按弹出「自动填充」选词浮层）
             val latestOnInputChange by rememberUpdatedState(onInputChange)
-            val latestOnVoice by rememberUpdatedState(onVoice)
-            val latestOnVoiceEnd by rememberUpdatedState(onVoiceEnd)
             val editRef = remember { mutableStateOf<android.widget.EditText?>(null) }
             Box(
                 modifier = Modifier
@@ -4737,22 +4731,10 @@ private fun Composer(
                             setLineSpacing(0f, 1.12f)
                             setTextColor(palette.text.toArgb())
                             setHintTextColor(palette.textSub.toArgb())
-                            hint = "输入消息，与 AI 对话…（长按说话，松手结束）"
-                            // 关键：禁用系统自动填充，OPPO/真我不再弹出「自动填充」浮层
+                            hint = "输入消息，与 AI 对话…"
+                            // 关键：禁用系统自动填充，避免长按光标/选词时弹出「自动填充」浮层
                             importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO
-                            // v0.1.97：推按住说话——长按（系统长按阈值后）开始识别并消费长按事件，
-                            // 松手 ACTION_UP / ACTION_CANCEL 立刻结束并出最终文本；普通点击/光标/选词不受影响
-                            setOnLongClickListener {
-                                latestOnVoice()
-                                true
-                            }
-                            setOnTouchListener { _, event ->
-                                when (event.actionMasked) {
-                                    android.view.MotionEvent.ACTION_UP,
-                                    android.view.MotionEvent.ACTION_CANCEL -> latestOnVoiceEnd()
-                                }
-                                false
-                            }
+                            // v0.3.12：移除长按输入框语音输入功能，长按恢复系统默认的光标/选词行为
                             addTextChangedListener(object : android.text.TextWatcher {
                                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit

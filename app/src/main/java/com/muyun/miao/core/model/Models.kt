@@ -463,6 +463,8 @@ data class FeatureSettings(
     /** v0.1.93：模型路由开关（简单任务/日志分诊/错误归类 → 轻量小模型；复杂推理 → 当前云端大模型）。 */
     val modelRouteEnabled: Boolean = false,
     val modelRouteSimple: String = "",
+    /** v0.3.12：轻量路由目标模型所属的供应商配置 id（0 = 未指定，按模型名在所有已配置供应商中查找）。 */
+    val modelRouteSimpleProvider: Long = 0L,
     /** v0.1.94：语音识别方式 auto=系统优先失败切内置 / builtin=始终内置录音转写 / system=仅系统。 */
     val speechEngine: String = "auto",
     /** v0.1.94：内置语音识别转写接口（兼容 OpenAI /audio/transcriptions；留空复用当前云端配置）。 */

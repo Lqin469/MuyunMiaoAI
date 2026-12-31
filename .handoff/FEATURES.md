@@ -965,3 +965,16 @@
 | 顶部 dsh-Go 渐变磨砂 | MainActivity | done（未真机） | 顶部录制约 status+88dp 小条 GraphicsLayer，羽化带 30dp 局部 BlurEffect(9dp) + bgTop 0.94→透明渐变 | 非整页/全屏模糊 |
 | 加号弹层整屏同步变暗 | SheetDimState, MainActivity, ChatScreen | done（未真机） | `SheetDimState.visible` Compose state；打开/关闭同步写入；附件遮罩去淡入即时出现；顶栏直接读取状态 | 同一帧整屏变暗无延迟 |
 | 工作台手势仅聊天主页 | MainActivity | done | 右滑增加 `current is Screen.Chat` 判断（左滑抽屉同） | 其他页面不可滑出 |
+
+
+## v0.3.12 遮罩衔接、空白会话、去长按语音、纯白外观、云端分层路由、余额修正（2026-12-31）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 加号弹层黑条带修复 | MainActivity | done（未真机） | 顶栏遮罩高度 `64.dp+statusTop`（去掉 +16dp），与页面遮罩 64dp 精确衔接 | 不再叠加变黑 |
+| 空白会话新建 | MiaoViewModel | done | `newConversation` 移除早退；空白会话替换新建并 toast「已开始新对话」 | 不再提示已在新对话中 |
+| 移除长按输入框语音 | ChatScreen | done | 删除 EditText 长按/触摸语音回调与 `onVoice/onVoiceEnd` 透传，hint 去除长按说话 | 长按恢复选词 |
+| 纯白外观 | Theme, Components | done | `MiaoPalettes.white`（bgTop/bgBottom 纯白）；`MiaoBackground` 纯白预设纯色底不画光晕 | 外观 → 配色预设 → 纯白 |
+| 分层路由选云端模型 | SettingsAiScreen, ViewModel, Models, Store, ModelRouter | done（未真机） | `modelRouteSimpleProvider` 持久化；路由卡列出已配置供应商子模型点选；`configForCloudModel` 构建目标请求配置；移除本地模型文案 | 可跨供应商/同配置多个子模型 |
+| 同 API 多子模型添加 | SettingsProviderEditScreen | done（未真机） | 手动添加模型支持逗号/空格/换行批量解析加入同一供应商 | 配合拉取模型「全部添加」 |
+| 余额显示修正 | CloudChatService, ViewModel, WhaleBalance | done（未真机） | `balanceOwnerKey` 归属校验+切换会话刷新；DeepSeek 优先 CNY；`spentText`/`totalSpentLabel` 按 usageRecords 汇总全部累计消耗 | 修复串显/币种/累计消耗 |

@@ -110,6 +110,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoMotion
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -143,6 +144,21 @@ fun WhaleBalanceBar(
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val sessionCost = state.currentConversation?.totalCost ?: 0.0
     val sessionCurrency = state.currentConversation?.costCurrency ?: "CNY"
+    // v0.3.12：思考框余额胶囊与详情卡「累计消耗」显示全部消耗金额（优先按 usage 记录汇总，多币种取占比最高币种；无记录回退全部会话累计）
+    val (totalSpentCost, totalSpentCurrency) = run {
+        val recs = state.usageRecords
+        if (recs.isNotEmpty()) {
+            val byCurrency = recs.groupBy { it.currency.ifBlank { "CNY" }.uppercase(Locale.ROOT) }
+                .mapValues { (_, list) -> list.sumOf { it.cost } }
+            val best = byCurrency.maxByOrNull { it.value }
+            if (best != null) best.value to best.key else 0.0 to "CNY"
+        } else {
+            val sum = state.conversations.sumOf { it.totalCost }
+            val cur = state.conversations.firstOrNull { it.costCurrency.isNotBlank() }?.costCurrency ?: "CNY"
+            sum to cur
+        }
+    }
+    val totalSpentLabel = CostEstimator.formatCost(totalSpentCost, totalSpentCurrency)
     val loading = state.balanceLoading && state.config.isConfigured && !local
     val providerName = state.effectiveProvider?.name?.takeIf { it.isNotBlank() } ?: when (state.config.provider) {
         CloudProvider.ANTHROPIC -> "Claude"
@@ -895,8 +911,10 @@ private data class BalanceUiModel(
     val statusLabel: String,
     val breakdownText: String?,
     val sessionLabel: String,
-    /** v0.3.06：本次会话已消耗金额（水滴余额按钮点击后的切换文案）。 */
+    /** v0.3.12：全部已消耗金额（水滴余额按钮点击后的切换文案）。 */
     val spentText: String,
+    /** v0.3.12：全部消耗金额（余额详情卡「累计消耗」展示）。 */
+    val totalSpentLabel: String,
     val turnLabel: String?,
     val cacheLabel: String,
     val modelLabel: String,
@@ -949,6 +967,21 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
     }
     val sessionCost = state.currentConversation?.totalCost ?: 0.0
     val sessionCurrency = state.currentConversation?.costCurrency ?: "CNY"
+    // v0.3.12：思考框余额胶囊与详情卡「累计消耗」显示全部消耗金额（优先按 usage 记录汇总，多币种取占比最高币种；无记录回退全部会话累计）
+    val (totalSpentCost, totalSpentCurrency) = run {
+        val recs = state.usageRecords
+        if (recs.isNotEmpty()) {
+            val byCurrency = recs.groupBy { it.currency.ifBlank { "CNY" }.uppercase(Locale.ROOT) }
+                .mapValues { (_, list) -> list.sumOf { it.cost } }
+            val best = byCurrency.maxByOrNull { it.value }
+            if (best != null) best.value to best.key else 0.0 to "CNY"
+        } else {
+            val sum = state.conversations.sumOf { it.totalCost }
+            val cur = state.conversations.firstOrNull { it.costCurrency.isNotBlank() }?.costCurrency ?: "CNY"
+            sum to cur
+        }
+    }
+    val totalSpentLabel = CostEstimator.formatCost(totalSpentCost, totalSpentCurrency)
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val capsuleText = when {
@@ -975,7 +1008,8 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
         statusLabel = statusLabel,
         breakdownText = breakdownText,
         sessionLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}",
-        spentText = "已耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}",
+        spentText = "已耗 ${CostEstimator.formatCost(totalSpentCost, totalSpentCurrency)}",
+        totalSpentLabel = totalSpentLabel,
         turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" },
         cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—",
         modelLabel = state.config.model.takeIf { it.isNotBlank() } ?: "未配置",
@@ -1203,9 +1237,9 @@ fun BalanceMorphCard(
                             }
                         }
                         Column(Modifier.weight(1f)) {
-                            Text("本次会话", color = palette.textSub, fontSize = 10.5.sp)
+                            Text("累计消耗", color = palette.textSub, fontSize = 10.5.sp)
                             Spacer(Modifier.height(2.dp))
-                            Text(text = m.sessionLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
+                            Text(text = m.totalSpentLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
                             if (!m.turnLabel.isNullOrBlank()) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(text = m.turnLabel, color = palette.textSub, fontSize = 10.5.sp, maxLines = 1)
@@ -1315,7 +1349,7 @@ fun BalanceMorphCard(
  * v0.3.08：思考框右侧的轻量余额胶囊。
  * - 沿用原余额胶囊样式（状态点 + 余额文案），整体淡化（低透明度 + 细描边 + 无阴影）；
  * - 入场随思考框一起淡入（不再单独做水滴弹跳）；
- * - 点击仅在「剩余余额（胶囊原文案）」与「已消耗（本次会话）」之间切换，再点恢复剩余余额；
+ * - 点击仅在「剩余余额（胶囊原文案）」与「已消耗（全部累计消耗）」之间切换，再点恢复剩余余额；
  * - 不打开详情面板（详情面板由非运行态的余额胶囊展开）。
  */
 @Composable
@@ -1368,7 +1402,7 @@ fun DropletBalanceButton(
             .semantics {
                 contentDescription = if (canToggle) {
                     if (showSpent) "余额胶囊：当前显示已消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复剩余余额"
-                    else "余额胶囊：当前显示剩余余额 ${m.capsuleText}，点击查看已消耗"
+                    else "余额胶囊：当前显示剩余余额 ${m.capsuleText}，点击查看累计已消耗"
                 } else "余额胶囊：$display"
             }
             .padding(horizontal = 9.dp, vertical = 4.dp),

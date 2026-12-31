@@ -516,7 +516,11 @@ object CloudChatService {
             return when (target.kind) {
                 "deepseek" -> {
                     val infos = root.optJSONArray("balance_infos")
-                    val first = infos?.optJSONObject(0) ?: root
+                    // v0.3.12：多币种账户优先取 CNY 余额（旧实现直接取第一条，可能拿到 USD 导致余额显示不正确）
+                    val list = infos?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } }.orEmpty()
+                    val first = list.firstOrNull { it.optString("currency").equals("CNY", ignoreCase = true) }
+                        ?: list.firstOrNull()
+                        ?: root
                     val amount = first.optString("total_balance").toDoubleOrNull()
                         ?: throw IOException("余额字段缺失")
                     val granted = first.optString("granted_balance").toDoubleOrNull()

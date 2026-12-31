@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -179,12 +180,22 @@ fun SettingsAiScreen(
                 }
             }
 
-            // v0.1.93：模型路由（省 Token）：简单任务/日志分诊/错误归类 → 轻量小模型；复杂推理/开发 → 云端大模型
+            // v0.3.12：模型路由（分层调用）——从已配置的云端模型中选择简单任务子模型，不再填写/引用本地模型
             Spacer(Modifier.height(18.dp))
-            SettingsGroupLabel("模型路由（省 Token）")
-            var simpleModelDraft by remember(state.features.modelRouteSimple) {
-                mutableStateOf(state.features.modelRouteSimple)
+            SettingsGroupLabel("模型路由（按任务复杂度分层）")
+            val cloudModels = remember(state.providers) {
+                state.providers
+                    .filter { it.enabled && it.baseUrl.isNotBlank() && it.apiKey.isNotBlank() }
+                    .flatMap { p ->
+                        val ids = (listOf(p.model) + p.models + p.modelConfigs.map { it.id })
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        ids.map { p to it }
+                    }
             }
+            val selectedProviderName = state.providers
+                .firstOrNull { it.id == state.features.modelRouteSimpleProvider }?.name
+                ?.takeIf { it.isNotBlank() }
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(22.dp),
@@ -201,7 +212,13 @@ fun SettingsAiScreen(
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = ModelRouter.describe(state.features.modelRouteEnabled, state.features.modelRouteSimple),
+                            text = if (state.features.modelRouteSimple.isNotBlank()) {
+                                val target = if (selectedProviderName != null) "$selectedProviderName · ${state.features.modelRouteSimple}" else state.features.modelRouteSimple
+                                if (state.features.modelRouteEnabled) "已开启：简单任务 → $target；复杂任务 → 当前会话云端模型"
+                                else "已关闭：全部请求走当前会话云端模型（已选简单任务模型：$target）"
+                            } else {
+                                ModelRouter.describe(state.features.modelRouteEnabled, state.features.modelRouteSimple)
+                            },
                             color = palette.textFaint,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp,
@@ -210,40 +227,113 @@ fun SettingsAiScreen(
                     Spacer(Modifier.width(8.dp))
                     MiaoSwitch(
                         checked = state.features.modelRouteEnabled,
-                        onCheckedChange = { vm.setModelRoute(it, simpleModelDraft) },
+                        onCheckedChange = { enabled ->
+                            vm.setModelRoute(
+                                enabled,
+                                state.features.modelRouteSimple,
+                                state.features.modelRouteSimpleProvider,
+                            )
+                        },
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                MiaoInput(
-                    value = simpleModelDraft,
-                    onValueChange = { if (it.length <= 80) simpleModelDraft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = "轻量小模型 ID（如 deepseek-chat / qwen2.5:3b / llama3.2:3b）",
-                    singleLine = true,
-                    minHeight = 44.dp,
-                    shape = RoundedCornerShape(14.dp),
-                    containerColor = palette.surface.copy(alpha = 0.72f),
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "选择已配置的云端模型作为简单任务模型（短问答/翻译/总结/分类/日志分诊/错误归类）；开发、调试、多步工具调用等复杂任务仍使用当前会话模型。",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
                 )
                 Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillChip(
-                        text = "保存轻量模型",
-                        selected = true,
-                        onClick = { vm.setModelRoute(state.features.modelRouteEnabled, simpleModelDraft) },
+                if (cloudModels.isEmpty()) {
+                    Text(
+                        text = "还没有已配置的云端模型：请先添加供应商并拉取/手动添加模型（同一 API 配置可添加多个子模型）。",
+                        color = palette.textSub,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
                     )
-                    PillChip(
-                        text = if (state.features.modelRouteEnabled) "关闭路由" else "开启路由",
-                        selected = state.features.modelRouteEnabled,
-                        onClick = { vm.setModelRoute(!state.features.modelRouteEnabled, simpleModelDraft) },
-                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        cloudModels.forEachIndexed { index, (provider, modelId) ->
+                            val selected = state.features.modelRouteSimple == modelId &&
+                                (state.features.modelRouteSimpleProvider == provider.id ||
+                                    state.features.modelRouteSimpleProvider == 0L)
+                            val cfg = remember(modelId, provider.id, provider.modelConfigs) {
+                                provider.modelConfigs.firstOrNull { it.id == modelId }
+                            }
+                            val shape = RoundedCornerShape(14.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressable(
+                                        onClick = {
+                                            vm.setModelRoute(
+                                                state.features.modelRouteEnabled,
+                                                modelId,
+                                                provider.id,
+                                            )
+                                        },
+                                        shape = shape,
+                                        scaleDown = 0.98f,
+                                    )
+                                    .background(
+                                        if (selected) palette.primary.copy(alpha = 0.10f)
+                                        else palette.text.copy(alpha = 0.035f),
+                                        shape,
+                                    )
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (selected) palette.primary else palette.text.copy(alpha = 0.10f),
+                                            RoundedCornerShape(999.dp),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (selected) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color.White),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(9.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = cfg?.displayName ?: modelId,
+                                        color = if (selected) palette.primary else palette.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = listOf(provider.name.ifBlank { provider.protocol.name }, modelId)
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .joinToString(" · "),
+                                        color = palette.textFaint,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (selected) {
+                                    Text("已选", color = palette.primary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (index == cloudModels.lastIndex) Unit
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "规则：短问答/翻译/总结/分类/日志分诊/错误归类走轻量模型；开发、调试、多步工具调用等复杂推理始终走当前云端大模型。手动开关随时可关闭；本地 1–7B 推理引擎未接入时可填写轻量云端模型 ID。",
+                    text = "提示：同一个 API 配置支持同时添加多个子模型（拉取模型时点「全部添加」，或在供应商编辑页「手动添加模型」一次输入多个模型名，用逗号/换行分隔），再在这里任意选择分层调用。",
                     color = palette.textFaint,
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,

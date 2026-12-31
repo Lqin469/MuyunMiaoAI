@@ -895,7 +895,7 @@ fun SettingsProviderEditScreen(
                             value = manualModel,
                             onValueChange = { manualModel = it },
                             modifier = Modifier.weight(1f),
-                            placeholder = "输入模型名，如 deepseek-chat",
+                            placeholder = "输入模型名，多个用逗号/空格/换行分隔（如 deepseek-chat, deepseek-reasoner）",
                             minHeight = 46.dp,
                             shape = RoundedCornerShape(14.dp),
                             containerColor = palette.surface.copy(alpha = 0.72f),
@@ -906,9 +906,16 @@ fun SettingsProviderEditScreen(
                                 .height(46.dp)
                                 .pressable(
                                     onClick = {
-                                        if (manualModel.isNotBlank()) {
-                                            addModel(manualModel)
+                                        // v0.3.12：同一 API 配置支持一次手动添加多个子模型（逗号/顿号/空格/换行分隔）
+                                        val names = manualModel
+                                            .split(',', '，', '、', ';', '；', '\n', ' ')
+                                            .map { it.trim() }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                        if (names.isNotEmpty()) {
+                                            names.forEach { addModel(it) }
                                             manualModel = ""
+                                            if (names.size > 1) vm.notify("已添加 ${names.size} 个子模型到同一 API 配置")
                                         }
                                     },
                                     shape = RoundedCornerShape(14.dp),

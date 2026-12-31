@@ -46,6 +46,16 @@ data class MiaoPalette(
 )
 
 object MiaoPalettes {
+    /** v0.3.12：纯白外观（纯白页面底色、不叠光晕/渐变，适合极简白底观感；深色模式仍按主色派生深色）。 */
+    val white = MiaoPalette(
+        id = "white",
+        name = "纯白",
+        bgTop = Color(0xFFFFFFFF),
+        bgBottom = Color(0xFFFFFFFF),
+        primary = Color(0xFF4F6BED),
+        primaryDeep = Color(0xFF3A55D4),
+        accent = Color(0xFF7AA2FF),
+    )
     val mist = MiaoPalette(
         id = "mist",
         name = "晨雾",
@@ -101,7 +111,7 @@ object MiaoPalettes {
         accent = Color(0xFF94A3B8),
     )
 
-    val all: List<MiaoPalette> = listOf(mist, jade, dusk, amber, berry, graphite)
+    val all: List<MiaoPalette> = listOf(mist, white, jade, dusk, amber, berry, graphite)
 
     fun byId(id: String): MiaoPalette = all.firstOrNull { it.id == id } ?: mist
 

@@ -16,8 +16,8 @@ android {
         applicationId = "com.muyun.miao"
         minSdk = 26
         targetSdk = 36
-        versionCode = 116
-        versionName = "0.3.11"
+        versionCode = 117
+        versionName = "0.3.12"
     }
 
     buildTypes {

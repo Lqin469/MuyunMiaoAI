@@ -140,9 +140,13 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom))),
+            .background(
+                if (palette.id == "white") androidx.compose.ui.graphics.SolidColor(palette.bgTop)
+                else Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom)),
+            ),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // 纯白外观：不绘制光晕，保持纯白底
+        if (palette.id != "white") Canvas(modifier = Modifier.fillMaxSize()) {
             val topCenter = Offset(size.width * 0.12f, size.height * 0.08f)
             drawCircle(
                 brush = Brush.radialGradient(

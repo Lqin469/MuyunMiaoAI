@@ -22,7 +22,7 @@ object ModelRouter {
     )
 
     /** 仅用于测试/诊断的说明。 */
-    const val RULE_NOTE = "简单任务→轻量模型；复杂推理/开发→云端大模型；手动开关可关闭"
+    const val RULE_NOTE = "简单任务→所选云端小模型；复杂推理/开发→当前会话云端模型；手动开关可关闭"
 
     /** 是否应路由到轻量模型（纯规则，不消耗 Token）。 */
     fun shouldRouteSimple(text: String, hasDevContext: Boolean): Boolean {
@@ -57,7 +57,7 @@ object ModelRouter {
     /** 路由说明（显示在 UI）。 */
     fun describe(enabled: Boolean, simpleModel: String): String = when {
         !enabled -> "已关闭：全部请求使用当前大模型"
-        simpleModel.isBlank() -> "已开启但未填写轻量模型：暂不路由"
-        else -> "已开启：简单任务/日志分诊 → ${simpleModel.trim()}；复杂任务 → 当前云端模型"
+        simpleModel.isBlank() -> "已开启但未选择云端小模型：暂不路由"
+        else -> "已开启：简单任务/日志分诊 → ${simpleModel.trim()}；复杂任务 → 当前会话云端模型"
     }
 }

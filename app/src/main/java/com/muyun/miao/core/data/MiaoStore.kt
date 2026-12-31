@@ -608,6 +608,7 @@ class MiaoStore(private val context: Context) {
             .put("balanceAlertLow", features.balanceAlertLow)
             .put("modelRouteEnabled", features.modelRouteEnabled)
             .put("modelRouteSimple", features.modelRouteSimple)
+            .put("modelRouteSimpleProvider", features.modelRouteSimpleProvider)
             .put("speechEngine", features.speechEngine)
             .put("asrBaseUrl", features.asrBaseUrl)
             .put("asrApiKey", features.asrApiKey)
@@ -1049,6 +1050,7 @@ class MiaoStore(private val context: Context) {
             balanceAlertLow = o.optDouble("balanceAlertLow", 0.0).takeIf { it.isFinite() && it > 0.0 } ?: 0.0,
             modelRouteEnabled = o.optBoolean("modelRouteEnabled", false),
             modelRouteSimple = o.optString("modelRouteSimple", ""),
+            modelRouteSimpleProvider = o.optLong("modelRouteSimpleProvider", 0L),
             speechEngine = o.optString("speechEngine", "auto").let { if (it == "builtin" || it == "system") it else "auto" },
             asrBaseUrl = o.optString("asrBaseUrl", ""),
             asrApiKey = o.optString("asrApiKey", ""),

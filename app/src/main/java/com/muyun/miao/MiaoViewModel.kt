@@ -277,6 +277,8 @@ data class MiaoUiState(
     val balance: Balance? = null,
     val balanceLoading: Boolean = false,
     val balanceError: String = "",
+    /** v0.3.12：当前 balance 所属的供应商配置指纹（切换供应商/配置时自动作废旧余额，避免串显）。 */
+    val balanceOwnerKey: String = "",
     val lastTurnCost: TurnCost? = null,
     /** v0.1.93：当前运行中的 Prompt Cache 命中率（cached tokens / prompt tokens，0..1；null=尚未拿到 usage）。 */
     val cacheHitRate: Double? = null,
@@ -372,6 +374,31 @@ data class MiaoUiState(
                 reasoningEffort = effort,
             )
         }
+
+    /** v0.3.12：为指定供应商配置 + 子模型构建请求配置（分层路由可选择同一/其他 API 配置下已添加的任意云端模型）。 */
+    fun configForCloudModel(provider: AiProvider, model: String): AiConfig {
+        val savedModelCfg = provider.modelConfigs.firstOrNull { it.id == model }
+        val merged = if (model.isNotBlank()) ModelCatalog.mergeConfig(model, provider.protocol, savedModelCfg) else null
+        val effort = savedModelCfg?.defaultEffort?.takeIf { it.isNotBlank() } ?: ""
+        return AiConfig(
+            provider = provider.protocol,
+            baseUrl = provider.baseUrl,
+            apiKey = provider.apiKey,
+            model = model,
+            temperature = temperature,
+            maxTokens = merged?.maxOutputTokens?.takeIf { it > 0 } ?: maxTokens,
+            contextTokens = merged?.contextTokens ?: 0,
+            inputTokens = merged?.inputTokens ?: 0,
+            customPrompt = customPrompt,
+            fullUrl = provider.fullUrl,
+            responseApi = provider.responseApi,
+            cacheKey = provider.cacheKey,
+            fallbackKeys = if (provider.multiKey) parseKeyLines(provider.multiKeys) else emptyList(),
+            customHeaders = parseHeaderLines(provider.customHeaders.orEmpty()),
+            proxy = provider.proxy,
+            reasoningEffort = effort,
+        )
+    }
 
     /** 当前会话的消息（派生属性，保持现有页面与路由兼容）。 */
     val messages: List<ChatMessage>
@@ -2088,11 +2115,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         toast(if (clean <= 0.0) "已关闭 DeepSeek 余额预警" else "余额低于 ¥${String.format(Locale.US, "%.2f", clean)} 时提醒")
     }
 
-    /** v0.1.93：设置模型路由（简单任务 → 轻量模型；手动开关可随时关闭）。 */
-    fun setModelRoute(enabled: Boolean, simpleModel: String = _ui.value.features.modelRouteSimple) {
+    /** v0.3.12：设置模型路由（简单任务 → 选定的已配置云端子模型；手动开关可随时关闭）。 */
+    fun setModelRoute(
+        enabled: Boolean,
+        simpleModel: String = _ui.value.features.modelRouteSimple,
+        simpleProviderId: Long = _ui.value.features.modelRouteSimpleProvider,
+    ) {
         val clean = simpleModel.trim().take(80)
-        updateFeatures { it.copy(modelRouteEnabled = enabled, modelRouteSimple = clean) }
-        toast(ModelRouter.describe(enabled, clean))
+        val providerId = if (clean.isBlank()) 0L else simpleProviderId
+        updateFeatures {
+            it.copy(
+                modelRouteEnabled = enabled,
+                modelRouteSimple = clean,
+                modelRouteSimpleProvider = providerId,
+            )
+        }
+        val target = _ui.value.providers.firstOrNull { it.id == providerId }?.name?.takeIf { it.isNotBlank() }
+        toast(if (target != null && clean.isNotBlank()) "已开启路由：简单任务 → $target · $clean" else ModelRouter.describe(enabled, clean))
     }
 
     /** v0.1.94：保存内置语音识别配置（系统优先/内置录音转写/接口地址/Key/模型）。 */
@@ -3121,26 +3160,41 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshBalance() {
         val cfg = _ui.value.config
         if (!cfg.isConfigured) {
-            _ui.update { it.copy(balance = null, balanceLoading = false, balanceError = "") }
+            _ui.update { it.copy(balance = null, balanceLoading = false, balanceError = "", balanceOwnerKey = "") }
             return
         }
-        if (_ui.value.balanceLoading) return
-        _ui.update { it.copy(balanceLoading = true, balanceError = "") }
+        // v0.3.12：记录余额归属的供应商配置指纹；切换供应商/会话绑定不同配置时作废旧余额并重新查询，
+        // 防止把上一个供应商的余额显示到当前供应商（旧实现全局只有一个 balance，切换后可能串显）
+        val ownerKey = "${cfg.provider.name}|${cfg.baseUrl.trim()}|${cfg.apiKey.trim()}"
+        if (_ui.value.balanceLoading && _ui.value.balanceOwnerKey == ownerKey) return
+        _ui.update {
+            val sameOwner = it.balanceOwnerKey == ownerKey
+            it.copy(
+                balance = if (sameOwner) it.balance else null,
+                balanceOwnerKey = ownerKey,
+                balanceLoading = true,
+                balanceError = "",
+            )
+        }
         viewModelScope.launch {
             CloudChatService.fetchBalance(cfg).onSuccess { b ->
-                _ui.update { it.copy(balance = b, balanceLoading = false, balanceError = "") }
-                runCatching {
-                    MiaoServices.overlayFeed.onBalance("${b.symbol}${String.format(Locale.US, "%.2f", b.amount)}")
+                if (_ui.value.balanceOwnerKey == ownerKey) {
+                    _ui.update { it.copy(balance = b, balanceLoading = false, balanceError = "") }
+                    runCatching {
+                        MiaoServices.overlayFeed.onBalance("${b.symbol}${String.format(Locale.US, "%.2f", b.amount)}")
+                    }
                 }
             }.onFailure { e ->
-                _ui.update {
-                    it.copy(
-                        balance = null,
-                        balanceLoading = false,
-                        balanceError = e.message ?: "余额查询失败",
-                    )
+                if (_ui.value.balanceOwnerKey == ownerKey) {
+                    _ui.update {
+                        it.copy(
+                            balance = null,
+                            balanceLoading = false,
+                            balanceError = e.message ?: "余额查询失败",
+                        )
+                    }
+                    runCatching { MiaoServices.overlayFeed.onBalance(null) }
                 }
-                runCatching { MiaoServices.overlayFeed.onBalance(null) }
             }
         }
     }
@@ -3879,14 +3933,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.2.00：新对话不中断正在执行的任务（参考 dsh-Go / Aiqyll 多会话独立运行），且默认不继承上个会话的目录绑定
         val st = _ui.value
         val cur = st.conversations.firstOrNull { it.id == st.currentConversationId }
-        if (cur != null && cur.messages.isEmpty()) {
-            toast("已在新对话中")
-            return
-        }
         val conv = SandboxProjects.newConversation(nextId(), System.currentTimeMillis())
-        _ui.update {
-            it.copy(
-                conversations = listOf(conv) + it.conversations,
+        _ui.update { ui ->
+            // v0.3.12：即使当前会话还没有发送/输出任何内容，点「新对话」也始终新建并切换（旧实现只弹「已在新对话中」不动作）；
+            // 若当前正是空白会话则用新会话替换它，避免堆积多个空会话
+            val base = if (cur != null && cur.messages.isEmpty() && cur.id == ui.currentConversationId) {
+                ui.conversations.filterNot { it.id == cur.id }
+            } else ui.conversations
+            ui.copy(
+                conversations = listOf(conv) + base,
                 currentConversationId = conv.id,
                 lastTurnCost = null,
             )
@@ -3902,6 +3957,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (st.conversations.none { it.id == id }) return
         _ui.update { it.copy(currentConversationId = id, lastTurnCost = null) }
         persistConversations()
+        // v0.3.12：会话可能绑定不同供应商/模型，切换后刷新余额与归属校验，避免显示上一供应商的余额
+        refreshBalance()
     }
 
     /** 删除某个会话；若删的是当前会话则自动切到最近一条；仅在删除正在执行的会话时停止任务。 */
@@ -4445,16 +4502,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val localMode = state.engineMode == EngineMode.LOCAL
-        // v0.1.93：按任务类型路由模型（简单任务/日志分诊→轻量模型；复杂推理/开发→云端大模型；手动开关）
-        val routedModel = ModelRouter.resolveModel(
-            currentModel = cfg.model,
-            simpleModel = state.features.modelRouteSimple,
-            enabled = state.features.modelRouteEnabled,
-            text = text,
-            hasDevContext = devContextBefore,
-        )
+        // v0.3.12：按任务复杂度分层路由——简单任务走所选的已配置云端子模型（同一 API 配置可添加多个子模型），
+        // 复杂推理/开发仍走当前会话的云端模型；移除对本地模型的引用。
+        val routedTarget = state.features.modelRouteSimple.trim()
+        val routedCfg = if (
+            state.features.modelRouteEnabled &&
+            routedTarget.isNotBlank() &&
+            ModelRouter.shouldRouteSimple(text, devContextBefore)
+        ) {
+            val targetProvider = state.providers.firstOrNull {
+                it.id == state.features.modelRouteSimpleProvider &&
+                    it.enabled && it.baseUrl.isNotBlank() && it.apiKey.isNotBlank()
+            } ?: state.providers.firstOrNull { p ->
+                p.enabled && p.baseUrl.isNotBlank() && p.apiKey.isNotBlank() &&
+                    (p.model == routedTarget || routedTarget in p.models || p.modelConfigs.any { it.id == routedTarget })
+            }
+            targetProvider?.let { state.configForCloudModel(it, routedTarget) }
+        } else null
         // v0.1.38：请求输出上限直接使用模型配置/自动识别值（MiaoUiState.config），不再统一硬抬到 8192
-        val requestCfg = if (routedModel != cfg.model) cfg.copy(model = routedModel) else cfg
+        val requestCfg = routedCfg ?: cfg
         // 动态尾：只放知识库节选（工具清单已由原生 tools 字段稳定下发，避免重复文本破坏 Prompt Cache）
         val knowledgeContext = buildKnowledgeContext(text)
         // v0.2.03：原生 function-calling 工具声明（内置全部工具 + 外部 MCP，顺序稳定）

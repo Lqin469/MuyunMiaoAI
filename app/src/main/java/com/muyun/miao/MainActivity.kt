@@ -1001,8 +1001,9 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     if (sheetDim) {
                         Box(
                             modifier = Modifier
+                                // v0.3.12：与 ChatScreen 页面遮罩在 64dp（顶栏下沿）精确衔接，不再多盖 16dp 造成叠加变黑条带
                                 .fillMaxWidth()
-                                .height(64.dp + statusTop + 16.dp)
+                                .height(64.dp + statusTop)
                                 .background(Color(0x52101420))
                                 .clickable(
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
