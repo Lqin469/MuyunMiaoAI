@@ -1,5 +1,7 @@
 package com.muyun.miao.core.module
 
+import com.muyun.miao.core.model.DevToolResult
+
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -287,8 +289,8 @@ class ModulePlatformTest {
     }
 
     private class DummyExecutor : ModuleToolExecutor {
-        override suspend fun execute(binding: ToolBinding, args: JSONObject, ctx: ExecutionContext, onOutput: (String) -> Unit): com.muyun.miao.core.dev.DevToolResult =
-            com.muyun.miao.core.dev.DevToolResult(ok = true, tool = binding.fullName, title = binding.descriptor.title, detail = "", output = "ok:${args.optString("path")}")
+        override suspend fun execute(binding: ToolBinding, args: JSONObject, ctx: ExecutionContext, onOutput: (String) -> Unit): com.muyun.miao.core.model.DevToolResult =
+            com.muyun.miao.core.model.DevToolResult(ok = true, tool = binding.fullName, title = binding.descriptor.title, detail = "", output = "ok:${args.optString("path")}")
     }
 
     private class FakeHealth : ModuleHealthChecker {

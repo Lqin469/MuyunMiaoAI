@@ -2,7 +2,7 @@
 // v0.1.22 调整：桌宠缩小、余额气泡缩小；桌宠大部分时间待在余额气泡左侧，定时沿聊天输入框上沿全宽走动。
 package com.muyun.miao.ui
 
-import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.CloudProvider
 
 import androidx.compose.material3.Icon
 

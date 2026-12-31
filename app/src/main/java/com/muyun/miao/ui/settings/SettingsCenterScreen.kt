@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
-import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.device.MiaoServices
 import com.muyun.miao.core.device.antburnin.AntiBurnInSettingsRepository
 import com.muyun.miao.core.ui.MiaoColors
@@ -56,7 +56,7 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoPalettes
 import com.muyun.miao.core.ui.ScreenTitle
 import com.muyun.miao.core.ui.pressable
-import com.muyun.miao.ui.Screen
+import com.muyun.miao.ui.nav.Screen
 import com.muyun.miao.ui.manual.ManualCatalog
 import com.muyun.miao.ui.manual.tourAnchor
 

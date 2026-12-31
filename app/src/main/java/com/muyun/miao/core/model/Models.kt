@@ -1,6 +1,6 @@
 package com.muyun.miao.core.model
 
-import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.CloudProvider
 
 /** 一条知识库条目（MVP 本地持久化，无数据库依赖；沿用 Note 模型）。 */
 data class Note(

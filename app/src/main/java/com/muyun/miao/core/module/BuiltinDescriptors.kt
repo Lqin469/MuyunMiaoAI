@@ -1,6 +1,6 @@
 package com.muyun.miao.core.module
 
-import com.muyun.miao.core.ai.NativeToolCatalog
+import com.muyun.miao.core.dev.BuiltinToolSchemas
 import com.muyun.miao.core.dev.DevSandbox
 import org.json.JSONObject
 
@@ -24,8 +24,8 @@ object BuiltinDescriptors {
         ToolDescriptor(
             name = name,
             title = name,
-            description = NativeToolCatalog.builtinDescriptionOf(name),
-            inputSchema = NativeToolCatalog.builtinSchemaOf(name),
+            description = BuiltinToolSchemas.descriptionOf(name),
+            inputSchema = BuiltinToolSchemas.schemaOf(name),
             risk = if (name in ALWAYS_CONFIRM_BUILTIN) ToolRisk.CONFIRM else ToolRisk.SAFE,
             capabilities = emptySet(),
             confirmable = true,

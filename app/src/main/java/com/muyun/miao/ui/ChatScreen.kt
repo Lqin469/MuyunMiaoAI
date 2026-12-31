@@ -194,7 +194,7 @@ import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.PersonaConfig
-import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.device.ApkInstaller
 import com.muyun.miao.core.device.MiaoSpeech
 import com.muyun.miao.core.device.MiaoVoice

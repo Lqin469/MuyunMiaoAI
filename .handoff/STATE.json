@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-31T23:45:00+08:00",
+  "updated_at": "2026-12-31T23:58:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,10 +9,10 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.12：遮罩衔接去黑带、空白会话新建、去长按语音、纯白外观、云端分层路由与同API多子模型、余额归属/CNY/累计消耗修正；单测 203/203；未真机",
+  "phase": "v0.3.13：架构分层解耦（基础层/展示层下沉与反向依赖消除）+ 架构依赖守卫脚本与单测；单测 207/207；未真机",
   "now": {
-    "task": "v0.3.12 遮罩/新建会话/去长按语音/纯白外观/云端分层路由/余额修正 + 测试构建发布",
-    "started_at": "2026-12-31T23:20:00+08:00",
+    "task": "v0.3.13 架构分层解耦、依赖守卫脚本与架构单测 + 测试构建发布",
+    "started_at": "2026-12-31T23:35:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
@@ -25,6 +25,7 @@
     "note": "0.3.11/versionCode 116；APK 108,152,989 字节 sha256 1934ac8ce72ceb375a483282bd8e3607e7ed8b5f63f1b3ad7a395fa79183e208；归档 e开发产物/测试版/a沐云杪AI-v0.3.11-20261228测试版.apk；单测 203/203；未模拟器/真机"
   },
   "next": [
+    "架构下一阶段：拆 core.dev.DevWorkspace/ApkInspector/RuntimePolicy、overlay→ui.overlay、MiaoViewModel 领域协调器拆分",
     "真机验收 v0.3.12：遮罩无黑带、空白会话新建、纯白外观、云端分层路由与多子模型添加、余额归属与累计消耗显示",
     "真机验收 v0.3.11：余额展开与入场动画流畅度、深色水球跟随主题、顶部渐变磨砂观感、加号弹层同步变暗、非聊天页禁滑工作台",
     "真机验收 v0.3.09：纯白水球大小/落点/Q 弹手感、思考面板与深色代码卡对比度、壁纸可读性、回到最新顶部位置与字号",
@@ -43,7 +44,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（203/203 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-31T23:45:00+08:00"
+    "last_checked": "2026-12-31T23:58:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -57,12 +58,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.12",
-    "tag": "v0.3.12",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.12",
-    "asset": "MuyunMiaoAI-v0.3.12-test.apk",
-    "size": 108165377,
-    "sha256": "e92295cb8aef7bd9b22c82409a55ad9c323622f7a2da47ddd1ca945424a84d1b"
+    "version": "0.3.13",
+    "tag": "v0.3.13",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.13",
+    "asset": "MuyunMiaoAI-v0.3.13-test.apk",
+    "size": 108174729,
+    "sha256": "b3881dba282c70c2f019d07ad99a43b82e57c8b63f0c50c34985225ca26fcc09"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

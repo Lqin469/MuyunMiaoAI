@@ -1,6 +1,6 @@
 package com.muyun.miao.core.ai
 
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 
 /**
  * v0.1.81：从 MiaoViewModel 抽出的任务交付/完成判定策略（选择性重构，纯函数便于单测）。

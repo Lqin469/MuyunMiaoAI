@@ -55,7 +55,7 @@ import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
-import com.muyun.miao.ui.Screen
+import com.muyun.miao.ui.nav.Screen
 import com.muyun.miao.ui.manual.tourAnchor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

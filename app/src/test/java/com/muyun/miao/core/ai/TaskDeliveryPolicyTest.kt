@@ -1,6 +1,6 @@
 package com.muyun.miao.core.ai
 
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

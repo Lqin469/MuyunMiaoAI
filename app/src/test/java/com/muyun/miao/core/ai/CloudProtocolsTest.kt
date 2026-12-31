@@ -1,5 +1,7 @@
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.model.CloudProvider
+
 import com.muyun.miao.core.model.AiConfig
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

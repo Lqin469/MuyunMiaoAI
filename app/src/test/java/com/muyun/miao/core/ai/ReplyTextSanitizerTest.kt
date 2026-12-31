@@ -1,5 +1,7 @@
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.util.ReplyTextSanitizer
+
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

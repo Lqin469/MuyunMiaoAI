@@ -8,12 +8,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.CloudProvider
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.AiModelConfig
 import com.muyun.miao.core.model.AiProvider
 import com.muyun.miao.core.model.ChatFolder
-import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.model.Conversation
 import com.muyun.miao.core.model.CustomThemeColors

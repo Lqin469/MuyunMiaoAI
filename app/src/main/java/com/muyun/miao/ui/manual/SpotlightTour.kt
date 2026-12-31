@@ -53,7 +53,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.util.FileLogger
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.primaryBrush
-import com.muyun.miao.ui.Screen
+import com.muyun.miao.ui.nav.Screen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

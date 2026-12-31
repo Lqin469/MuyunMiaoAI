@@ -3,7 +3,7 @@ package com.muyun.miao.core.module
 import android.content.Context
 import com.muyun.miao.core.dev.ApkInspector
 import com.muyun.miao.core.dev.DevEnvironment
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import com.muyun.miao.core.dev.LinuxEnv
 import org.json.JSONObject
 import java.io.File

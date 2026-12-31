@@ -1,4 +1,4 @@
-package com.muyun.miao.ui
+package com.muyun.miao.ui.common
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

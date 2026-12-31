@@ -61,7 +61,7 @@ import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoIcons
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.pressable
-import com.muyun.miao.ui.settings.OnAppResume
+import com.muyun.miao.core.ui.OnAppResume
 import kotlinx.coroutines.launch
 
 /**

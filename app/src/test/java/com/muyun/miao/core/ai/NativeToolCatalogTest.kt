@@ -1,7 +1,7 @@
 package com.muyun.miao.core.ai
 
 import com.muyun.miao.core.dev.DevSandbox
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import com.muyun.miao.core.model.McpServer
 import com.muyun.miao.core.model.McpToolInfo
 import org.json.JSONObject

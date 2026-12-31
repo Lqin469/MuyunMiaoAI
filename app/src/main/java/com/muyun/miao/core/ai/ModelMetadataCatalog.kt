@@ -1,5 +1,7 @@
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.model.CloudProvider
+
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

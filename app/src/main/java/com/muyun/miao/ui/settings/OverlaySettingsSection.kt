@@ -1,5 +1,7 @@
 package com.muyun.miao.ui.settings
 
+import com.muyun.miao.core.ui.OnAppResume
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager

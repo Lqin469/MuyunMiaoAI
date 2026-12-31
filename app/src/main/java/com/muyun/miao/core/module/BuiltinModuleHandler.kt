@@ -1,6 +1,6 @@
 package com.muyun.miao.core.module
 
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import org.json.JSONObject
 
 /**

@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
-import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.CloudProvider
 import com.muyun.miao.core.ai.ModelCatalog
 import com.muyun.miao.core.ai.ModelMetadataCatalog
 import com.muyun.miao.core.model.AiModelConfig

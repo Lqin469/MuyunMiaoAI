@@ -4,6 +4,8 @@
 // Modified by MuyunMiaoAI 2026-12-15（全新重写工程）: 面向 MVP 精简实现（无重试阶梯/多 Key/工具调用），独立编写。
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.model.CloudProvider
+
 import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.Balance

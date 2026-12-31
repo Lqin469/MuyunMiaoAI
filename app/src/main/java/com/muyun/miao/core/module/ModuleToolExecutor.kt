@@ -1,6 +1,6 @@
 package com.muyun.miao.core.module
 
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import org.json.JSONObject
 
 /**
@@ -9,7 +9,7 @@ import org.json.JSONObject
  *
  * 宿主集成点（Android）：
  * - DevToolResult 与现有 core/dev/DevSandbox.kt 的 DevToolResult 字段保持一致；接入时删除本文件中的
- *   重复定义，直接 import com.muyun.miao.core.dev.DevToolResult。
+ *   重复定义，直接 import com.muyun.miao.core.model.DevToolResult。
  * - ContainerScriptExecutor 由宿主实现：将 buildModuleEnv 返回的 Map 传给
  *   LinuxEnv.run(context, workspaceRoot, command, extraEnv = env, moduleBinds = binds,
  *   sharedStorageMode = SharedStorageMode.NONE, cancel = cancel, onOutput = onOutput)，

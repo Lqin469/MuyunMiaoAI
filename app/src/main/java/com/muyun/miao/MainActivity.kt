@@ -168,9 +168,9 @@ import com.muyun.miao.ui.HomeScreen
 import com.muyun.miao.ui.SubAgentScreen
 import com.muyun.miao.ui.TavernScreen
 import com.muyun.miao.ui.TerminalScreen
-import com.muyun.miao.ui.MemoryScreen
+import com.muyun.miao.ui.common.MemoryScreen
 import com.muyun.miao.ui.NotesScreen
-import com.muyun.miao.ui.Screen
+import com.muyun.miao.ui.nav.Screen
 import com.muyun.miao.ui.TodosScreen
 import com.muyun.miao.ui.WorkspaceScreen
 import com.muyun.miao.ui.manual.ManualScreen

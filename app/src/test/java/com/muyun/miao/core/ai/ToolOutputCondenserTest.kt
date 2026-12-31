@@ -1,5 +1,7 @@
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.util.ToolOutputCondenser
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

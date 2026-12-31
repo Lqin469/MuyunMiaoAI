@@ -1,4 +1,4 @@
-package com.muyun.miao.ui
+package com.muyun.miao.ui.nav
 
 /** 页面路由（轻量自管栈，无需 Navigation 依赖；设置分区使用语义化子路由）。 */
 sealed interface Screen {

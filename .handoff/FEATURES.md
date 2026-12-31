@@ -978,3 +978,14 @@
 | 分层路由选云端模型 | SettingsAiScreen, ViewModel, Models, Store, ModelRouter | done（未真机） | `modelRouteSimpleProvider` 持久化；路由卡列出已配置供应商子模型点选；`configForCloudModel` 构建目标请求配置；移除本地模型文案 | 可跨供应商/同配置多个子模型 |
 | 同 API 多子模型添加 | SettingsProviderEditScreen | done（未真机） | 手动添加模型支持逗号/空格/换行批量解析加入同一供应商 | 配合拉取模型「全部添加」 |
 | 余额显示修正 | CloudChatService, ViewModel, WhaleBalance | done（未真机） | `balanceOwnerKey` 归属校验+切换会话刷新；DeepSeek 优先 CNY；`spentText`/`totalSpentLabel` 按 usageRecords 汇总全部累计消耗 | 修复串显/币种/累计消耗 |
+
+
+## v0.3.13 架构分层解耦与依赖守卫（2026-12-31）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 架构分层规范 | docs | done | `docs/架构分层与依赖规范.md` | App → Presentation → Platform/Domain → Foundation |
+| 基础层解耦 | core.model / core.util | done | `CloudProvider`、`DevToolResult` → core.model；`ReplyTextSanitizer`、`ToolOutputCondenser` → core.util | core.model/util 零项目依赖 |
+| 工具元数据下沉 | core.dev / core.ai / core.module | done | 新增 `core/dev/BuiltinToolSchemas.kt`；`NativeToolCatalog` 与 `BuiltinDescriptors` 改引用 | 消除 module→ai 与 ai↔module 环 |
+| 展示层边界 | ui.nav / ui.common / core.ui | done | `Screen`→`ui/nav`，`OnAppResume`→`core.ui`，`MemoryScreen`/`BackgroundKeepAliveSection`→`ui.common` | 消除 ui↔ui.settings 等 |
+| 依赖守卫 | scripts, test | done | `scripts/check_architecture.py`（0 违规）、`ArchitectureDependencyTest`（4 条，207/207 通过） | 183 文件 / 924 跨包引用 |

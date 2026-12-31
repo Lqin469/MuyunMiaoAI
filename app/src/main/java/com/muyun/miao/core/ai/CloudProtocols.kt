@@ -7,6 +7,8 @@
 //    tools/tool_choice、assistant tool_calls 与 tool/functionResponse 回放、流式工具调用聚合、配对防御性清理、Aiqyll 风格 ToolResult。
 package com.muyun.miao.core.ai
 
+import com.muyun.miao.core.model.CloudProvider
+
 import com.muyun.miao.core.model.AiConfig
 import com.muyun.miao.core.model.ToolCallRecord
 import okhttp3.MediaType.Companion.toMediaType

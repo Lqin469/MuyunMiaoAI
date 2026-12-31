@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.3.12（测试版，versionCode 117）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.12 （单 APK 资产 `MuyunMiaoAI-v0.3.12-test.apk`）
+> 当前版本：**v0.3.13（测试版，versionCode 118）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.13 （单 APK 资产 `MuyunMiaoAI-v0.3.13-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -25,6 +25,13 @@
 - **插件/skills**：插件与 Skills 严格分开——手动新建归「插件」，导入的 SKILL/文件/ZIP/文件夹合并为一个归「Skills」；添加从底部弹出；启用后注入对话系统提示
 - **MCP 服务**：全局/项目两种作用域；连接测试、工具清单缓存；编辑页「配置 / 工具」双标签，工具页带搜索与单个工具独立开关；对话内支持工具调用标记执行与自动续写
 - **数据**：DataStore 本地持久化（JSON），无数据库、无 DI 框架
+
+## v0.3.13 架构分层解耦与依赖守卫
+- **分层文档**：新增 `docs/架构分层与依赖规范.md`，梳理 App → Presentation → Platform/Domain → Foundation 四层依赖关系，记录已消除的反向依赖与剩余平台层耦合。
+- **基础层下沉**：`CloudProvider`、`DevToolResult` 迁入 `core.model`；`ReplyTextSanitizer`、`ToolOutputCondenser` 迁入 `core.util`；内置工具描述与 JSON Schema 抽为 `core.dev.BuiltinToolSchemas`。消除 `core.model/core.data/core.dev/core.module -> core.ai` 反向依赖与 `core.ai <-> core.module` 循环。
+- **展示层边界**：`Screen` 导航模型迁至 `ui.nav`；`OnAppResume` 下沉 `core.ui`；`MemoryScreen` / `BackgroundKeepAliveSection` 迁至 `ui.common`。消除 `ui <-> ui.settings`、`ui.manual/settings -> ui` 的跨包反向依赖。
+- **依赖守卫**：新增 `scripts/check_architecture.py`（`--graph` 输出依赖图、无参数违规退出 1）与单测 `ArchitectureDependencyTest`（4 条规则守卫），当前 183 个 Kotlin 文件 / 924 条跨包引用 0 违规。
+- **验证**：`compileDebugKotlin`、`testDebugUnitTest` **207/207**、`assembleDebug` 通过。
 
 ## v0.3.12 遮罩衔接修复、空白会话新建、移除长按语音、纯白外观、云端分层路由、余额修正
 - **加号弹层遮罩衔接**：顶部遮罩高度改为精确 `状态栏 + 64dp` 与页面遮罩在顶栏下沿衔接，移除多盖 16dp 导致的叠加变黑条带，整屏同色变暗。

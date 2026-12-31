@@ -94,14 +94,14 @@ import com.muyun.miao.core.ai.normalizeBaseUrl
 import com.muyun.miao.core.ai.normalizeModelId
 import com.muyun.miao.core.ai.McpCallOutcome
 import com.muyun.miao.core.ai.ProviderGuard
-import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.ai.McpService
 import com.muyun.miao.core.ai.PendingLocalEngine
 import com.muyun.miao.core.data.MiaoStore
 import com.muyun.miao.core.dev.DevCall
 import com.muyun.miao.core.dev.DevEnvironment
 import com.muyun.miao.core.dev.DevSandbox
-import com.muyun.miao.core.dev.DevToolResult
+import com.muyun.miao.core.model.DevToolResult
 import com.muyun.miao.core.dev.DataWorkspace
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.LegacyMcpBridge
@@ -159,7 +159,7 @@ import com.muyun.miao.core.model.UserMemory
 import com.muyun.miao.core.model.PersonaConfig
 import com.muyun.miao.core.model.DEFAULT_PERSONA_PROMPT
 import com.muyun.miao.core.model.WallpaperConfig
-import com.muyun.miao.core.ai.CloudProvider
+import com.muyun.miao.core.model.CloudProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart

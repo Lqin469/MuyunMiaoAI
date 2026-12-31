@@ -54,7 +54,7 @@ import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.MiaoColors
 import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
-import com.muyun.miao.ui.BackgroundKeepAliveSection
+import com.muyun.miao.ui.common.BackgroundKeepAliveSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

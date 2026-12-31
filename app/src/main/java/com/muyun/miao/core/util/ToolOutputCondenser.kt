@@ -1,4 +1,4 @@
-package com.muyun.miao.core.ai
+package com.muyun.miao.core.util
 
 /**
  * v0.1.93：确定性工具输出压缩器（从根因上降低每轮重发的工具输出 Token）。

@@ -39,7 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
-import com.muyun.miao.core.ai.ReplyTextSanitizer
+import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.device.MiaoSpeech
 import com.muyun.miao.core.device.MiaoVoice
 import com.muyun.miao.core.model.DEFAULT_PERSONA_PROMPT
@@ -50,7 +50,7 @@ import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.pressable
-import com.muyun.miao.ui.MemoryContent
+import com.muyun.miao.ui.common.MemoryContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
