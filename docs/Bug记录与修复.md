@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 12 | B1–B12 |
 | 修复中 | 0 | — |
-| 已修复 | 0 | — |
+| 已修复 | 4 | B13–B16 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -106,10 +106,34 @@
 - **修复方案**：release 块更新为 v0.4.6 实际值；测试文件补安全调用消除警告。
 - **状态**：待修复 ｜ **修复记录**：—
 
+## 四、v0.4.7 用户反馈问题（2027-01-02 已修复）
+
+### B13 · 闪退后重启本地数据全部消失【高 · 持久化，已修复 v0.4.7】
+- **根因**：① DataStore 无 corruptionHandler，偏好文件异常后永久读取失败；② 各字段 `getOrDefault(emptyList())` 把解析失败静默当空数据，随后被新写入覆盖；③ 加载完成前/失败后仍可触发会话写入，空状态覆盖磁盘。
+- **修复**：`MiaoStore` 增加 `ReplaceFileCorruptionHandler`（先备份到 `filesDir/backup` 再重建）；`load()` 重试 3 次、失败抛出；`decodeConversations/decodeMessages/decodeProviders` 单条容错 + 解析失败原文备份；`MiaoViewModel.storeLoadFailed` 只读保护 + `loaded` 门控禁写。
+- **验证**：`compileDebugKotlin`/`assembleDebug` 通过；单测 251/251；待真机复现验证。
+
+### B14 · 闪退（疑似 OOM / 会话 JSON 无限膨胀）【高 · 稳定性，已加固 v0.4.7】
+- **根因**：工具长输出无上限落盘，`conversations_json` 可达数十 MB；每次 `persist` 全量重新序列化，写入/加载阶段 OOM 风险高；全局崩溃日志已存在（`FileLogger` → `miao.log`），但根因需真机日志确认。
+- **修复**：`encodeMessages` 单字段封顶 12 万字符（`capPersistText`，带截断标记）；加载容错避免 OOM 后静默清空。**遗留**：真机出现闪退请从「运行日志」页复制 `miao.log` 中 `CRASH` 记录进一步定位。
+
+### B15 · 重配 API 后不能立即调用，需退出重进【中 · 配置生效，已修复 v0.4.7】
+- **根因**：会话级模型覆盖（`conversation.model`）优先于供应商当前模型，重配后仍用旧模型导致请求持续失败；生效供应商选择逻辑分散在保存路径。
+- **修复**：新增 `ProviderConfigSync`（`resolveActiveAfterSave` / `pruneStaleOverrides`），`saveProvider`/`selectProviderModel` 统一调用并同步持久化被清理会话；`allIds` 纳入供应商/技能 ID。
+- **验证**：`ProviderConfigSyncTest` 3 条通过。
+
+### B16 · 工具调用记录重启后丢失、未像思考链一样收纳【中 · 执行展示，已修复 v0.4.7】
+- **根因**：`ExecutionUiState` 仅内存，重启后为空 → `ExecListBuilder` 退化平铺渲染（不折叠/不分组）；工具行仅在 2.5s 节流落盘窗口内保存，闪退丢失。
+- **修复**：新增 `ExecStateHydrator` 在加载会话后还原轮次/工具状态（OK/ERROR/RUNNING）/≥2 工具分组；`appendMessage/updateMessage` 对工具消息状态跃迁立即落盘（`persistConversationsNow`），MCP 工具行补 `pending/error`。
+- **验证**：`ExecStateHydratorTest` 3 条通过（含折叠头/分组头/展开工具行断言）。
+
 ---
 
 ## 修复记录（追加区，最新在上）
 
 > 格式：`### <日期> · B<n> · <一句话结论>`：改了什么文件、怎么验证的、遗留什么。
 
-（暂无）
+### 2027-01-02 · v0.4.7 · 用户反馈 4 项（B13/B14/B15/B16）
+- 改动：`core/data/MiaoStore.kt`、`MiaoViewModel.kt`、新增 `core/ai/ProviderConfigSync.kt`、`core/ai/exec/ExecStateHydrator.kt`；测试 `ExecStateHydratorTest`、`ProviderConfigSyncTest`。
+- 验证：单测 251/251、`assembleDebug`、架构 193 文件/953 引用/0 违规；APK sha256 `d07a7426531ad12c2fdbd5d334b3b35b7d1f49eeb95a521547d596c6fdc055e8`；未真机。
+- 遗留：真机复验四项；闪退根因待真机 `miao.log` CRASH 日志确认。

@@ -37,8 +37,45 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** DataStore 委托：单一偏好文件，键值均以 JSON 字符串保存（无数据库/无注解处理器）。 */
-private val Context.miaoDataStore by preferencesDataStore(name = "miao_store")
+/**
+ * v0.4.7：DataStore 损坏兜底。
+ * 闪退/异常断电导致偏好文件损坏时，旧实现没有 corruptionHandler：每次读取抛 CorruptionException，
+ * 表现为「重启后数据全部消失且再也读不回来」。现在先把损坏文件备份到 filesDir/backup/ 再从空配置恢复，
+ * 保证 App 可继续使用，且原始数据留档可人工恢复。
+ */
+object MiaoPrefsRecovery {
+    @Volatile var storeFile: java.io.File? = null
+    @Volatile var backupDir: java.io.File? = null
+
+    fun backupCorrupt() {
+        runCatching {
+            val src = storeFile ?: return@runCatching
+            val dir = backupDir ?: return@runCatching
+            if (!src.exists()) return@runCatching
+            if (!dir.exists()) dir.mkdirs()
+            val dst = java.io.File(dir, "miao_store.corrupt-${System.currentTimeMillis()}.pb")
+            src.copyTo(dst, overwrite = true)
+            src.delete()
+            com.muyun.miao.core.util.FileLogger.w("MiaoStore", "偏好文件损坏，已备份到 ${dst.absolutePath} 并重建")
+        }
+    }
+}
+
+/** DataStore 委托：单一偏好文件，键值均以 JSON 字符串保存（无数据库/无注解处理器）。v0.4.7：带损坏兜底处理器。 */
+private val Context.miaoDataStore by preferencesDataStore(
+    name = "miao_store",
+    corruptionHandler = androidx.datastore.core.handlers.ReplaceFileCorruptionHandler {
+        // 损坏触发：先尽量备份原文件再从空配置恢复，避免永久读不出也无法启动
+        MiaoPrefsRecovery.backupCorrupt()
+        androidx.datastore.preferences.core.emptyPreferences()
+    },
+)
+
+/** v0.4.7：单字段落盘上限（字符数）——防止工具长输出把会话 JSON 撑到几十 MB 触发写入/加载 OOM 闪退。 */
+private const val MAX_PERSIST_TEXT = 120_000
+private fun capPersistText(text: String): String =
+    if (text.length <= MAX_PERSIST_TEXT) text
+    else text.take(MAX_PERSIST_TEXT) + "\n…（落盘时已截断 ${text.length - MAX_PERSIST_TEXT} 字符，避免存储过大）"
 
 data class StoredState(
     val notes: List<Note> = emptyList(),
@@ -90,6 +127,23 @@ data class StoredState(
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
 class MiaoStore(private val context: Context) {
+    init {
+        // v0.4.7：在任何 DataStore 读取前登记损坏备份路径，供损坏处理器备份原文件
+        val root = context.applicationContext.filesDir
+        MiaoPrefsRecovery.backupDir = java.io.File(root, "backup")
+        MiaoPrefsRecovery.storeFile = java.io.File(java.io.File(root, "datastore"), "miao_store.preferences_pb")
+    }
+
+    /** v0.4.7：把解析失败的原始 JSON 落一份备份，避免「解码失败 → 静默变空 → 被新数据覆盖」导致永久丢失。 */
+    private fun backupRaw(name: String, raw: String, cause: Throwable) {
+        if (raw.isBlank()) return
+        runCatching {
+            val dir = java.io.File(context.applicationContext.filesDir, "backup").apply { mkdirs() }
+            val dst = java.io.File(dir, "$name-${System.currentTimeMillis()}.json")
+            dst.writeText(raw)
+            com.muyun.miao.core.util.FileLogger.e("MiaoStore", "本地数据解析失败，原文已备份：${dst.name}", cause)
+        }
+    }
 
     private object Keys {
         val NOTES = stringPreferencesKey("notes_json")
@@ -150,10 +204,24 @@ class MiaoStore(private val context: Context) {
     }
 
     suspend fun load(): StoredState {
-        val prefs = context.miaoDataStore.data.first()
+        // v0.4.7：读取瞬时失败重试两次（IO 抖动），仍失败则抛出交给 ViewModel 进入只读保护，绝不用空数据覆盖磁盘
+        val prefs = run {
+            var last: Throwable? = null
+            for (attempt in 0..2) {
+                val r = runCatching { context.miaoDataStore.data.first() }
+                if (r.isSuccess) return@run r.getOrThrow()
+                last = r.exceptionOrNull()
+                if (attempt < 2) runCatching { kotlinx.coroutines.delay(150L) }
+            }
+            throw last ?: IllegalStateException("读取本地数据失败")
+        }
         val decodedConversations = runCatching {
             decodeConversations(prefs[Keys.CONVERSATIONS].orEmpty())
-        }.getOrDefault(emptyList())
+        }.getOrElse { e ->
+            // v0.4.7：解析失败不静默丢弃——原文备份到 filesDir/backup，便于事后恢复
+            backupRaw("conversations", prefs[Keys.CONVERSATIONS].orEmpty(), e)
+            emptyList()
+        }
         // 旧版本只有单会话 chat_json：迁移成一个会话，避免升级丢记录
         val legacyMessages = runCatching {
             decodeMessages(JSONArray(prefs[Keys.CHAT].orEmpty().ifBlank { "[]" }))
@@ -180,7 +248,11 @@ class MiaoStore(private val context: Context) {
         }
         val legacyRaw = prefs[Keys.CONFIG].orEmpty()
         val legacyConfig = runCatching { decodeConfig(legacyRaw) }.getOrDefault(AiConfig())
-        val storedProviders = runCatching { decodeProviders(prefs[Keys.AI_PROVIDERS].orEmpty()) }.getOrDefault(emptyList())
+        val storedProviders = runCatching { decodeProviders(prefs[Keys.AI_PROVIDERS].orEmpty()) }.getOrElse { e ->
+            // v0.4.7：API 配置解析失败同样留备份，避免静默清空后用户以为「配置全没了」
+            backupRaw("providers", prefs[Keys.AI_PROVIDERS].orEmpty(), e)
+            emptyList()
+        }
         val providers = if (storedProviders.isEmpty() && legacyRaw.isNotBlank() &&
             (legacyConfig.baseUrl.isNotBlank() || legacyConfig.apiKey.isNotBlank())
         ) {
@@ -736,28 +808,28 @@ class MiaoStore(private val context: Context) {
                 JSONObject()
                     .put("id", m.id)
                     .put("role", m.role)
-                    .put("content", m.content)
-                    .put("reasoning", m.reasoning)
+                    .put("content", capPersistText(m.content))
+                    .put("reasoning", capPersistText(m.reasoning))
                     .put("ts", m.ts)
                     // v0.1.78：落盘 pending 标记，重启后识别「上次被系统回收的进行中回复」并恢复为可重试中断态
                     .put("pending", m.pending)
                     .put("error", m.error)
                     .put("toolName", m.toolName)
                     .put("toolDetail", m.toolDetail)
-                    .put("toolOutput", m.toolOutput)
+                    .put("toolOutput", capPersistText(m.toolOutput))
                     .put("files", JSONArray(m.files))
                     .put("skillName", m.skillName)
                     .put("toolAddedChars", m.toolAddedChars)
                     .put("toolRemovedChars", m.toolRemovedChars)
-                    .put("toolInput", m.toolInput)
+                    .put("toolInput", capPersistText(m.toolInput))
                     .put("toolCalls", JSONArray().apply {
                         m.toolCalls.forEach { tc ->
-                            put(JSONObject().put("id", tc.id).put("name", tc.name).put("arguments", tc.arguments))
+                            put(JSONObject().put("id", tc.id).put("name", tc.name).put("arguments", capPersistText(tc.arguments)))
                         }
                     })
                     .put("toolCallId", m.toolCallId)
-                    .put("toolResultJson", m.toolResultJson)
-                    .put("toolModelResult", m.toolModelResult),
+                    .put("toolResultJson", capPersistText(m.toolResultJson))
+                    .put("toolModelResult", capPersistText(m.toolModelResult)),
             )
         }
         return arr
@@ -765,10 +837,15 @@ class MiaoStore(private val context: Context) {
 
     private fun decodeMessages(arr: JSONArray): List<ChatMessage> =
         (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val role = o.optString("role", "user")
-            val rawContent = o.optString("content")
-            ChatMessage(
+            // v0.4.7：单条坏数据不连累整个会话/全部数据
+            runCatching { decodeMessage(arr.optJSONObject(i)) }.getOrNull()
+        }
+
+    private fun decodeMessage(o: JSONObject?): ChatMessage? {
+        if (o == null) return null
+        val role = o.optString("role", "user")
+        val rawContent = o.optString("content")
+        return ChatMessage(
                 id = o.optLong("id"),
                 role = role,
                 // v0.1.91：旧消息里以「朋友」开头的助手回复在加载时清洗掉称呼前缀
@@ -804,42 +881,47 @@ class MiaoStore(private val context: Context) {
     private fun decodeConversations(json: String): List<Conversation> {
         if (json.isBlank()) return emptyList()
         val arr = JSONArray(json)
+        // v0.4.7：单条会话坏数据只丢该条，不连累其余会话
         return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val msgs = o.optJSONArray("messages")?.let { decodeMessages(it) } ?: emptyList()
-            val legacyBoundDir = o.optString("boundDir")
-            val legacyBoundName = o.optString("boundDirName")
-            val projectType = o.optString("projectType").trim()
-            // v0.1.96：旧数据没有 projectDir/projectName 时从 boundDir/boundDirName 回填；projectType 保持空走旧逻辑
-            val projectDir = o.optString("projectDir").ifBlank { legacyBoundDir }
-            val projectName = o.optString("projectName").ifBlank { legacyBoundName }.ifBlank {
-                if (legacyBoundDir.startsWith("content://")) "" else legacyBoundDir
-            }
-            val projectSlug = if (o.isNull("projectSlug")) null else o.optString("projectSlug").trim().takeIf { it.isNotBlank() }
-            Conversation(
-                id = o.optLong("id"),
-                title = o.optString("title", "新对话").ifBlank { "新对话" },
-                // 旧数据没有该字段：按 false 处理，避免覆盖用户曾经手动改过的标题
-                titleAuto = o.optBoolean("titleAuto", false),
-                messages = msgs,
-                updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
-                pinned = o.optBoolean("pinned", false),
-                folderId = o.optLong("folderId", 0L),
-                boundDir = legacyBoundDir,
-                boundDirName = legacyBoundName,
-                projectDir = projectDir,
-                projectType = projectType,
-                projectName = projectName,
-                projectSlug = projectSlug,
-                projectAuto = o.optBoolean("projectAuto", false),
-                providerId = o.optLong("providerId", 0L),
-                model = o.optString("model"),
-                reasoningEffort = o.optString("reasoningEffort"),
-                tavernCardId = o.optLong("tavernCardId", 0L),
-                totalCost = o.optDouble("totalCost", 0.0),
-                costCurrency = o.optString("costCurrency", "CNY").ifBlank { "CNY" },
-            )
+            runCatching { decodeConversation(arr.optJSONObject(i)) }.getOrNull()
         }.sortedWith(compareByDescending<Conversation> { it.pinned }.thenByDescending { it.updatedAt })
+    }
+
+    private fun decodeConversation(o: JSONObject?): Conversation? {
+        if (o == null) return null
+        val msgs = o.optJSONArray("messages")?.let { decodeMessages(it) } ?: emptyList()
+        val legacyBoundDir = o.optString("boundDir")
+        val legacyBoundName = o.optString("boundDirName")
+        val projectType = o.optString("projectType").trim()
+        // v0.1.96：旧数据没有 projectDir/projectName 时从 boundDir/boundDirName 回填；projectType 保持空走旧逻辑
+        val projectDir = o.optString("projectDir").ifBlank { legacyBoundDir }
+        val projectName = o.optString("projectName").ifBlank { legacyBoundName }.ifBlank {
+            if (legacyBoundDir.startsWith("content://")) "" else legacyBoundDir
+        }
+        val projectSlug = if (o.isNull("projectSlug")) null else o.optString("projectSlug").trim().takeIf { it.isNotBlank() }
+        return Conversation(
+            id = o.optLong("id"),
+            title = o.optString("title", "新对话").ifBlank { "新对话" },
+            // 旧数据没有该字段：按 false 处理，避免覆盖用户曾经手动改过的标题
+            titleAuto = o.optBoolean("titleAuto", false),
+            messages = msgs,
+            updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
+            pinned = o.optBoolean("pinned", false),
+            folderId = o.optLong("folderId", 0L),
+            boundDir = legacyBoundDir,
+            boundDirName = legacyBoundName,
+            projectDir = projectDir,
+            projectType = projectType,
+            projectName = projectName,
+            projectSlug = projectSlug,
+            projectAuto = o.optBoolean("projectAuto", false),
+            providerId = o.optLong("providerId", 0L),
+            model = o.optString("model"),
+            reasoningEffort = o.optString("reasoningEffort"),
+            tavernCardId = o.optLong("tavernCardId", 0L),
+            totalCost = o.optDouble("totalCost", 0.0),
+            costCurrency = o.optString("costCurrency", "CNY").ifBlank { "CNY" },
+        )
     }
 
     private fun decodeChatFolders(json: String): List<ChatFolder> {

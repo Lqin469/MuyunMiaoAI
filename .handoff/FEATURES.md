@@ -1092,3 +1092,13 @@
 | 同轮思考链合并 | core.ai.exec | done | `ExecListBuilder.mergeReasoning` 跨工具合并且含结果思考；`ExecListBuilderTest` +1 |
 | 启动与运行时卡顿修复 | app, core.net, ViewModel | done（未真机） | `MiaoApp` 元数据解析移出主线程；`WebcatManager.coldStart` 统计入 IO；VM 启动任务延时 1500ms 错峰；`flushStreamUi` 70ms 节流 |
 | 附件读取失败重试 | ui | done（未真机） | `AttachmentRetry` + `importAlbumUris/importDocumentUris/importFolderUri`；Composer「N 项读取失败 · 点击重试」 |
+
+## v0.4.7 数据持久化防护、API 配置即时生效、工具记录持久化与收纳（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 数据丢失防护（损坏备份/容错/只读保护） | core.data, ViewModel | done（未真机） | `MiaoPrefsRecovery`+`ReplaceFileCorruptionHandler`；`decode*` 单条容错+原文备份；`storeLoadFailed` 只读保护与 loaded 门控 |
+| 落盘字段封顶防 OOM | core.data | done | `capPersistText` 12 万字符上限（带标记） |
+| API 配置保存即生效 | core.ai, ViewModel | done | `ProviderConfigSync.resolveActiveAfterSave/pruneStaleOverrides`；`ProviderConfigSyncTest` 3 条 |
+| 工具记录立即落盘 | ViewModel | done | `persistConversationsNow`；`appendMessage/updateMessage` 工具状态跃迁触发；MCP 行 pending/error |
+| 重启还原执行状态（工具收纳展示） | core.ai.exec | done | `ExecStateHydrator.hydrate`；`ExecStateHydratorTest` 3 条（轮次/分组/展开工具行/保留 live 状态） |

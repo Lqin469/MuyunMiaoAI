@@ -431,6 +431,8 @@ private const val GRILL_ME_SKILL_ID = 105L
 class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = MiaoStore(application)
+    /** v0.4.7：本地数据读取失败时置 true —— 进入只读保护，禁止任何会话写入覆盖磁盘上的原始数据。 */
+    @Volatile private var storeLoadFailed = false
     private val _ui = MutableStateFlow(MiaoUiState())
 
     // ---- v0.3.00 模块化 Agent Harness：受管模块、运行时工具注册、硬闸门、审计与健康探测 ----
@@ -663,7 +665,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         persist {
-            val stored = store.load()
+            // v0.4.7：加载失败不能静默变成「空数据」被后续写入覆盖——进入只读保护并明确提示
+            val loadedState = runCatching { store.load() }.getOrElse { e ->
+                storeLoadFailed = true
+                FileLogger.e("MiaoStore", "本地数据加载失败，进入只读保护", e)
+                null
+            }
+            if (loadedState == null) {
+                _ui.update { it.copy(loaded = true) }
+                toast("读取本地数据失败，已进入只读保护；请重启应用或检查存储空间")
+                return@persist
+            }
+            val stored = loadedState
             // v0.1.78：启动时恢复「上次被系统回收时仍在进行中」的回复——转为可重试的中断态，
             // 保留已落盘的思考/正文/工具行，而不是重启后只剩一条没有下文的用户消息
             val (recoveredConversations, hadInterrupted) = recoverInterruptedConversations(stored.conversations)
@@ -671,6 +684,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { store.saveConversations(recoveredConversations, stored.currentConversationId) }
                     .onFailure { FileLogger.w("MiaoStore", "中断恢复落盘失败：${it.message}") }
             }
+            // v0.4.7：重启后把已落盘的消息时间线还原为执行状态（轮次/工具分组/工具结果状态），
+            // 让工具调用记录与思考链一样被完整收纳展示，不因闪退或重启丢失
+            runCatching { _execState.value = com.muyun.miao.core.ai.exec.ExecStateHydrator.hydrate(_execState.value, recoveredConversations) }
+                .onFailure { FileLogger.w("MiaoStore", "执行状态还原失败：${it.message}") }
             runCatching { store.loadAutoRuns().forEach { r -> autoRuns[r.conversationId] = r } }
             runCatching { store.loadExecOverrides()?.let { loadExecOverrides(it) } }
             val now = System.currentTimeMillis()
@@ -690,6 +707,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 addAll(stored.usageRecords.map { it.id })
                 addAll(stored.tavernCards.map { it.id })
                 addAll(stored.subAgentRuns.map { it.id })
+                // v0.4.7：供应商/技能/会话 ID 一并纳入，避免新 ID 与既有持久化 ID 冲突
+                addAll(stored.providers.map { it.id })
+                addAll(stored.skills.map { it.id })
             }
             idSeed = maxOf(idSeed, (allIds.maxOrNull() ?: 0L) + 1)
             com.muyun.miao.core.module.RuntimePolicy.localFileAccess = stored.features.localFileAccess
@@ -3039,24 +3059,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             st.providers + saved
         }
         var active = st.activeProviderId
-        val currentActive = list.firstOrNull { it.id == active }
-        if (saved.isConfigured && (activate || active == 0L || currentActive == null || !currentActive.isConfigured)) {
-            active = saved.id
-        }
-        if (list.none { it.id == active && it.isConfigured }) {
-            active = list.firstOrNull { it.isConfigured }?.id ?: 0L
-        }
+        // v0.4.7：统一由纯逻辑决定生效供应商（编辑的正是当前激活项/尚无可配置项/要求激活 → 立即生效）
+        active = com.muyun.miao.core.ai.ProviderConfigSync.resolveActiveAfterSave(list, saved, active, activate)
+        // v0.4.7：重配 API/换模型后清理会话级过期模型覆盖，配置保存即刻生效（无需重启）
+        val prunedConvs = com.muyun.miao.core.ai.ProviderConfigSync.pruneStaleOverrides(st.conversations, saved)
         _ui.update {
             it.copy(
                 providers = list,
                 activeProviderId = active,
+                conversations = if (prunedConvs !== st.conversations) prunedConvs else it.conversations,
                 configVersion = it.configVersion + 1,
                 lastTurnCost = null,
                 models = emptyList(),
                 modelsError = "",
             )
         }
-        persist { store.saveProviders(list, active) }
+        persist {
+            store.saveProviders(list, active)
+            if (prunedConvs !== st.conversations) store.saveConversations(prunedConvs, st.currentConversationId)
+        }
         toast(if (provider.id == 0L) "供应商已添加" else "供应商已保存")
         refreshBalance()
         return id
@@ -3095,15 +3116,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         )
         val list = st.providers.map { if (it.id == providerId) updated else it }
         val active = if (updated.isConfigured) providerId else st.activeProviderId
+        val prunedConvs = com.muyun.miao.core.ai.ProviderConfigSync.pruneStaleOverrides(st.conversations, updated)
         _ui.update {
             it.copy(
                 providers = list,
                 activeProviderId = active,
+                conversations = if (prunedConvs !== st.conversations) prunedConvs else it.conversations,
                 configVersion = it.configVersion + 1,
                 lastTurnCost = null,
             )
         }
-        persist { store.saveProviders(list, active) }
+        persist {
+            store.saveProviders(list, active)
+            if (prunedConvs !== st.conversations) store.saveConversations(prunedConvs, st.currentConversationId)
+        }
         toast("当前模型：$model")
         refreshBalance()
     }
@@ -3523,9 +3549,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun persistConversations() {
         val st = _ui.value
+        // v0.4.7：本地数据加载完成前绝不写会话，避免启动期空状态把已落盘会话覆盖掉；读取失败进入只读保护
+        if (!st.loaded || storeLoadFailed) return
         val snapshot = st.conversations
         val active = st.currentConversationId
         persist { store.saveConversations(snapshot, active) }
+    }
+
+    /**
+     * v0.4.7：工具调用等关键状态变化立即落盘（跳过 2.5s 节流），
+     * 确保闪退/被系统回收后工具调用记录（状态、输入、结果）不丢失。
+     */
+    private fun persistConversationsNow() {
+        val st = _ui.value
+        if (!st.loaded || storeLoadFailed) return
+        lastStreamPersistAt = System.currentTimeMillis()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { store.saveConversations(st.conversations, st.currentConversationId) }
+                .onFailure { FileLogger.w("MiaoStore", "关键会话状态立即落盘失败：${it.message}") }
+        }
     }
 
     /** v0.1.96：持久化沙盒项目快选列表（与 conversations 同文件平级键）。 */
@@ -3544,6 +3586,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 退后台 onPause 会立即 flush，工具完成/回合结束也各有落盘，丢内容窗口仍可接受。
      */
     private fun persistStreamingSoon() {
+        if (!_ui.value.loaded || storeLoadFailed) return
         if (!_ui.value.streaming) return
         val now = System.currentTimeMillis()
         if (now - lastStreamPersistAt < 2500L) return
@@ -3559,6 +3602,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.1.78：应用退到后台时立即落盘进行中的会话（不节流），配合流式节流保存避免后台回收丢内容。 */
     fun flushStreamingConversations() {
         val st = _ui.value
+        if (!st.loaded || storeLoadFailed) return
         if (!st.streaming) return
         lastStreamPersistAt = System.currentTimeMillis()
         viewModelScope.launch(Dispatchers.IO) {
@@ -5645,6 +5689,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     role = "tool",
                                     content = "$toolLabel\n正在执行…",
                                     ts = System.currentTimeMillis(),
+                                    // v0.4.7：pending 标记让结束时触发立即落盘（闪退后状态可还原为中断而非消失）
+                                    pending = true,
                                 ),
                             )
                             flushOverlay(force = true)
@@ -5675,7 +5721,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 McpCallOutcome("工具调用失败：${e.message ?: "未知错误"}", true)
                             }
                             updateMessage(toolMsgId) {
-                                it.copy(content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}")
+                                it.copy(
+                                    content = "$toolLabel\n${outcome.text.take(4000).ifBlank { "（空结果）" }}",
+                                    pending = false,
+                                    error = outcome.isError,
+                                )
                             }
                             runCatching {
                                 emitExec(ExecutionEvent.ToolFinished(
@@ -6825,11 +6875,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             st.copy(conversations = convs)
         }
-        persistStreamingSoon()
+        // v0.4.7：工具调用行（开始/拒绝/提示）立即落盘，避免闪退后工具记录丢失
+        if (msg.role == "tool") persistConversationsNow() else persistStreamingSoon()
     }
 
     /** 单遍定位并仅重建命中的会话/消息列表，未命中时不触发状态变更（高频流式回写更省）。 */
     private fun updateMessage(id: Long, transform: (ChatMessage) -> ChatMessage) {
+        var urgentToolChange = false
         _ui.update { state ->
             var hitConv = -1
             var hitMsg = -1
@@ -6842,7 +6894,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (hitConv < 0) return@update state
             val conv = state.conversations[hitConv]
-            val target = transform(conv.messages[hitMsg])
+            val old = conv.messages[hitMsg]
+            val target = transform(old)
+            // v0.4.7：工具行「开始/结束/失败」状态跃迁（pending 变化或 error 出现）立即落盘；进度刷新仍走节流
+            if (target.role == "tool" && (old.pending != target.pending || old.error != target.error)) urgentToolChange = true
             val newMsgs = ArrayList<ChatMessage>(conv.messages.size)
             for (i in conv.messages.indices) newMsgs.add(if (i == hitMsg) target else conv.messages[i])
             val convs = ArrayList<Conversation>(state.conversations.size)
@@ -6851,7 +6906,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             state.copy(conversations = convs)
         }
-        persistStreamingSoon()
+        if (urgentToolChange) persistConversationsNow() else persistStreamingSoon()
     }
 
     /** v0.1.85：本轮经 run / env_call（容器 shell）等写入工作区的交付文件扩展名白名单（补扫用，避免收入构建中间产物）。 */
