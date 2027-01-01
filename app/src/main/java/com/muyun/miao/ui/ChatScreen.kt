@@ -305,6 +305,8 @@ fun ChatScreen(
     var fullScreenOpen by remember { mutableStateOf(false) }
     // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
+    // v0.4.5：附件读取进度提示（相册/文件/文件夹/照片处理中）
+    var attachmentBusy by remember { mutableStateOf<String?>(null) }
     // 交付文件预览（点击工具交付卡片中的文件打开）
     var previewPath by remember { mutableStateOf<String?>(null) }
     // v0.1.81：自由选择复制模式（快速双击 AI 输出或长按菜单「选择复制」进入）
@@ -495,7 +497,8 @@ fun ChatScreen(
         if (bitmap != null) {
             val name = saveCapturedPhoto(context, bitmap)
             scope.launch {
-                val dataUrl = withContext(Dispatchers.IO) { bitmapToDataUrl(bitmap) }
+                attachmentBusy = "正在处理照片…"
+                val dataUrl = try { withContext(Dispatchers.IO) { bitmapToDataUrl(bitmap) } } finally { attachmentBusy = null }
                 val item = PendingAttachment(
                     id = System.nanoTime(),
                     kind = "image",
@@ -514,7 +517,8 @@ fun ChatScreen(
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val items = withContext(Dispatchers.IO) {
+                attachmentBusy = "正在读取 ${uris.size} 张图片…"
+                val items = try { withContext(Dispatchers.IO) {
                     uris.mapNotNull { uri ->
                         val name = runCatching { displayNameOf(context, uri) }.getOrNull() ?: "图片"
                         val dataUrl = runCatching { uriToDataUrl(context, uri) }.getOrNull().orEmpty()
@@ -527,7 +531,7 @@ fun ChatScreen(
                             bytes = dataUrl.length.toLong(),
                         )
                     }
-                }
+                } } finally { attachmentBusy = null }
                 appendAttachments(items, "未能读取所选图片")
                 if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 张图片" + if (items.any { it.dataUrl.isNotBlank() }) "，发送时交给支持识图的模型" else "，但图片编码失败，将只发送文字说明")
             }
@@ -537,7 +541,8 @@ fun ChatScreen(
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             scope.launch {
-                val items = withContext(Dispatchers.IO) {
+                attachmentBusy = "正在读取 ${uris.size} 个文件…"
+                val items = try { withContext(Dispatchers.IO) {
                     uris.mapNotNull { uri ->
                         runCatching {
                             val name = displayNameOf(context, uri) ?: "文件"
@@ -559,7 +564,7 @@ fun ChatScreen(
                             )
                         }.getOrNull()
                     }
-                }
+                } } finally { attachmentBusy = null }
                 appendAttachments(items, "未能读取所选文件")
                 if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 个文件" + if (items.any { it.savedPath.isNotBlank() }) "（已保存到工作区 附件/）" else "")
             }
@@ -576,9 +581,10 @@ fun ChatScreen(
                 )
             }
             scope.launch {
-                val snap = withContext(Dispatchers.IO) {
+                attachmentBusy = "正在读取文件夹…"
+                val snap = try { withContext(Dispatchers.IO) {
                     runCatching { com.muyun.miao.core.dev.PhoneFolderReader.read(context, uri) }.getOrNull()
-                }
+                } } finally { attachmentBusy = null }
                 if (snap != null) {
                     val item = PendingAttachment(
                         id = System.nanoTime(),
@@ -1216,6 +1222,7 @@ fun ChatScreen(
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
                 onClearAttachments = { attachments = emptyList() },
                 onRemoveAttachments = { ids -> attachments = attachments.filterNot { it.id in ids } },
+                attachmentBusy = attachmentBusy,
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 quoted = quoted,
@@ -4978,6 +4985,7 @@ private fun Composer(
     onRemoveAttachment: (Long) -> Unit,
     onClearAttachments: () -> Unit = {},
     onRemoveAttachments: (Set<Long>) -> Unit = {},
+    attachmentBusy: String? = null,
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
     quoted: QuotedMessage?,
@@ -5081,6 +5089,16 @@ private fun Composer(
                 ) {
                     QuotedChip(quoted = quoted, onRemove = onRemoveQuote)
                 }
+            }
+            // v0.4.5：附件读取进度提示
+            if (!attachmentBusy.isNullOrBlank()) {
+                Text(
+                    text = attachmentBusy,
+                    color = palette.textSub,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
+                )
             }
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
             if (attachments.isNotEmpty()) {

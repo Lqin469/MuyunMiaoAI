@@ -116,4 +116,29 @@ class ContextWindowPolicyTest {
         val normal = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 64_000))
         assertFalse(normal.compressed)
     }
+
+    @Test
+    fun summaryCacheReusesPrefixAndMergesNewOldMessages() {
+        fun rounds(n: Int): List<ChatMessage> {
+            val out = mutableListOf<ChatMessage>()
+            var id = 1L
+            for (i in 1..n) {
+                out += user(id++, "第${i}轮目标：开发 A$i")
+                out += tool(id++, "原始输出 x", files = listOf("应用/A$i.kt"))
+                out += assistant(id++, "第${i}轮说明，已生成 应用/A$i.kt")
+            }
+            return out
+        }
+        val cache = ContextWindowPolicy.SummaryCache()
+        val cfg = AiConfig(contextTokens = 2_000, maxTokens = 512)
+        val p1 = ContextWindowPolicy.plan(rounds(6), systemChars = 2500, config = cfg, summaryCache = cache)
+        assertTrue(p1.compressed)
+        assertTrue(p1.summary.contains("应用/A1.kt"))
+        assertFalse(p1.summary.contains("应用/A3.kt"))
+        // 追加两轮后旧消息扩展到第 1..3 轮：缓存前缀保留 A1，只合并增量（A2/A3）
+        val p2 = ContextWindowPolicy.plan(rounds(8), systemChars = 2500, config = cfg, summaryCache = cache)
+        assertTrue(p2.compressed)
+        assertTrue(p2.summary.contains("应用/A1.kt"))
+        assertTrue(p2.summary.contains("应用/A3.kt"))
+    }
 }

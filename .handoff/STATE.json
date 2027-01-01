@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-01T23:58:00+08:00",
+  "updated_at": "2027-01-02T00:15:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,23 +9,22 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.4.4：切换模型弹窗、报错检查设备、技能调用审计；单测 236/236；未真机",
+  "phase": "v0.4.5：轮次状态机、上下文增量摘要缓存、附件读取进度；单测 241/241；未真机",
   "now": {
-    "task": "v0.4.4 第三批未完成功能（切换模型 / 检查设备 / 技能调用审计）+ 测试构建发布",
-    "started_at": "2027-01-01T23:38:00+08:00",
+    "task": "v0.4.5 第四批未完成功能（轮次状态机 / 上下文增量摘要 / 附件读取进度）+ 测试构建发布",
+    "started_at": "2027-01-01T23:53:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/skill/SkillAuditLog.kt",
-      "app/src/main/java/com/muyun/miao/core/util/FixCommand.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/TurnPhaseMachine.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/ContextWindowPolicy.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsSkillsScreen.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.4.4/versionCode 125；单测 236/236；APK 108,302,773 字节 sha256 887c86b82d511513c891693266eeee0ab850283209b6caa22e75d6e34a1fb65f；归档 e开发产物/测试版/a沐云杪AI-v0.4.4-20270101测试版.apk；未真机"
+    "note": "0.4.5/versionCode 126；单测 241/241；APK 108,314,065 字节 sha256 55cdb48ce6567cf505570a0f1af0c51f4e8e7011f106355d270b7720f4ad635e；归档 e开发产物/测试版/a沐云杪AI-v0.4.5-20270101测试版.apk；未真机"
   },
   "next": [
-    "继续 P0/P1：完整轮次状态机、跨来源错误去重状态条、设备离线专用态细化、附件文件夹多选汇总/失败重试与进度、WorkManager 兜底、工具精简、Skills 权限声明/版本回滚",
-    "真机按 docs/开发进展与计划.md 第五节 + 新增模型切换/检查设备/技能审计项验收",
+    "继续 P0/P1：跨来源错误去重状态条、设备离线专用态细化、附件文件夹多选汇总与失败重试、WorkManager 兜底、工具精简、Skills 权限声明/版本回滚、工具输出引用回取、设置页统一重做",
+    "真机按 docs/开发进展与计划.md 第五节 + 新增项验收",
     "发布：scripts/release_github.sh + docs/发布说明.md"
   ],
   "blockers": [
@@ -38,15 +37,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（236/236 通过）",
+    "test": "ok（241/241 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-01T23:58:00+08:00"
+    "last_checked": "2027-01-02T00:15:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（236/236 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（241/241 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -54,12 +53,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.4.4",
-    "tag": "v0.4.4",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.4.4",
-    "asset": "MuyunMiaoAI-v0.4.4-test.apk",
-    "size": 108302773,
-    "sha256": "887c86b82d511513c891693266eeee0ab850283209b6caa22e75d6e34a1fb65f"
+    "version": "0.4.5",
+    "tag": "v0.4.5",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.4.5",
+    "asset": "MuyunMiaoAI-v0.4.5-test.apk",
+    "size": 108314065,
+    "sha256": "55cdb48ce6567cf505570a0f1af0c51f4e8e7011f106355d270b7720f4ad635e"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

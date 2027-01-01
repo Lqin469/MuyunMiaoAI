@@ -2,6 +2,7 @@
 
 > 机器可读版在 [STATE.json](STATE.json)。
 
+> **v0.4.5（2027-01-01，versionCode 126）**：轮次状态机 `TurnPhaseMachine` 落地并接入主流程/通知阶段；上下文滚动增量摘要 `SummaryCache`；附件读取进度提示（相册/文件/文件夹/拍照）；单测 **241/241**、架构检查 191 文件/948 引用/0 违规、`assembleDebug` 通过；APK 108,314,065 字节 sha256 `55cdb48ce6567cf505570a0f1af0c51f4e8e7011f106355d270b7720f4ad635e`；归档 `e开发产物/测试版/a沐云杪AI-v0.4.5-20270101测试版.apk`；未真机。
 > **v0.4.4（2027-01-01，versionCode 125）**：失败/中断操作新增「切换模型」弹窗（复用 `selectProviderModel`）与报错卡「检查设备」；技能调用审计 `SkillAuditLog`（TSV 最近 200 条，技能页显示最近 3 次）；单测 **236/236**、架构检查 190 文件/945 引用/0 违规、`assembleDebug` 通过；APK 108,302,773 字节 sha256 `887c86b82d511513c891693266eeee0ab850283209b6caa22e75d6e34a1fb65f`；归档 `e开发产物/测试版/a沐云杪AI-v0.4.4-20270101测试版.apk`；未真机。
 > **v0.4.3（2027-01-01，versionCode 124）**：独立「重试」（`retryFailedTurn` 保留上下文，走 `resumePrompt`；错误操作条加「重试」）；附件队列「管理」模式（全选/批量移除、`AttachmentChip` 选中态）；相机连拍与文件夹统一走 `appendAttachments`（24 项 / 80MB 上限）；单测 **232/232**、架构检查 189 文件/945 引用/0 违规、`assembleDebug` 通过；APK 108,286,461 字节 sha256 `54a730bb7338d24c36e78434d5848906e66bb15d73a5a56701e18a6b00918a7c`；归档 `e开发产物/测试版/a沐云杪AI-v0.4.3-20270101测试版.apk`；未真机。
 > **v0.4.2（2027-01-01，versionCode 123）**：报错一键修复入口（`FixCommand` + 报错卡「复制修复命令 / 去授权」）；本轮命中模型标签（`ModelRouter.decisionLabel` + `lastRouteLabel` + 结果 footer 展示）；瞬时状态同类去重（`ExecutionUiReducer.TransientAdded`）；单测 **232/232**、架构检查 189 文件/945 引用/0 违规、`assembleDebug` 通过；APK 108,274,881 字节 sha256 `d9e55cbbaa2a1a6f1b3e39b7f6371648d186d30601868c7027eb977b7c01fbbb`；归档 `e开发产物/测试版/a沐云杪AI-v0.4.2-20270101测试版.apk`；未真机。

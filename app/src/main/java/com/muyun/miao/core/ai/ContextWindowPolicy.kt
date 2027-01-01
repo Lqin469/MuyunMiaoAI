@@ -54,8 +54,23 @@ object ContextWindowPolicy {
         return chars - systemChars.coerceAtLeast(0) - 512
     }
 
-    private fun summarizeOld(messages: List<ChatMessage>): String {
-        if (messages.isEmpty()) return ""
+    /** v0.4.5：结构化摘要数据（便于增量合并，避免每次全量重算）。 */
+    internal data class SummaryData(
+        val goals: List<String> = emptyList(),
+        val decisions: List<String> = emptyList(),
+        val pending: List<String> = emptyList(),
+        val errors: List<String> = emptyList(),
+        val files: List<String> = emptyList(),
+    )
+
+    /** v0.4.5：滚动增量摘要缓存（同一会话复用已摘要前缀，只摘增量消息）。 */
+    class SummaryCache {
+        internal var boundaryId: Long = 0L
+        internal var data: SummaryData = SummaryData()
+    }
+
+    private fun extractSummary(messages: List<ChatMessage>): SummaryData {
+        if (messages.isEmpty()) return SummaryData()
         val userGoals = messages.asSequence()
             .filter { it.role == "user" && it.content.isNotBlank() }
             .map { it.content.lineSequence().firstOrNull().orEmpty().trim().take(90) }
@@ -80,7 +95,6 @@ object ContextWindowPolicy {
                 }
             }
         }
-        // v0.4.0：分层结构化摘要（任务状态/未完成事项/报错/文件），相同行去重，控制 Token
         val pendingItems = LinkedHashSet<String>()
         val errorLines = LinkedHashSet<String>()
         messages.forEach { m ->
@@ -99,14 +113,54 @@ object ContextWindowPolicy {
                 if (!firstErr.isNullOrBlank()) errorLines.add(firstErr.take(90))
             }
         }
+        return SummaryData(
+            goals = userGoals,
+            decisions = decisions,
+            pending = pendingItems.toList(),
+            errors = errorLines.toList(),
+            files = files.toList(),
+        )
+    }
+
+    private fun mergeSummary(a: SummaryData, b: SummaryData): SummaryData = SummaryData(
+        goals = (a.goals + b.goals).distinct().takeLast(4),
+        decisions = (a.decisions + b.decisions).distinct().takeLast(6),
+        pending = (a.pending + b.pending).distinct().takeLast(4),
+        errors = (a.errors + b.errors).distinct().takeLast(3),
+        files = (a.files + b.files).distinct().takeLast(12),
+    )
+
+    private fun renderSummary(d: SummaryData): String {
         val sb = StringBuilder("【早期上下文摘要（系统确定性生成；仅保留目标/决策/待办/报错/文件，原始工具输出已丢弃）】")
-        if (userGoals.isNotEmpty()) sb.append("\n- 近期目标：").append(userGoals.distinct().joinToString("；"))
-        if (decisions.isNotEmpty()) sb.append("\n- 关键决策/结果：").append(decisions.distinct().joinToString("；"))
-        if (pendingItems.isNotEmpty()) sb.append("\n- 未完成/待办：").append(pendingItems.toList().takeLast(4).joinToString("；"))
-        if (errorLines.isNotEmpty()) sb.append("\n- 最近报错：").append(errorLines.toList().takeLast(3).joinToString("；"))
-        if (files.isNotEmpty()) sb.append("\n- 涉及文件：").append(files.toList().takeLast(12).joinToString("、"))
+        if (d.goals.isNotEmpty()) sb.append("\n- 近期目标：").append(d.goals.joinToString("；"))
+        if (d.decisions.isNotEmpty()) sb.append("\n- 关键决策/结果：").append(d.decisions.joinToString("；"))
+        if (d.pending.isNotEmpty()) sb.append("\n- 未完成/待办：").append(d.pending.joinToString("；"))
+        if (d.errors.isNotEmpty()) sb.append("\n- 最近报错：").append(d.errors.joinToString("；"))
+        if (d.files.isNotEmpty()) sb.append("\n- 涉及文件：").append(d.files.joinToString("、"))
         val out = sb.toString().trim()
         return if (out.length > MAX_SUMMARY_CHARS) out.take(MAX_SUMMARY_CHARS) + "…" else out
+    }
+
+    private fun summarizeOld(messages: List<ChatMessage>, cache: SummaryCache? = null): String {
+        if (messages.isEmpty()) return ""
+        if (cache != null && cache.boundaryId > 0L) {
+            val lastId = messages.last().id
+            if (lastId == cache.boundaryId) return renderSummary(cache.data)
+            val anchorPresent = messages.any { it.id == cache.boundaryId }
+            val delta = messages.filter { it.id > cache.boundaryId }
+            if (anchorPresent && delta.isNotEmpty()) {
+                val merged = mergeSummary(cache.data, extractSummary(delta))
+                cache.data = merged
+                cache.boundaryId = lastId
+                return renderSummary(merged)
+            }
+        }
+        val data = extractSummary(messages)
+        if (cache != null) {
+            cache.data = data
+            cache.boundaryId = messages.last().id
+        }
+        return renderSummary(data)
     }
 
     private fun looksCompletedStage(msg: ChatMessage): Boolean {
@@ -146,6 +200,8 @@ object ContextWindowPolicy {
         tokenPerChar: Float = 0f,
         /** v0.4.1：服务端报上下文超限后强制激进压缩（仅留最近 1 轮 + 强摘要），用于自动恢复重试。 */
         aggressive: Boolean = false,
+        /** v0.4.5：滚动增量摘要缓存（同会话传入同一实例复用已摘要前缀）。 */
+        summaryCache: SummaryCache? = null,
     ): Plan {
         if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false)
         val effRounds = if (aggressive) 1 else recentRounds
@@ -166,7 +222,7 @@ object ContextWindowPolicy {
             val newStage = messages.subList(completedBeforeTurn + 1, messages.size)
             val newEst = systemChars + charsOf(newStage)
             if (newEst <= budget * TRIGGER_RATIO) {
-                val stageSummary = summarizeOld(oldStage)
+                val stageSummary = summarizeOld(oldStage, summaryCache)
                 return Plan(newStage, stageSummary, newEst + stageSummary.length, true)
             }
         }
@@ -177,7 +233,7 @@ object ContextWindowPolicy {
         if (!shouldCompress) {
             return Plan(messages, "", totalChars, false)
         }
-        val summary = summarizeOld(oldMessages)
+        val summary = summarizeOld(oldMessages, summaryCache)
         // 逐步收缩完整轮数，避免再次对摘要摘要（摘要始终来自 oldMessages 原文）
         var rounds = effRounds
         var kept = messages.subList(oldBoundary, messages.size)
@@ -188,7 +244,7 @@ object ContextWindowPolicy {
             val newStart = recentStartIndex(messages, rounds)
             kept = messages.subList(newStart, messages.size)
         }
-        val finalSummary = if (rounds < effRounds) summarizeOld(messages.subList(0, messages.size - kept.size)) else summary
+        val finalSummary = if (rounds < effRounds) summarizeOld(messages.subList(0, messages.size - kept.size), null) else summary
         val finalKept = charBudgetTrim(kept, (budget * 0.92).toInt() - systemChars - finalSummary.length)
         val est = systemChars + finalSummary.length + charsOf(finalKept)
         return Plan(finalKept, finalSummary, est, true)

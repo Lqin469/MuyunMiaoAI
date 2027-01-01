@@ -1071,3 +1071,12 @@
 | 失败/中断切换模型 | ui | done（未真机） | `modelSwitchOpen` 弹窗 + 错误操作条「切换模型」；复用 `selectProviderModel` |
 | 报错检查设备 | core.util, ui | done（未真机） | `FixCommand.needsDeviceCheck`；「检查设备」显示无障碍/Shizuku/所有文件访问/root |
 | 技能调用审计 | core.skill, ViewModel, settings | done | `SkillAuditLog` TSV 200 条；`finishAssistant` 记录；技能页最近 3 次；`SkillAuditLogTest` 3 条 |
+
+
+## v0.4.5 轮次状态机、上下文增量摘要、附件读取进度（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 轮次状态机 | core.ai, ViewModel | done（未真机） | `TurnPhaseMachine` 阶段/事件/原子转换/终态忽略；VM 接入通知阶段与主流程；`TurnPhaseMachineTest` 4 条 |
+| 上下文增量摘要 | core.ai, ViewModel | done | `ContextWindowPolicy.SummaryCache` 复用前缀 + 增量合并；VM 按会话缓存；测试 +1 |
+| 附件读取进度 | ui | done（未真机） | `attachmentBusy` + Composer 进度文案（相册/文件/文件夹/拍照） |

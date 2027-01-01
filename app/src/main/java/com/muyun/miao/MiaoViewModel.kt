@@ -1,6 +1,9 @@
 package com.muyun.miao
 
 import com.muyun.miao.core.ai.StreamRecovery
+import com.muyun.miao.core.ai.TurnEvent
+import com.muyun.miao.core.ai.TurnPhase
+import com.muyun.miao.core.ai.TurnPhaseMachine
 
 import com.muyun.miao.core.module.BuiltinDescriptors
 import com.muyun.miao.core.module.CommandPolicyEngine
@@ -564,6 +567,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.4.1：轮次代际号（每会话递增），流/工具/定时器回调进入时校验，过期回调直接丢弃。 */
     private val turnGenSeq = AtomicLong(0)
     private val activeTurnGen = ConcurrentHashMap<Long, Long>()
+    /** v0.4.5：每会话当前轮次状态机（单一阶段来源）。 */
+    private val turnPhases = ConcurrentHashMap<Long, TurnPhaseMachine>()
+    /** v0.4.5：每会话上下文滚动增量摘要缓存。 */
+    private val contextSummaryCaches = ConcurrentHashMap<Long, com.muyun.miao.core.ai.ContextWindowPolicy.SummaryCache>()
     private var promptJob: Job? = null
 
     /** 聊天输入草稿：跨 Tab / 页面切换保留（不写盘；发送清空时同步置空）。 */
@@ -4525,9 +4532,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             // v0.4.1：常驻通知随阶段更新（思考中 / 工具调用中 / 重连中 / 生成中），低打扰不反复弹窗；
             // 放在 overlay 开关判断之前，保证关闭悬浮窗时通知阶段仍更新
+            val phaseLabel = when (turnPhases[convId]?.phase) {
+                TurnPhase.RETRYING -> "重连中"
+                TurnPhase.COMPACTING -> "压缩上下文"
+                TurnPhase.TOOL_CALLING, TurnPhase.WAITING_TOOL -> "工具调用中"
+                TurnPhase.STREAMING -> "生成中"
+                TurnPhase.THINKING -> "思考中"
+                else -> null
+            }
             val notifyPhase = when {
                 text.contains("重试") || text.contains("重连") || phase.contains("重连") -> "重连中"
-                text.contains("工具") || detail.contains("工具") -> "工具调用中"
+                phaseLabel != null -> phaseLabel
                 phase.isNotBlank() -> phase
                 else -> "生成中"
             }
@@ -4621,6 +4636,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // v0.4.1：本轮代际号，用于拒绝上一轮的过期回调（并发/重试/取消后迟到的流与工具回调）
             val turnGen = turnGenSeq.incrementAndGet()
             activeTurnGen[convId] = turnGen
+            val phaseMachine = TurnPhaseMachine()
+            phaseMachine.on(TurnEvent.Start)
+            turnPhases[convId] = phaseMachine
             val execTurnId = "turn-$aiId"
             execTurnConv[execTurnId] = convId
             liveTextHint = ""
@@ -4728,6 +4746,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         tokenPerChar = _ui.value.tokenPerChar,
                         images = turnImages,
                         forceAggressiveCompact = forceAggressiveCompact,
+                        summaryCache = contextSummaryCaches.getOrPut(convId) { com.muyun.miao.core.ai.ContextWindowPolicy.SummaryCache() },
                         onCompacted = { summaryChars ->
                             if (!compactionAnnounced) {
                                 compactionAnnounced = true
@@ -4763,6 +4782,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         // v0.3.02（EX-05）：重试/换 Key 瞬时事件写入 ExecutionUiState（仅内存，不落库）
                         CloudChatService.stream(activeRequestCfg, system, turns, nativeTools) { st ->
                             runCatching { emitExec(ExecutionEvent.TransientAdded(st)) }
+                            runCatching {
+                                when (st) {
+                                    is TransientStatus.Retrying -> phaseMachine.on(TurnEvent.Retry)
+                                    is TransientStatus.Compaction -> phaseMachine.on(TurnEvent.Compact)
+                                    else -> Unit
+                                }
+                            }
                         }
                     }
                     try {
@@ -4771,6 +4797,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             if (activeTurnGen[convId] != turnGen) throw CancellationException("过期轮次回调已丢弃")
                             when (chunk) {
                                 is ChatChunk.Delta -> {
+                                    runCatching { phaseMachine.on(TurnEvent.Stream) }
                                     // v0.1.28：部分中转在逐片 delta 后又在 completed/message 里回整段全文，
                                     // 去掉与前文重复的前缀/整段，避免正文重复或冲洗（不再每 token toString 两次做全量比较）
                                     val incomingRaw = chunk.text
@@ -4812,6 +4839,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 }
                                 is ChatChunk.Reasoning -> {
+                                    runCatching { phaseMachine.on(TurnEvent.Think) }
                                     if (!reasoningStarted) {
                                         reasoningStarted = true
                                         runCatching { emitExec(ExecutionEvent.ReasoningStarted("msg-$currentAiId", System.currentTimeMillis())) }
@@ -4913,6 +4941,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     // v0.4.1：上下文超限重发——清空本轮错误占位并继续下一轮（已开启激进压缩）
                     if (contextRetryPending) {
                         contextRetryPending = false
+                        runCatching { phaseMachine.on(TurnEvent.Compact) }
                         updateMessage(currentAiId) { it.copy(content = "", error = false, pending = true) }
                         runCatching { emitExec(ExecutionEvent.TransientsCleared) }
                         continue
@@ -5252,6 +5281,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     ),
                                 )
                                 runCatching {
+                                    runCatching { phaseMachine.on(TurnEvent.ToolCall) }
                                     emitExec(
                                         ExecutionEvent.ToolStarted(
                                             turnId = execTurnId,
@@ -5472,6 +5502,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     )
                                 }
                                 runCatching {
+                                    runCatching { phaseMachine.on(TurnEvent.ToolResult) }
                                     emitExec(
                                         ExecutionEvent.ToolFinished(
                                             callId = execCallId,
@@ -5942,6 +5973,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val deliveryOk = finalDeliveryIssues.isEmpty()
                     val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
                     val willComplete = contentReady && deliveryOk
+                    // v0.4.5：轮次状态机收尾（终态后忽略迟到事件）
+                    runCatching {
+                        phaseMachine.on(
+                            when {
+                                cancelledRun -> TurnEvent.Cancel
+                                turnFailed || outputIncomplete || !willComplete -> TurnEvent.Fail
+                                else -> TurnEvent.Complete
+                            },
+                        )
+                    }
                     // v0.3.01：执行展示轮结束 + AutoRun 收尾同步（正常完成 / 请求失败）
                     runCatching {
                         emitExec(
@@ -6038,7 +6079,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                     }
                     // v0.2.01：清理本会话执行态（释放后同会话可立即发起新任务）
-                    if (activeTurnGen[convId] == turnGen) activeTurnGen.remove(convId)
+                    if (activeTurnGen[convId] == turnGen) {
+                        activeTurnGen.remove(convId)
+                        turnPhases.remove(convId)
+                    }
                     chatJobs.remove(convId)
                     _ui.update { st ->
                         val remaining = st.streamingConversationIds - convId
@@ -6632,11 +6676,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         onCompacted: ((Int) -> Unit)? = null,
         /** v0.4.1：服务端上下文超限后的激进压缩（仅保留最近 1 轮 + 强摘要）。 */
         forceAggressiveCompact: Boolean = false,
+        /** v0.4.5：滚动增量摘要缓存。 */
+        summaryCache: ContextWindowPolicy.SummaryCache? = null,
     ): List<ChatTurn> {
         val plan = ContextWindowPolicy.plan(
             messages, systemChars, config,
             tokenPerChar = tokenPerChar,
             aggressive = forceAggressiveCompact,
+            summaryCache = summaryCache,
         )
         if (plan.compressed) runCatching { onCompacted?.invoke(plan.summary.length) }
         val kept = plan.kept
