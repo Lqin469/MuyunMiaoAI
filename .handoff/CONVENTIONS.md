@@ -39,6 +39,8 @@
 - 发布测试版 Release：`gh release create v<版本> <APK> --target main --prerelease`，标题「沐云杪AI v<版本>（测试版）」，**仅单个 APK 资产** `MuyunMiaoAI-v<版本>-test.apk`
 - 归档时测试版留 1 换新：删除上一测试版 Release 与 tag（`gh release delete <旧tag> --yes --cleanup-tag`），本地测试包同步替换
 - 上传前先复制为纯 ASCII 文件名（如 `/tmp/MuyunMiaoAI-v<版本>-test.apk`），避免中文路径上传后资产名被截断
+- **Release Notes 必须同步更新**（用户 2027-01-01 要求）：每次更新 APK 后必须一起写入/更新 Release Notes，写清本次更新内容（新增 / 修复 / 优化 / 已知问题）。统一用 `bash scripts/release_github.sh <版本> <APK路径> docs/发布说明.md <旧版本tag>`（内部 `gh release create/edit --notes-file`，禁止空发布说明）；发布前先更新 `docs/发布说明.md`
+- 开发进展、完成度、后续计划、真机验证清单统一维护在 `docs/开发进展与计划.md`（旧的分版本计划/验证清单/待开发文档不再单独保留）
 
 ## 禁止事项
 

@@ -1041,3 +1041,6 @@
 | 通知阶段 + 自启动 | MiaoBackgroundServices, ViewModel, BackgroundKeepAliveSection | done | updateRunningNotification/updateRunningPhase；openAutoStartSettings 厂商列表 |
 | 今日累计消耗 | SettingsUsageScreen | done | 新增 UsageTile「今日累计消耗」 |
 | 开发计划与验证清单 | docs | done | docs/开发计划-v0.4.1.md、docs/真机验证清单-v0.4.1.md |
+
+| 文档单源化 | docs | done | `docs/开发进展与计划.md`（已完成内容+完成度+计划+验证清单）；删除 开发计划-v0.4.1 / 真机验证清单-v0.4.0 / 真机验证清单-v0.4.1 / 待开发 |
+| 发布说明强制同步 | scripts, docs | done | `scripts/release_github.sh`（create/edit --notes-file + 单 APK + 清旧 tag）；`docs/发布说明.md`；v0.4.1 Release 已补写 |

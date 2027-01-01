@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-01T23:40:00+08:00",
+  "updated_at": "2027-01-01T23:20:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -28,10 +28,10 @@
     "note": "0.4.1/versionCode 122；单测 227/227；APK 108,266,633 字节 sha256 e0998ca28c947e41ccdf09a7a13a4a07e34d564b4b42913fd428b6a763481929；归档 e开发产物/测试版/a沐云杪AI-v0.4.1-20270101测试版.apk；未真机"
   },
   "next": [
-    "按 docs/真机验证清单-v0.4.1.md 23 项真机验收",
-    "按 docs/开发计划-v0.4.1.md 推进 P0：完整轮次状态机、统一错误去重、中断操作补全、附件队列补齐",
-    "P1：WorkManager 兜底、服务保活重连、工具精简、Skills 权限审计",
-    "P2：设置页统一重做、增量摘要缓存、路由强制覆盖、虚拟屏 L2"
+    "真机验收：按 docs/开发进展与计划.md 第五节 23 项执行",
+    "按 docs/开发进展与计划.md 第三节推进 P0：完整轮次状态机、统一错误去重、中断操作补全、附件队列补齐",
+    "P1：WorkManager 兜底、服务保活重连、工具精简、Skills 权限审计；P2：设置页统一重做、增量摘要缓存、路由强制覆盖、虚拟屏 L2",
+    "发布：每次更新 APK 用 scripts/release_github.sh 并同步 docs/发布说明.md（Release Notes 必填）"
   ],
   "blockers": [
     {
@@ -70,5 +70,6 @@
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",
     "D19": "已裁决 2026-12-28：与 Aiqyll/dsh-Go 同款，不设任务级硬预算（MAX_SEGMENTS_PER_RUN=0、MAX_TASK_WALL_MS=0 不限）",
     "D14L2": "已裁决 2026-12-28：L2 真虚拟屏后期再做，当前维持 L1"
-  }
+  },
+  "note": "v0.4.1 文档整理：单源文档 docs/开发进展与计划.md + docs/发布说明.md + scripts/release_github.sh；APK 未变（108,266,633 字节 sha256 e0998ca28c947e41ccdf09a7a13a4a07e34d564b4b42913fd428b6a763481929）"
 }
