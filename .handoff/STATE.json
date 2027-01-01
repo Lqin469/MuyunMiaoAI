@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "pending-v0.4.6",
-    "dirty": true,
+    "commit": "a618a52",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.4.6：上下文压缩修复与真实占用展示、思考链合并、启动/运行时卡顿修复、附件失败重试；单测 245/245；未真机",
