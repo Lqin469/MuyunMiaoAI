@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-01T11:57:00+08:00",
+  "updated_at": "2027-01-01T13:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,26 +9,30 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.14：键盘返回守卫与草稿保护、AI 直接安装 Skills/工具（附件落盘+skill_install）、GitHub 完整上传、余额消耗口径；单测 211/211；未真机",
+  "phase": "v0.3.15：返回键只收键盘（BackRegistry+ImeBackGuard 重写）、结果摘要常显并脱离步骤、折叠头/分组头对齐 Aiqyll；单测 216/216；未真机",
   "now": {
-    "task": "v0.3.14 键盘返回/草稿保护、AI 安装 Skills/工具、GitHub 完整上传修复、余额消耗统计修正 + 测试构建发布",
-    "started_at": "2027-01-01T11:57:00+08:00",
+    "task": "v0.3.15 返回键/键盘守卫重写、执行结果摘要归属修复、Aiqyll 展示对齐 + 测试构建发布",
+    "started_at": "2027-01-01T12:42:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/MainActivity.kt",
-      "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
+      "app/src/main/java/com/muyun/miao/core/util/BackRegistry.kt",
+      "app/src/main/java/com/muyun/miao/ui/common/BackGuards.kt",
+      "app/src/main/java/com/muyun/miao/core/ai/exec/ExecListBuilder.kt",
+      "app/src/main/java/com/muyun/miao/ui/exec/ExecUi.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/BalanceCollapseBurst.kt",
-      "app/src/main/java/com/muyun/miao/ui/SheetDimState.kt",
-      "app/src/main/java/com/muyun/miao/ui/manual/SpotlightTour.kt",
+      "app/src/main/java/com/muyun/miao/MainActivity.kt",
+      "app/src/main/java/com/muyun/miao/ui/TavernScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsEnvScreen.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/ExecListBuilderTest.kt",
+      "app/src/test/java/com/muyun/miao/core/util/BackRegistryTest.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.3.11/versionCode 116；APK 108,152,989 字节 sha256 1934ac8ce72ceb375a483282bd8e3607e7ed8b5f63f1b3ad7a395fa79183e208；归档 e开发产物/测试版/a沐云杪AI-v0.3.11-20261228测试版.apk；单测 203/203；未模拟器/真机"
+    "note": "0.3.15/versionCode 120；APK 108,205,789 字节 sha256 459e3a4462883a9cd839c6b4f15a254ebc91e56afd8830409fb20ef50294321a；归档 e开发产物/测试版/a沐云杪AI-v0.3.15-20270101测试版.apk；单测 216/216；未模拟器/真机"
   },
   "next": [
+    "真机验收 v0.3.15：各页面/输入弹层键盘返回只收键盘且不丢草稿；执行成功后结果摘要常显在步骤外；步骤折叠/展开切换；Grill Me./技能提问答复始终可见",
     "架构下一阶段：拆 core.dev.DevWorkspace/ApkInspector/RuntimePolicy、overlay→ui.overlay、MiaoViewModel 领域协调器拆分",
     "真机验收 v0.3.12：遮罩无黑带、空白会话新建、纯白外观、云端分层路由与多子模型添加、余额归属与累计消耗显示",
-    "真机验收 v0.3.11：余额展开与入场动画流畅度、深色水球跟随主题、顶部渐变磨砂观感、加号弹层同步变暗、非聊天页禁滑工作台",
-    "真机验收 v0.3.09：纯白水球大小/落点/Q 弹手感、思考面板与深色代码卡对比度、壁纸可读性、回到最新顶部位置与字号",
     "待确认：审批前缀记忆是否落盘；计划模式是否阻止写工具或先确认计划；危险模式是否按会话隔离",
     "L2 真虚拟屏：已裁决后期再做（维持 L1 只读）"
   ],
@@ -42,15 +46,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（211/211 通过）",
+    "test": "ok（216/216 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-01T11:57:00+08:00"
+    "last_checked": "2027-01-01T13:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（203/203 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（216/216 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -58,12 +62,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.14",
-    "tag": "v0.3.14",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.14",
-    "asset": "MuyunMiaoAI-v0.3.14-test.apk",
-    "size": 108194969,
-    "sha256": "bd10022c04e6923b683a97396c8466f075630a09e68edcb0b4ee06493183289e"
+    "version": "0.3.15",
+    "tag": "v0.3.15",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.15",
+    "asset": "MuyunMiaoAI-v0.3.15-test.apk",
+    "size": 108205789,
+    "sha256": "459e3a4462883a9cd839c6b4f15a254ebc91e56afd8830409fb20ef50294321a"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

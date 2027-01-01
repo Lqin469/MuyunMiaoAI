@@ -852,11 +852,18 @@ fun SettingsEnvScreen(
                     localPick = null
                 }
             },
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, decorFitsSystemWindows = false),
             containerColor = palette.surface,
             shape = RoundedCornerShape(24.dp),
             title = { Text("本地一键添加安装", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.muyun.miao.ui.common.AppDialogBackGuard {
+                        if (!localImporting) {
+                            runCatching { picked.first.delete() }
+                            localPick = null
+                        }
+                    }
                     Text(
                         text = "本地文件：$origName（${DevWorkspace.sizeLabel(picked.first.length())}）",
                         color = palette.textSub,

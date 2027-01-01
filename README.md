@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.3.14（测试版，versionCode 119）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.14 （单 APK 资产 `MuyunMiaoAI-v0.3.14-test.apk`）
+> 当前版本：**v0.3.15（测试版，versionCode 120）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.15 （单 APK 资产 `MuyunMiaoAI-v0.3.15-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -25,6 +25,12 @@
 - **插件/skills**：插件与 Skills 严格分开——手动新建归「插件」，导入的 SKILL/文件/ZIP/文件夹合并为一个归「Skills」；添加从底部弹出；启用后注入对话系统提示
 - **MCP 服务**：全局/项目两种作用域；连接测试、工具清单缓存；编辑页「配置 / 工具」双标签，工具页带搜索与单个工具独立开关；对话内支持工具调用标记执行与自动续写
 - **数据**：DataStore 本地持久化（JSON），无数据库、无 DI 框架
+
+## v0.3.15 返回键收键盘重写、结果摘要常显、步骤归属按 Aiqyll 对齐
+- **返回键只收键盘、不退页不丢草稿**：`BackGuards.kt` 重写为统一守卫 —— 页面/弹层 `AppBackHandler` 只登记到 `core.util.BackRegistry`（纯 Kotlin LIFO 栈），Activity 窗口仅保留始终启用的 `ImeBackGuard`：每次按返回动态判断当前窗口 IME（insets + 高度差，不再依赖组合期状态、不再用会残留的 `isAcceptingText`），可见则只收键盘（IMM + WindowInsetsController，兼容 AndroidView EditText 与 Compose 输入框），不可见才分发页面返回。对话框（重命名会话/优化要求/全屏输入/角色卡/取色/本地安装）增加 `AppDialogBackGuard` 并设 `dismissOnBackPress=false, decorFitsSystemWindows=false`。
+- **修复执行成功后不显示结果摘要**：轮结束后即使消息残留 `pending` 也会被识别为结果；整轮折叠不再吞掉最终答复。
+- **结果摘要脱离「已执行步骤」**：对齐 Aiqyll 展示规则 —— 整轮折叠头只包含过程（思考/技能行/工具分组/中间正文），每轮最后一条有可见正文的助手消息作为「结果」始终常显在折叠头下方（无论步骤折叠/展开）；结果消息的思考链抽回步骤里（`MessagePart.REASONING_ONLY` / `CONTENT_ONLY`）。折叠头/工具分组头改为无底色的轻量单行 + 旋转箭头（对齐 Aiqyll）。结果常显同时保留技能/计划/“Grill Me.”类提问式交互的最终问题不被折叠。
+- **验证**：`compileDebugKotlin`、`testDebugUnitTest` **216/216**（新增结果归属 3 条 + `BackRegistryTest` 3 条）、`assembleDebug` 通过、架构检查 185 文件/938 引用/0 违规。
 
 ## v0.3.14 键盘返回守卫、AI 安装 Skills/工具、GitHub 完整上传、余额消耗口径
 - **键盘/返回键交互**：新增 `ui.common.AppBackHandler` 与根级 `ImeBackGuard`：软键盘打开时返回键只隐藏键盘，不退出页面、不关闭弹层、不清空输入；键盘关闭后再按返回才执行页面返回。所有页面/弹层返回处理统一走 `AppBackHandler`；技能/插件、MCP 编辑增加内存草稿（返回/关闭键盘后可继续编辑），笔记/知识编辑硬件返回先保存再退出。

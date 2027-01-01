@@ -1,5 +1,6 @@
 package com.muyun.miao.ui
 
+import com.muyun.miao.ui.common.AppDialogBackGuard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -238,8 +239,14 @@ private fun TavernEditDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = false,
+        ),
     ) {
+        // v0.3.15：键盘打开时返回键只收键盘，不关闭角色卡编辑弹窗
+        AppDialogBackGuard(onDismiss = onDismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

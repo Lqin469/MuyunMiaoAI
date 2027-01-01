@@ -913,7 +913,12 @@ private fun ColorPickerDialog(
     }
 
     val current = Color(argb.toInt())
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false),
+    ) {
+        // v0.3.15：键盘打开（如输入色值）时返回键只收键盘，不关闭取色弹窗
+        com.muyun.miao.ui.common.AppDialogBackGuard(onDismiss = onDismiss)
         Box(
             modifier = Modifier
                 .fillMaxWidth()

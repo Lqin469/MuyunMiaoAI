@@ -5,6 +5,7 @@ import com.muyun.miao.core.ai.exec.ExecutionUiReducer
 import com.muyun.miao.core.ai.exec.ExecutionUiState
 import com.muyun.miao.core.ai.exec.ExecItem
 import com.muyun.miao.core.ai.exec.ExecListBuilder
+import com.muyun.miao.core.ai.exec.MessagePart
 import com.muyun.miao.core.model.ChatMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,15 +62,21 @@ class ExecListBuilderTest {
         assertEquals(1L, (items[0] as ExecItem.Message).message.id)
     }
 
-    @Test fun expanding_group_shows_tool_rows_and_finished_turn_collapses_body() {
+    @Test fun expanding_group_shows_tool_rows_and_finished_turn_keeps_result_outside_steps() {
         var exec = execWithTurn("turn-2", running = false)
-        // 历史/已结束轮默认收起：只显示用户消息 + 标题头
+        // 历史/已结束轮默认收起：过程项（中间助手/工具）隐藏，但轮结果摘要(6)始终常显在步骤之外
         val collapsed = ExecListBuilder.build(sampleMessages(), exec)
         assertTrue(collapsed.filterIsInstance<ExecItem.TurnHeader>().single().expanded == false)
-        assertTrue(collapsed.none { it is ExecItem.Message && it.message.role == "assistant" })
+        val collapsedAssistants = collapsed.filterIsInstance<ExecItem.Message>().filter { it.message.role == "assistant" }
+        assertEquals(listOf(6L), collapsedAssistants.map { it.message.id })
+        assertEquals("完成", collapsedAssistants.single().message.content)
         assertTrue(collapsed.none { it is ExecItem.Message && it.message.role == "tool" })
+        // 顺序：用户消息 → 折叠头 → 结果（结果在折叠头之后，不在步骤内）
+        val idxHeader = collapsed.indexOfFirst { it is ExecItem.TurnHeader }
+        val idxResult = collapsed.indexOfFirst { it is ExecItem.Message && it.message.id == 6L }
+        assertTrue(idxHeader in 0 until idxResult)
 
-        // 用户点开整轮 + 展开工具组
+        // 用户点开整轮 + 展开工具组：过程项展开，结果仍保留一条且位于最后
         exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
         exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleGroup("turn-2:g0"))
         val open = ExecListBuilder.build(sampleMessages(), exec)
@@ -78,6 +85,50 @@ class ExecListBuilderTest {
         assertTrue(group.expanded)
         assertEquals(3, open.count { it is ExecItem.Message && it.message.role == "tool" })
         assertEquals(2, open.count { it is ExecItem.Message && it.message.role == "assistant" })
+        assertEquals(6L, open.filterIsInstance<ExecItem.Message>().last().message.id)
+    }
+
+    @Test fun finished_turn_result_reasoning_moves_into_steps_and_body_stays_visible() {
+        val msgs = listOf(
+            msg(1, "user", "检查项目"),
+            msg(2, "assistant", "正在处理"),
+            msg(3, "tool", "读取", toolCallId = "c1"),
+            msg(4, "tool", "读取", toolCallId = "c2"),
+            msg(5, "tool", "写入", toolCallId = "c3"),
+            ChatMessage(id = 6, role = "assistant", content = "结果摘要：已完成", reasoning = "先想一下", skillName = "破甲"),
+        )
+        var exec = execWithTurn("turn-2", running = false)
+        val collapsed = ExecListBuilder.build(msgs, exec)
+        // 折叠态：结果正文常显（CONTENT_ONLY），思考链收在步骤里不显示
+        val result = collapsed.filterIsInstance<ExecItem.Message>().last()
+        assertEquals(6L, result.message.id)
+        assertEquals(MessagePart.CONTENT_ONLY, result.part)
+        assertTrue(collapsed.none { it is ExecItem.Message && it.part == MessagePart.REASONING_ONLY })
+
+        // 展开态：结果消息的思考链以 REASONING_ONLY 形式进入步骤，正文仍单独常显
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
+        val open = ExecListBuilder.build(msgs, exec)
+        val reasoning = open.filterIsInstance<ExecItem.Message>().single { it.part == MessagePart.REASONING_ONLY }
+        assertEquals(6L, reasoning.message.id)
+        val openResult = open.filterIsInstance<ExecItem.Message>().last()
+        assertEquals(6L, openResult.message.id)
+        assertEquals(MessagePart.CONTENT_ONLY, openResult.part)
+        assertEquals(1, open.count { it is ExecItem.Message && it.message.id == 6L && it.part == MessagePart.CONTENT_ONLY })
+    }
+
+    @Test fun pure_qa_turn_without_tools_has_no_empty_step_header() {
+        val msgs = listOf(
+            msg(1, "user", "你好"),
+            ChatMessage(id = 2, role = "assistant", content = "你好，有什么可以帮你？"),
+        )
+        var exec = ExecutionUiState()
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnStarted("turn-2", 100L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnFinished("turn-2", 200L))
+        val items = ExecListBuilder.build(msgs, exec)
+        assertTrue(items.none { it is ExecItem.TurnHeader })
+        val assistants = items.filterIsInstance<ExecItem.Message>().filter { it.message.role == "assistant" }
+        assertEquals(1, assistants.size)
+        assertEquals("你好，有什么可以帮你？", assistants.single().message.content)
     }
 
     @Test fun partial_change_stat_updates_turn_header() {

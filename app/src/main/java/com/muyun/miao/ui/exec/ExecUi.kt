@@ -4,6 +4,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -66,33 +68,39 @@ fun TurnCollapseHeader(
         if (filesCount > 0) append(" · 修改 ").append(filesCount).append(" 个文件")
         if (summary.failedCallCount > 0) append(" · 失败 ").append(summary.failedCallCount).append(" 次")
     }
-    val dot = when (summary.status) {
-        TurnStatus.RUNNING -> palette.primary
-        TurnStatus.DONE -> palette.success
-        TurnStatus.FAILED -> palette.danger
-        TurnStatus.CANCELLED -> palette.textFaint
-    }
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(180),
+        label = "turnChevron",
+    )
+    // v0.3.15：对齐 Aiqyll 整轮折叠头 —— 无底色的轻量单行（文字 + 可旋转箭头），展开/收起整轮过程
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(palette.glassSoft)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 4.dp, vertical = 7.dp)
             .semantics { contentDescription = "本轮执行，$label，${if (expanded) "已展开" else "已折叠"}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-        Spacer(Modifier.width(8.dp))
         Text(
             text = label,
             color = palette.textSub,
             fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Text(text = if (expanded) "▾" else "▸", color = palette.textFaint, fontSize = 12.sp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "›",
+            color = palette.textFaint,
+            fontSize = 17.sp,
+            lineHeight = 17.sp,
+            modifier = Modifier.graphicsLayer { rotationZ = chevron },
+        )
     }
 }
 
@@ -116,13 +124,19 @@ fun ToolCallGroupHeader(
         )
         a
     } else 1f
+    val chevron by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(180),
+        label = "groupChevron",
+    )
+    // v0.3.15：对齐 Aiqyll 工具分组头 —— 无底色轻量行，运行中文字呼吸，右侧可旋转箭头
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(9.dp))
-            .background(palette.glassSoft)
             .clickable(onClick = onToggle)
-            .padding(horizontal = 11.dp, vertical = 7.dp)
+            .padding(horizontal = 4.dp, vertical = 7.dp)
             .semantics {
                 contentDescription = "$count 次工具调用" +
                     (if (failed > 0) "，失败 $failed 次" else "") +
@@ -134,14 +148,21 @@ fun ToolCallGroupHeader(
         Text(
             text = "$count 次工具调用" + if (running) " · 运行中" else "",
             color = palette.textSub.copy(alpha = pulse),
-            fontSize = 11.5.sp,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
         if (failed > 0) {
             Text(text = "失败 $failed", color = palette.danger, fontSize = 10.5.sp)
             Spacer(Modifier.width(6.dp))
         }
-        Text(text = if (expanded) "▾" else "▸", color = palette.textFaint, fontSize = 11.5.sp)
+        Text(
+            text = "›",
+            color = palette.textFaint,
+            fontSize = 16.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.graphicsLayer { rotationZ = chevron },
+        )
     }
 }
 

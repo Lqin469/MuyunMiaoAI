@@ -1001,3 +1001,14 @@
 | AI 安装 Skills/工具 | core.dev, core.skill, ViewModel | done（未真机） | 新增 `skill_install` 工具（zip/md/目录/content；模块 zip→moduleRepo.installFromZip）；`SkillImport.fromPath/fromText`；`SkillImportTest` 4 条 | 自动导入启用，无需读包内内容 |
 | GitHub 完整上传 | scripts, .handoff | done | `scripts/push_github.sh`（add -A、push、HEAD 校验、洁净检查）；补传 开发文档/ 与 memory 日志 | 避免选择性 add 漏传 |
 | 余额消耗口径 | WhaleBalance | done | 已耗/累计消耗取 usageRecords 汇总；剩余余额取官网；无官网余额也可切看软件累计消耗 | 软件消耗 vs 官网余额分离 |
+
+
+## v0.3.15 返回键收键盘重写、结果摘要常显脱离步骤、Aiqyll 展示对齐（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 返回键只收键盘/不退页/不丢草稿 | core.util, ui.common | done（未真机） | `BackRegistry`（LIFO 纯 Kotlin 栈）+ `ImeBackGuard`（Activity 唯一始终启用回调，动态 IME 检测 + IMM/WindowInsetsController 收起）+ `AppDialogBackGuard`（输入类 Dialog `dismissOnBackPress=false, decorFitsSystemWindows=false`） | `BackRegistryTest` 3 条 |
+| 执行成功后结果摘要常显 | core.ai.exec, ui.exec, ui | done（未真机） | `ExecListBuilder` 结果候选忽略遗留 pending；`ExecItem.Message.part` FULL/REASONING_ONLY/CONTENT_ONLY；结果始终在 `TurnHeader` 之后常显 | 修复折叠隐藏最终答复 |
+| 结果归属步骤之外 | core.ai.exec, ui | done（未真机） | 结果思考链/技能行抽为 REASONING_ONLY 过程项进步骤；正文/交付文件 CONTENT_ONLY 常显；纯问答无空步骤头 | 对齐 Aiqyll buildChatItems 规则 |
+| 折叠头/分组头 Aiqyll 化 | ui.exec | done（未真机） | 去卡片底色改轻量单行 + 旋转箭头；运行中呼吸 | — |
+| 技能/计划/Grill Me. 提问答复常显 | core.ai.exec | done | 结果=最后一条有可见正文助手消息，折叠步骤不再隐藏提问 | 保留提问式体验 |

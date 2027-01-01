@@ -1,5 +1,6 @@
 package com.muyun.miao
 
+import com.muyun.miao.ui.common.AppDialogBackGuard
 import com.muyun.miao.ui.common.ImeBackGuard
 
 import com.muyun.miao.ui.common.AppBackHandler
@@ -131,6 +132,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
@@ -2463,6 +2465,7 @@ private fun RenameConversationDialog(
     val canSave = clean.isNotBlank() && clean != conversation.title && clean.length <= 40
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(dismissOnBackPress = false, decorFitsSystemWindows = false),
         containerColor = palette.surface,
         shape = RoundedCornerShape(24.dp),
         title = {
@@ -2470,6 +2473,8 @@ private fun RenameConversationDialog(
         },
         text = {
             Column {
+                // v0.3.15：键盘打开时返回键只收键盘，不关闭对话框丢失输入
+                AppDialogBackGuard(onDismiss = onDismiss)
                 MiaoInput(
                     value = text,
                     onValueChange = { if (it.length <= 40) text = it },

@@ -1,6 +1,7 @@
 package com.muyun.miao.ui
 
 import com.muyun.miao.ui.common.AppBackHandler
+import com.muyun.miao.ui.common.AppDialogBackGuard
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -112,6 +113,7 @@ import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.autorun.RunStatus
 import com.muyun.miao.core.ai.exec.ExecItem
 import com.muyun.miao.core.ai.exec.ExecListBuilder
+import com.muyun.miao.core.ai.exec.MessagePart
 import com.muyun.miao.core.ai.exec.ToolRunState
 import com.muyun.miao.ui.exec.AutoBudgetPromptCard
 import com.muyun.miao.ui.exec.DiffCard
@@ -931,6 +933,7 @@ fun ChatScreen(
                             val message = item.message
                             MessageBubble(
                                 message = message,
+                                part = item.part,
                                 showReasoning = state.showReasoning,
                                 translateThinking = state.features.thinkingTranslate,
                                 onTranslate = { raw, cb -> vm.translateText(raw, cb) },
@@ -1332,11 +1335,13 @@ fun ChatScreen(
         if (optimizeReqOpen) {
             AlertDialog(
                 onDismissRequest = { optimizeReqOpen = false },
+                properties = DialogProperties(dismissOnBackPress = false, decorFitsSystemWindows = false),
                 containerColor = palette.surface,
                 shape = RoundedCornerShape(24.dp),
                 title = { Text("优化提示词要求（可选）", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppDialogBackGuard(onDismiss = { optimizeReqOpen = false })
                         Text(
                             text = "填写你希望如何优化当前输入，例如：更简洁、分步骤、保留专业术语、改成开发任务清单…",
                             color = palette.textSub,
@@ -2555,6 +2560,7 @@ private fun QuotedChip(quoted: QuotedMessage, onRemove: () -> Unit) {
 @Composable
 private fun MessageBubble(
     message: ChatMessage,
+    part: MessagePart = MessagePart.FULL,
     showReasoning: Boolean,
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
@@ -2688,6 +2694,7 @@ private fun MessageBubble(
                 } else {
                     // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
+                        part = part,
                         animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
                         reasoningExpanded = reasoningExpanded,
@@ -2714,7 +2721,7 @@ private fun MessageBubble(
                     )
                 }
                 // v0.3.05：思考链/工具调用等纯执行中间消息（正文为空）不显示时间，减少干扰与占位
-                val showTimeMeta = isUser || message.content.isNotBlank()
+                val showTimeMeta = isUser || (message.content.isNotBlank() && part != MessagePart.REASONING_ONLY)
                 if (showTimeMeta) {
                 Spacer(Modifier.height(3.dp))
                 val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
@@ -3736,30 +3743,36 @@ private fun AssistantCard(
     onToggleReasoning: () -> Unit = {},
     /** v0.3.08：仅执行中播放展开/高度过渡动画；非执行态直接静态呈现。 */
     animateTransitions: Boolean = false,
+    /** v0.3.15：过程项（仅思考/技能）与结果项（仅正文/交付）分拆渲染，结果独立于步骤常显。 */
+    part: MessagePart = MessagePart.FULL,
 ) {
     val palette = MiaoColors.current
-    val hasSkill = message.skillName.isNotBlank()
-    val hasReasoning = showReasoning && message.reasoning.isNotBlank()
+    val showProcessPart = part != MessagePart.CONTENT_ONLY
+    val showResultPart = part != MessagePart.REASONING_ONLY
+    val hasSkill = showProcessPart && message.skillName.isNotBlank()
+    val hasReasoning = showReasoning && showProcessPart && message.reasoning.isNotBlank()
     // v0.1.91：显示层同样清洗开头「朋友」称呼前缀（流式阶段只隐藏不完整前缀，最终内容落盘也已清洗）
     val displayContent = remember(message.content, message.pending) {
         ReplyTextSanitizer.stripLeadingFriendPrefix(message.content, streaming = message.pending)
     }
-    val hasContent = displayContent.isNotBlank()
-    val hasFiles = message.files.isNotEmpty()
+    val hasContent = showResultPart && displayContent.isNotBlank()
+    val hasFiles = showResultPart && message.files.isNotEmpty()
     // v0.1.65：出错回复拆分正文与报错段，只有报错段显示红色
     val (bodyText, errorText) = remember(displayContent, message.error) {
         if (!message.error) displayContent to "" else splitAssistantError(displayContent)
     }
+    val showError = showResultPart && message.error
+    val canTyping = showResultPart && message.pending
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
-    if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !message.pending && !message.error) return
+    if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !canTyping && !showError) return
 
     // 思考是否仍在流式进行（还没开始输出正文）
-    val thinkingActive = message.pending && displayContent.isBlank()
+    val thinkingActive = canTyping && displayContent.isBlank()
 
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
-    val showTyping = message.pending && bodyText.isBlank() && !hasReasoning
-    val showBody = hasContent || showTyping || message.error
+    val showTyping = canTyping && bodyText.isBlank() && !hasReasoning
+    val showBody = hasContent || showTyping || showError
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
     // v0.3.06：根容器 animateContentSize —— 思考条/正文/交付卡增减时高度平滑过渡（v0.3.08：仅执行中启用）
     Column(
@@ -3864,7 +3877,7 @@ private fun AssistantCard(
             }
             }
         }
-        if (message.error && !message.pending) {
+        if (showError && !message.pending) {
             Spacer(Modifier.height(2.dp))
             ErrorLogCopyPill(
                 id = message.id,
@@ -3873,7 +3886,7 @@ private fun AssistantCard(
             )
         }
         // v0.1.42：请求被网络异常等被迫中断后，提供「重新对话」按钮（回滚失败轮次并按原消息重发）
-        if (message.error && !message.pending && onRetry != null) {
+        if (showError && !message.pending && onRetry != null) {
             Spacer(Modifier.height(2.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
                 Row(
@@ -5818,8 +5831,14 @@ private fun FullScreenInputDialog(
     val focusRequester = remember { FocusRequester() }
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            dismissOnBackPress = false,
+        ),
     ) {
+        // v0.3.15：键盘打开时返回键只收键盘，不关闭全屏输入、不丢草稿
+        AppDialogBackGuard(onDismiss = onDismiss)
         Column(
             modifier = Modifier
                 .fillMaxSize()

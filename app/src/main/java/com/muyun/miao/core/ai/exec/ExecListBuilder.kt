@@ -3,15 +3,30 @@ package com.muyun.miao.core.ai.exec
 import com.muyun.miao.core.model.ChatMessage
 
 /**
- * v0.3.01（13 §3.2/§3.7）：把扁平消息列表 + 运行时执行状态投影为可折叠的执行列表。
- * - 用户消息始终可见；其后属于同一轮的助手/工具消息由 TurnHeader 控制折叠（历史轮默认收起、运行轮展开）；
+ * v0.3.15（对齐 Aiqyll 展示规则）：把扁平消息列表 + 运行时执行状态投影为可折叠的执行列表。
+ * - 每轮「过程」（思考 / 工具调用分组 / 中间助手正文）收进整轮折叠头；
+ * - 每轮「结果」= 轮内最后一条有可见正文的助手消息（结果摘要），**始终独立于步骤**常显在
+ *   折叠头下方，无论步骤折叠与否都直接显示；结果消息的思考链抽回步骤里；
+ * - 当前运行轮不提前定结果（末尾内容仍在生成），整轮默认展开；历史轮默认收起；
  * - 同一轮内连续 ≥2 个工具调用归入 GroupHeader（默认收起，展开才渲染子工具行）；
  * - 旧会话/无运行时状态时退化为原顺序逐条渲染（不阻塞）。
  */
+enum class MessagePart {
+    /** 完整渲染（思考 + 技能行 + 正文 + 交付文件）。 */
+    FULL,
+    /** 只渲染思考链 / 技能使用行（结果消息的思考归入执行步骤）。 */
+    REASONING_ONLY,
+    /** 只渲染正文 / 交付文件 / 报错操作（轮结果摘要，始终常显在步骤之外）。 */
+    CONTENT_ONLY,
+}
+
 sealed interface ExecItem {
     val key: String
-    data class Message(val message: ChatMessage) : ExecItem {
-        override val key: String get() = "m:${message.id}"
+    data class Message(val message: ChatMessage, val part: MessagePart = MessagePart.FULL) : ExecItem {
+        override val key: String get() = when (part) {
+            MessagePart.REASONING_ONLY -> "m:${message.id}#r"
+            else -> "m:${message.id}"
+        }
     }
     data class TurnHeader(val turnId: String, val summary: TurnSummary, val expanded: Boolean) : ExecItem {
         override val key: String get() = "t:$turnId"
@@ -30,10 +45,21 @@ sealed interface ExecItem {
 object ExecListBuilder {
     fun build(messages: List<ChatMessage>, exec: ExecutionUiState): List<ExecItem> {
         val out = ArrayList<ExecItem>(messages.size + 4)
-        val emittedGroups = HashSet<String>()
 
-        fun appendBody(range: List<ChatMessage>) {
+        /** 一轮内的过程项（保持原序）：工具按分组折叠，空占位助手跳过；结果消息本体跳过，必要时抽思考项。 */
+        fun buildProcess(
+            range: List<ChatMessage>,
+            result: ChatMessage?,
+            emittedGroups: MutableSet<String>,
+        ): List<ExecItem> {
+            val items = ArrayList<ExecItem>(range.size)
             for (m in range) {
+                if (result != null && m.id == result.id) {
+                    if (result.reasoning.isNotBlank() || result.skillName.isNotBlank()) {
+                        items += ExecItem.Message(result, MessagePart.REASONING_ONLY)
+                    }
+                    continue
+                }
                 if (m.role == "tool") {
                     val callId = m.toolCallId.ifBlank { "c${m.id}" }
                     val group = exec.groupOf(callId)
@@ -43,7 +69,7 @@ object ExecListBuilder {
                             val failed = states.count { it.status == ToolCallStatus.ERROR || it.status == ToolCallStatus.REJECTED }
                             val running = states.any { it.status == ToolCallStatus.RUNNING || it.status == ToolCallStatus.QUEUED } ||
                                 exec.turns[group.turnId]?.status == TurnStatus.RUNNING
-                            out += ExecItem.GroupHeader(
+                            items += ExecItem.GroupHeader(
                                 groupId = group.groupId,
                                 count = group.callIds.size,
                                 failed = failed,
@@ -51,15 +77,26 @@ object ExecListBuilder {
                                 running = running,
                             )
                         }
-                        if (exec.isGroupExpanded(group.groupId)) out += ExecItem.Message(m)
+                        if (exec.isGroupExpanded(group.groupId)) items += ExecItem.Message(m)
                     } else {
-                        out += ExecItem.Message(m)
+                        items += ExecItem.Message(m)
                     }
+                } else if (m.role == "assistant") {
+                    if (m.content.isBlank() && m.reasoning.isBlank() && m.skillName.isBlank() && m.files.isEmpty()) continue
+                    items += ExecItem.Message(m)
                 } else {
-                    out += ExecItem.Message(m)
+                    items += ExecItem.Message(m)
                 }
             }
+            return items
         }
+
+        // 轮已结束（非 RUNNING）时，即使某条消息遗留 pending 标记也必须是可显示的结果，
+        // 否则折叠头收起后结果摘要会被漏掉（v0.3.15 修复「执行成功后未显示结果摘要」）
+        fun resultCandidate(chunk: List<ChatMessage>): ChatMessage? =
+            chunk.lastOrNull { c ->
+                c.role == "assistant" && (c.content.isNotBlank() || c.files.isNotEmpty())
+            }?.let { if (it.pending) it.copy(pending = false) else it }
 
         var i = 0
         while (i < messages.size) {
@@ -69,6 +106,7 @@ object ExecListBuilder {
                 while (j < messages.size && messages[j].role != "user") j++
                 out += ExecItem.Message(m)
                 val chunk = messages.subList(i + 1, j)
+
                 var turnId: String? = null
                 var summary: TurnSummary? = null
                 for (c in chunk) {
@@ -82,17 +120,43 @@ object ExecListBuilder {
                         }
                     }
                 }
-                if (turnId != null && summary != null && summary.toolCallCount > 0) {
-                    val expanded = exec.isTurnExpanded(turnId)
-                    out += ExecItem.TurnHeader(turnId, summary, expanded)
-                    if (expanded) appendBody(chunk)
+                if (summary == null || turnId == null) {
+                    // 旧会话 / 无运行时状态：退化为原顺序逐条渲染
+                    out += buildProcess(chunk, null, HashSet())
+                    i = j
+                    continue
+                }
+
+                val running = summary.status == TurnStatus.RUNNING
+                // 对齐 Aiqyll：运行中不提前定结果；结束后最后一条有可见正文的助手消息作为结果常显
+                val result = if (running) null else resultCandidate(chunk)
+                val emittedGroups = HashSet<String>()
+                val process = buildProcess(chunk, result, emittedGroups)
+
+                val showHeader = process.isNotEmpty() || running
+                if (result != null && process.isEmpty() && !running) {
+                    // 纯问答（无思考/无工具）：不留空的步骤头，直接显示完整结果
+                    out += ExecItem.Message(result, MessagePart.FULL)
                 } else {
-                    appendBody(chunk)
+                    if (showHeader) {
+                        val expanded = exec.isTurnExpanded(turnId)
+                        out += ExecItem.TurnHeader(turnId, summary, expanded)
+                        if (expanded) out += process
+                    }
+                    if (result != null) {
+                        // 结果摘要等最终答复始终在步骤之外常显
+                        val resultMovedReasoning = result.reasoning.isNotBlank() || result.skillName.isNotBlank()
+                        out += ExecItem.Message(
+                            message = result,
+                            part = if (resultMovedReasoning) MessagePart.CONTENT_ONLY else MessagePart.FULL,
+                        )
+                    }
                 }
                 i = j
             } else {
                 val nextUser = (i + 1 until messages.size).firstOrNull { messages[it].role == "user" } ?: messages.size
-                appendBody(messages.subList(i, nextUser))
+                // 会话开头不属于任何用户轮的散消息：原样常显
+                for (k in i until nextUser) out += ExecItem.Message(messages[k])
                 i = nextUser
             }
         }
