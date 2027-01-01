@@ -43,6 +43,7 @@ object BuiltinToolSchemas {
         "dex_info" to "解析 APK 内 classes*.dex 统计与类清单。",
         "dex_strings" to "列出 APK DEX 字符串表（可按 query 过滤）。",
         "dex_search" to "在 DEX 类名与字符串中搜索关键字。",
+        "skill_install" to "安装 Skills/插件/模块工具包：path 指向聊天附件（已自动保存到工作区 附件/）或工作区里的 .zip/.md/目录，或直接传 content 文本；装好后自动启用。",
     )
 
     private class SchemaBuilder {
@@ -197,6 +198,11 @@ object BuiltinToolSchemas {
             "dex_strings", "dex_search" -> {
                 b.str("path", "目标 APK 路径", true)
                 b.str("query", "搜索关键字")
+            }
+            "skill_install" -> {
+                b.str("path", "附件或工作区内的 .zip / .md / .txt / 文件夹路径（如 附件/xxx.zip）")
+                b.str("content", "直接要安装的 Skills/插件正文（SKILL.md 内容，与 path 二选一）")
+                b.str("name", "插件名（使用 content 安装时可选）")
             }
             else -> Unit
         }

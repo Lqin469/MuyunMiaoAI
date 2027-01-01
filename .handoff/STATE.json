@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2026-12-31T23:58:00+08:00",
+  "updated_at": "2027-01-01T11:57:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,10 +9,10 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.3.13：架构分层解耦（基础层/展示层下沉与反向依赖消除）+ 架构依赖守卫脚本与单测；单测 207/207；未真机",
+  "phase": "v0.3.14：键盘返回守卫与草稿保护、AI 直接安装 Skills/工具（附件落盘+skill_install）、GitHub 完整上传、余额消耗口径；单测 211/211；未真机",
   "now": {
-    "task": "v0.3.13 架构分层解耦、依赖守卫脚本与架构单测 + 测试构建发布",
-    "started_at": "2026-12-31T23:35:00+08:00",
+    "task": "v0.3.14 键盘返回/草稿保护、AI 安装 Skills/工具、GitHub 完整上传修复、余额消耗统计修正 + 测试构建发布",
+    "started_at": "2027-01-01T11:57:00+08:00",
     "files_touched": [
       "app/src/main/java/com/muyun/miao/MainActivity.kt",
       "app/src/main/java/com/muyun/miao/ui/WhaleBalance.kt",
@@ -42,9 +42,9 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（203/203 通过）",
+    "test": "ok（211/211 通过）",
     "run": "未验证",
-    "last_checked": "2026-12-31T23:58:00+08:00"
+    "last_checked": "2027-01-01T11:57:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -58,12 +58,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.3.13",
-    "tag": "v0.3.13",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.13",
-    "asset": "MuyunMiaoAI-v0.3.13-test.apk",
-    "size": 108174729,
-    "sha256": "b3881dba282c70c2f019d07ad99a43b82e57c8b63f0c50c34985225ca26fcc09"
+    "version": "0.3.14",
+    "tag": "v0.3.14",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.14",
+    "asset": "MuyunMiaoAI-v0.3.14-test.apk",
+    "size": 108194969,
+    "sha256": "bd10022c04e6923b683a97396c8466f075630a09e68edcb0b4ee06493183289e"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

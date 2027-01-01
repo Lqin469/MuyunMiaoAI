@@ -1,5 +1,7 @@
 package com.muyun.miao.ui
 
+import com.muyun.miao.ui.common.AppBackHandler
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -65,6 +67,8 @@ fun EditorScreen(
         }
         onBack()
     }
+    // v0.3.14：键盘打开时返回键只收键盘（AppBackHandler 自动禁用）；键盘关闭后返回先保存当前编辑内容再退出
+    AppBackHandler { saveAndBack() }
 
     Column(
         modifier = Modifier

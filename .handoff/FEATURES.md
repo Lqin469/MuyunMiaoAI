@@ -989,3 +989,15 @@
 | 工具元数据下沉 | core.dev / core.ai / core.module | done | 新增 `core/dev/BuiltinToolSchemas.kt`；`NativeToolCatalog` 与 `BuiltinDescriptors` 改引用 | 消除 module→ai 与 ai↔module 环 |
 | 展示层边界 | ui.nav / ui.common / core.ui | done | `Screen`→`ui/nav`，`OnAppResume`→`core.ui`，`MemoryScreen`/`BackgroundKeepAliveSection`→`ui.common` | 消除 ui↔ui.settings 等 |
 | 依赖守卫 | scripts, test | done | `scripts/check_architecture.py`（0 违规）、`ArchitectureDependencyTest`（4 条，207/207 通过） | 183 文件 / 924 跨包引用 |
+
+
+## v0.3.14 键盘返回守卫、AI 安装 Skills/工具、GitHub 完整上传、余额消耗口径（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 | 备注 |
+|---|---|---|---|---|
+| 键盘优先返回键 | ui/common/BackGuards | done（未真机） | `AppBackHandler`（IME 可见禁用）+ `ImeBackGuard`（唯一收键盘）；全部页面返回改 AppBackHandler | 键盘打开只收键盘，不清空/不退页 |
+| 编辑草稿保护 | ViewModel, SettingsSkills, SettingsMcp, EditorScreen | done | 内存 `saveFormDraft/formDraft/clearFormDraft`；技能/插件与 MCP 编辑恢复草稿；笔记硬件返回先保存 | 见 `docs/键盘返回与草稿保护规范.md` |
+| 聊天附件落盘 | ChatScreen | done | `saveAttachmentToWorkspace` → 工作区 `附件/<原名>`，`PendingAttachment.savedPath`，消息附路径与安装提示 | 修复 AI 找不到 zip 附件 |
+| AI 安装 Skills/工具 | core.dev, core.skill, ViewModel | done（未真机） | 新增 `skill_install` 工具（zip/md/目录/content；模块 zip→moduleRepo.installFromZip）；`SkillImport.fromPath/fromText`；`SkillImportTest` 4 条 | 自动导入启用，无需读包内内容 |
+| GitHub 完整上传 | scripts, .handoff | done | `scripts/push_github.sh`（add -A、push、HEAD 校验、洁净检查）；补传 开发文档/ 与 memory 日志 | 避免选择性 add 漏传 |
+| 余额消耗口径 | WhaleBalance | done | 已耗/累计消耗取 usageRecords 汇总；剩余余额取官网；无官网余额也可切看软件累计消耗 | 软件消耗 vs 官网余额分离 |

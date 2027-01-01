@@ -5,7 +5,8 @@
 // Modified by MuyunMiaoAI 2026-12-15: 适配本项目 Compose 主题与状态管理，独立重写；v0.1.6 去除自定义面板。
 package com.muyun.miao.ui.settings
 
-import androidx.activity.compose.BackHandler
+import com.muyun.miao.ui.common.AppBackHandler
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -302,7 +303,7 @@ fun SettingsProviderEditScreen(
         onBack()
     }
 
-    BackHandler {
+    AppBackHandler {
         when {
             sheetOpen -> sheetOpen = false
             editingModel != null -> editingModel = null

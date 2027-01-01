@@ -68,6 +68,7 @@ object DevSandbox {
         "dex_search" to "在 DEX 类名与字符串中搜索关键字",
         "device_shell" to "执行系统 shell 命令（command 参数）：自动模式有 Root 先用 Root，否则用 Shizuku；未授权时返回明确授权引导",
         "js_run" to "运行 JavaScript 代码（内置 Rhino 引擎，离线零下载）：code（JS 源码，支持 console.log / print 输出与表达式返回值）或 path（运行工作区内的 .js 文件），可选 timeout_ms",
+        "skill_install" to "安装 Skills / 插件 / 模块工具包：path 指向聊天附件（自动保存到工作区 附件/ 下）或工作区里的 .zip / .md / .txt / 文件夹；也可直接传入 content（SKILL.md 文本）与 name。安装后自动解析并启用（模块工具包会安装后提示手动确认启用），无需用 read_file 读取压缩包内容",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */

@@ -1,5 +1,9 @@
 package com.muyun.miao
 
+import com.muyun.miao.ui.common.ImeBackGuard
+
+import com.muyun.miao.ui.common.AppBackHandler
+
 import kotlin.math.roundToInt
 import android.app.Application
 import android.content.Context
@@ -12,7 +16,6 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -651,16 +654,16 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         }
     }
 
-    BackHandler(enabled = drawerOpen) { drawerOpen = false }
-    BackHandler(enabled = drawerOpen && selecting) {
+    AppBackHandler(enabled = drawerOpen) { drawerOpen = false }
+    AppBackHandler(enabled = drawerOpen && selecting) {
         selecting = false
         selectedIds = emptySet()
     }
-    BackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
-    BackHandler(enabled = actionConv != null) { actionConv = null }
+    AppBackHandler(enabled = !drawerOpen && stack.size > 1) { back() }
+    AppBackHandler(enabled = actionConv != null) { actionConv = null }
     // 最后注册优先：模型弹层/开发工作台打开时返回键先收起，不退出页面；开发直显全屏时先退出全屏
-    BackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
-    BackHandler(enabled = workbenchOpen) {
+    AppBackHandler(enabled = modelSheetOpen) { modelSheetOpen = false }
+    AppBackHandler(enabled = workbenchOpen) {
         if (workbenchFullscreen) {
             workbenchFullscreen = false
         } else {
@@ -668,10 +671,10 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         }
     }
     // v0.1.98：侧栏长按打开的项目绑定面板，返回键先关闭面板（原先落在双击返回拦截之外导致返回无效）
-    BackHandler(enabled = bindConv != null) { bindConv = null }
+    AppBackHandler(enabled = bindConv != null) { bindConv = null }
     // v0.1.70：防误触返回手机桌面——主页/对话页根层级返回需在 2 秒内连按两次才退出，首次轻提示
     var lastBackAt by remember { mutableStateOf(0L) }
-    BackHandler(
+    AppBackHandler(
         enabled = stack.size <= 1 && !drawerOpen && !workbenchOpen && !modelSheetOpen &&
             actionConv == null && renameConv == null && deleteConv == null &&
             bindConv == null && batchDeleteIds == null && !selecting,
@@ -686,7 +689,7 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
         }
     }
     // v0.1.72：聚光灯引导期间封锁返回键（操作封锁；只能点「跳过」或走完引导）
-    BackHandler(enabled = tourStep != null) { }
+    AppBackHandler(enabled = tourStep != null) { }
 
     // 每次页面变化都记住（编辑页记到其父级），下次启动直接回到该页
     LaunchedEffect(current) {
@@ -1396,6 +1399,8 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
             onConsume = { vm.consumeToast(it) },
             modifier = Modifier.fillMaxSize(),
         )
+        // v0.3.14：软键盘打开时返回键只关闭键盘，不触发页面退出/弹层关闭/清空编辑内容
+        ImeBackGuard()
     }
 }
 

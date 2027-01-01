@@ -9,6 +9,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.muyun.miao.core.model.SkillItem
 import java.io.BufferedInputStream
+import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -70,9 +71,14 @@ object SkillImport {
     }.mapFailureFriendly()
 
     private fun fromZipUri(context: Context, uri: Uri): List<SkillItem> {
-        val out = mutableListOf<SkillItem>()
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("无法读取 ZIP 文件")
+        return parseZipStream(stream, queryDisplayName(context, uri).orEmpty())
+    }
+
+    /** v0.3.14：解析 ZIP 流（Uri 与本地文件共用）。不管压缩包里分了多少个技能文件，都合并归为同一个插件。 */
+    private fun parseZipStream(stream: InputStream, archiveNameHint: String): List<SkillItem> {
+        val out = mutableListOf<SkillItem>()
         ZipInputStream(BufferedInputStream(stream)).use { zip ->
             var seen = 0
             while (true) {
@@ -92,9 +98,63 @@ object SkillImport {
             }
         }
         if (out.isEmpty()) throw IllegalStateException("ZIP 内未找到可导入的 Markdown / SKILL.md")
-        // 不管压缩包里分了多少个技能文件，都合并归为同一个插件
-        val archiveName = queryDisplayName(context, uri).orEmpty().substringBeforeLast('.').ifBlank { out.first().name }
+        val archiveName = archiveNameHint.trim().substringAfterLast('/').substringAfterLast('\\')
+            .removeSuffix(".zip").removeSuffix(".ZIP").ifBlank { out.first().name }
         return listOf(mergePlugins(archiveName, out))
+    }
+
+    /** v0.3.14：从本地路径安装 Skills / 插件（供 AI 工具 skill_install 使用，不依赖 SAF Uri）。 */
+    fun fromPath(file: File): Result<List<SkillItem>> = runCatching {
+        if (!file.exists()) throw IllegalStateException("文件不存在：${file.path}")
+        when {
+            file.isDirectory -> fromLocalFolder(file)
+            file.name.endsWith(".zip", true) -> parseZipStream(file.inputStream(), file.name)
+            file.name.endsWith(".md", true) || file.name.endsWith(".txt", true) || file.name.endsWith(".markdown", true) -> {
+                val text = file.inputStream().use { readTextLimited(it, MAX_FILE_BYTES) }
+                    ?: throw IllegalStateException("文件过大或为空（上限 512KB）")
+                val parsed = parseMarkdown(text, file.name.substringBeforeLast('.'))
+                    ?: throw IllegalStateException("文件内容为空，无法识别为插件")
+                listOf(parsed.toSkill())
+            }
+            else -> throw IllegalStateException("不支持的文件类型：${file.name}（支持 .zip / .md / .txt / 文件夹）")
+        }
+    }.mapFailureFriendly()
+
+    /** v0.3.14：从文本内容解析并安装单个 Skills / 插件（供 AI 工具 skill_install(content=...) 使用）。 */
+    fun fromText(raw: String, name: String): Result<List<SkillItem>> = runCatching {
+        val parsed = parseMarkdown(raw, name.ifBlank { "导入插件" })
+            ?: throw IllegalStateException("插件内容为空")
+        listOf(parsed.toSkill())
+    }.mapFailureFriendly()
+
+    /** v0.3.14：本地文件夹（最多两层：根目录 + 下一层子目录的 SKILL.md/CLAUDE.md 与顶层 .md）。 */
+    private fun fromLocalFolder(dir: File): List<SkillItem> {
+        val out = mutableListOf<SkillItem>()
+        val used = mutableSetOf<String>()
+        fun tryAdd(text: String, fallback: String) {
+            val parsed = parseMarkdown(text, fallback) ?: return
+            if (!used.add(parsed.name.lowercase())) return
+            out.add(parsed.toSkill())
+        }
+        val rootName = dir.name.ifBlank { "导入插件" }
+        val kids = dir.listFiles().orEmpty()
+        (kids.firstOrNull { it.isFile && (it.name.equals("SKILL.md", true) || it.name.equals("CLAUDE.md", true)) })?.let { doc ->
+            doc.inputStream().use { readTextLimited(it, MAX_FILE_BYTES) }?.let { tryAdd(it, rootName) }
+        }
+        kids.filter { it.isDirectory }.take(MAX_FOLDER_DIRS).forEach { sub ->
+            val doc = sub.listFiles().orEmpty().firstOrNull {
+                it.isFile && (it.name.equals("SKILL.md", true) || it.name.equals("CLAUDE.md", true))
+            }
+            if (doc != null) {
+                doc.inputStream().use { readTextLimited(it, MAX_FILE_BYTES) }?.let { tryAdd(it, sub.name.ifBlank { "导入插件" }) }
+            }
+        }
+        kids.filter { it.isFile && it.name.endsWith(".md", true) && !it.name.equals("SKILL.md", true) && !it.name.equals("CLAUDE.md", true) }
+            .take(MAX_ZIP_ENTRIES).forEach { file ->
+                file.inputStream().use { readTextLimited(it, MAX_FILE_BYTES) }?.let { tryAdd(it, file.nameWithoutExtension) }
+            }
+        if (out.isEmpty()) throw IllegalStateException("目录内未找到 SKILL.md / CLAUDE.md / .md")
+        return listOf(mergePlugins(rootName, out))
     }
 
     /** 从文件夹导入：读取所选目录本身的 SKILL.md/CLAUDE.md，以及下一层子目录中的 SKILL.md/CLAUDE.md。 */

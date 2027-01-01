@@ -46,6 +46,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -618,12 +619,27 @@ fun SettingsSkillEditScreen(
     val existing = skillId?.let { id -> state.skills.firstOrNull { it.id == id } }
     val isSkill = existing?.kind == "skill"
     val itemLabel = if (isSkill) "Skills" else "插件"
-    var name by remember(skillId) { mutableStateOf(existing?.name.orEmpty()) }
-    var description by remember(skillId) { mutableStateOf(existing?.description.orEmpty()) }
-    var instructions by remember(skillId) { mutableStateOf(existing?.instructions.orEmpty()) }
-    var enabled by remember(skillId) { mutableStateOf(existing?.enabled ?: true) }
-    var contentExpanded by remember(skillId) { mutableStateOf(false) }
+    // v0.3.14：编辑草稿（内存保留）：返回/关闭键盘后再次进入编辑页可继续编辑，不丢失未保存输入
+    val draftKey = "skill:${skillId ?: 0L}"
+    val draft = remember(skillId) { vm.formDraft(draftKey) }
+    var name by remember(skillId) { mutableStateOf(draft?.get("name") ?: existing?.name.orEmpty()) }
+    var description by remember(skillId) { mutableStateOf(draft?.get("description") ?: existing?.description.orEmpty()) }
+    var instructions by remember(skillId) { mutableStateOf(draft?.get("instructions") ?: existing?.instructions.orEmpty()) }
+    var enabled by remember(skillId) { mutableStateOf(draft?.get("enabled")?.toBooleanStrictOrNull() ?: (existing?.enabled ?: true)) }
+    var contentExpanded by remember(skillId) { mutableStateOf(draft?.get("expanded")?.toBooleanStrictOrNull() ?: false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(name, description, instructions, enabled, contentExpanded) {
+        vm.saveFormDraft(
+            draftKey,
+            mapOf(
+                "name" to name,
+                "description" to description,
+                "instructions" to instructions,
+                "enabled" to enabled.toString(),
+                "expanded" to contentExpanded.toString(),
+            ),
+        )
+    }
 
     SettingsPage(
         title = if (existing == null) "新建插件" else "编辑$itemLabel",
@@ -748,7 +764,10 @@ fun SettingsSkillEditScreen(
                         kind = existing?.kind ?: "plugin",
                     ),
                 )
-                if (ok) onBack()
+                if (ok) {
+                    vm.clearFormDraft(draftKey)
+                    onBack()
+                }
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = name.isNotBlank() && instructions.isNotBlank(),
@@ -780,6 +799,7 @@ fun SettingsSkillEditScreen(
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteSkill(existing.id)
+                    vm.clearFormDraft(draftKey)
                     confirmDelete = false
                     onBack()
                 }) {

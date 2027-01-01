@@ -52,14 +52,14 @@ class RegistryException(val code: String, message: String) : Exception("$code: $
  * @param builtinNames 内置 32 个工具名（DevSandbox.tools 的原顺序），作为保留分区
  * @param maxEnabledModules 启用模块上限（默认 3，【默认假设，可推翻】）
  * @param maxModuleTools 模块工具上限（默认 16，与 official_reverse 16 工具及 32+16=48 总上限对齐，D6 待确认）
- * @param maxToolDefinitions 总工具定义上限（默认 48，【默认假设，可推翻】）
+ * @param maxToolDefinitions 总工具定义上限（默认 64：33 个内置工具 + 模块工具，v0.3.14 由 48 上调）
  * @param externalToolCount 当前外部 MCP 已启用工具数（由宿主在快照时更新，用于总量上限检查）
  */
 class ModuleToolRegistry(
     private val builtinNames: List<String> = emptyList(),
     private val maxEnabledModules: Int = 3,
     private val maxModuleTools: Int = 16,
-    private val maxToolDefinitions: Int = 48,
+    private val maxToolDefinitions: Int = 64,
     @Volatile private var externalToolCount: Int = 0,
 ) {
     private val bindings = LinkedHashMap<String, ModuleToolBinding>()

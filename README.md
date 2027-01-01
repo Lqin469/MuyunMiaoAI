@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.3.13（测试版，versionCode 118）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.13 （单 APK 资产 `MuyunMiaoAI-v0.3.13-test.apk`）
+> 当前版本：**v0.3.14（测试版，versionCode 119）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.14 （单 APK 资产 `MuyunMiaoAI-v0.3.14-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -25,6 +25,12 @@
 - **插件/skills**：插件与 Skills 严格分开——手动新建归「插件」，导入的 SKILL/文件/ZIP/文件夹合并为一个归「Skills」；添加从底部弹出；启用后注入对话系统提示
 - **MCP 服务**：全局/项目两种作用域；连接测试、工具清单缓存；编辑页「配置 / 工具」双标签，工具页带搜索与单个工具独立开关；对话内支持工具调用标记执行与自动续写
 - **数据**：DataStore 本地持久化（JSON），无数据库、无 DI 框架
+
+## v0.3.14 键盘返回守卫、AI 安装 Skills/工具、GitHub 完整上传、余额消耗口径
+- **键盘/返回键交互**：新增 `ui.common.AppBackHandler` 与根级 `ImeBackGuard`：软键盘打开时返回键只隐藏键盘，不退出页面、不关闭弹层、不清空输入；键盘关闭后再按返回才执行页面返回。所有页面/弹层返回处理统一走 `AppBackHandler`；技能/插件、MCP 编辑增加内存草稿（返回/关闭键盘后可继续编辑），笔记/知识编辑硬件返回先保存再退出。
+- **AI 直接安装 Skills/工具**：聊天文件附件（含 zip）发送前自动复制保存到工作区 `附件/`，消息文本附带保存路径与 `skill_install` 调用提示；新增内置工具 `skill_install`（支持 zip/md/目录/content，自动解析导入并启用 Skills/插件；含 `manifest.json`+`SHA256SUMS` 的模块工具包自动走模块仓库校验安装并提示手动启用）；`SkillImport.fromPath/fromText` 支持本地文件安装。
+- **GitHub 完整上传**：新增 `scripts/push_github.sh`（`git add -A` 暂存全部非忽略变更 + push + 校验远端 main 与本地 HEAD 一致 + 检查无遗留未提交内容），将此前未跟踪的 `开发文档/` 与记忆日志一并纳入仓库；发布仍保留单个测试 APK 资产。
+- **余额消耗口径**：明确「剩余余额」取官网接口，「已耗/累计消耗」取软件自身 `usageRecords` 汇总；即使官网余额暂未取到，思考框余额胶囊也可点击查看软件累计消耗。
 
 ## v0.3.13 架构分层解耦与依赖守卫
 - **分层文档**：新增 `docs/架构分层与依赖规范.md`，梳理 App → Presentation → Platform/Domain → Foundation 四层依赖关系，记录已消除的反向依赖与剩余平台层耦合。

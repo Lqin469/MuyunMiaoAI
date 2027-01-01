@@ -1,6 +1,7 @@
 package com.muyun.miao.ui.manual
 
-import androidx.activity.compose.BackHandler
+import com.muyun.miao.ui.common.AppBackHandler
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,7 @@ fun ManualScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val selected = selectedSlug?.let { ManualCatalog.entry(it) }
 
-    BackHandler(enabled = selectedSlug != null) { selectedSlug = null }
+    AppBackHandler(enabled = selectedSlug != null) { selectedSlug = null }
 
     Column(
         modifier = Modifier

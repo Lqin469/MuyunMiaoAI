@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -295,12 +296,27 @@ fun SettingsMcpEditScreen(
     val existing = serverId?.let { id -> state.mcpServers.firstOrNull { it.id == id } }
     var tab by remember(serverId) { mutableStateOf("config") }
     var toolQuery by remember(serverId) { mutableStateOf("") }
-    var name by remember(serverId) { mutableStateOf(existing?.name.orEmpty()) }
-    var url by remember(serverId) { mutableStateOf(existing?.url.orEmpty()) }
-    var headers by remember(serverId) { mutableStateOf(existing?.headers.orEmpty()) }
-    var scope by remember(serverId) { mutableStateOf(existing?.scope ?: "global") }
-    var enabled by remember(serverId) { mutableStateOf(existing?.enabled ?: true) }
+    // v0.3.14：MCP 编辑草稿（内存保留），返回/键盘关闭后再次进入可继续编辑
+    val draftKey = "mcp:${serverId ?: 0L}"
+    val draft = remember(serverId) { vm.formDraft(draftKey) }
+    var name by remember(serverId) { mutableStateOf(draft?.get("name") ?: existing?.name.orEmpty()) }
+    var url by remember(serverId) { mutableStateOf(draft?.get("url") ?: existing?.url.orEmpty()) }
+    var headers by remember(serverId) { mutableStateOf(draft?.get("headers") ?: existing?.headers.orEmpty()) }
+    var scope by remember(serverId) { mutableStateOf(draft?.get("scope") ?: (existing?.scope ?: "global")) }
+    var enabled by remember(serverId) { mutableStateOf(draft?.get("enabled")?.toBooleanStrictOrNull() ?: (existing?.enabled ?: true)) }
     var confirmDelete by remember { mutableStateOf(false) }
+    LaunchedEffect(name, url, headers, scope, enabled) {
+        vm.saveFormDraft(
+            draftKey,
+            mapOf(
+                "name" to name,
+                "url" to url,
+                "headers" to headers,
+                "scope" to scope,
+                "enabled" to enabled.toString(),
+            ),
+        )
+    }
 
     SettingsPage(
         title = if (existing == null) "添加 MCP 服务器" else "编辑 MCP 服务器",
@@ -440,7 +456,10 @@ fun SettingsMcpEditScreen(
                     ),
                     autoTest = enabled,
                 )
-                if (ok) onBack()
+                if (ok) {
+                    vm.clearFormDraft(draftKey)
+                    onBack()
+                }
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = name.isNotBlank() && url.isNotBlank(),
@@ -492,6 +511,7 @@ fun SettingsMcpEditScreen(
             confirmButton = {
                 TextButton(onClick = {
                     vm.deleteMcpServer(existing.id)
+                    vm.clearFormDraft(draftKey)
                     confirmDelete = false
                     onBack()
                 }) {

@@ -47,6 +47,7 @@ object ToolRegistry {
         "device_ui" to "设备界面操作",
         "device_shell" to "系统命令",
         "js_run" to "运行 JavaScript",
+        "skill_install" to "安装 Skills / 工具包",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */
@@ -102,6 +103,12 @@ object ToolRegistry {
         // v0.1.57：内置 Rhino JS 运行时（开发环境脚本引擎）
         "run_js" to "js_run", "eval_js" to "js_run", "node" to "js_run", "javascript" to "js_run", "js" to "js_run",
         "执行js" to "js_run", "运行javascript" to "js_run",
+        // v0.3.14：AI 直接安装聊天附件/工作区内的 Skills、插件或模块工具包
+        "install_skill" to "skill_install", "skill_add" to "skill_install", "install_skills" to "skill_install",
+        "install_plugin" to "skill_install", "install_plugins" to "skill_install", "plugin_install" to "skill_install",
+        "install_tool" to "skill_install", "tool_install" to "skill_install", "install_module" to "skill_install",
+        "module_install" to "skill_install", "skill_installer" to "skill_install",
+        "安装技能" to "skill_install", "安装插件" to "skill_install", "安装技能包" to "skill_install", "安装工具包" to "skill_install",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -143,6 +150,7 @@ object ToolRegistry {
         "apk_analyze" to "apk_analyze(path) 一键深度分析；apk_verify(path) 签名校验",
         "axml_dump" to "axml_dump(path) 解析二进制 AndroidManifest.xml",
         "dex_info" to "dex_info(path)；dex_strings(path, query?)、dex_search(path, query?)",
+        "skill_install" to "skill_install(path=\"附件/xxx.zip\" 或 content?/name?) 安装 Skills/插件/模块工具包（附件已保存到工作区，直接传路径即可，勿读取压缩包内容）",
     )
 
     /** 稳定基础工具（固定在系统提示前缀中，跨轮次不变，便于命中 Prompt Cache）。 */
@@ -170,6 +178,9 @@ object ToolRegistry {
         }
         if (Regex("(手机|设备|界面|屏幕|截图|点击|滑动|输入|微信|qq|发消息|联系人|通知|剪贴板|打开应用|无障碍|shizuku|root|系统)").containsMatchIn(t)) {
             picked += listOf("app_send_message", "device_ui", "device_shell", "system_info")
+        }
+        if (Regex("(skill|skills|技能|插件|扩展包|工具包|压缩包|zip|安装.*(技能|插件|工具))", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
+            picked += "skill_install"
         }
         if (Regex("(文件|搜索|扫描|索引)").containsMatchIn(t)) picked += "phone_files"
         if (Regex("(网页|网址|http|搜索|查资料|浏览器|最新|资料)").containsMatchIn(t)) {
@@ -214,7 +225,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_build / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_build / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search / skill_install。")
         }
     }
 

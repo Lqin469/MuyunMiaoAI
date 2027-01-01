@@ -35,7 +35,7 @@
 
 ## 发布（每次开发完成必做）
 
-- **每次开发完成都必须上传 GitHub**：`git push origin main`
+- **每次开发完成都必须上传 GitHub**：使用 `bash scripts/push_github.sh "说明"`（内部 `git add -A` 暂存全部非忽略变更 + push + 校验远端 main 与本地 HEAD 一致 + 检查工作区无遗留未提交内容），不要只选择性 add 少数文件导致开发文档/记忆日志等更新漏传；`git push origin main` 仅作为备用
 - 发布测试版 Release：`gh release create v<版本> <APK> --target main --prerelease`，标题「沐云杪AI v<版本>（测试版）」，**仅单个 APK 资产** `MuyunMiaoAI-v<版本>-test.apk`
 - 归档时测试版留 1 换新：删除上一测试版 Release 与 tag（`gh release delete <旧tag> --yes --cleanup-tag`），本地测试包同步替换
 - 上传前先复制为纯 ASCII 文件名（如 `/tmp/MuyunMiaoAI-v<版本>-test.apk`），避免中文路径上传后资产名被截断

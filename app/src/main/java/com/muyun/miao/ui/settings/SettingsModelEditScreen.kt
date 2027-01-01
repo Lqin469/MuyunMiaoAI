@@ -3,7 +3,8 @@
 // 视觉与交互口径参考，Compose 代码独立实现。
 package com.muyun.miao.ui.settings
 
-import androidx.activity.compose.BackHandler
+import com.muyun.miao.ui.common.AppBackHandler
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -643,7 +644,7 @@ internal fun ModelConfigSheet(
     onSave: (AiModelConfig) -> Unit,
 ) {
     val palette = MiaoColors.current
-    BackHandler { onDismiss() }
+    AppBackHandler { onDismiss() }
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier

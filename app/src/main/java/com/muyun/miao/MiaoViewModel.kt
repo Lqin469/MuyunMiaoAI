@@ -1939,6 +1939,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 导入插件（来自 Markdown / ZIP / 文件夹）：不管一个包/文件夹里分了多少个 SKILL.md，
      * 都合并归为**同一个插件**（插件就是插件），自动启用、同名追加序号并落盘。
      */
+    /** v0.3.14：编辑页内存草稿（技能/插件、MCP 等）：返回列表或键盘关闭后再次进入可继续编辑，避免未保存内容丢失。 */
+    private val formDrafts = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    fun saveFormDraft(key: String, values: Map<String, String>) {
+        formDrafts[key] = values
+    }
+
+    fun formDraft(key: String): Map<String, String>? = formDrafts[key]
+
+    fun clearFormDraft(key: String) {
+        formDrafts.remove(key)
+    }
+
     fun importSkills(candidates: List<SkillItem>): Int {
         val valid = candidates.filter { it.instructions.isNotBlank() }
         if (valid.isEmpty()) {
@@ -6056,6 +6069,105 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * - subagent：子代理独立调用云端模型完成任务并记录；
      * - 其余（含 app_send_message / device_ui / device_shell / env_* 等直连内置工具）：统一走 ToolRegistry → DevSandbox。
      */
+    /**
+     * v0.3.14：AI 直接安装 Skills / 插件 / 模块工具包。
+     * 聊天里添加的文件附件会保存到工作区 附件/ 下；本工具从路径（或直接 content 文本）解析并导入启用，
+     * 不再让 AI 盲找附件或读取压缩包内容。模块包（含 manifest.json + SHA256SUMS）走模块仓库校验安装。
+     */
+    private suspend fun installSkillOrToolFromArgs(args: org.json.JSONObject): DevToolResult {
+        val app = getApplication<Application>()
+        val rawPath = args.optString("path").ifBlank { args.optString("file") }
+            .ifBlank { args.optString("file_path") }.ifBlank { args.optString("filePath") }.trim()
+        val rawContent = args.optString("content").ifBlank { args.optString("text") }.trim()
+        val nameHint = args.optString("name").trim()
+        if (rawPath.isBlank() && rawContent.isBlank()) {
+            return DevToolResult(
+                false, "skill_install", "安装 Skills / 工具包", "",
+                "需要 path（附件/工作区里的 .zip / .md / 目录）或 content（SKILL.md 文本）。聊天里刚发送的文件附件会保存到工作区 附件/ 目录，直接传 path=\"附件/文件名\" 即可。",
+            )
+        }
+        if (rawContent.isNotBlank()) {
+            return com.muyun.miao.core.skill.SkillImport.fromText(rawContent, nameHint.ifBlank { "导入插件" }).fold(
+                onSuccess = { list ->
+                    importSkills(list)
+                    val names = list.joinToString("、") { it.name }
+                    DevToolResult(
+                        true, "skill_install", "安装 Skills / 插件", nameHint.ifBlank { "文本技能" },
+                        "已安装并启用 Skills：$names。可直接在对话中按该技能工作。",
+                    )
+                },
+                onFailure = { e ->
+                    DevToolResult(false, "skill_install", "安装 Skills / 插件", "", "安装失败：${e.message ?: "未知错误"}")
+                },
+            )
+        }
+        val root = runCatching { DevWorkspace.resolveRoot(app).first }.getOrElse { java.io.File(app.filesDir, "Mychangwu") }
+        val rootCanonical = runCatching { root.canonicalFile }.getOrElse { root }
+        fun insideRoot(file: java.io.File): Boolean = runCatching {
+            val c = file.canonicalFile.path
+            c == rootCanonical.path || c.startsWith(rootCanonical.path + java.io.File.separator)
+        }.getOrDefault(false)
+        val cleanRaw = rawPath.replace('\\', '/').trim().trimStart('/')
+        if (cleanRaw.contains("..")) {
+            return DevToolResult(false, "skill_install", "安装 Skills / 工具包", rawPath, "路径不允许包含 ..，请使用工作区内的文件（如 附件/xxx.zip）。")
+        }
+        val candidates = LinkedHashSet<java.io.File>()
+        val attachDir = java.io.File(root, "附件")
+        candidates += java.io.File(root, cleanRaw)
+        candidates += java.io.File(attachDir, cleanRaw)
+        candidates += java.io.File(java.io.File(app.filesDir, "attachments"), cleanRaw)
+        if (rawPath.startsWith("/")) candidates += java.io.File(rawPath)
+        if (!cleanRaw.contains("/")) {
+            runCatching { attachDir.listFiles().orEmpty().firstOrNull { it.isFile && it.name.equals(cleanRaw, ignoreCase = true) } }
+                .getOrNull()?.let { candidates += it }
+        }
+        val target = candidates.firstOrNull { it.exists() && insideRoot(it) }
+        if (target == null) {
+            return DevToolResult(
+                false, "skill_install", "安装 Skills / 工具包", rawPath,
+                "找不到要安装的文件：$rawPath。聊天附件会自动保存到工作区 附件/ 目录，请直接传相对路径（如 附件/<文件名>）；也可用 list_files 确认路径后重试。",
+            )
+        }
+        if (target.isFile && target.length() > 16L * 1024 * 1024) {
+            return DevToolResult(false, "skill_install", "安装 Skills / 工具包", target.name, "文件超过 16MB 上限，已拒绝安装。")
+        }
+        // 模块工具包（.zip 内含 manifest.json + SHA256SUMS）：走模块仓库验签/预检安装
+        val isModuleZip = target.isFile && target.name.endsWith(".zip", true) && runCatching {
+            java.util.zip.ZipFile(target).use { z ->
+                val names = z.entries().asSequence().map { it.name.replace('\\', '/') }.toSet()
+                "manifest.json" in names && "SHA256SUMS" in names
+            }
+        }.getOrDefault(false)
+        if (isModuleZip) {
+            val res = moduleRepo.installFromZip(target.readBytes(), ModuleSource.IMPORT_STAGING)
+            runCatching { pushModuleState() }
+            return res.fold(
+                onSuccess = { rec ->
+                    DevToolResult(
+                        true, "skill_install", "安装模块工具包", target.name,
+                        "已校验并安装模块 ${rec.pkg} ${rec.version}（${rec.trustLevel}）。按安全策略模块需手动启用：请到「设置 → AI 功能模块」确认许可与能力后点击启用；启用后其工具自动进入可用工具列表。",
+                    )
+                },
+                onFailure = { e ->
+                    DevToolResult(false, "skill_install", "安装模块工具包", target.name, "模块安装失败：${e.message ?: "未知错误"}")
+                },
+            )
+        }
+        return com.muyun.miao.core.skill.SkillImport.fromPath(target).fold(
+            onSuccess = { list ->
+                importSkills(list)
+                val names = list.joinToString("、") { it.name }
+                DevToolResult(
+                    true, "skill_install", "安装 Skills / 插件", target.name,
+                    "已安装并启用 ${list.size} 个插件条目：$names（来源 ${target.name}）。已写入设置并可立即在对话中使用；无需读取包内内容。",
+                )
+            },
+            onFailure = { e ->
+                DevToolResult(false, "skill_install", "安装 Skills / 插件", target.name, "安装失败：${e.message ?: "未知错误"}")
+            },
+        )
+    }
+
     private suspend fun executeDevCall(
         cfg: AiConfig,
         devCall: DevCall,
@@ -6237,6 +6349,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 toolName == "subagent" -> runSubAgentTask(cfg, args, convId)
+                toolName == "skill_install" -> installSkillOrToolFromArgs(args)
                 else -> {
                     // v0.1.96：绑定新项目目录（local / sandbox）后，工具层只认 projectDir + projectType，不再走旧分类/项目名逻辑
                     val convNow = _ui.value.conversations.firstOrNull { it.id == convId }

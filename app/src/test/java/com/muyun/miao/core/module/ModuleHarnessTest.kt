@@ -10,21 +10,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BuiltinDescriptorsTest {
-    @Test fun ordered_has_32_and_matches_legacy_order() {
-        assertEquals(32, BuiltinDescriptors.ORDERED.size)
-        assertEquals(32, BuiltinDescriptors.ORDERED.map { it.name }.distinct().size)
+    @Test fun ordered_has_33_and_matches_legacy_order() {
+        assertEquals(33, BuiltinDescriptors.ORDERED.size)
+        assertEquals(33, BuiltinDescriptors.ORDERED.map { it.name }.distinct().size)
         assertEquals("write_file", BuiltinDescriptors.ORDERED.first().name)
-        assertEquals("js_run", BuiltinDescriptors.ORDERED.last().name)
+        assertEquals("js_run", BuiltinDescriptors.ORDERED[31].name)
+        assertEquals("skill_install", BuiltinDescriptors.ORDERED.last().name)
     }
 
     @Test fun buildDefinitions_baseline_snapshot_is_stable() {
         val defs1 = NativeToolCatalog.buildDefinitions(emptyList())
         val defs2 = NativeToolCatalog.buildDefinitions(emptyList())
-        assertEquals(32, defs1.size)
+        assertEquals(33, defs1.size)
         assertEquals(defs1.joinToString("|") { it.name + it.description + it.parameters.toString() },
             defs2.joinToString("|") { it.name + it.description + it.parameters.toString() })
         assertEquals("write_file", defs1.first().name)
-        assertEquals("js_run", defs1.last().name)
+        assertEquals("skill_install", defs1.last().name)
         for (d in defs1) {
             assertEquals("object", d.parameters.optString("type"))
             assertTrue(d.parameters.has("properties"))

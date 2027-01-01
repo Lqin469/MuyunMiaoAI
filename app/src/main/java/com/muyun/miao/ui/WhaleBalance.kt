@@ -1366,7 +1366,8 @@ fun DropletBalanceButton(
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(460, easing = MiaoMotion.Standard)) }
     val hasBalance = state.balance != null
-    val canToggle = !preview && hasBalance && !m.local && m.configured
+    // v0.3.14：即使官网余额暂未取到，点击也可查看「软件使用累计消耗」（按 usageRecords 统计）
+    val canToggle = !preview && !m.local && m.configured
     val remainingText = when {
         preview -> "—"
         m.local -> "本地"
@@ -1401,8 +1402,8 @@ fun DropletBalanceButton(
             .clickable(enabled = canToggle) { showSpent = !showSpent }
             .semantics {
                 contentDescription = if (canToggle) {
-                    if (showSpent) "余额胶囊：当前显示已消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复剩余余额"
-                    else "余额胶囊：当前显示剩余余额 ${m.capsuleText}，点击查看累计已消耗"
+                    if (showSpent) "余额胶囊：当前显示软件累计消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复官网剩余余额"
+                    else "余额胶囊：当前显示官网剩余余额 ${m.capsuleText}，点击查看软件累计消耗"
                 } else "余额胶囊：$display"
             }
             .padding(horizontal = 9.dp, vertical = 4.dp),

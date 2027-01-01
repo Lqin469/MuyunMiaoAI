@@ -1,11 +1,12 @@
 package com.muyun.miao.ui
 
+import com.muyun.miao.ui.common.AppBackHandler
+
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -72,7 +73,7 @@ fun BrowserScreen(
         webRef?.loadUrl(url)
     }
 
-    BackHandler {
+    AppBackHandler {
         val w = webRef
         if (w != null && w.canGoBack()) w.goBack() else onBack()
     }

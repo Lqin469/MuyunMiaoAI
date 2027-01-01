@@ -1,12 +1,13 @@
 package com.muyun.miao.ui
 
+import com.muyun.miao.ui.common.AppBackHandler
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -410,7 +411,7 @@ fun ChatScreen(
         onDispose { SheetDimState.visible = false }
     }
     // v0.1.98：项目绑定面板打开时拦截返回键，先收起面板（原先会穿透到「再按一次返回桌面」）
-    BackHandler(enabled = projectSheetOpen) { projectSheetOpen = false }
+    AppBackHandler(enabled = projectSheetOpen) { projectSheetOpen = false }
 
     // 提示词优化结果回填输入框（一次性消费）
     LaunchedEffect(state.optimizedPrompt) {
@@ -497,17 +498,27 @@ fun ChatScreen(
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
             val format = fileFormatOf(name, mime)
             scope.launch {
-                // v0.1.31：选文件时读取文本内容（≤64KB，二进制返回 null），发送时一并交给 AI；原先附件被静默丢弃
+                // v0.3.14：所有文件附件（含 zip Skill/工具包）都落盘到工作区 附件/，AI 工具可直接按路径安装/处理；
+                // 文本文件仍附带 ≤64KB 文本摘要（二进制返回 null）。
                 val text = withContext(Dispatchers.IO) { readTextFile(context, uri) }
+                val savedPath = withContext(Dispatchers.IO) { saveAttachmentToWorkspace(context, uri, name) }
                 val item = PendingAttachment(
                     id = System.nanoTime(),
                     kind = "file",
                     name = name,
                     format = format,
                     text = text.orEmpty(),
+                    savedPath = savedPath.orEmpty(),
                 )
                 attachments = attachments + item
-                vm.notify(if (text != null) "已添加文件 $name，发送时将附带文本内容" else "已添加文件 $name（非文本文件，仅附带文件名与格式）")
+                vm.notify(
+                    when {
+                        savedPath != null && text != null -> "已添加文件 $name（已保存到工作区 $savedPath）"
+                        savedPath != null -> "已添加文件 $name（已保存到工作区 $savedPath，可直接让 AI 安装/处理）"
+                        text != null -> "已添加文件 $name，发送时将附带文本内容"
+                        else -> "已添加文件 $name（仅附带文件名与格式）"
+                    },
+                )
             }
         }
     }
@@ -654,10 +665,21 @@ fun ChatScreen(
                     }
                     "file" -> {
                         if (isNotEmpty()) append("\n\n")
-                        append("[文件附件：").append(att.name).append("]\n")
+                        append("[文件附件：").append(att.name).append("]")
+                        if (att.savedPath.isNotBlank()) {
+                            append("（已保存到工作区：").append(att.savedPath).append("；")
+                            if (att.format.equals("ZIP", true) || att.name.endsWith(".zip", true)) {
+                                append("如需安装 Skills/插件/工具包，请直接调用 skill_install(path=\"").append(att.savedPath).append("\")，不要用 read_file 读取压缩包内容）")
+                            } else {
+                                append("可直接用 read_file 或对应工具按此路径处理）")
+                            }
+                            append("\n")
+                        } else {
+                            append("\n")
+                        }
                         if (att.text.isNotBlank()) {
                             append(att.text.take(6000))
-                        } else {
+                        } else if (att.savedPath.isBlank()) {
                             append("（非文本或未能读取内容，仅提供文件名与格式：").append(att.format.ifBlank { "FILE" }).append("）")
                         }
                     }
@@ -1568,6 +1590,8 @@ private data class PendingAttachment(
     val dataUrl: String = "",
     /** kind == "folder"：已读取的手机文件夹内容摘要（随消息发送给 AI）。 */
     val text: String = "",
+    /** v0.3.14：文件已保存到工作区的相对路径（如 附件/xxx.zip），AI 可直接用它安装 Skills/工具包。 */
+    val savedPath: String = "",
 )
 
 @Composable
@@ -1753,6 +1777,39 @@ private fun displayNameOf(context: Context, uri: Uri): String? {
     }
     return name ?: uri.lastPathSegment?.substringAfterLast('/')
 }
+
+/**
+ * v0.3.14：把聊天文件附件（含 zip Skill / 工具包）复制保存到工作区 附件/ 目录，
+ * 返回相对工作区路径（如 附件/muxiaoyun-v3.4.zip）；AI 的 skill_install 等工具可直接按路径读取安装。
+ */
+private fun saveAttachmentToWorkspace(context: Context, uri: Uri, displayName: String): String? = runCatching {
+    val (root, _) = DevWorkspace.resolveRoot(context)
+    val dir = File(root, "附件").apply { mkdirs() }
+    val raw = displayName.trim().ifBlank { "attachment_${System.currentTimeMillis()}" }
+    val safe = raw.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").trim('.').ifBlank { "attachment_${System.currentTimeMillis()}" }
+    val target = File(dir, safe.take(120))
+    val tmp = File(dir, ".${safe.take(100)}.part")
+    val input = context.contentResolver.openInputStream(uri) ?: return null
+    input.use { ins ->
+        tmp.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > 32L * 1024 * 1024) return null
+                out.write(buf, 0, n)
+            }
+        }
+    }
+    if (target.exists()) target.delete()
+    if (!tmp.renameTo(target)) {
+        tmp.copyTo(target, overwrite = true)
+        tmp.delete()
+    }
+    "附件/${target.name}"
+}.getOrNull()
 
 /** 读取文档文本（≤64KB，含 NUL 视为二进制返回 null）。 */
 private fun readTextFile(context: Context, uri: Uri, maxBytes: Int = 64 * 1024): String? {
