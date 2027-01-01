@@ -179,6 +179,20 @@ class TaskDeliveryPolicyTest {
     }
 
     @Test
+    fun isApkProductOutput_detectsChineseBuildSuccess() {
+        // v0.4.8：中文构建成功文案同样认定产出 APK
+        val res = DevToolResult(
+            ok = true,
+            tool = "env_call",
+            title = "构建",
+            detail = "",
+            output = "任务完成：构建成功 project-b75a1fc63/app-debug.apk (40.5 KB)",
+            files = emptyList(),
+        )
+        assertTrue(TaskDeliveryPolicy.isApkProductOutput("env_call", res))
+    }
+
+    @Test
     fun deliveryDisplayFiles_showsOnlyApkForAppRequest() {
         // v0.1.82：用户要开发 APP 时交付卡片只能展示可安装 APK，不能把源码/说明当成果
         val files = linkedSetOf(

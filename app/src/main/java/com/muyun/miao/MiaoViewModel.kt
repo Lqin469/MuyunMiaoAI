@@ -6065,6 +6065,21 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
                         ?.messages?.firstOrNull { it.id == currentAiId }?.content.orEmpty()
                     val devTurn = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty()
+                    // v0.4.8（修复「要 APK 却只交付 Java/说明文件」）：交付判定前先补扫本轮新生成的 .apk ——
+                    // 不再要求 turnApkBuilt 标记先命中（gradle 输出、脚本打包等都可能没被旧标记捕获）；
+                    // 命中后加入交付集合并置位 turnApkBuilt，使交付校验与交付卡片都按可安装 APK 判定。
+                    if (turnFiles.none { it.endsWith(".apk", ignoreCase = true) }) {
+                        runCatching {
+                            val wsRoot = DevWorkspace.resolveRoot(getApplication()).first
+                            val fresh = DevWorkspace.listFiles(wsRoot, null)
+                                .filter { it.name.endsWith(".apk", ignoreCase = true) && it.lastModified >= turnStartMs - 5_000L }
+                            val best = fresh.maxByOrNull { it.lastModified }
+                            if (best != null) {
+                                turnFiles.add(best.relPath)
+                                turnApkBuilt = true
+                            }
+                        }
+                    }
                     val finalDeliveryIssues = TaskDeliveryPolicy.deliveryIssues(text, turnFiles, turnWarnings, turnApkBuilt, devTurn, lastToolFailure)
                     val deliveryOk = finalDeliveryIssues.isEmpty()
                     val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
@@ -6131,16 +6146,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         flushOverlay(force = true)
                     }
-                    // v0.1.82：通过 env_call/gradle 等其他方式构建出 APK 时，补扫本轮新生成的 .apk 加入交付集合
-                    if (willComplete && turnApkBuilt && turnFiles.none { it.endsWith(".apk", ignoreCase = true) }) {
-                        runCatching {
-                            val wsRoot = DevWorkspace.resolveRoot(getApplication()).first
-                            DevWorkspace.listFiles(wsRoot, null)
-                                .filter { it.name.endsWith(".apk", ignoreCase = true) && it.lastModified >= turnStartMs - 5_000L }
-                                .maxByOrNull { it.lastModified }
-                                ?.let { turnFiles.add(it.relPath) }
-                        }
-                    }
+                    // v0.4.8：APK 补扫已提前到交付判定之前执行（见上），此处不再重复扫描
                     // v0.1.82：交付文件严格按用户要求的成果形态展示：要 APP 只展示可安装 APK，要网页只展示 HTML 成品
                     val deliveredFiles = if (willComplete) {
                         TaskDeliveryPolicy.deliveryDisplayFiles(text, turnFiles, turnApkBuilt, devTurn)
@@ -7211,6 +7217,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         val conv = _ui.value.conversations.firstOrNull { it.id == convId } ?: return
         val msg = conv.messages.firstOrNull { it.id == aiMsgId } ?: return
+        // v0.4.8（Bug B5）：只允许对失败/中断的助手回复重试，避免任意消息 id 触发语义不明重试
+        if (msg.role != "assistant" || !msg.error) {
+            toast("只能重试失败或中断的回复")
+            return
+        }
         val skill = msg.skillName.trim().takeIf { it.isNotBlank() }
         val prompt = "（重试）上一轮回复因错误或中断未完成。请基于已完成的上下文继续完成用户最后一条请求：" +
             "不要重复已完成的步骤与已输出的内容，先检查失败原因（工具报错/网络/上下文），修正后继续执行；若无法继续，请说明阻塞点。"

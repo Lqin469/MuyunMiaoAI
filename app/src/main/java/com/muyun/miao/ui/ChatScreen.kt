@@ -978,13 +978,17 @@ fun ChatScreen(
                 // v0.3.05：思考链/工具调用等执行条目收紧；v0.3.09：进一步收紧到 2dp，减少新输出与旧内容之间的间隔
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                items(execItems, key = { it.key }) { item ->
-                    // v0.3.08：只有当前会话执行中才播放插入/展开过渡动画；未执行对话（历史查看）直接静态呈现、无动画。
-                    // 执行中输出从右向左插入（新条目从右侧滑入并淡入）。
+                items(
+                    items = execItems,
+                    key = { it.key },
+                    // v0.4.8：按条目类型复用槽位（折叠头/分组头/消息/页脚），滚动与流式更新时减少无效组合
+                    contentType = { it.key.substringBefore(':') },
+                ) { item ->
+                    // v0.4.8（动效优化）：移除列表项级别的 animateContentSize —— 流式每 70ms 刷新内容都会重启尺寸动画，
+                    // 导致整个条目（可能含数百行 Markdown）持续重度量/重排掉帧。展开/收起动画由各子块自身负责。
                     val animModifier = if (convStreaming) {
                         Modifier
                             .fillMaxWidth()
-                            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
                             .animateItem(
                                 fadeInSpec = null,
                                 fadeOutSpec = null,
@@ -1039,7 +1043,8 @@ fun ChatScreen(
                                     execState.tools[message.toolCallId.ifBlank { "c${message.id}" }]
                                 } else null,
                                 reasoningElapsedMs = if (message.role == "assistant") {
-                                    execState.reasoningElapsedMs("msg-${message.id}")
+                                    // v0.4.8：合并思考链直接使用累计总耗时（首段+后续各段），单条回退到按消息 id 查计时
+                                    item.reasoningElapsedMs ?: execState.reasoningElapsedMs("msg-${message.id}")
                                 } else null,
                                 reasoningExpanded = execState.overrides.reasoning["msg-${message.id}"],
                                 onToggleReasoning = { vm.toggleExecReasoning(message.id) },
@@ -3169,14 +3174,11 @@ private fun DevToolMessage(
         source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n").take(420)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
-    // v0.3.06：状态切换（调用中→完成/失败）与展开/收起时高度平滑过渡（v0.3.08：仅执行中启用）
+    // v0.4.8（动效优化）：去掉外层 animateContentSize（展开由内部 AnimatedVisibility 单次动画负责），
+    // 消除双层布局动画叠加与流式进度刷新时的持续重排。
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
-                else Modifier,
-            ),
+            .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Column(
@@ -4524,13 +4526,11 @@ private fun ReasoningStrip(
         )
     } else null
     // v0.1.27：思考区去除边框/底色卡片，仅保留裸排思考行
+    // v0.4.8（动效优化）：去掉外层 animateContentSize，仅保留内部 AnimatedVisibility 单次高度动画，
+    // 避免双层布局动画叠加导致展开/收起时反复重排卡顿。
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
-                else Modifier,
-            )
             .clip(RoundedCornerShape(10.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },

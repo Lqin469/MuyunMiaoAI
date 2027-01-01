@@ -14,9 +14,9 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 12 | B1–B12 |
+| 待修复 | 9 | B3,B4,B6,B7,B8,B9,B10,B11,B12 |
 | 修复中 | 0 | — |
-| 已修复 | 4 | B13–B16 |
+| 已修复 | 9 | B1,B2,B5,B13–B18 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -30,7 +30,7 @@
 - **修复方案**：状态码改用正则词边界匹配（如 `\b401\b`、`HTTP 401`），中文关键词保持子串匹配；补单测覆盖 `14040`/`40400` 等误报样例。
 - **技术参考**：错误分类参考 OkHttp EventSource onFailure 指数退避实践（掘金《Android 接大模型 SSE 流式输出踩坑实录》）。
 - **验证**：`StreamRecoveryTest` 新增 ≥3 条负例；全量单测绿。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.4.8，词边界正则 `fatalCodeRegex`；`CostAndRecoveryTest.statusCodesMatchAtWordBoundaryOnly`） ｜ **修复记录**：见修复记录区
 
 ### B2 · charBudgetTrim 极端预算绕过【中 · 上下文压缩】
 - **位置**：`app/src/main/java/com/muyun/miao/core/ai/ContextWindowPolicy.kt:277-278`
@@ -38,14 +38,14 @@
 - **根因**：budget 耗尽的兜底分支未做任何裁剪。
 - **修复方案**：`budget<=0` 时改为保留最近 1 条用户消息并按最小预算（如 512 字符）`clipMessage`，其余丢弃。
 - **验证**：`ContextWindowPolicyTest` 新增「budget=-1/0 且消息 10 万字符」用例断言输出长度 ≤ 预算下限。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.4.8，budget<=0 保留最近 1 条裁剪至 512 字符；`ContextWindowPolicyTest.exhaustedBudgetStillClipsInsteadOfBypassingBudget`） ｜ **修复记录**：见修复记录区
 
 ### B5 · retryFailedTurn 不校验消息角色与目标【中 · 交互】
 - **位置**：`app/src/main/java/com/muyun/miao/MiaoViewModel.kt:7152-7164`
 - **现象**：不校验 `msg.role=="assistant"`/`msg.error`，传入任意消息 id 都触发重试；且重试提示固定指向「用户最后一条请求」，失败轮之后若有新消息，重试语义指向错误目标。
 - **修复方案**：① 校验 `msg.role=="assistant"` 且（`msg.error` 或中断标记），否则 toast 忽略；② 重试提示中携带失败轮的用户原话摘要或 `turnGen`，锁定目标轮次。
 - **验证**：UI 手测（对用户消息长按无重试入口即可回归）；逻辑层补纯函数校验测试。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.4.8，仅允许 assistant+error 消息重试，其余 toast 忽略） ｜ **修复记录**：见修复记录区
 
 ### B10 · 执行闸门接线不完整（A6 缺口）【中 · 安全】
 - **位置**：`app/src/main/java/com/muyun/miao/MiaoViewModel.kt:6490-6497`（调用处）；`core/device/link/ContentTrust.kt`（定义已完整）
@@ -127,6 +127,17 @@
 - **修复**：新增 `ExecStateHydrator` 在加载会话后还原轮次/工具状态（OK/ERROR/RUNNING）/≥2 工具分组；`appendMessage/updateMessage` 对工具消息状态跃迁立即落盘（`persistConversationsNow`），MCP 工具行补 `pending/error`。
 - **验证**：`ExecStateHydratorTest` 3 条通过（含折叠头/分组头/展开工具行断言）。
 
+## 五、v0.4.8 用户反馈问题（2027-01-02 已修复）
+
+### B17 · 思考时间不变化（一直显示 0.x 秒）【中 · 执行展示，已修复 v0.4.8】
+- **根因**：`ExecListBuilder.mergeReasoning` 把同轮多段思考合并为一条条目，但条目消息只保留首条消息 id，UI 只查该 id 的计时（首段 0.3 秒），后续几十段/跨工具思考都未计入。
+- **修复**：`ExecItem.Message` 增 `reasoningElapsedMs`；合并时累加各段计时；`ChatScreen` 优先取聚合值。`ExecListBuilderTest.merged_reasoning_sums_elapsed_ms_across_segments`。
+
+### B18 · 要 APK 却交付 Java/说明文件【中 · 交付，已修复 v0.4.8】
+- **根因**：收尾 APK 补扫要求 `turnApkBuilt` 已置位，而旧 `isApkProductOutput` 只认大写 `BUILD SUCCESSFUL`/英文标志，中文构建输出或脚本打包漏识别 → APK 未进入 `turnFiles` → 交付卡片回落为展示 Java/MD。
+- **修复**：APK 补扫提前到交付判定前且不再依赖旧标记（命中即加入 `turnFiles` 并置位 `turnApkBuilt`）；`isApkProductOutput` 兼容忽略大小写与中文「构建成功/打包成功/apk 已生成」。
+- **验证**：`TaskDeliveryPolicyTest.isApkProductOutput_detectsChineseBuildSuccess`；既有 continuation 仅展示 APK 用例保持通过。
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -137,3 +148,7 @@
 - 改动：`core/data/MiaoStore.kt`、`MiaoViewModel.kt`、新增 `core/ai/ProviderConfigSync.kt`、`core/ai/exec/ExecStateHydrator.kt`；测试 `ExecStateHydratorTest`、`ProviderConfigSyncTest`。
 - 验证：单测 251/251、`assembleDebug`、架构 193 文件/953 引用/0 违规；APK sha256 `d07a7426531ad12c2fdbd5d334b3b35b7d1f49eeb95a521547d596c6fdc055e8`；未真机。
 - 遗留：真机复验四项；闪退根因待真机 `miao.log` CRASH 日志确认。
+
+### 2027-01-02 · v0.4.8 · B1/B2/B5 + B17/B18 + 动效优化
+- 改动：`StreamRecovery.kt`、`ContextWindowPolicy.kt`、`ExecListBuilder.kt`、`ChatScreen.kt`、`MiaoViewModel.kt`、`TaskDeliveryPolicy.kt`；测试 +4。
+- 验证：单测 255/255、`assembleDebug`、架构 193 文件/953 引用/0 违规；APK sha256 `51bfa01d3a7cf3195a271151b4e51b2bc43b07ba5901ccdaf40e42576c392b29`；未真机。

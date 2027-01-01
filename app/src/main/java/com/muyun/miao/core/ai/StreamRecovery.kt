@@ -12,10 +12,12 @@ object StreamRecovery {
     const val MAX_MID_STREAM_RESUMES = 3
 
     private val fatalKeys = listOf(
-        "鉴权失败", "401", "403", "余额不足", "402", "参数错误", "400", "模型不存在", "404",
-        "不被服务商支持", "不支持该", "content_filter", "无效的请求", "缺少 api", "api key",
+        "鉴权失败", "余额不足", "参数错误", "模型不存在", "不被服务商支持", "不支持该",
+        "content_filter", "无效的请求", "缺少 api", "api key",
         "quota exceeded", "insufficient", "unauthorized", "forbidden", "invalid_request",
     )
+    /** v0.4.8（Bug B1）：状态码改为词边界匹配，避免 "14040"/"40400" 等含 400/404 的消息被误判为不可重试。 */
+    private val fatalCodeRegex = Regex("(?<![0-9])(400|401|402|403|404)(?![0-9])")
     private val retryKeys = listOf(
         "网络", "超时", "连接", "中断", "断网", "流式传输中断", "未收到结束标记", "服务端错误",
         "5xx", "500", "502", "503", "504", "429", "请求过于频繁", "空响应", "没有返回内容",
@@ -26,7 +28,8 @@ object StreamRecovery {
     fun isFatal(message: String): Boolean {
         val m = message.trim().lowercase()
         if (m.isEmpty()) return false
-        return fatalKeys.any { m.contains(it) }
+        if (fatalKeys.any { m.contains(it) }) return true
+        return fatalCodeRegex.containsMatchIn(m)
     }
 
     fun isRetryable(message: String): Boolean {

@@ -22,7 +22,15 @@ enum class MessagePart {
 
 sealed interface ExecItem {
     val key: String
-    data class Message(val message: ChatMessage, val part: MessagePart = MessagePart.FULL) : ExecItem {
+    /**
+     * @param reasoningElapsedMs v0.4.8：合并后的整条思考链总耗时（同轮多段思考/跨工具思考相加）。
+     * 旧实现只取首条消息的计时（每次只算到 0.x 秒），导致「思考时间不变化」。
+     */
+    data class Message(
+        val message: ChatMessage,
+        val part: MessagePart = MessagePart.FULL,
+        val reasoningElapsedMs: Long? = null,
+    ) : ExecItem {
         override val key: String get() = when (part) {
             MessagePart.REASONING_ONLY -> "m:${message.id}#r"
             else -> "m:${message.id}"
@@ -65,15 +73,23 @@ object ExecListBuilder {
 
             // v0.4.6：同一轮内被工具调用隔开的纯思考消息、以及结果消息的思考，统一并入一条「思考链」条目。
             // 旧实现只合并相邻纯思考消息，几十次工具调用就会渲染出几十行「思考 X 秒」，列表又长又密。
+            // v0.4.8：合并时同步累加各段思考计时，展示整轮真实思考总耗时（不再只显示第一段的 0.x 秒）。
             fun mergeReasoning(source: ChatMessage) {
                 val text = source.reasoning
                 if (text.isBlank()) return
+                val pieceMs = exec.reasoningElapsedMs("msg-${source.id}")
                 val prev = items.getOrNull(reasoningIdx) as? ExecItem.Message
                 if (prev != null && prev.part != MessagePart.CONTENT_ONLY) {
+                    val total = when {
+                        prev.reasoningElapsedMs == null -> pieceMs
+                        pieceMs == null -> prev.reasoningElapsedMs
+                        else -> prev.reasoningElapsedMs + pieceMs
+                    }
                     items[reasoningIdx] = prev.copy(
                         message = prev.message.copy(
                             reasoning = listOf(prev.message.reasoning, text).filter { it.isNotBlank() }.joinToString("\n\n"),
                         ),
+                        reasoningElapsedMs = total,
                     )
                     return
                 }
@@ -81,6 +97,7 @@ object ExecListBuilder {
                 items += ExecItem.Message(
                     source.copy(content = "", files = emptyList(), skillName = ""),
                     MessagePart.REASONING_ONLY,
+                    pieceMs,
                 )
             }
 
@@ -88,7 +105,7 @@ object ExecListBuilder {
                 if (result != null && m.id == result.id) {
                     // 结果带技能行时按原样进步骤（含技能标记）；否则其思考并入统一思考链
                     if (result.skillName.isNotBlank()) {
-                        items += ExecItem.Message(result, MessagePart.REASONING_ONLY)
+                        items += ExecItem.Message(result, MessagePart.REASONING_ONLY, exec.reasoningElapsedMs("msg-${result.id}"))
                     } else if (result.reasoning.isNotBlank()) {
                         mergeReasoning(result)
                     }

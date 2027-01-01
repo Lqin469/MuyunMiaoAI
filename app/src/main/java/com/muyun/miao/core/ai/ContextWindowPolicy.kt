@@ -275,7 +275,11 @@ object ContextWindowPolicy {
 
     /** 极端超长消息兜底：保留最近消息，超长单条按剩余预算裁剪（仍保留最新用户意图）。 */
     private fun charBudgetTrim(messages: List<ChatMessage>, budget: Int): List<ChatMessage> {
-        if (budget <= 0) return messages.takeLast(2)
+        // v0.4.8（Bug B2）：预算耗尽时不再整条塞入 takeLast(2) 绕过预算，改为保留最近 1 条并裁剪到最小预算内
+        if (budget <= 0) {
+            val last = messages.lastOrNull() ?: return emptyList()
+            return listOf(clipMessage(last, 512))
+        }
         var used = 0
         val out = ArrayList<ChatMessage>()
         for (m in messages.asReversed()) {

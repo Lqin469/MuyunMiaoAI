@@ -185,4 +185,18 @@ class ContextWindowPolicyTest {
         assertTrue(p2.summary.contains("应用/A1.kt"))
         assertTrue(p2.summary.contains("应用/A3.kt"))
     }
+
+    @Test fun exhaustedBudgetStillClipsInsteadOfBypassingBudget() {
+        // v0.4.8（Bug B2）：预算耗尽时保留最近 1 条并裁剪，不再整条塞入 2 条超长消息绕过预算
+        val big = "x".repeat(50_000)
+        val msgs = listOf(
+            ChatMessage(id = 1, role = "user", content = big),
+            ChatMessage(id = 2, role = "assistant", content = big),
+        )
+        val cfg = AiConfig(contextTokens = 1024, maxTokens = 128)
+        val p = ContextWindowPolicy.plan(msgs, systemChars = 5_000, config = cfg, aggressive = true)
+        assertTrue(p.compressed)
+        assertEquals(1, p.kept.size)
+        assertTrue("裁剪后单条应远小于原始 50k：${p.kept[0].content.length}", p.kept[0].content.length < 2_000)
+    }
 }

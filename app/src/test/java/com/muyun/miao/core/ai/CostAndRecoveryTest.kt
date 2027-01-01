@@ -42,6 +42,15 @@ class CostAndRecoveryTest {
         assertFalse(StreamRecovery.isFatal("网络断开"))
     }
 
+    @Test fun statusCodesMatchAtWordBoundaryOnly() {
+        // v0.4.8（Bug B1）：含 400/401/404 片段的数字不再被误判为不可重试
+        assertTrue(StreamRecovery.isFatal("HTTP 401 Unauthorized"))
+        assertTrue(StreamRecovery.isFatal("模型不存在 404"))
+        assertFalse(StreamRecovery.isFatal("request code 14040 happened"))
+        assertFalse(StreamRecovery.isFatal("task id 40400 retry"))
+        assertTrue(StreamRecovery.isRetryable("code 14040 连接中断"))
+    }
+
     @Test fun backoffGrowsExponentiallyAndCaps() {
         assertEquals(400L, StreamRecovery.backoffMs(1))
         assertEquals(800L, StreamRecovery.backoffMs(2))

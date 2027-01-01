@@ -111,9 +111,11 @@ object TaskDeliveryPolicy {
         if (result.files.any { it.endsWith(".apk", ignoreCase = true) }) return true
         if (toolName !in setOf("run", "env_call", "device_shell", "subagent")) return false
         val out = result.output
+        // v0.4.8：兼容中英文构建成功文案（旧实现只认大写 BUILD SUCCESSFUL，Gradle/脚本输出中文时漏识别）
         if (out.contains("BUILD SUCCESSFUL", ignoreCase = true)) return true
-        if (Regex("outputs/apk/[^\\s\"']+\\.apk").containsMatchIn(out)) return true
-        if (out.contains("app-debug.apk") || out.contains("app-release.apk")) return true
+        if (out.contains("构建成功") || out.contains("打包成功") || out.contains("apk 已生成", ignoreCase = true)) return true
+        if (Regex("outputs/apk/[^\\s\"']+\\.apk", RegexOption.IGNORE_CASE).containsMatchIn(out)) return true
+        if (out.contains("app-debug.apk", ignoreCase = true) || out.contains("app-release.apk", ignoreCase = true)) return true
         return false
     }
 

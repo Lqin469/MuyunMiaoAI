@@ -191,4 +191,25 @@ class ExecListBuilderTest {
         // 结果正文仍作为 CONTENT_ONLY 常显在步骤之外
         assertTrue(items.any { it is ExecItem.Message && it.message.id == 8L && it.part == MessagePart.CONTENT_ONLY })
     }
+
+    @Test fun merged_reasoning_sums_elapsed_ms_across_segments() {
+        // v0.4.8：合并后的思考链显示各段思考耗时之和（修复「思考时间一直不变/只有 0.x 秒」）
+        val msgs = listOf(
+            msg(1, "user", "继续开发"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先看项目结构"),
+            ChatMessage(id = 3, role = "tool", content = "ok", toolCallId = "c1"),
+            ChatMessage(id = 4, role = "assistant", content = "", reasoning = "再改代码"),
+            ChatMessage(id = 5, role = "tool", content = "ok", toolCallId = "c2"),
+            ChatMessage(id = 6, role = "assistant", content = "完成", reasoning = "总结"),
+        )
+        var exec = execWithTurn("turn-2", running = false)
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ReasoningStarted("msg-2", 1_000L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ReasoningStopped("msg-2", 1_300L)) // 0.3s
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ReasoningStarted("msg-4", 2_000L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ReasoningStopped("msg-4", 4_500L)) // 2.5s
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
+        val items = ExecListBuilder.build(msgs, exec)
+        val reasoning = items.filterIsInstance<ExecItem.Message>().single { it.part == MessagePart.REASONING_ONLY }
+        assertEquals(2_800L, reasoning.reasoningElapsedMs)
+    }
 }
