@@ -54,6 +54,13 @@ object ModelRouter {
         return simple
     }
 
+    /** v0.4.2：本轮实际使用模型的界面标签（会话模型 / 轻量模型 / 已回退）。 */
+    fun decisionLabel(usedModel: String, baseModel: String, fallback: Boolean = false): String = when {
+        fallback -> "已回退会话模型 · $usedModel"
+        usedModel == baseModel -> "会话模型 · $usedModel"
+        else -> "轻量模型 · $usedModel"
+    }
+
     /** 路由说明（显示在 UI）。 */
     fun describe(enabled: Boolean, simpleModel: String): String = when {
         !enabled -> "已关闭：全部请求使用当前大模型"

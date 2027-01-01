@@ -392,6 +392,8 @@ fun ResultFooterRow(
     durationMs: Long,
     content: String,
     modifier: Modifier = Modifier,
+    /** v0.4.2：本轮实际命中模型标签（会话模型 / 轻量模型 / 已回退），为空不显示。 */
+    modelLabel: String? = null,
 ) {
     val palette = MiaoColors.current
     val clipboard = LocalClipboardManager.current
@@ -410,6 +412,17 @@ fun ResultFooterRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = "总耗时 $secs", color = palette.textFaint, fontSize = 10.5.sp, lineHeight = 14.sp)
+        if (!modelLabel.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = modelLabel,
+                color = palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Text(
             text = if (copied) "已复制" else "复制",

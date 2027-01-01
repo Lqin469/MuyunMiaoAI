@@ -186,7 +186,17 @@ object ExecutionUiReducer {
                 reasonings = state.reasonings + (event.messageId to cur.copy(endedAt = maxOf(event.at, cur.startedAt))),
             )
         }
-        is ExecutionEvent.TransientAdded -> state.copy(transients = state.transients + event.status)
+        // v0.4.2：同一类瞬时状态去重（重试/压缩/切 Key/敏感暂停各自只保留最新一条），避免重复刷屏
+        is ExecutionEvent.TransientAdded -> {
+            val cur = event.status
+            val kept = when (cur) {
+                is TransientStatus.Retrying -> state.transients.filterNot { it is TransientStatus.Retrying }
+                is TransientStatus.Compaction -> state.transients.filterNot { it is TransientStatus.Compaction }
+                is TransientStatus.KeySwitched -> state.transients.filterNot { it is TransientStatus.KeySwitched }
+                is TransientStatus.SensitivePaused -> state.transients.filterNot { it is TransientStatus.SensitivePaused }
+            }
+            state.copy(transients = (kept + cur).takeLast(8))
+        }
         ExecutionEvent.TransientsCleared -> state.copy(transients = emptyList())
         is ExecutionEvent.ToggleTurn -> state.copy(
             overrides = state.overrides.copy(

@@ -282,6 +282,8 @@ data class MiaoUiState(
     /** v0.3.12：当前 balance 所属的供应商配置指纹（切换供应商/配置时自动作废旧余额，避免串显）。 */
     val balanceOwnerKey: String = "",
     val lastTurnCost: TurnCost? = null,
+    /** v0.4.2：本轮实际命中模型标签（会话模型 / 轻量模型 / 已回退），显示在结果下方。 */
+    val lastRouteLabel: String = "",
     /** v0.1.93：当前运行中的 Prompt Cache 命中率（cached tokens / prompt tokens，0..1；null=尚未拿到 usage）。 */
     val cacheHitRate: Double? = null,
     /** v0.2.01：按会话隔离的缓存命中率（多会话并发时顶栏只显示当前会话的数值）。 */
@@ -3984,6 +3986,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 conversations = listOf(conv) + base,
                 currentConversationId = conv.id,
                 lastTurnCost = null,
+                lastRouteLabel = "",
             )
         }
         persistConversations()
@@ -3995,7 +3998,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val st = _ui.value
         if (st.currentConversationId == id) return
         if (st.conversations.none { it.id == id }) return
-        _ui.update { it.copy(currentConversationId = id, lastTurnCost = null) }
+        _ui.update { it.copy(currentConversationId = id, lastTurnCost = null, lastRouteLabel = "") }
         persistConversations()
         // v0.3.12：会话可能绑定不同供应商/模型，切换后刷新余额与归属校验，避免显示上一供应商的余额
         refreshBalance()
@@ -4573,6 +4576,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.4.0：简单任务轻量模型失败时自动回退当前会话模型（仅一次，给出轻量提示）
         var activeRequestCfg = requestCfg
         var routedFallbackUsed = false
+        // v0.4.2：本轮命中模型标签（结果下方显式展示，路由结果一眼可辨）
+        var routeLabel = if (routedCfg != null) {
+            ModelRouter.decisionLabel(routedCfg.model, cfg.model)
+        } else {
+            ModelRouter.decisionLabel(cfg.model, cfg.model)
+        }
+        runCatching {
+            _ui.update { st -> if (st.lastRouteLabel == routeLabel) st else st.copy(lastRouteLabel = routeLabel) }
+        }
         // 动态尾：只放知识库节选（工具清单已由原生 tools 字段稳定下发，避免重复文本破坏 Prompt Cache）
         val knowledgeContext = buildKnowledgeContext(text)
         // v0.2.03：原生 function-calling 工具声明（内置全部工具 + 外部 MCP，顺序稳定）
@@ -4847,6 +4859,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         routedFallbackUsed = true
                                         routedFallbackThisRound = true
                                         activeRequestCfg = cfg
+                                        routeLabel = ModelRouter.decisionLabel(cfg.model, cfg.model, fallback = true)
+                                        runCatching {
+                                            _ui.update { st -> if (st.lastRouteLabel == routeLabel) st else st.copy(lastRouteLabel = routeLabel) }
+                                        }
                                         runCatching { toast("轻量模型调用失败，已回退当前会话模型") }
                                     } else {
                                         turnFailed = true

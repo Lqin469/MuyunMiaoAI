@@ -1044,3 +1044,12 @@
 
 | 文档单源化 | docs | done | `docs/开发进展与计划.md`（已完成内容+完成度+计划+验证清单）；删除 开发计划-v0.4.1 / 真机验证清单-v0.4.0 / 真机验证清单-v0.4.1 / 待开发 |
 | 发布说明强制同步 | scripts, docs | done | `scripts/release_github.sh`（create/edit --notes-file + 单 APK + 清旧 tag）；`docs/发布说明.md`；v0.4.1 Release 已补写 |
+
+
+## v0.4.2 报错一键修复、命中模型展示、瞬时状态去重（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 报错一键修复入口 | core.util, ui | done（未真机） | `FixCommand.extractShellCommand/needsPermissionAction`；报错卡「复制修复命令 / 去授权」；FixCommandTest 3 条 |
+| 本轮命中模型展示 | core.ai, ViewModel, ui.exec | done（未真机） | `ModelRouter.decisionLabel`；`lastRouteLabel`；`ResultFooterRow(modelLabel)`；测试 1 条 |
+| 瞬时状态去重 | core.ai.exec | done | `TransientAdded` 同类保留最新、上限 8；测试 1 条 |

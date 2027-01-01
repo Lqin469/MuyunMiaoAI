@@ -198,6 +198,7 @@ import com.muyun.miao.PendingApproval
 import com.muyun.miao.core.model.PendingSend
 import com.muyun.miao.core.ai.CostEstimator
 import com.muyun.miao.core.model.PersonaConfig
+import com.muyun.miao.core.util.FixCommand
 import com.muyun.miao.core.util.ReplyTextSanitizer
 import com.muyun.miao.core.device.ApkInstaller
 import com.muyun.miao.core.device.MiaoSpeech
@@ -968,6 +969,7 @@ fun ChatScreen(
                         is ExecItem.ResultFooter -> ResultFooterRow(
                             durationMs = item.durationMs,
                             content = item.content,
+                            modelLabel = state.lastRouteLabel.takeIf { it.isNotBlank() },
                         )
                         is ExecItem.Message -> {
                             val message = item.message
@@ -3065,6 +3067,20 @@ private fun DevToolMessage(
                         .padding(horizontal = 9.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    val fixText = message.toolOutput.ifBlank { message.content }
+                    val fixCmd = remember(message.id, fixText) { FixCommand.extractShellCommand(fixText) }
+                    val fixNeedPerm = remember(message.id, fixText) {
+                        fixCmd == null && FixCommand.needsPermissionAction(fixText)
+                    }
+                    var fixCopied by remember(message.id) { mutableStateOf(false) }
+                    val fixClipboard = LocalClipboardManager.current
+                    val fixContext = LocalContext.current
+                    LaunchedEffect(fixCopied) {
+                        if (fixCopied) {
+                            delay(1600)
+                            fixCopied = false
+                        }
+                    }
                     Text(
                         text = "报错日志 · 优先定位修复",
                         color = palette.danger,
@@ -3094,6 +3110,40 @@ private fun DevToolMessage(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    // v0.4.2：报错一键修复入口（复制修复命令 / 去授权），不把长模板再注入上下文
+                    if (fixCmd != null || fixNeedPerm) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (fixCmd != null) {
+                                FixActionChip(
+                                    text = if (fixCopied) "已复制修复命令" else "复制修复命令",
+                                    tint = if (fixCopied) palette.success else palette.primary,
+                                    onClick = {
+                                        fixClipboard.setText(AnnotatedString(fixCmd))
+                                        fixCopied = true
+                                    },
+                                )
+                            }
+                            if (fixNeedPerm) {
+                                FixActionChip(
+                                    text = "去授权",
+                                    tint = palette.primary,
+                                    onClick = {
+                                        runCatching {
+                                            fixContext.startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    android.net.Uri.parse("package:${fixContext.packageName}"),
+                                                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -4011,6 +4061,24 @@ private fun AssistantCard(
         if (hasFiles) {
             DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
         }
+    }
+}
+
+@Composable
+private fun FixActionChip(
+    text: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = RoundedCornerShape(999.dp), scaleDown = 0.95f)
+            .clip(RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = text, color = tint, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

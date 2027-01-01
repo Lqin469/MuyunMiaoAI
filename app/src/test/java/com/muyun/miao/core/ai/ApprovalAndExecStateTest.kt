@@ -67,4 +67,19 @@ class ApprovalAndExecStateTest {
         // 保留思考计时等历史数据
         assertEquals("t1", st.turns["t1"]?.turnId)
     }
+
+    @Test
+    fun duplicateTransientStatusesAreDedupedKeepingLatest() {
+        // v0.4.2：同类瞬时状态只保留最新一条，避免重试/压缩重复刷屏
+        var st = ExecutionUiState()
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Retrying(1, 4, "网络中断，重连中")))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Compaction("压缩历史")))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Retrying(2, 4, "请求超时，重试中")))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Retrying(3, 4, "服务端错误，重试中")))
+        val retrying = st.transients.filterIsInstance<TransientStatus.Retrying>()
+        assertEquals(1, retrying.size)
+        assertEquals(3, retrying.single().attempt)
+        assertEquals(1, st.transients.count { it is TransientStatus.Compaction })
+        assertEquals(2, st.transients.size)
+    }
 }

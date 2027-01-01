@@ -28,4 +28,11 @@ class ModelRouterTest {
         assertEquals("big-model", ModelRouter.resolveModel("big-model", "small-3b", false, "翻译一下", false))
         assertEquals("big-model", ModelRouter.resolveModel("big-model", "", true, "翻译一下", false))
     }
+
+    @Test
+    fun decisionLabelShowsWhichModelWasUsed() {
+        assertEquals("会话模型 · deepseek-chat", ModelRouter.decisionLabel("deepseek-chat", "deepseek-chat"))
+        assertEquals("轻量模型 · deepseek-flash", ModelRouter.decisionLabel("deepseek-flash", "deepseek-chat"))
+        assertEquals("已回退会话模型 · deepseek-chat", ModelRouter.decisionLabel("deepseek-chat", "deepseek-chat", fallback = true))
+    }
 }
