@@ -7005,6 +7005,24 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * v0.4.3：独立「重试」操作 —— 保留当前失败轮与全部上下文，不删除已有内容/工具步骤，
+     * 以系统重试提示重新发起当前轮（区别于「重新对话」= 回滚到用户消息前重发）。
+     */
+    fun retryFailedTurn(convId: Long, aiMsgId: Long) {
+        if (_ui.value.isStreamingConversation(convId)) {
+            toast("当前正在生成，请先停止后再重试")
+            return
+        }
+        val conv = _ui.value.conversations.firstOrNull { it.id == convId } ?: return
+        val msg = conv.messages.firstOrNull { it.id == aiMsgId } ?: return
+        val skill = msg.skillName.trim().takeIf { it.isNotBlank() }
+        val prompt = "（重试）上一轮回复因错误或中断未完成。请基于已完成的上下文继续完成用户最后一条请求：" +
+            "不要重复已完成的步骤与已输出的内容，先检查失败原因（工具报错/网络/上下文），修正后继续执行；若无法继续，请说明阻塞点。"
+        toast("正在重试上一步…")
+        sendMessage("重试上一步", forcedSkillName = skill, resumePrompt = prompt)
+    }
+
+    /**
      * 停止生成（v0.2.01：按会话停止）。
      * - 默认只停止当前会话的任务，其他并发会话继续执行；
      * - convId = 0 表示全部停止（清空全部会话等场景）。

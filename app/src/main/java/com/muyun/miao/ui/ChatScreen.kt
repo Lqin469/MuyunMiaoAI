@@ -384,10 +384,10 @@ fun ChatScreen(
     // v0.4.0：多选附件统一队列（数量 / 总大小上限 + 批量移除）
     val maxAttachments = 24
     val maxAttachmentBytes = 80L * 1024L * 1024L
-    fun appendAttachments(incoming: List<PendingAttachment>, emptyNote: String = "") {
+    fun appendAttachments(incoming: List<PendingAttachment>, emptyNote: String = ""): Int {
         if (incoming.isEmpty()) {
             if (emptyNote.isNotBlank()) vm.notify(emptyNote)
-            return
+            return 0
         }
         val current = attachments
         val slots = (maxAttachments - current.size).coerceAtLeast(0)
@@ -406,6 +406,7 @@ fun ChatScreen(
         if (skipped > 0) {
             vm.notify("已添加 ${accepted.size} 项，$skipped 项超出数量($maxAttachments)或总大小(80MB)限制未添加")
         }
+        return accepted.size
     }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(state.currentConversationId) { activeSkill = null }
@@ -499,9 +500,11 @@ fun ChatScreen(
                     name = name,
                     image = bitmap.asImageBitmap(),
                     dataUrl = dataUrl.orEmpty(),
+                    bytes = dataUrl.orEmpty().length.toLong(),
                 )
-                attachments = attachments + item
-                vm.notify(if (dataUrl != null) "已添加照片，发送时将把图片交给支持识图的模型" else "已添加照片，但图片编码失败，将只发送文字说明")
+                // v0.4.3：相机连拍也走统一附件队列（受 24 项 / 80MB 上限约束），可连续拍照批量添加
+                appendAttachments(listOf(item))
+                vm.notify(if (dataUrl != null) "已添加照片，可继续拍照（多张会一起发送）" else "已添加照片，但图片编码失败，将只发送文字说明")
             }
         }
     }
@@ -583,8 +586,9 @@ fun ChatScreen(
                         text = snap.summary,
                         bytes = snap.summary.length.toLong(),
                     )
-                    attachments = attachments + item
-                    vm.notify("已添加手机文件夹 ${snap.name}，AI 将读取其中内容")
+                    // v0.4.3：文件夹也走统一队列（受数量/大小上限约束），可多次选择不同文件夹批量添加
+                    val added = appendAttachments(listOf(item))
+                    if (added > 0) vm.notify("已添加手机文件夹 ${snap.name}，可继续添加多个文件夹")
                 } else {
                     vm.notify("读取手机文件夹失败")
                 }
@@ -977,6 +981,7 @@ fun ChatScreen(
                                 message = message,
                                 part = item.part,
                                 onContinue = { vm.sendMessage("继续") },
+                                onRetryFailed = { vm.retryFailedTurn(state.currentConversationId, message.id) },
                                 showReasoning = state.showReasoning,
                                 translateThinking = state.features.thinkingTranslate,
                                 onTranslate = { raw, cb -> vm.translateText(raw, cb) },
@@ -1207,6 +1212,7 @@ fun ChatScreen(
                 attachments = attachments,
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
                 onClearAttachments = { attachments = emptyList() },
+                onRemoveAttachments = { ids -> attachments = attachments.filterNot { it.id in ids } },
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 quoted = quoted,
@@ -1660,6 +1666,10 @@ private data class PendingAttachment(
 private fun AttachmentChip(
     att: PendingAttachment,
     onRemove: () -> Unit,
+    /** v0.4.3：队列管理模式下可点选（批量移除），不显示单删按钮。 */
+    selectable: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
 ) {
     val palette = MiaoColors.current
     if (att.kind == "image") {
@@ -1667,7 +1677,11 @@ private fun AttachmentChip(
             modifier = Modifier
                 .size(64.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(palette.text.copy(alpha = 0.06f)),
+                .background(palette.text.copy(alpha = 0.06f))
+                .then(if (selected) Modifier.border(2.dp, palette.primary, RoundedCornerShape(12.dp)) else Modifier)
+                .then(
+                    if (selectable) Modifier.clickable { onToggleSelect?.invoke() } else Modifier,
+                ),
         ) {
             if (att.image != null) {
                 Image(
@@ -1677,23 +1691,39 @@ private fun AttachmentChip(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            // 右上角移除键（无文字）
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(3.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x99101420))
-                    .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "移除图片",
-                    tint = Color.White,
-                    modifier = Modifier.size(11.dp),
-                )
+            if (selectable) {
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✓", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                // 右上角移除键（无文字）
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x99101420))
+                        .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "移除图片",
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
             }
         }
     } else {
@@ -1703,7 +1733,14 @@ private fun AttachmentChip(
                 .height(44.dp)
                 .clip(shape)
                 .background(palette.surface.copy(alpha = 0.72f))
-                .border(1.dp, palette.hairline, shape)
+                .border(
+                    if (selected) 2.dp else 1.dp,
+                    if (selected) palette.primary else palette.hairline,
+                    shape,
+                )
+                .then(
+                    if (selectable) Modifier.clickable { onToggleSelect?.invoke() } else Modifier,
+                )
                 .padding(start = 6.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1742,18 +1779,31 @@ private fun AttachmentChip(
                 modifier = Modifier.widthIn(max = 132.dp),
             )
             Spacer(Modifier.width(2.dp))
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "移除文件",
-                    tint = palette.textSub,
-                    modifier = Modifier.size(14.dp),
-                )
+            if (selectable) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) palette.primary else palette.text.copy(alpha = 0.08f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) Text("✓", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .pressable(onClick = onRemove, shape = CircleShape, scaleDown = 0.86f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "移除文件",
+                        tint = palette.textSub,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
         }
     }
@@ -2649,6 +2699,7 @@ private fun MessageBubble(
     message: ChatMessage,
     part: MessagePart = MessagePart.FULL,
     onContinue: (() -> Unit)? = null,
+    onRetryFailed: (() -> Unit)? = null,
     showReasoning: Boolean,
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
@@ -2784,6 +2835,7 @@ private fun MessageBubble(
                     AssistantCard(
                         part = part,
                         onContinue = onContinue,
+                        onRetryFailed = onRetryFailed,
                         animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
                         reasoningExpanded = reasoningExpanded,
@@ -3874,6 +3926,7 @@ private fun AssistantCard(
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
     onContinue: (() -> Unit)? = null,
+    onRetryFailed: (() -> Unit)? = null,
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
     reasoningElapsedMs: Long? = null,
@@ -4036,6 +4089,9 @@ private fun AssistantCard(
             ) {
                 if (onContinue != null) {
                     ErrorActionChip(text = "继续", icon = MiaoIcons.ArrowUp, tint = palette.primary, onClick = onContinue)
+                }
+                if (onRetryFailed != null) {
+                    ErrorActionChip(text = "重试", icon = Icons.Rounded.Refresh, tint = palette.primary, onClick = onRetryFailed)
                 }
                 if (onRetry != null) {
                     ErrorActionChip(text = "重新对话", icon = Icons.Rounded.Refresh, tint = palette.primary, onClick = onRetry)
@@ -4806,6 +4862,7 @@ private fun Composer(
     attachments: List<PendingAttachment>,
     onRemoveAttachment: (Long) -> Unit,
     onClearAttachments: () -> Unit = {},
+    onRemoveAttachments: (Set<Long>) -> Unit = {},
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
     quoted: QuotedMessage?,
@@ -4837,6 +4894,15 @@ private fun Composer(
     val optimizing = state.promptOptimizing
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = palette.text)
     val shape = RoundedCornerShape(20.dp)
+    // v0.4.3：附件队列管理（多选批量移除）
+    var attachManage by remember { mutableStateOf(false) }
+    var attachSelected by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val attachIds = attachments.map { it.id }.toSet()
+    val attachValidSelected = attachSelected.intersect(attachIds)
+    LaunchedEffect(attachManage, attachIds) {
+        if (!attachManage) attachSelected = emptySet()
+        else if (attachSelected.any { it !in attachIds }) attachSelected = attachSelected.intersect(attachIds)
+    }
     // 输入内容/附件/引用时输入框改为不透明，避免透过输入框看到背后消息文字
     val hasDraft = input.isNotBlank() || attachments.isNotEmpty() || references.isNotEmpty()
     val composerBgAlpha by animateFloatAsState(
@@ -4904,28 +4970,77 @@ private fun Composer(
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
             if (attachments.isNotEmpty()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    if (attachments.size > 1) {
+                    if (attachments.size > 1 || attachManage) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val totalBytes = attachments.sumOf { it.bytes }
                             Text(
-                                text = "已选 ${attachments.size} 项" + if (totalBytes > 0) " · ${formatFileSize(totalBytes)}" else "",
+                                text = if (attachManage) "已选 ${attachValidSelected.size}/${attachments.size} 项" else "已选 ${attachments.size} 项" +
+                                    if (totalBytes > 0) " · ${formatFileSize(totalBytes)}" else "",
                                 color = palette.textSub,
                                 fontSize = 10.sp,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text(
-                                text = "清空",
-                                color = palette.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable(onClick = onClearAttachments)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                            if (attachManage) {
+                                val allSelected = attachments.isNotEmpty() && attachValidSelected.size == attachments.size
+                                Text(
+                                    text = if (allSelected) "取消全选" else "全选",
+                                    color = palette.textSub,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            attachSelected = if (allSelected) emptySet() else attachIds
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                                Text(
+                                    text = "移除 ${attachValidSelected.size}",
+                                    color = if (attachValidSelected.isNotEmpty()) palette.danger else palette.textFaint,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable(enabled = attachValidSelected.isNotEmpty()) {
+                                            if (attachValidSelected.isNotEmpty()) {
+                                                onRemoveAttachments(attachValidSelected)
+                                                attachSelected = emptySet()
+                                                if (attachments.size == attachValidSelected.size) attachManage = false
+                                            }
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (attachments.size > 1) {
+                                Text(
+                                    text = if (attachManage) "完成" else "管理",
+                                    color = palette.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            attachManage = !attachManage
+                                            attachSelected = emptySet()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (!attachManage) {
+                                Text(
+                                    text = "清空",
+                                    color = palette.primary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable(onClick = onClearAttachments)
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                     Row(
@@ -4936,7 +5051,19 @@ private fun Composer(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         attachments.forEach { att ->
-                            AttachmentChip(att = att, onRemove = { onRemoveAttachment(att.id) })
+                            AttachmentChip(
+                                att = att,
+                                onRemove = { onRemoveAttachment(att.id) },
+                                selectable = attachManage,
+                                selected = att.id in attachValidSelected,
+                                onToggleSelect = {
+                                    attachSelected = if (att.id in attachValidSelected) {
+                                        attachValidSelected - att.id
+                                    } else {
+                                        attachValidSelected + att.id
+                                    }
+                                },
+                            )
                         }
                     }
                 }

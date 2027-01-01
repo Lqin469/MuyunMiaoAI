@@ -1053,3 +1053,12 @@
 | 报错一键修复入口 | core.util, ui | done（未真机） | `FixCommand.extractShellCommand/needsPermissionAction`；报错卡「复制修复命令 / 去授权」；FixCommandTest 3 条 |
 | 本轮命中模型展示 | core.ai, ViewModel, ui.exec | done（未真机） | `ModelRouter.decisionLabel`；`lastRouteLabel`；`ResultFooterRow(modelLabel)`；测试 1 条 |
 | 瞬时状态去重 | core.ai.exec | done | `TransientAdded` 同类保留最新、上限 8；测试 1 条 |
+
+
+## v0.4.3 独立重试、附件队列管理、拍照/文件夹统一上限（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 独立「重试」 | ViewModel, ui | done（未真机） | `retryFailedTurn` 走 `resumePrompt` 保留上下文；错误操作条「继续 / 重试 / 重新对话 / 复制错误」 |
+| 附件队列管理 | ui | done（未真机） | `Composer` 管理模式全选/批量移除；`AttachmentChip` 选中态；`onRemoveAttachments` |
+| 拍照/文件夹统一上限 | ui | done | 相机连拍与文件夹改走 `appendAttachments`（24 项 / 80MB），照片计字节 |

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-01T23:50:00+08:00",
+  "updated_at": "2027-01-01T23:45:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,25 +9,21 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.4.2：报错一键修复入口、本轮命中模型展示、瞬时状态去重；单测 232/232；未真机",
+  "phase": "v0.4.3：独立「重试」、附件队列管理（批量移除）、拍照/文件夹统一队列上限；单测 232/232；未真机",
   "now": {
-    "task": "v0.4.2 首批未完成功能（报错一键修复 / 命中模型展示 / 瞬时状态去重）+ 测试构建发布",
-    "started_at": "2027-01-01T23:17:00+08:00",
+    "task": "v0.4.3 第二批未完成功能（独立重试 / 附件队列管理 / 拍照与文件夹统一上限）+ 测试构建发布",
+    "started_at": "2027-01-01T23:25:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/util/FixCommand.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/ModelRouter.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/exec/ExecutionUiState.kt",
       "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
       "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/exec/ExecUi.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.4.2/versionCode 123；单测 232/232；APK 108,274,881 字节 sha256 d9e55cbbaa2a1a6f1b3e39b7f6371648d186d30601868c7027eb977b7c01fbbb；归档 e开发产物/测试版/a沐云杪AI-v0.4.2-20270101测试版.apk；未真机"
+    "note": "0.4.3/versionCode 124；单测 232/232；APK 108,286,461 字节 sha256 54a730bb7338d24c36e78434d5848906e66bb15d73a5a56701e18a6b00918a7c；归档 e开发产物/测试版/a沐云杪AI-v0.4.3-20270101测试版.apk；未真机"
   },
   "next": [
-    "按 docs/开发进展与计划.md 第三节继续 P0：完整轮次状态机、跨来源错误去重状态条、中断操作补全（独立重试/切换模型/云电脑/设备离线）、附件队列补齐",
-    "真机验收：按 docs/开发进展与计划.md 第五节 23 项 + 新增修复命令/模型标签/状态去重",
-    "发布：每次更新 APK 用 scripts/release_github.sh 并同步 docs/发布说明.md"
+    "继续 P0：完整轮次状态机、跨来源错误去重状态条、中断操作（切换模型/云电脑、设备离线专用态）、附件队列（文件夹多选汇总、失败重试/进度）",
+    "真机验收 docs/开发进展与计划.md 第五节 + 新增重试/附件管理/上限项",
+    "发布：scripts/release_github.sh + docs/发布说明.md"
   ],
   "blockers": [
     {
@@ -41,7 +37,7 @@
     "build": "ok（compileDebugKotlin / assembleDebug）",
     "test": "ok（232/232 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-01T23:50:00+08:00"
+    "last_checked": "2027-01-01T23:45:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -55,12 +51,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.4.2",
-    "tag": "v0.4.2",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.4.2",
-    "asset": "MuyunMiaoAI-v0.4.2-test.apk",
-    "size": 108274881,
-    "sha256": "d9e55cbbaa2a1a6f1b3e39b7f6371648d186d30601868c7027eb977b7c01fbbb"
+    "version": "0.4.3",
+    "tag": "v0.4.3",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.4.3",
+    "asset": "MuyunMiaoAI-v0.4.3-test.apk",
+    "size": 108286461,
+    "sha256": "54a730bb7338d24c36e78434d5848906e66bb15d73a5a56701e18a6b00918a7c"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",
