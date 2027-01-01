@@ -1062,3 +1062,12 @@
 | 独立「重试」 | ViewModel, ui | done（未真机） | `retryFailedTurn` 走 `resumePrompt` 保留上下文；错误操作条「继续 / 重试 / 重新对话 / 复制错误」 |
 | 附件队列管理 | ui | done（未真机） | `Composer` 管理模式全选/批量移除；`AttachmentChip` 选中态；`onRemoveAttachments` |
 | 拍照/文件夹统一上限 | ui | done | 相机连拍与文件夹改走 `appendAttachments`（24 项 / 80MB），照片计字节 |
+
+
+## v0.4.4 切换模型、检查设备、技能调用审计（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 失败/中断切换模型 | ui | done（未真机） | `modelSwitchOpen` 弹窗 + 错误操作条「切换模型」；复用 `selectProviderModel` |
+| 报错检查设备 | core.util, ui | done（未真机） | `FixCommand.needsDeviceCheck`；「检查设备」显示无障碍/Shizuku/所有文件访问/root |
+| 技能调用审计 | core.skill, ViewModel, settings | done | `SkillAuditLog` TSV 200 条；`finishAssistant` 记录；技能页最近 3 次；`SkillAuditLogTest` 3 条 |

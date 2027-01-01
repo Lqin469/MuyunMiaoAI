@@ -352,6 +352,8 @@ fun ChatScreen(
     var promptCanRevert by remember { mutableStateOf(false) }
     // Aiqyll 风格：长按灯泡可填写「优化要求」（如更简洁/更详细/保留术语）
     var optimizeReqOpen by remember { mutableStateOf(false) }
+    // v0.4.4：失败/中断操作「切换模型」快捷弹窗
+    var modelSwitchOpen by remember { mutableStateOf(false) }
     var optimizeReqText by remember { mutableStateOf("") }
     fun clearPromptOptimizeIfEdited(next: String) {
         if (promptCanRevert && next != optimizedInput) {
@@ -982,6 +984,7 @@ fun ChatScreen(
                                 part = item.part,
                                 onContinue = { vm.sendMessage("继续") },
                                 onRetryFailed = { vm.retryFailedTurn(state.currentConversationId, message.id) },
+                                onSwitchModel = { modelSwitchOpen = true },
                                 showReasoning = state.showReasoning,
                                 translateThinking = state.features.thinkingTranslate,
                                 onTranslate = { raw, cb -> vm.translateText(raw, cb) },
@@ -1429,6 +1432,83 @@ fun ChatScreen(
                 dismissButton = {
                     TextButton(onClick = { optimizeReqOpen = false }) {
                         Text("取消", color = palette.textSub)
+                    }
+                },
+            )
+        }
+
+        // v0.4.4：切换模型弹窗（失败/中断后快速换模型再重试）
+        if (modelSwitchOpen) {
+            val options = remember(state.providers) {
+                state.providers
+                    .filter { it.isConfigured || (it.enabled && it.baseUrl.isNotBlank() && it.apiKey.isNotBlank()) }
+                    .flatMap { p ->
+                        val ids = (listOf(p.model) + p.models + p.modelConfigs.map { it.id })
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        ids.map { p to it }
+                    }
+            }
+            AlertDialog(
+                onDismissRequest = { modelSwitchOpen = false },
+                containerColor = palette.surface,
+                shape = RoundedCornerShape(24.dp),
+                title = { Text("切换模型", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (options.isEmpty()) {
+                            Text("还没有可用模型，请先到 AI 设置配置供应商与模型", color = palette.textSub, fontSize = 12.sp)
+                        } else {
+                            options.forEach { (provider, modelId) ->
+                                val current = state.activeProviderId == provider.id && state.config.model == modelId
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (current) palette.primary.copy(alpha = 0.10f) else palette.text.copy(alpha = 0.03f),
+                                        )
+                                        .clickable {
+                                            vm.selectProviderModel(provider.id, modelId)
+                                            modelSwitchOpen = false
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = modelId,
+                                            color = if (current) palette.primary else palette.text,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = provider.name.ifBlank { provider.protocol.name },
+                                            color = palette.textFaint,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (current) {
+                                        Text("当前", color = palette.primary, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { modelSwitchOpen = false }) {
+                        Text("关闭", color = palette.textSub)
                     }
                 },
             )
@@ -2700,6 +2780,7 @@ private fun MessageBubble(
     part: MessagePart = MessagePart.FULL,
     onContinue: (() -> Unit)? = null,
     onRetryFailed: (() -> Unit)? = null,
+    onSwitchModel: (() -> Unit)? = null,
     showReasoning: Boolean,
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
@@ -2836,6 +2917,7 @@ private fun MessageBubble(
                         part = part,
                         onContinue = onContinue,
                         onRetryFailed = onRetryFailed,
+                        onSwitchModel = onSwitchModel,
                         animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
                         reasoningExpanded = reasoningExpanded,
@@ -3124,6 +3206,9 @@ private fun DevToolMessage(
                     val fixNeedPerm = remember(message.id, fixText) {
                         fixCmd == null && FixCommand.needsPermissionAction(fixText)
                     }
+                    val fixNeedDevice = remember(message.id, fixText) {
+                        FixCommand.needsDeviceCheck(fixText)
+                    }
                     var fixCopied by remember(message.id) { mutableStateOf(false) }
                     val fixClipboard = LocalClipboardManager.current
                     val fixContext = LocalContext.current
@@ -3164,7 +3249,7 @@ private fun DevToolMessage(
                         )
                     }
                     // v0.4.2：报错一键修复入口（复制修复命令 / 去授权），不把长模板再注入上下文
-                    if (fixCmd != null || fixNeedPerm) {
+                    if (fixCmd != null || fixNeedPerm || fixNeedDevice) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3176,6 +3261,32 @@ private fun DevToolMessage(
                                     onClick = {
                                         fixClipboard.setText(AnnotatedString(fixCmd))
                                         fixCopied = true
+                                    },
+                                )
+                            }
+                            if (fixNeedDevice) {
+                                FixActionChip(
+                                    text = "检查设备",
+                                    tint = palette.primary,
+                                    onClick = {
+                                        val acc = runCatching {
+                                            com.muyun.miao.core.device.PhoneControl.accessibilityEnabled(fixContext)
+                                        }.getOrDefault(false)
+                                        val files = runCatching {
+                                            com.muyun.miao.core.device.PhoneControl.hasAllFilesAccess(fixContext)
+                                        }.getOrDefault(false)
+                                        val shizuku = runCatching {
+                                            com.muyun.miao.core.device.PhoneControl.hasShizukuAccess()
+                                        }.getOrDefault(false)
+                                        val root = runCatching {
+                                            com.muyun.miao.core.device.PhoneControl.hasRoot()
+                                        }.getOrDefault(false)
+                                        fun yn(v: Boolean) = if (v) "已开启" else "未开启"
+                                        android.widget.Toast.makeText(
+                                            fixContext,
+                                            "设备状态 · 无障碍：${yn(acc)} · Shizuku：${yn(shizuku)} · 所有文件访问：${yn(files)} · root：${yn(root)}",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
                                     },
                                 )
                             }
@@ -3927,6 +4038,7 @@ private fun AssistantCard(
     onRetry: (() -> Unit)? = null,
     onContinue: (() -> Unit)? = null,
     onRetryFailed: (() -> Unit)? = null,
+    onSwitchModel: (() -> Unit)? = null,
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
     reasoningElapsedMs: Long? = null,
@@ -4092,6 +4204,9 @@ private fun AssistantCard(
                 }
                 if (onRetryFailed != null) {
                     ErrorActionChip(text = "重试", icon = Icons.Rounded.Refresh, tint = palette.primary, onClick = onRetryFailed)
+                }
+                if (onSwitchModel != null) {
+                    ErrorActionChip(text = "切换模型", icon = MiaoIcons.Layers, tint = palette.primary, onClick = onSwitchModel)
                 }
                 if (onRetry != null) {
                     ErrorActionChip(text = "重新对话", icon = Icons.Rounded.Refresh, tint = palette.primary, onClick = onRetry)

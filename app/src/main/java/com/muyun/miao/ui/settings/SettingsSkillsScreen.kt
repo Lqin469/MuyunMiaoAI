@@ -195,6 +195,21 @@ fun SettingsSkillsScreen(
                     fontSize = 11.sp,
                 )
             }
+            // v0.4.4：技能/插件调用审计（最近 3 次，来自本地审计文件）
+            val recentAudits = remember(state.skills, tab) { vm.recentSkillAudits(3) }
+            if (recentAudits.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "最近调用：" + recentAudits.joinToString(" · ") { e ->
+                        "${e.skillName}（${if (e.ok) "完成" else "未完成"}）"
+                    },
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(14.dp))
 
             if (shown.isEmpty()) {

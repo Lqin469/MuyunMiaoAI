@@ -13,6 +13,17 @@ object FixCommand {
         return shellCmd.find(text)?.value?.trim()?.takeIf { it.isNotBlank() }
     }
 
+    /** v0.4.4：设备链路/服务类报错（无障碍、Shizuku、root、设备离线）→ 提供「检查设备」入口。 */
+    fun needsDeviceCheck(text: String): Boolean {
+        if (text.isBlank()) return false
+        if (extractShellCommand(text) != null) return false
+        return listOf(
+            "无障碍未开启", "无障碍服务", "无障碍未授权", "无障碍已关闭",
+            "Shizuku", "shizuku", "设备未连接", "设备离线", "设备已断开",
+            "root 未授权", "Root 未授权", "未获得 root", "未获得 Root",
+        ).any { text.contains(it) }
+    }
+
     fun needsPermissionAction(text: String): Boolean {
         if (text.isBlank()) return false
         return listOf(

@@ -28,4 +28,13 @@ class FixCommandTest {
         assertFalse(FixCommand.needsPermissionAction("工具执行成功"))
         assertFalse(FixCommand.needsPermissionAction("网络连接超时"))
     }
+
+    @Test fun detectsDeviceAndServiceErrorsForCheckEntry() {
+        assertTrue(FixCommand.needsDeviceCheck("无障碍未开启，无法执行手势"))
+        assertTrue(FixCommand.needsDeviceCheck("Shizuku 未授权，请先授权"))
+        assertTrue(FixCommand.needsDeviceCheck("设备未连接，请检查无线调试"))
+        assertFalse(FixCommand.needsDeviceCheck("APK 不存在或不可读：应用/app-debug.apk"))
+        // 已给出复制命令时优先复制命令，不再重复给检查设备
+        assertFalse(FixCommand.needsDeviceCheck("Shizuku 未授权。请先执行：device_shell command=\"echo hi\""))
+    }
 }

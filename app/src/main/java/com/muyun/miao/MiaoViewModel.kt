@@ -540,6 +540,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var toastSeed = 1L
     /** v0.2.01：按会话保存执行中的协程（同一 API/模型可并发跑多个会话，互不阻塞）。 */
     private val chatJobs = ConcurrentHashMap<Long, Job>()
+    /** v0.4.4：技能/插件调用审计（最近 200 条，供设置页查看最近调用）。 */
+    private val skillAuditLog by lazy {
+        com.muyun.miao.core.skill.SkillAuditLog(
+            java.io.File(getApplication<Application>().filesDir, "skill-audit.tsv"),
+        )
+    }
+
+    /** 最近技能调用（新的在前）。 */
+    fun recentSkillAudits(limit: Int = 3): List<com.muyun.miao.core.skill.SkillAuditEntry> =
+        runCatching { skillAuditLog.readRecent(limit) }.getOrDefault(emptyList())
+
+    /** v0.4.4：设备链路状态摘要（无障碍 / Shizuku / 所有文件访问 / root），供报错「检查设备」展示。 */
+    fun deviceStatusSummary(): String {
+        val app = getApplication<Application>()
+        val acc = runCatching { com.muyun.miao.core.device.PhoneControl.accessibilityEnabled(app) }.getOrDefault(false)
+        val files = runCatching { com.muyun.miao.core.device.PhoneControl.hasAllFilesAccess(app) }.getOrDefault(false)
+        val shizuku = runCatching { com.muyun.miao.core.device.PhoneControl.hasShizukuAccess() }.getOrDefault(false)
+        val root = runCatching { com.muyun.miao.core.device.PhoneControl.hasRoot() }.getOrDefault(false)
+        fun yn(v: Boolean) = if (v) "已开启" else "未开启"
+        return "设备状态 · 无障碍：${yn(acc)} · Shizuku：${yn(shizuku)} · 所有文件访问：${yn(files)} · root：${yn(root)}"
+    }
     /** v0.4.1：轮次代际号（每会话递增），流/工具/定时器回调进入时校验，过期回调直接丢弃。 */
     private val turnGenSeq = AtomicLong(0)
     private val activeTurnGen = ConcurrentHashMap<Long, Long>()
@@ -6905,6 +6926,25 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { toast("回复已生成但保存失败，本轮不判定完成；请检查存储空间后重试") }
         }
         runCatching { MiaoLiveActivity.stop(getApplication()) }
+        // v0.4.4：记录技能/插件调用审计（成功落盘才记；技能名来自本轮助手消息）
+        if (found && saved) {
+            val pair = updated.firstNotNullOfOrNull { c ->
+                c.messages.firstOrNull { it.id == aiId }?.let { m -> c to m }
+            }
+            val skillName = pair?.second?.skillName?.trim().orEmpty()
+            if (skillName.isNotBlank()) {
+                runCatching {
+                    skillAuditLog.append(
+                        com.muyun.miao.core.skill.SkillAuditEntry(
+                            ts = now,
+                            ok = outputComplete && !interrupted,
+                            convId = pair?.first?.id ?: 0L,
+                            skillName = skillName,
+                        ),
+                    )
+                }
+            }
+        }
         maybeNotifyTask(aiId, completed = outputComplete && saved)
         return saved
     }
