@@ -80,9 +80,30 @@ object ContextWindowPolicy {
                 }
             }
         }
-        val sb = StringBuilder("【早期上下文摘要（系统确定性生成；仅保留决策与文件改动，原始工具输出已丢弃）】")
-        if (userGoals.isNotEmpty()) sb.append("\n- 近期目标：").append(userGoals.joinToString("；"))
-        if (decisions.isNotEmpty()) sb.append("\n- 关键决策/结果：").append(decisions.joinToString("；"))
+        // v0.4.0：分层结构化摘要（任务状态/未完成事项/报错/文件），相同行去重，控制 Token
+        val pendingItems = LinkedHashSet<String>()
+        val errorLines = LinkedHashSet<String>()
+        messages.forEach { m ->
+            if (m.role == "assistant" && m.content.isNotBlank()) {
+                m.content.lineSequence().map { it.trim() }.forEach { line ->
+                    if (line.length in 4..120 && Regex("(待办|TODO|未完成|下一步|待确认|未解决|继续|尚未)").containsMatchIn(line)) {
+                        pendingItems.add(line.take(100))
+                    }
+                }
+            }
+            if (m.role == "tool") {
+                val text = m.content.ifBlank { m.toolDetail }
+                val firstErr = text.lineSequence().map { it.trim() }.firstOrNull {
+                    it.isNotBlank() && Regex("(失败|错误|不存在|不可读|异常|error|failed)", RegexOption.IGNORE_CASE).containsMatchIn(it)
+                }
+                if (!firstErr.isNullOrBlank()) errorLines.add(firstErr.take(90))
+            }
+        }
+        val sb = StringBuilder("【早期上下文摘要（系统确定性生成；仅保留目标/决策/待办/报错/文件，原始工具输出已丢弃）】")
+        if (userGoals.isNotEmpty()) sb.append("\n- 近期目标：").append(userGoals.distinct().joinToString("；"))
+        if (decisions.isNotEmpty()) sb.append("\n- 关键决策/结果：").append(decisions.distinct().joinToString("；"))
+        if (pendingItems.isNotEmpty()) sb.append("\n- 未完成/待办：").append(pendingItems.toList().takeLast(4).joinToString("；"))
+        if (errorLines.isNotEmpty()) sb.append("\n- 最近报错：").append(errorLines.toList().takeLast(3).joinToString("；"))
         if (files.isNotEmpty()) sb.append("\n- 涉及文件：").append(files.toList().takeLast(12).joinToString("、"))
         val out = sb.toString().trim()
         return if (out.length > MAX_SUMMARY_CHARS) out.take(MAX_SUMMARY_CHARS) + "…" else out

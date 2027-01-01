@@ -31,6 +31,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -113,6 +114,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -230,6 +232,7 @@ class MiaoApp : Application() {
         super.onCreate()
         // 手动单例容器（承接 Aiqyll 的 Hilt @Singleton：防烧屏 / 悬浮窗依赖）
         MiaoServices.init(this)
+        runCatching { com.muyun.miao.core.net.NetworkStatus.init(this) }
         // v0.1.69：webcat 云控冷启动（本机使用统计 + 后台拉配置/上报/弹窗，静默失败不阻塞）
         runCatching { WebcatManager.coldStart(this) }
         // v0.1.62：日志滚动落盘（filesDir/logs/miao.log，便于问题回溯）
@@ -1003,17 +1006,26 @@ private fun MiaoRoot(vm: MiaoViewModel, state: MiaoUiState) {
                     // v0.1.28：底部弹窗出现时顶部栏跟随页面一起变暗（遮罩盖在顶栏之上，颜色与页面遮罩一致）
                     // v0.3.11：改为 Compose 状态同步读取，与页面遮罩同一帧覆盖整屏（不再延迟一帧）
                     val sheetDim = SheetDimState.visible
-                    if (sheetDim) {
+                    // v0.4.0：与 ChatScreen 底部弹层遮罩同色同透明度、同一 160ms 同步渐变（不再延迟/跳变）
+                    val dimProgress by animateFloatAsState(
+                        targetValue = if (sheetDim) 1f else 0f,
+                        animationSpec = tween(160),
+                        label = "sheetDimTop",
+                    )
+                    if (dimProgress > 0.01f) {
                         Box(
                             modifier = Modifier
                                 // v0.3.12：与 ChatScreen 页面遮罩在 64dp（顶栏下沿）精确衔接，不再多盖 16dp 造成叠加变黑条带
                                 .fillMaxWidth()
                                 .height(64.dp + statusTop)
+                                .graphicsLayer { alpha = dimProgress }
                                 .background(Color(0x52101420))
-                                .clickable(
-                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                    indication = null,
-                                ) { SheetDimState.onDismiss?.invoke() },
+                                .then(
+                                    if (sheetDim) Modifier.clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                    ) { SheetDimState.onDismiss?.invoke() } else Modifier,
+                                ),
                         )
                     }
                 }

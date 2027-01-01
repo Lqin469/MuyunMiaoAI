@@ -1,0 +1,51 @@
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.model.UsageRecord
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+
+/** v0.4.0：金额统一两位小数、今日累计消耗、网络错误分类与退避。 */
+class CostAndRecoveryTest {
+    @Test fun amountAlwaysUsesTwoDecimalsWithYuanSign() {
+        assertEquals("¥0.00", CostEstimator.formatCost(0.0, "CNY"))
+        assertEquals("¥0.01", CostEstimator.formatCost(0.0123, "CNY"))
+        assertEquals("¥12.35", CostEstimator.formatBalance(12.345, "CNY"))
+        assertEquals("$0.50", CostEstimator.formatCost(0.5, "USD"))
+    }
+
+    @Test fun todayCostCountsOnlyCurrentLocalDayAndCny() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = java.time.LocalDate.of(2027, 1, 1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val yesterday = now - 24L * 3600 * 1000
+        val records = listOf(
+            UsageRecord(id = 1, ts = now - 3_600_000, cost = 0.30, currency = "CNY"),
+            UsageRecord(id = 2, ts = now - 60_000, cost = 0.45, currency = "CNY"),
+            UsageRecord(id = 3, ts = yesterday, cost = 9.99, currency = "CNY"),
+            UsageRecord(id = 4, ts = now - 1000, cost = 2.0, currency = "USD"),
+        )
+        assertEquals(0.75, CostEstimator.todayCost(records, now, zone), 0.0001)
+    }
+
+    @Test fun retryableAndFatalErrorsAreClassified() {
+        assertTrue(StreamRecovery.isRetryable("流式传输中断：未收到结束标记"))
+        assertTrue(StreamRecovery.isRetryable("网络异常"))
+        assertTrue(StreamRecovery.isRetryable("服务端错误 502"))
+        assertTrue(StreamRecovery.isRetryable("请求超时"))
+        assertFalse(StreamRecovery.isRetryable("鉴权失败 401"))
+        assertFalse(StreamRecovery.isRetryable("余额不足 402"))
+        assertFalse(StreamRecovery.isRetryable("参数错误 400"))
+        assertFalse(StreamRecovery.isRetryable("模型不存在 404"))
+        assertTrue(StreamRecovery.isFatal("余额不足"))
+        assertFalse(StreamRecovery.isFatal("网络断开"))
+    }
+
+    @Test fun backoffGrowsExponentiallyAndCaps() {
+        assertEquals(400L, StreamRecovery.backoffMs(1))
+        assertEquals(800L, StreamRecovery.backoffMs(2))
+        assertEquals(1600L, StreamRecovery.backoffMs(3))
+        assertEquals(12_000L, StreamRecovery.backoffMs(20))
+    }
+}

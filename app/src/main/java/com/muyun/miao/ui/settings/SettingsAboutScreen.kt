@@ -175,7 +175,7 @@ fun SettingsAboutScreen(
             Text(text = "许可与来源", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "本应用以 GPL-3.0 发布；云端协议层参考 Aiqyll（GPL-3.0），动效曲线与抽屉布局参考 dsh-Go（AGPL-3.0，仅参考设计未复制代码）；PRoot / Alpine 等第三方组件许可全文随包见 licenses 目录与开源许可页。",
+                text = "本应用以 GPL-3.0 发布；云端协议层参考 Aiqyll（GPL-3.0），动效曲线与抽屉布局参考 dsh-Go（AGPL-3.0，仅参考设计未复制代码）；Proot / Alpine 等第三方组件许可全文随包见 licenses 目录与开源许可页。",
                 color = palette.textSub,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,

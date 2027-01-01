@@ -1012,3 +1012,19 @@
 | 结果归属步骤之外 | core.ai.exec, ui | done（未真机） | 结果思考链/技能行抽为 REASONING_ONLY 过程项进步骤；正文/交付文件 CONTENT_ONLY 常显；纯问答无空步骤头 | 对齐 Aiqyll buildChatItems 规则 |
 | 折叠头/分组头 Aiqyll 化 | ui.exec | done（未真机） | 去卡片底色改轻量单行 + 旋转箭头；运行中呼吸 | — |
 | 技能/计划/Grill Me. 提问答复常显 | core.ai.exec | done | 结果=最后一条有可见正文助手消息，折叠步骤不再隐藏提问 | 保留提问式体验 |
+
+
+## v0.4.0 余额/预警/附件多选/执行操作/断网续传/路径/文案（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 余额展示统一 | CostEstimator, WhaleBalance, Models, CloudChatService | done（未真机） | `formatCost` 两位小数；`todayCost`；`TurnCost.ts`；`Balance.totalSpent`；`BalanceMorphCard` 面板官方总消耗/今日累计/本次会话，胶囊 5s 会话提示 + 切换重置 |
+| 余额预警重做 | WhaleBalance, SettingsUsageScreen | done（未真机） | 捷径档位 + 校验 + 450ms 防抖；轻量「预警」标；精简展示 |
+| 执行 footer/失败操作 | ExecListBuilder, ExecUi, ChatScreen | done（未真机） | `ResultFooter` + `ResultFooterRow` 总耗时/复制；继续/重新对话/复制错误按钮；连续纯思考合并；间距收紧 |
+| 附件多选与遮罩 | ChatScreen, MainActivity, Settings* | done（未真机） | PickMultipleVisualMedia / OpenMultipleDocuments / APK 多选；队列汇总/清空/限制；遮罩统一 0x52101420 + 160ms 同步渐变 |
+| APK/路径修复 | UserPath, DevSandbox | done | 路径规范化 + projects 映射 + 精简报错 + 私有复制命令；`UserPathTest` |
+| 断网续传与静默容忍 | NetworkStatus, StreamRecovery, CloudChatService | done（未真机） | 可重试分类 + 退避抖动 + 网络等待 + 流式续传前缀去重 + 600s idle；`CostAndRecoveryTest` |
+| 路由失败回退 | MiaoViewModel, SettingsAiScreen | done（未真机） | 轻量模型失败回退当前模型 + 轻量提示；文案精简 |
+| Grill Me. 内置技能 | MiaoViewModel | done | id=105 默认技能 + 老用户补齐；逐项提问/确认；结果常显 |
+| 上下文摘要分层 | ContextWindowPolicy | done | 目标/决策/待完成/报错/文件去重摘要 |
+| 文案规范 | ui, MainActivity, ViewModel | done | 用户可见 Skills→技能、Root→root；搜索关键词保留 |

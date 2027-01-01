@@ -71,7 +71,7 @@ import rikka.shizuku.Shizuku
 /**
  * 新用户首次启动权限申请页（v0.1.55）：
  * - 右上角「跳过」随时跳过并记住不再弹出；
- * - 权限状态均为真实探测（通知 / 所有文件访问 / 无障碍已连接 / Root / Shizuku 已授权）；
+ * - 权限状态均为真实探测（通知 / 所有文件访问 / 无障碍已连接 / root / Shizuku 已授权）；
  * - 每一项都可直接在本页发起系统授权（通知弹窗、所有文件访问页、无障碍服务页、Shizuku 应用内授权弹窗、su 探测）。
  */
 @Composable
@@ -198,7 +198,7 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
                 PhoneControl.invalidateRootCache()
                 PhoneControl.hasRoot()
             }
-            vm.notify(if (ok) "Root 已授权（su 探测成功）" else "未检测到 Root 权限（无 su 或未授权）")
+            vm.notify(if (ok) "root 已授权（su 探测成功）" else "未检测到 root 权限（无 su 或未授权）")
             refresh++
         }
     }
@@ -262,7 +262,7 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
                             Text("授权进度", color = palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = if (!detected) "正在真实检测权限状态…" else "已就绪 $ready / 4 项 · 无障碍连接与 Root/Shizuku 均为实时探测",
+                                text = if (!detected) "正在真实检测权限状态…" else "已就绪 $ready / 4 项 · 无障碍连接与 root/Shizuku 均为实时探测",
                                 color = if (ready >= 4) palette.success else palette.textSub,
                                 fontSize = 11.5.sp,
                                 lineHeight = 16.sp,
@@ -312,7 +312,7 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
                 // 3. 无障碍服务
                 OnboardingPermissionCard(
                     title = "无障碍服务",
-                    desc = "原生设备自动化：读取界面、点击/输入、打开应用并按联系人发消息（无需 Root）。",
+                    desc = "原生设备自动化：读取界面、点击/输入、打开应用并按联系人发消息（无需 root）。",
                     statusText = when {
                         snapshot.accessibility -> "已开启并已连接"
                         snapshot.accessibilityEnabled -> "系统已开启但服务未连接：请关闭后重新开启"
@@ -325,27 +325,27 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
                 )
                 Spacer(Modifier.height(10.dp))
 
-                // 4. Root / Shizuku 系统命令
+                // 4. root / Shizuku 系统命令
                 val shellGranted = snapshot.root || snapshot.shizuku
                 OnboardingPermissionCard(
-                    title = "Root / Shizuku（系统命令）",
-                    desc = "用于设备控制里的系统 Shell 命令。自动模式：检测到 Root 优先用 Root，否则用 Shizuku。",
+                    title = "root / Shizuku（系统命令）",
+                    desc = "用于设备控制里的系统 Shell 命令。自动模式：检测到 root 优先用 root，否则用 Shizuku。",
                     statusText = when {
-                        snapshot.root -> "Root 已授权（优先使用）"
+                        snapshot.root -> "root 已授权（优先使用）"
                         snapshot.shizuku -> "Shizuku 已授权"
                         !detected -> "检测中…"
                         snapshot.shizukuInstalled && !snapshot.shizukuReady -> "Shizuku 已安装但服务未运行"
                         snapshot.shizukuInstalled -> "Shizuku 待授权"
-                        else -> "未检测到 Root / Shizuku（可选）"
+                        else -> "未检测到 root / Shizuku（可选）"
                     },
                     granted = shellGranted,
-                    actionText = if (shellGranted) "已就绪" else if (snapshot.shizukuInstalled) "授权 Shizuku" else "检测 Root",
+                    actionText = if (shellGranted) "已就绪" else if (snapshot.shizukuInstalled) "授权 Shizuku" else "检测 root",
                     actionEnabled = detected && !shellGranted,
                     onClick = { if (snapshot.shizukuInstalled) requestShizuku() else probeRoot() },
                     secondaryAction = if (!shellGranted && !snapshot.shizukuInstalled) {
                         { probeRoot() }
                     } else null,
-                    secondaryText = "检测 Root",
+                    secondaryText = "检测 root",
                 )
                 Spacer(Modifier.height(22.dp))
 

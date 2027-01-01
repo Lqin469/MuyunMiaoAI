@@ -40,6 +40,14 @@ sealed interface ExecItem {
     ) : ExecItem {
         override val key: String get() = "g:$groupId"
     }
+    /** v0.4.0：任务完成/结束后结果下方的「总耗时 + 复制」操作条（仅完成轮且有耗时）。 */
+    data class ResultFooter(
+        val messageId: Long,
+        val durationMs: Long,
+        val content: String,
+    ) : ExecItem {
+        override val key: String get() = "f:$messageId"
+    }
 }
 
 object ExecListBuilder {
@@ -53,14 +61,17 @@ object ExecListBuilder {
             emittedGroups: MutableSet<String>,
         ): List<ExecItem> {
             val items = ArrayList<ExecItem>(range.size)
+            var lastReasoningIdx = -1
             for (m in range) {
                 if (result != null && m.id == result.id) {
                     if (result.reasoning.isNotBlank() || result.skillName.isNotBlank()) {
                         items += ExecItem.Message(result, MessagePart.REASONING_ONLY)
+                        lastReasoningIdx = items.lastIndex
                     }
                     continue
                 }
                 if (m.role == "tool") {
+                    lastReasoningIdx = -1
                     val callId = m.toolCallId.ifBlank { "c${m.id}" }
                     val group = exec.groupOf(callId)
                     if (group != null && group.callIds.size >= 2) {
@@ -83,8 +94,25 @@ object ExecListBuilder {
                     }
                 } else if (m.role == "assistant") {
                     if (m.content.isBlank() && m.reasoning.isBlank() && m.skillName.isBlank() && m.files.isEmpty()) continue
+                    // v0.4.0：连续「纯思考」中间消息（无正文/文件/技能）合并为一条思考项，减少碎片化的「思考 X 秒」行
+                    val reasoningOnly = m.content.isBlank() && m.files.isEmpty() && m.skillName.isBlank() && m.reasoning.isNotBlank()
+                    val prevIdx = lastReasoningIdx
+                    if (reasoningOnly && prevIdx >= 0 && prevIdx < items.size) {
+                        val prev = items[prevIdx]
+                        if (prev is ExecItem.Message && prev.message.role == "assistant" && prev.part != MessagePart.CONTENT_ONLY) {
+                            val merged = prev.message.copy(
+                                reasoning = listOf(prev.message.reasoning, m.reasoning)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString("\n\n"),
+                            )
+                            items[prevIdx] = prev.copy(message = merged)
+                            continue
+                        }
+                    }
                     items += ExecItem.Message(m)
+                    lastReasoningIdx = if (reasoningOnly) items.lastIndex else -1
                 } else {
+                    lastReasoningIdx = -1
                     items += ExecItem.Message(m)
                 }
             }
@@ -150,6 +178,16 @@ object ExecListBuilder {
                             message = result,
                             part = if (resultMovedReasoning) MessagePart.CONTENT_ONLY else MessagePart.FULL,
                         )
+                        if (!running && summary.status != TurnStatus.CANCELLED) {
+                            val dur = summary.durationMs
+                            if (dur > 0L) {
+                                out += ExecItem.ResultFooter(
+                                    messageId = result.id,
+                                    durationMs = dur,
+                                    content = result.content,
+                                )
+                            }
+                        }
                     }
                 }
                 i = j

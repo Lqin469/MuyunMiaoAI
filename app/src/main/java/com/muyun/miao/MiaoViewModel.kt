@@ -416,6 +416,8 @@ private fun parseHeaderLines(text: String): Map<String, String> =
         if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
     }.filter { it.first.isNotBlank() }.toMap()
 
+private const val GRILL_ME_SKILL_ID = 105L
+
 class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val store = MiaoStore(application)
@@ -686,7 +688,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     stored.wallpaper.copy(path = "", enabled = false)
                 },
-                skills = if (stored.skills.isEmpty()) defaultSkills() else stored.skills,
+                skills = run {
+                    // v0.4.0：保证内置「Grill Me.」技能对老用户也可见可用（不覆盖用户自定义技能）
+                    val base = if (stored.skills.isEmpty()) defaultSkills() else stored.skills
+                    if (base.none { it.id == GRILL_ME_SKILL_ID }) {
+                        base + defaultSkills().first { it.id == GRILL_ME_SKILL_ID }
+                    } else base
+                },
                 pinnedSkills = stored.pinnedSkills,
                 imageTheme = stored.imageTheme,
                 // v0.1.54：内置工具改为直连 DEV_CALL，不再以 MCP 服务条目保存（迁移清理旧版本自带的 locamcp 条目）
@@ -1820,6 +1828,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun defaultSkills(now: Long = System.currentTimeMillis()): List<SkillItem> = listOf(
         SkillItem(
+            id = GRILL_ME_SKILL_ID,
+            name = "Grill Me.",
+            description = "需求拷问：逐项澄清目标、约束与验收标准，确认后再动手",
+            instructions = "你处于 Grill Me. 需求拷问模式。\n" +
+                "1. 先不要写代码、不要调用工具、不要给实现方案；先用编号列表向用户提问，每轮 3–5 个最关键的问题，每个问题附推荐默认选项（如「A. … / B. …（推荐）」）。\n" +
+                "2. 问题要覆盖：要达成的目标、使用场景、必须保留的现有行为、范围外事项、约束与风险、验收标准。\n" +
+                "3. 收到回答后先复述确认（已确认 / 待定），仍有歧义继续追问；全部确认后再输出最终需求清单，并询问是否开始执行。\n" +
+                "4. 提问内容必须作为最终回复正文输出，不要藏进工具调用或内部推理；保持逐项可回答、可复制。",
+            builtin = true,
+            kind = "skill",
+            enabled = true,
+            updatedAt = now,
+        ),
+        SkillItem(
             id = 101L,
             name = "总结提炼",
             description = "整理长文、会议记录或聊天内容为要点与行动项",
@@ -1923,7 +1945,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (removed == 0) return
         _ui.update { it.copy(skills = it.skills.filterNot { s -> s.id in target }) }
         persistSkills()
-        toast("已卸载 $removed 项插件 / Skills")
+        toast("已卸载 $removed 项插件 / 技能")
     }
 
     /** 恢复内置技能（保留自定义技能；已改过的同名内置技能会被还原）。 */
@@ -1991,7 +2013,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val list = st.skills + added
         _ui.update { it.copy(skills = list) }
         persistSkills()
-        toast("已导入 Skills「$name」")
+        toast("已导入技能「$name」")
         return 1
     }
 
@@ -3536,7 +3558,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     pending = false,
                     error = true,
                     content = if (body.isBlank()) {
-                        "（本轮回复未完整生成：生成过程中应用在后台被系统回收，已保留上方思考内容；可点「重新对话」重试。）"
+                        "（应用被系统回收，已保留上方内容；可点「继续」或「重新对话」）"
                     } else {
                         "$body\n\n（本轮回复未完整生成：生成过程中应用在后台被系统回收，已保留以上内容与思考；可点「重新对话」重试。）"
                     },
@@ -4194,7 +4216,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (!forcedSkill.isNullOrBlank()) {
             sb.append("\n\n## 本轮显式引用技能：").append(forcedSkill)
-            sb.append("\n本次回复必须遵循该技能的流程；若其不在已启用列表中，请提示用户到「设置 → 插件/Skills」启用。")
+            sb.append("\n本次回复必须遵循该技能的流程；若其不在已启用列表中，请提示用户到「设置 → 插件/技能」启用。")
         }
         return sb.toString()
     }
@@ -4534,6 +4556,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         } else null
         // v0.1.38：请求输出上限直接使用模型配置/自动识别值（MiaoUiState.config），不再统一硬抬到 8192
         val requestCfg = routedCfg ?: cfg
+        // v0.4.0：简单任务轻量模型失败时自动回退当前会话模型（仅一次，给出轻量提示）
+        var activeRequestCfg = requestCfg
+        var routedFallbackUsed = false
         // 动态尾：只放知识库节选（工具清单已由原生 tools 字段稳定下发，避免重复文本破坏 Prompt Cache）
         val knowledgeContext = buildKnowledgeContext(text)
         // v0.2.03：原生 function-calling 工具声明（内置全部工具 + 外部 MCP，顺序稳定）
@@ -4644,7 +4669,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val baseTurns = buildTurns(
                         messages = msgs.filter { it.id != currentAiId && it.id !in skippedTurnIds },
                         dynamicContext = knowledgeContext,
-                        config = requestCfg,
+                        config = activeRequestCfg,
                         systemChars = system.length,
                         tokenPerChar = _ui.value.tokenPerChar,
                         images = turnImages,
@@ -4676,11 +4701,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     roundSettled = false
                     requestAttempted = true
                     inflightInputChars = system.length + turns.sumOf { it.content.length } + 8
+                    var routedFallbackThisRound = false
                     val chunks = if (localMode) {
                         PendingLocalEngine.stream(text, priorMessages, system)
                     } else {
                         // v0.3.02（EX-05）：重试/换 Key 瞬时事件写入 ExecutionUiState（仅内存，不落库）
-                        CloudChatService.stream(requestCfg, system, turns, nativeTools) { st ->
+                        CloudChatService.stream(activeRequestCfg, system, turns, nativeTools) { st ->
                             runCatching { emitExec(ExecutionEvent.TransientAdded(st)) }
                         }
                     }
@@ -4773,15 +4799,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     roundDoneReason = chunk.reason
                                 }
                                 is ChatChunk.Failure -> {
-                                    turnFailed = true
-                                    FileLogger.e("Chat", "流式请求失败：${chunk.message}")
-                                    updateMessage(currentAiId) { msg ->
-                                        val shown = if (msg.content.isBlank()) {
-                                            "请求失败：${chunk.message}"
-                                        } else {
-                                            "${msg.content}\n\n（生成中断：${chunk.message}）"
+                                    val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
+                                        ?.messages?.firstOrNull { it.id == currentAiId }
+                                    val canFallback = routedCfg != null && !routedFallbackUsed &&
+                                        activeRequestCfg.model != cfg.model && curMsg?.content.isNullOrBlank()
+                                    if (canFallback) {
+                                        routedFallbackUsed = true
+                                        routedFallbackThisRound = true
+                                        activeRequestCfg = cfg
+                                        runCatching { toast("轻量模型调用失败，已回退当前会话模型") }
+                                    } else {
+                                        turnFailed = true
+                                        FileLogger.e("Chat", "流式请求失败：${chunk.message}")
+                                        updateMessage(currentAiId) { msg ->
+                                            val shown = if (msg.content.isBlank()) {
+                                                "请求失败：${chunk.message}"
+                                            } else {
+                                                "${msg.content}\n\n（生成中断：${chunk.message}）"
+                                            }
+                                            msg.copy(content = shown, error = true, pending = false)
                                         }
-                                        msg.copy(content = shown, error = true, pending = false)
                                     }
                                 }
                             }
@@ -4794,6 +4831,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         updateMessage(currentAiId) { msg ->
                             msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                         }
+                    }
+                    // v0.4.0：轻量模型失败已回退当前会话模型，本轮回空重发（保留用户草稿与历史）
+                    if (routedFallbackThisRound) {
+                        updateMessage(currentAiId) { it.copy(content = "", error = false, pending = true) }
+                        runCatching { emitExec(ExecutionEvent.TransientsCleared) }
+                        continue
                     }
                     // 轮结束兜底停表（未输出正文或失败时）
                     if (reasoningStarted && !reasoningStopped) {
@@ -4849,7 +4892,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             roundDoneReason.isNullOrBlank() -> "未收到结束标记"
                             else -> "结束原因 $roundDoneReason"
                         }
-                        val notice = "（生成未完整结束：$why，已保留已生成内容；本轮不会判定为完成，可发送「继续」或点「重新对话」）"
+                        val notice = "（生成未完整结束：$why，已保留已生成内容；可点「继续」或「重新对话」）"
                         updateMessage(currentAiId) { msg ->
                             msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
                         }
@@ -5739,7 +5782,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (!turnFailed && requestAttempted && totalInputTok <= 0 && totalOutputTok <= 0) {
                             totalInputTok = CostEstimator.estimateTokens(inflightInputChars)
                         }
-                        val cost = CostEstimator.buildTurnCost(convId, requestCfg.model, totalInputTok, totalOutputTok)
+                        val cost = CostEstimator.buildTurnCost(convId, activeRequestCfg.model, totalInputTok, totalOutputTok)
                         val steerCutNow = cancelledRun && steerAbortConvIds.contains(convId)
                         if (!turnFailed) {
                             if (steerCutNow) {
@@ -5752,7 +5795,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         recordUsage(
                             convId = convId,
-                            model = requestCfg.model,
+                            model = activeRequestCfg.model,
                             inputTokens = totalInputTok,
                             outputTokens = totalOutputTok,
                             cost = if (turnFailed) 0.0 else cost.cost,
@@ -6755,7 +6798,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     m.reasoning.isNotBlank() -> ""
                                     else -> "（模型没有返回内容）"
                                 }
-                                else -> "（本轮回复未完整生成，未判定完成；可重新发送或点「重新对话」）"
+                                else -> "（本轮回复未完整生成，可点「继续 / 重新对话」重试）"
                             }
                             // v0.1.91：最终回复落盘前去掉开头多余的「朋友」称呼前缀
                             val finalContent = if (m.role == "assistant") ReplyTextSanitizer.sanitizeAssistantReply(fallback) else fallback

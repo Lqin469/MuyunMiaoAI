@@ -88,7 +88,7 @@ fun SettingsModulesScreen(vm: MiaoViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(6.dp))
         ScreenTitle(
             title = "AI 功能模块",
-            subtitle = "声明式清单 + 容器脚本 · 工具以 mod__<包>__<工具> 进入原生调用；PRoot 不是安全沙箱",
+            subtitle = "声明式清单 + 容器脚本 · 工具以 mod__<包>__<工具> 进入原生调用；Proot 不是安全沙箱",
             onBack = onBack,
         )
         Spacer(Modifier.height(14.dp))
@@ -99,7 +99,7 @@ fun SettingsModulesScreen(vm: MiaoViewModel, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text("开发者模式", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "默认关闭；关闭时拒绝安装 LOCAL_DEV 本地开发模块。开启即表示你知悉模块脚本以你的权限在 PRoot 容器内运行。",
+                            "默认关闭；关闭时拒绝安装 LOCAL_DEV 本地开发模块。开启即表示你知悉模块脚本以你的权限在 Proot 容器内运行。",
                             color = palette.textSub, fontSize = 12.sp,
                         )
                     }
@@ -158,7 +158,7 @@ fun SettingsModulesScreen(vm: MiaoViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDev = false },
             title = { Text("开启开发者模式？") },
-            text = { Text("模块脚本以你的权限在容器内运行；PRoot 不是内核级安全沙箱。请只安装你信任的本地开发模块。") },
+            text = { Text("模块脚本以你的权限在容器内运行；Proot 不是内核级安全沙箱。请只安装你信任的本地开发模块。") },
             confirmButton = { TextButton(onClick = { confirmDev = false; vm.setModuleDeveloperMode(true) }) { Text("我已知悉并开启") } },
             dismissButton = { TextButton(onClick = { confirmDev = false }) { Text("取消") } },
         )

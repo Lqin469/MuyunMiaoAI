@@ -45,6 +45,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,9 +108,11 @@ import androidx.compose.ui.unit.sp
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.R
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.model.TurnCost
 import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.model.EngineMode
 import com.muyun.miao.core.ui.MiaoColors
+import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.MiaoMotion
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -206,8 +210,8 @@ fun WhaleBalanceBar(
             }
         }
     }
-    val sessionLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
-    val turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" }
+    val sessionLabel = "本次会话消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
+    val turnLabel = turnCost?.let { "本次会话 -${CostEstimator.formatCost(it.cost, it.currency)}" }
     val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—"
     val bubbleLines = when {
@@ -913,8 +917,12 @@ private data class BalanceUiModel(
     val sessionLabel: String,
     /** v0.3.12：全部已消耗金额（水滴余额按钮点击后的切换文案）。 */
     val spentText: String,
-    /** v0.3.12：全部消耗金额（余额详情卡「累计消耗」展示）。 */
-    val totalSpentLabel: String,
+    /** v0.4.0：今日累计消耗（当前软件当天 usageRecords 汇总）。 */
+    val todaySpentLabel: String,
+    /** v0.4.0：官方总消耗（余额扩展面板中可用余额下方小字展示）。 */
+    val officialTotalLabel: String,
+    /** v0.4.0：本次会话消耗（扩展面板展示）。 */
+    val sessionSpentLabel: String,
     val turnLabel: String?,
     val cacheLabel: String,
     val modelLabel: String,
@@ -981,7 +989,11 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
             sum to cur
         }
     }
-    val totalSpentLabel = CostEstimator.formatCost(totalSpentCost, totalSpentCurrency)
+    // v0.4.0：金额统一 ¥ + 两位小数；今日累计消耗 = 软件当天 usageRecords；官方总消耗 = 服务商字段（缺省回退历史累计）
+    val todayCost = CostEstimator.todayCost(state.usageRecords)
+    val todaySpentLabel = CostEstimator.formatCost(todayCost, "CNY")
+    val officialTotalLabel = CostEstimator.formatCost(balance?.totalSpent ?: totalSpentCost, balance?.currency ?: totalSpentCurrency)
+    val sessionSpentLabel = CostEstimator.formatCost(sessionCost, sessionCurrency)
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val capsuleText = when {
@@ -1007,9 +1019,11 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
         currencyText = currencyText,
         statusLabel = statusLabel,
         breakdownText = breakdownText,
-        sessionLabel = "已消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}",
-        spentText = "已耗 ${CostEstimator.formatCost(totalSpentCost, totalSpentCurrency)}",
-        totalSpentLabel = totalSpentLabel,
+        sessionLabel = "本次会话消耗 $sessionSpentLabel",
+        spentText = "今日已耗 $todaySpentLabel",
+        todaySpentLabel = todaySpentLabel,
+        officialTotalLabel = officialTotalLabel,
+        sessionSpentLabel = sessionSpentLabel,
         turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" },
         cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—",
         modelLabel = state.config.model.takeIf { it.isNotBlank() } ?: "未配置",
@@ -1036,11 +1050,28 @@ fun BalanceMorphCard(
     onRefreshBalance: () -> Unit,
     onSaveBalanceAlert: (Double) -> Unit,
     onClose: () -> Unit,
+    onDismissCost: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
     val m = balanceUiModel(state, palette)
+    // v0.4.0（对齐 Aiqyll）：每轮会话结束，胶囊临时显示「本次会话消耗 ¥X.XX」5 秒后恢复正常可用余额；
+    // 切换会话会重排 LaunchedEffect 键，自动取消旧计时，避免定时器叠加。
+    val lastTurn = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !m.local }
+    var flashTurn by remember { mutableStateOf<TurnCost?>(null) }
+    LaunchedEffect(state.currentConversationId, lastTurn?.ts) {
+        val ft = lastTurn
+        if (ft != null) {
+            flashTurn = ft
+            delay(5000L)
+            if (flashTurn?.ts == ft.ts) flashTurn = null
+            onDismissCost()
+        } else {
+            flashTurn = null
+        }
+    }
+    val capsuleDisplay = flashTurn?.let { "本次会话消耗 ${CostEstimator.formatCost(it.cost, it.currency)}" } ?: m.capsuleText
     var settingsOpen by remember { mutableStateOf(false) }
     val alertLow = state.features.balanceAlertLow
     fun openTopUp() {
@@ -1158,17 +1189,33 @@ fun BalanceMorphCard(
                 Box(modifier = headSlotModifier, contentAlignment = Alignment.CenterStart) {
                     Crossfade(targetState = expanded, animationSpec = tween(240), label = "balanceHeadMorph") { open ->
                         if (!open) {
-                            Text(
-                                text = m.capsuleText,
-                                color = capsuleTextColor,
-                                style = TextStyle(
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
-                                maxLines = 1,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = capsuleDisplay,
+                                    color = if (flashTurn != null) palette.primary else capsuleTextColor,
+                                    style = TextStyle(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    maxLines = 1,
+                                )
+                                if (m.lowBalance && flashTurn == null) {
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "预警",
+                                        color = palette.danger,
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(palette.danger.copy(alpha = 0.10f))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
                         } else {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -1231,19 +1278,31 @@ fun BalanceMorphCard(
                                 style = TextStyle(fontSize = 21.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                                 maxLines = 1,
                             )
+                            // v0.4.0：官方总消耗仅在扩展面板中显示，位于可用余额下方小字弱化
+                            Text(
+                                text = "官方总消耗 ${m.officialTotalLabel}",
+                                color = palette.textFaint,
+                                fontSize = 9.5.sp,
+                                lineHeight = 13.sp,
+                                maxLines = 1,
+                            )
                             if (!m.breakdownText.isNullOrBlank()) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(text = m.breakdownText, color = palette.textSub, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Column(Modifier.weight(1f)) {
-                            Text("累计消耗", color = palette.textSub, fontSize = 10.5.sp)
+                            Text("今日累计消耗", color = palette.textSub, fontSize = 10.5.sp)
                             Spacer(Modifier.height(2.dp))
-                            Text(text = m.totalSpentLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
-                            if (!m.turnLabel.isNullOrBlank()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(text = m.turnLabel, color = palette.textSub, fontSize = 10.5.sp, maxLines = 1)
-                            }
+                            Text(text = m.todaySpentLabel, color = palette.text, style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), maxLines = 1)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "本次会话消耗 ${m.sessionSpentLabel}",
+                                color = palette.textSub,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                maxLines = 1,
+                            )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -1286,60 +1345,102 @@ fun BalanceMorphCard(
         }
     }
     if (settingsOpen) {
+        // v0.4.0：余额预警交互精简 —— 只展示当前余额 / 预警阈值 / 是否触发；快捷档位 + 数值校验 + 防抖保存
+        val triggered = m.lowBalance
         var draft by remember(alertLow) {
-            mutableStateOf(
-                if (alertLow > 0.0) String.format(java.util.Locale.US, "%.2f", alertLow).trimEnd('0').trimEnd('.') else "",
-            )
+            mutableStateOf(if (alertLow > 0.0) String.format(java.util.Locale.US, "%.2f", alertLow) else "")
+        }
+        var edited by remember { mutableStateOf(false) }
+        val parsed = draft.trim().toDoubleOrNull()
+        val invalid = draft.isNotBlank() && (parsed == null || parsed < 0.0 || parsed > 1_000_000.0)
+        val validValue = when {
+            draft.isBlank() -> 0.0
+            invalid -> null
+            else -> parsed?.let { Math.round(it * 100.0) / 100.0 }
+        }
+        LaunchedEffect(draft) {
+            if (!edited || validValue == null) return@LaunchedEffect
+            delay(450L)
+            if (validValue != alertLow) onSaveBalanceAlert(validValue)
         }
         AlertDialog(
             onDismissRequest = { settingsOpen = false },
             containerColor = palette.surface,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("余额设置", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("余额预警", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
-                    Text(
-                        text = "当前余额：${m.amountText}" + (m.turnLabel?.let { " · $it" } ?: ""),
-                        color = palette.textSub,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "DeepSeek 余额预警阈值（元）：低于该值时余额胶囊会红色提醒；填 0 或留空关闭预警。",
-                        color = palette.textFaint,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("当前余额", color = palette.textSub, fontSize = 11.sp)
+                            Text(m.amountText, color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("预警阈值", color = palette.textSub, fontSize = 11.sp)
+                            Text(
+                                text = if (alertLow > 0.0) CostEstimator.formatBalance(alertLow, "CNY") else "未开启",
+                                color = palette.text,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Column {
+                            Text("是否触发", color = palette.textSub, fontSize = 11.sp)
+                            Text(
+                                text = if (triggered) "已触发" else "未触发",
+                                color = if (triggered) palette.danger else palette.textSub,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(0.0, 5.0, 10.0, 20.0, 50.0, 100.0).forEach { preset ->
+                            val selected = (validValue ?: alertLow) == preset
+                            PillChip(
+                                text = if (preset <= 0.0) "关闭" else "¥${preset.toInt()}",
+                                selected = selected,
+                                onClick = {
+                                    edited = true
+                                    draft = if (preset <= 0.0) "" else preset.toInt().toString()
+                                    onSaveBalanceAlert(preset)
+                                },
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     MiaoInput(
                         value = draft,
-                        onValueChange = { v -> if (v.length <= 10 && v.all { it.isDigit() || it == '.' }) draft = v },
+                        onValueChange = { v ->
+                            if (v.length <= 10 && v.all { it.isDigit() || it == '.' }) {
+                                edited = true
+                                draft = v
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = "例如 10（0 = 关闭预警）",
+                        placeholder = "自定义阈值（元），留空关闭",
                         singleLine = true,
                         minHeight = 44.dp,
                         shape = RoundedCornerShape(14.dp),
                         containerColor = palette.surface.copy(alpha = 0.72f),
                     )
+                    if (invalid) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("请输入 0–1000000 的金额", color = palette.danger, fontSize = 11.sp)
+                    }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val value = draft.trim().toDoubleOrNull() ?: 0.0
-                    onSaveBalanceAlert(value)
+                    val value = validValue
+                    if (value != null) onSaveBalanceAlert(value)
                     settingsOpen = false
-                }) { Text("保存", color = palette.primary, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        draft = ""
-                        onSaveBalanceAlert(0.0)
-                        settingsOpen = false
-                    }) { Text("关闭预警", color = palette.textSub) }
-                    TextButton(onClick = { settingsOpen = false }) { Text("取消", color = palette.textSub) }
-                }
+                }, enabled = !invalid) { Text("完成", color = palette.primary, fontWeight = FontWeight.SemiBold) }
             },
         )
     }
@@ -1349,7 +1450,7 @@ fun BalanceMorphCard(
  * v0.3.08：思考框右侧的轻量余额胶囊。
  * - 沿用原余额胶囊样式（状态点 + 余额文案），整体淡化（低透明度 + 细描边 + 无阴影）；
  * - 入场随思考框一起淡入（不再单独做水滴弹跳）；
- * - 点击仅在「剩余余额（胶囊原文案）」与「已消耗（全部累计消耗）」之间切换，再点恢复剩余余额；
+ * - 点击仅在「剩余余额（胶囊原文案）」与「今日累计消耗」之间切换，再点恢复剩余余额；
  * - 不打开详情面板（详情面板由非运行态的余额胶囊展开）。
  */
 @Composable
@@ -1402,8 +1503,8 @@ fun DropletBalanceButton(
             .clickable(enabled = canToggle) { showSpent = !showSpent }
             .semantics {
                 contentDescription = if (canToggle) {
-                    if (showSpent) "余额胶囊：当前显示软件累计消耗 ${m.spentText.removePrefix("已耗 ")}，点击恢复官网剩余余额"
-                    else "余额胶囊：当前显示官网剩余余额 ${m.capsuleText}，点击查看软件累计消耗"
+                    if (showSpent) "余额胶囊：当前显示今日累计消耗 ${m.spentText.removePrefix("今日已耗 ")}，点击恢复官网剩余余额"
+                    else "余额胶囊：当前显示官网剩余余额 ${m.capsuleText}，点击查看今日累计消耗"
                 } else "余额胶囊：$display"
             }
             .padding(horizontal = 9.dp, vertical = 4.dp),

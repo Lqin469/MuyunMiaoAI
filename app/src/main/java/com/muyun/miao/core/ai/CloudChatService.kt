@@ -33,6 +33,7 @@ import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 
 /**
  * 云端对话服务（全新实现，接口契约参考 Aiqyll 的多供应商设计）。
@@ -44,12 +45,12 @@ object CloudChatService {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         // v0.1.79（体检测试报告 B6）：长思考模型/高负载下首字可能超过 90 秒，放宽读超时与空闲判定，避免无谓重发整轮
-        .readTimeout(210, TimeUnit.SECONDS)
+        .readTimeout(600, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    /** 应用层流式空闲超时：即使连接保活/心跳不断，只要超过 180 秒没有新增正文或思考内容就主动中断，避免「一段话后卡住不动」。 */
-    private const val STREAM_IDLE_TIMEOUT_NANOS = 180_000_000_000L
+    /** v0.4.0：应用层流式空闲超时放宽到 600 秒（长思考/后台/锁屏/工具等待不误判；仍保留兜底防永久卡死）。 */
+    private const val STREAM_IDLE_TIMEOUT_NANOS = 600_000_000_000L
 
     /** 鉴权/计费/限流类状态码：多 Key 模式下命中后自动切换下一个 Key 重发。 */
     private val KEY_SWITCH_CODES = setOf(401, 402, 403, 429)
@@ -85,35 +86,84 @@ object CloudChatService {
         tools: List<ToolDefinition> = emptyList(),
         onTransient: ((TransientStatus) -> Unit)? = null,
     ): Flow<ChatChunk> = flow {
-        val maxRetries = 2
-        var attempt = 0
+        var preAttempts = 0
+        var resumes = 0
+        val emittedText = StringBuilder()
+        var emittedAny = false
+
         while (true) {
-            var emittedContent = false
             var retryReason: String? = null
+            var roundText = StringBuilder()
+            var lastRoundEmitted = 0
+            var prefixResolved = emittedText.isEmpty()
+            val prevEmitted = emittedText.toString()
+            val resumeMode = prevEmitted.isNotEmpty()
+            val callTurns = if (resumeMode) {
+                turns + ChatTurn("assistant", prevEmitted) +
+                    ChatTurn("user", "网络中断，请从中断处继续输出，不要重复已经输出的内容。")
+            } else turns
+
+            fun filterDelta(incoming: String): String {
+                if (!resumeMode || incoming.isEmpty()) return incoming
+                roundText.append(incoming)
+                val buf = roundText.toString()
+                if (!prefixResolved) {
+                    if (prevEmitted.startsWith(buf)) {
+                        // 仍在重复已输出前缀，暂不外发
+                        return ""
+                    }
+                    prefixResolved = true
+                    if (buf.startsWith(prevEmitted)) {
+                        val out = buf.substring(prevEmitted.length)
+                        lastRoundEmitted = buf.length
+                        return out
+                    }
+                    // 模型直接从断点继续（不是从头重发）
+                    lastRoundEmitted = buf.length
+                    return buf
+                }
+                val out = buf.substring(lastRoundEmitted.coerceAtMost(buf.length))
+                lastRoundEmitted = buf.length
+                return out
+            }
+
             streamOnce(
-                config = config, system = system, turns = turns, tools = tools,
+                config = config, system = system, turns = callTurns, tools = tools,
                 onKeySwitch = { from, to -> onTransient?.invoke(TransientStatus.KeySwitched(from, to)) },
             ).collect { chunk ->
                 when (chunk) {
                     is ChatChunk.Failure -> {
-                        if (!emittedContent && attempt < maxRetries && isRetryableFailure(chunk.message)) {
+                        val retryable = StreamRecovery.isRetryable(chunk.message)
+                        val canRetry = if (emittedAny) resumes < StreamRecovery.MAX_MID_STREAM_RESUMES
+                        else preAttempts < StreamRecovery.MAX_PRE_CONTENT_RETRIES
+                        if (retryable && canRetry) {
                             retryReason = chunk.message
                         } else {
                             emit(chunk)
                         }
                     }
-                    else -> {
-                        if (chunk is ChatChunk.Delta || chunk is ChatChunk.Reasoning || chunk is ChatChunk.ToolCall) {
-                            emittedContent = true
+                    is ChatChunk.Delta -> {
+                        val text = filterDelta(chunk.text)
+                        if (text.isNotEmpty()) {
+                            emittedText.append(text)
+                            emittedAny = true
+                            emit(ChatChunk.Delta(text))
                         }
+                    }
+                    else -> {
+                        if (chunk is ChatChunk.Reasoning || chunk is ChatChunk.ToolCall) emittedAny = true
                         emit(chunk)
                     }
                 }
             }
             val reason = retryReason ?: break
-            attempt += 1
-            onTransient?.invoke(TransientStatus.Retrying(attempt, maxRetries + 1, summarizeRetryReason(reason)))
-            delay(500L * attempt)
+            if (emittedAny) resumes += 1 else preAttempts += 1
+            val attempt = preAttempts + resumes
+            val maxAttempts = if (emittedAny) StreamRecovery.MAX_MID_STREAM_RESUMES else StreamRecovery.MAX_PRE_CONTENT_RETRIES
+            onTransient?.invoke(TransientStatus.Retrying(attempt.coerceAtMost(maxAttempts), maxAttempts, StreamRecovery.summarize(reason)))
+            // v0.4.0：断网/切网时等待网络恢复，再指数退避 + 抖动重试/续传
+            runCatching { com.muyun.miao.core.net.NetworkStatus.awaitOnline(20_000L) }
+            delay(StreamRecovery.backoffMs(attempt) + Random.nextLong(0L, 260L))
         }
     }.flowOn(Dispatchers.IO)
 
@@ -258,7 +308,7 @@ object CloudChatService {
                         }
                     }
                     if (idleTimedOut) {
-                        emit(ChatChunk.Failure("服务商超过 180 秒未返回新内容（服务端可能在长时间思考或网络已断流），已中断本次生成；请稍后重试或长按回复点「重新对话」"))
+                        emit(ChatChunk.Failure("服务商超过 600 秒未返回新内容（服务端可能长时间无响应或网络已断流），已中断本次生成，请重试"))
                         return@use
                     }
                     // 参考 Aiqyll / dsh-Go：流结束必须收到 [DONE] 或 finish_reason 才算完整；否则提示中断而非静默伪装完成
@@ -279,7 +329,7 @@ object CloudChatService {
                 throw e
             } catch (e: Exception) {
                 if (idleTimedOut) {
-                    emit(ChatChunk.Failure("服务商超过 180 秒未返回新内容（服务端可能在长时间思考或网络已断流），已中断本次生成；请稍后重试或长按回复点「重新对话」"))
+                    emit(ChatChunk.Failure("服务商超过 600 秒未返回新内容（服务端可能长时间无响应或网络已断流），已中断本次生成，请重试"))
                 } else {
                     emit(ChatChunk.Failure(describeIoError(e)))
                 }
@@ -539,7 +589,7 @@ object CloudChatService {
                     val data = root.optJSONObject("data") ?: root
                     val total = data.optDouble("total_credits", 0.0)
                     val used = data.optDouble("total_usage", 0.0)
-                    Balance(total - used, "USD")
+                    Balance(total - used, "USD", totalSpent = used)
                 }
                 else -> {
                     val data = root.optJSONObject("data") ?: root
@@ -548,7 +598,11 @@ object CloudChatService {
                         ?: data.optString("chargeBalance").toDoubleOrNull()
                         ?: findBalance(root)
                         ?: throw IOException("余额字段缺失")
-                    Balance(amount, data.optString("currency", "CNY").ifBlank { "CNY" })
+                    val officialSpent = listOf("total_usage", "total_spent", "used_balance", "usedBalance")
+                        .firstOrNull { data.has(it) }
+                        ?.let { data.optDouble(it) }
+                        ?.takeIf { !it.isNaN() }
+                    Balance(amount, data.optString("currency", "CNY").ifBlank { "CNY" }, totalSpent = officialSpent)
                 }
             }
         }

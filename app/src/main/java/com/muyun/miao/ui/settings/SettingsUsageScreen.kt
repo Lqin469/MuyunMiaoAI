@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.muyun.miao.BuildConfig
 import com.muyun.miao.MiaoUiState
 import com.muyun.miao.MiaoViewModel
@@ -586,27 +588,59 @@ fun SettingsUsageScreen(
                         elevation = 5.dp,
                         contentPadding = PaddingValues(18.dp),
                     ) {
-                        Text(text = "DeepSeek 余额预警", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (alertLow > 0.0) {
-                                "当前预警值 ${CostEstimator.formatBalance(alertLow, "CNY")}：余额低于该值时，聊天页余额气泡提示「低于预警 · 点击充值」，点击直接打开 DeepSeek 官方充值页。"
-                            } else {
-                                "设置一个预警金额：余额低于该值时，点击聊天页余额气泡可跳转 DeepSeek 官方充值页（留空或关闭表示不启用）。"
-                            },
-                            color = palette.textFaint,
-                            fontSize = 11.5.sp,
-                            lineHeight = 17.sp,
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        // v0.4.0：只展示当前余额 / 预警阈值 / 是否触发；快捷档位 + 校验 + 防抖保存，去掉冗余说明
+                        val triggered = alertLow > 0.0 && state.balance != null && state.balance.amount <= alertLow
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            UsageTile(value = balanceText, label = "当前余额", modifier = Modifier.weight(1f))
+                            UsageTile(
+                                value = if (alertLow > 0.0) CostEstimator.formatBalance(alertLow, "CNY") else "未开启",
+                                label = "预警阈值",
+                                modifier = Modifier.weight(1f),
+                            )
+                            UsageTile(
+                                value = if (triggered) "已触发" else "未触发",
+                                label = "状态",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf(0.0, 5.0, 10.0, 20.0, 50.0, 100.0).forEach { preset ->
+                                val selected = ((alertText.trim().toDoubleOrNull() ?: alertLow) == preset)
+                                PillChip(
+                                    text = if (preset <= 0.0) "关闭" else "¥${preset.toInt()}",
+                                    selected = selected,
+                                    onClick = {
+                                        alertText = if (preset <= 0.0) "" else preset.toInt().toString()
+                                        vm.setBalanceAlertLow(preset)
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        val parsed = alertText.trim().toDoubleOrNull()
+                        val invalid = alertText.isNotBlank() && (parsed == null || parsed < 0.0 || parsed > 1_000_000.0)
+                        val validValue = when {
+                            alertText.isBlank() -> 0.0
+                            invalid -> null
+                            else -> parsed?.let { Math.round(it * 100.0) / 100.0 }
+                        }
+                        LaunchedEffect(alertText) {
+                            if (validValue == null) return@LaunchedEffect
+                            delay(450L)
+                            if (validValue != alertLow) vm.setBalanceAlertLow(validValue)
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             MiaoInput(
                                 value = alertText,
                                 onValueChange = { v ->
-                                    if (v.length <= 12 && v.all { it.isDigit() || it == '.' }) alertText = v
+                                    if (v.length <= 10 && v.all { it.isDigit() || it == '.' }) alertText = v
                                 },
                                 modifier = Modifier.weight(1f),
-                                placeholder = "预警值（元），例如 10",
+                                placeholder = "自定义阈值（元），留空关闭",
                                 singleLine = true,
                                 minHeight = 44.dp,
                                 shape = RoundedCornerShape(14.dp),
@@ -614,23 +648,7 @@ fun SettingsUsageScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             PillChip(
-                                text = "保存预警",
-                                selected = true,
-                                onClick = {
-                                    val value = alertText.trim().toDoubleOrNull()
-                                    if (value == null && alertText.isNotBlank()) {
-                                        Toast.makeText(context, "请输入正确的金额", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        vm.setBalanceAlertLow(value ?: 0.0)
-                                    }
-                                },
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillChip(text = "关闭预警", selected = alertLow <= 0.0, onClick = { vm.setBalanceAlertLow(0.0) })
-                            PillChip(
-                                text = "打开 DeepSeek 充值页",
+                                text = "去充值",
                                 selected = false,
                                 onClick = {
                                     runCatching {
@@ -641,6 +659,10 @@ fun SettingsUsageScreen(
                                     }.onFailure { Toast.makeText(context, "无法打开充值页", Toast.LENGTH_SHORT).show() }
                                 },
                             )
+                        }
+                        if (invalid) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("请输入 0–1000000 的金额", color = palette.danger, fontSize = 11.sp)
                         }
                     }
                 } else {

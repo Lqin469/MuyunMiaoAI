@@ -132,7 +132,7 @@ fun SettingsPhoneControlScreen(
 
     LaunchedEffect(refresh) {
         val (snap, installed, binder) = withContext(Dispatchers.IO) {
-            // v0.1.55：每次刷新都清 Root 缓存重新真实探测（su id / 无障碍连接 / Shizuku 授权）
+            // v0.1.55：每次刷新都清 root 缓存重新真实探测（su id / 无障碍连接 / Shizuku 授权）
             PhoneControl.invalidateRootCache()
             Triple(
                 BuiltinPermissions.snapshot(context, detectRoot = true),
@@ -185,7 +185,7 @@ fun SettingsPhoneControlScreen(
 
     /**
      * 直接获取 Shizuku 权限：服务已运行则调用 Shizuku.requestPermission 在当前应用内弹授权框（不跳转 Shizuku）；
-     * 服务未运行且有 Root 时先尝试后台自动启动 Shizuku 服务。
+     * 服务未运行且有 root 时先尝试后台自动启动 Shizuku 服务。
      */
     fun requestShizukuPermission() {
         scope.launch {
@@ -245,10 +245,10 @@ fun SettingsPhoneControlScreen(
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { PhoneControl.hasRoot() }
                     if (ok) {
-                        vm.notify("检测到 Root 权限")
+                        vm.notify("检测到 root 权限")
                         refresh++
                     } else {
-                        // 无 Root：直接走应用内 Shizuku 授权弹窗，不再跳转 Shizuku 应用授权
+                        // 无 root：直接走应用内 Shizuku 授权弹窗，不再跳转 Shizuku 应用授权
                         requestShizukuPermission()
                     }
                 }
@@ -268,7 +268,7 @@ fun SettingsPhoneControlScreen(
         )
         if (!snapshot.accessibility && !snapshot.root) add(
             MissingPermissionItem(
-                permission = "无障碍服务（或 Root 权限）",
+                permission = "无障碍服务（或 root 权限）",
                 blocked = "屏幕输入",
                 detail = "截图录屏、UI 树读取、坐标点击 / 滑动与文本输入",
                 target = "accessibility",
@@ -276,7 +276,7 @@ fun SettingsPhoneControlScreen(
         )
         if (!snapshot.root && !snapshot.shizuku) add(
             MissingPermissionItem(
-                permission = "Root 权限或 Shizuku",
+                permission = "root 权限或 Shizuku",
                 blocked = "系统控制 / Shell",
                 detail = "Shell 脚本、进程与系统设置、系统属性、应用启停管理",
                 target = "system",
@@ -285,7 +285,7 @@ fun SettingsPhoneControlScreen(
     }
 
     val capability = when {
-        (features.phoneMode == "root" || features.phoneMode == "auto") && snapshot.root -> "Root"
+        (features.phoneMode == "root" || features.phoneMode == "auto") && snapshot.root -> "root"
         snapshot.shizuku && features.phoneMode != "accessibility" && features.phoneMode != "root" -> "Shizuku"
         snapshot.accessibility -> "无障碍"
         else -> "应用权限"
@@ -347,7 +347,7 @@ fun SettingsPhoneControlScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf("auto" to "自动", "accessibility" to "无障碍", "shizuku" to "Shizuku", "root" to "Root").forEach { (key, label) ->
+                    listOf("auto" to "自动", "accessibility" to "无障碍", "shizuku" to "Shizuku", "root" to "root").forEach { (key, label) ->
                         PillChip(
                             text = label,
                             selected = features.phoneMode == key,
@@ -357,10 +357,10 @@ fun SettingsPhoneControlScreen(
                 }
                 Spacer(Modifier.height(5.dp))
                 val modeDesc = when (features.phoneMode) {
-                    "root" -> "仅使用 Root（su）执行 Shell 与系统命令；未授权时返回明确失败提示。"
+                    "root" -> "仅使用 root（su）执行 Shell 与系统命令；未授权时返回明确失败提示。"
                     "shizuku" -> "仅使用 Shizuku（应用内弹窗授权）执行 Shell；未授权时返回明确失败提示。"
                     "accessibility" -> "仅使用无障碍执行界面自动化（发消息/点击/输入等），不执行系统 Shell。"
-                    else -> "自动：有 Root 先用 Root，没有 Root 再用 Shizuku；两者都没有时返回授权引导，界面自动化仍可用无障碍。"
+                    else -> "自动：有 root 先用 root，没有 root 再用 Shizuku；两者都没有时返回授权引导，界面自动化仍可用无障碍。"
                 }
                 Text(
                     text = "$modeDesc 当前能力：$capability" + if (detected) {
@@ -386,9 +386,9 @@ fun SettingsPhoneControlScreen(
                 PermissionRow(
                     title = "无障碍服务",
                     desc = when {
-                        snapshot.accessibility -> "已真实连接：可执行界面读取、点击/输入、打开应用并按联系人发消息（无需 Root）"
+                        snapshot.accessibility -> "已真实连接：可执行界面读取、点击/输入、打开应用并按联系人发消息（无需 root）"
                         snapshot.accessibilityEnabled -> "系统设置已开启，但服务尚未连接：请关闭后重新开启「沐云杪AI」无障碍服务，返回本页自动检测"
-                        else -> "未开启：发消息/界面自动化不可用（可开启无障碍或在自动模式下用 Root/Shizuku）"
+                        else -> "未开启：发消息/界面自动化不可用（可开启无障碍或在自动模式下用 root/Shizuku）"
                     },
                     ok = snapshot.accessibility,
                     actionText = if (snapshot.accessibility) "已连接" else "去开启",
@@ -399,8 +399,8 @@ fun SettingsPhoneControlScreen(
                 PermissionRow(
                     title = "Shizuku",
                     desc = when {
-                        snapshot.shizuku -> "已真实授权（Shizuku 服务运行中且已允许本应用）：自动模式无 Root 时用 Shizuku 执行 shell"
-                        !shizukuInstalled -> "未安装：安装 Shizuku 可获得免 Root 的 shell 能力（自动模式无 Root 时使用）"
+                        snapshot.shizuku -> "已真实授权（Shizuku 服务运行中且已允许本应用）：自动模式无 root 时用 Shizuku 执行 shell"
+                        !shizukuInstalled -> "未安装：安装 Shizuku 可获得免 root 的 shell 能力（自动模式无 root 时使用）"
                         !snapshot.shizukuReady -> "已安装但服务未运行：先在 Shizuku 内启动服务，返回本页点「授权」"
                         else -> "服务运行中，尚未授权：点「授权」在当前页面弹窗，无需跳转到 Shizuku 授权"
                     },
@@ -416,10 +416,10 @@ fun SettingsPhoneControlScreen(
                 )
                 SettingsDivider()
                 PermissionRow(
-                    title = "Root 权限",
+                    title = "root 权限",
                     desc = when {
                         !detected -> "正在检测 su …"
-                        snapshot.root -> "已真实授权（su id 返回 uid=0）：自动模式优先用 Root 执行系统命令"
+                        snapshot.root -> "已真实授权（su id 返回 uid=0）：自动模式优先用 root 执行系统命令"
                         else -> "未检测到可用 su（Magisk / KernelSU / APatch 等）"
                     },
                     ok = snapshot.root,
@@ -428,7 +428,7 @@ fun SettingsPhoneControlScreen(
                     onClick = {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { PhoneControl.invalidateRootCache(); PhoneControl.hasRoot() }
-                            vm.notify(if (ok) "检测到 Root 权限" else "未检测到可用 Root（su 不存在或未授权）")
+                            vm.notify(if (ok) "检测到 root 权限" else "未检测到可用 root（su 不存在或未授权）")
                             refresh++
                         }
                     },
@@ -564,8 +564,8 @@ fun SettingsPhoneControlScreen(
                     ),
                     DirectToolGroup(
                         "系统命令",
-                        "device_shell / system_info（自动模式：有 Root 先用 Root，否则用 Shizuku 执行 shell 命令）",
-                        "Root 权限或 Shizuku 已授权",
+                        "device_shell / system_info（自动模式：有 root 先用 root，否则用 Shizuku 执行 shell 命令）",
+                        "root 权限或 Shizuku 已授权",
                         snapshot.root || snapshot.shizuku,
                         "system",
                     ),
@@ -605,7 +605,7 @@ fun SettingsPhoneControlScreen(
                             PillChip(
                                 text = when (g.grantTarget) {
                                     "accessibility" -> "去开启无障碍服务"
-                                    "system" -> "去授权 Root / Shizuku（应用内弹窗）"
+                                    "system" -> "去授权 root / Shizuku（应用内弹窗）"
                                     else -> "去授权"
                                 },
                                 selected = true,

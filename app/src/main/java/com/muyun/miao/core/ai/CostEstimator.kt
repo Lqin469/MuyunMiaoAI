@@ -1,6 +1,7 @@
 package com.muyun.miao.core.ai
 
 import com.muyun.miao.core.model.TurnCost
+import com.muyun.miao.core.model.UsageRecord
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -72,23 +73,33 @@ object CostEstimator {
             inputTokens = inputTokens,
             outputTokens = outputTokens,
             model = model,
+            ts = System.currentTimeMillis(),
         )
     }
 
     /** 金额符号 + 自适应小数（小额展示 4 位，余额展示 2 位）。 */
+    /** v0.4.0：金额统一人民币符号 + 两位小数（对齐 Aiqyll 余额展示）。 */
     fun formatCost(amount: Double, currency: String): String {
         val symbol = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"
-        val abs = kotlin.math.abs(amount)
-        return when {
-            abs <= 0.0 -> "${symbol}0.00"
-            abs < 0.0001 -> "<${symbol}0.0001"
-            abs < 1.0 -> symbol + String.format(Locale.US, "%.4f", amount)
-            else -> symbol + String.format(Locale.US, "%.2f", amount)
-        }
+        return symbol + String.format(Locale.US, "%.2f", amount)
     }
 
     fun formatBalance(amount: Double, currency: String): String {
         val symbol = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"
         return symbol + String.format(Locale.US, "%.2f", amount)
+    }
+
+    /** v0.4.0：统计当前软件当天（本地时区自然日）累计消耗金额（人民币口径）。 */
+    fun todayCost(
+        records: List<UsageRecord>,
+        now: Long = System.currentTimeMillis(),
+        zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): Double {
+        if (records.isEmpty()) return 0.0
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return records.asSequence()
+            .filter { java.time.Instant.ofEpochMilli(it.ts).atZone(zone).toLocalDate() == today }
+            .filter { it.currency.isBlank() || it.currency.equals("CNY", ignoreCase = true) }
+            .sumOf { it.cost }
     }
 }

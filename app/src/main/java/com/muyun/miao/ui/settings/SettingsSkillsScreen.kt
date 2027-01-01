@@ -147,7 +147,7 @@ fun SettingsSkillsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = "插件/skills", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "已启用 $enabledCount / ${state.skills.size} · 插件 ${plugins.size} · Skills ${skills.size}",
+                        text = "已启用 $enabledCount / ${state.skills.size} · 插件 ${plugins.size} · 技能 ${skills.size}",
                         color = palette.textSub,
                         fontSize = 12.sp,
                     )
@@ -180,7 +180,7 @@ fun SettingsSkillsScreen(
                     onClick = { switchTab("plugin") },
                 )
                 PillChip(
-                    text = "Skills ${skills.size}",
+                    text = "技能 ${skills.size}",
                     selected = tab == "skill",
                     onClick = { switchTab("skill") },
                 )
@@ -188,7 +188,7 @@ fun SettingsSkillsScreen(
                 Text(
                     text = when {
                         selecting -> "已选 ${selectedIds.size} 项"
-                        tab == "skill" -> "内置 / 导入的 Skills · 长按多选卸载"
+                        tab == "skill" -> "内置 / 导入的技能 · 长按多选卸载"
                         else -> "手动创建的插件 · 长按多选卸载"
                     },
                     color = if (selecting) palette.primary else palette.textFaint,
@@ -201,8 +201,8 @@ fun SettingsSkillsScreen(
                 if (tab == "skill") {
                     EmptyHint(
                         icon = MiaoIcons.Spark,
-                        title = "还没有 Skills",
-                        description = "点下方「恢复内置 Skills」可还原内置技能",
+                        title = "还没有技能",
+                        description = "点下方「恢复内置技能」可还原内置技能",
                     )
                 } else {
                     EmptyHint(
@@ -234,7 +234,7 @@ fun SettingsSkillsScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "恢复内置 Skills（保留自定义插件）",
+                text = "恢复内置技能（保留自定义插件）",
                 color = palette.primary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -363,7 +363,7 @@ fun SettingsSkillsScreen(
             title = { Text("卸载所选", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "确定卸载选中的 ${selectedIds.size} 项${if (tab == "skill") " Skills" else "插件"} 吗？卸载后不可恢复。",
+                    text = "确定卸载选中的 ${selectedIds.size} 项${if (tab == "skill") "技能" else "插件"} 吗？卸载后不可恢复。",
                     color = palette.textSub,
                     fontSize = 13.sp,
                 )
@@ -428,7 +428,7 @@ private fun PluginAddBottomSheet(
         Spacer(Modifier.height(14.dp))
         Text(text = "添加插件", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Text(
-            text = "插件与 Skills 分开归类：新建插件进「插件」，导入的 Skills 合并归为同一个进「Skills」",
+            text = "插件与技能分开归类：新建插件进「插件」，导入的技能合并归为同一个进「技能」",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,
@@ -449,13 +449,13 @@ private fun PluginAddBottomSheet(
         PluginAddRow(
             icon = MiaoIcons.Layers,
             title = "导入 ZIP",
-            desc = "解压读取 SKILL.md / CLAUDE.md / Markdown，合并为一个 Skills",
+            desc = "解压读取 SKILL.md / CLAUDE.md / Markdown，合并为一个技能",
             onClick = onZip,
         )
         PluginAddRow(
             icon = MiaoIcons.Folder,
             title = "导入文件夹",
-            desc = "读取所选目录及下一层子目录的 SKILL.md / CLAUDE.md，合并为一个 Skills",
+            desc = "读取所选目录及下一层子目录的 SKILL.md / CLAUDE.md，合并为一个技能",
             onClick = onFolder,
         )
     }
@@ -580,7 +580,7 @@ private fun SkillCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text(
-                            text = if (skill.kind == "skill") "Skills" else "插件",
+                            text = if (skill.kind == "skill") "技能" else "插件",
                             color = palette.primary,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Medium,
@@ -618,7 +618,7 @@ fun SettingsSkillEditScreen(
     val palette = MiaoColors.current
     val existing = skillId?.let { id -> state.skills.firstOrNull { it.id == id } }
     val isSkill = existing?.kind == "skill"
-    val itemLabel = if (isSkill) "Skills" else "插件"
+    val itemLabel = if (isSkill) "技能" else "插件"
     // v0.3.14：编辑草稿（内存保留）：返回/关闭键盘后再次进入编辑页可继续编辑，不丢失未保存输入
     val draftKey = "skill:${skillId ?: 0L}"
     val draft = remember(skillId) { vm.formDraft(draftKey) }

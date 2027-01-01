@@ -266,6 +266,8 @@ data class TurnCost(
     val inputTokens: Int,
     val outputTokens: Int,
     val model: String,
+    /** v0.4.0：本轮结算时间（余额胶囊 5 秒会话消耗提示的计时键，切换会话/重复消费重置）。 */
+    val ts: Long = System.currentTimeMillis(),
 ) {
     val symbol: String
         get() = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"
@@ -293,6 +295,8 @@ data class Balance(
     val granted: Double? = null,
     val toppedUp: Double? = null,
     val available: Boolean = true,
+    /** v0.4.0：服务商官方返回的累计消耗（如 OpenRouter total_usage；无此字段的服务商为 null）。 */
+    val totalSpent: Double? = null,
 ) {
     val symbol: String
         get() = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"

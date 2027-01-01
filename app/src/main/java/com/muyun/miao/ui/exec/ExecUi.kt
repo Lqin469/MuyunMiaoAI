@@ -23,6 +23,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.muyun.miao.core.ai.autorun.RunState
 import com.muyun.miao.core.ai.exec.DiffSummary
 import com.muyun.miao.core.ai.exec.TurnStatus
@@ -77,10 +82,10 @@ fun TurnCollapseHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 34.dp)
+            .heightIn(min = 30.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 7.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
             .semantics { contentDescription = "本轮执行，$label，${if (expanded) "已展开" else "已折叠"}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -133,10 +138,10 @@ fun ToolCallGroupHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 34.dp)
+            .heightIn(min = 30.dp)
             .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 7.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
             .semantics {
                 contentDescription = "$count 次工具调用" +
                     (if (failed > 0) "，失败 $failed 次" else "") +
@@ -334,5 +339,56 @@ fun TransientStatusRow(status: TransientStatus, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = text, color = tint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+
+/**
+ * v0.4.0：结果摘要下方的任务完成操作条 —— 总耗时 + 复制正文（带「已复制」轻量反馈）。
+ * 对齐 Aiqyll 轮末元信息行，不遮挡输入框。
+ */
+@Composable
+fun ResultFooterRow(
+    durationMs: Long,
+    content: String,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var copied by remember(content) { androidx.compose.runtime.mutableStateOf(false) }
+    val secs = if (durationMs >= 60_000L) {
+        val totalSec = durationMs / 1000.0
+        "%.1f 分钟".format(totalSec / 60.0)
+    } else {
+        "%.1f 秒".format(durationMs / 1000.0)
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp, start = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = "总耗时 $secs", color = palette.textFaint, fontSize = 10.5.sp, lineHeight = 14.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (copied) "已复制" else "复制",
+            color = if (copied) palette.success else palette.textSub,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(enabled = content.isNotBlank()) {
+                    clipboard.setText(AnnotatedString(content))
+                    copied = true
+                    scope.launch {
+                        delay(1500L)
+                        copied = false
+                    }
+                }
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .background(palette.text.copy(alpha = 0.05f), RoundedCornerShape(999.dp)),
+        )
     }
 }

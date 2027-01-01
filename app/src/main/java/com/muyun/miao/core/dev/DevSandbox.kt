@@ -1,5 +1,6 @@
 package com.muyun.miao.core.dev
 
+import com.muyun.miao.core.util.UserPath
 import android.content.Context
 import android.os.Build
 import android.os.Environment
@@ -996,18 +997,24 @@ object DevSandbox {
      * 兼容模型直接给出分类路径、项目内相对路径或旧路径的情况，保证「写完再读」一定对得上。
      */
     internal fun resolveExisting(root: File, rawPath: String, project: String): File? {
-        val raw = rawPath.trim()
+        val raw = UserPath.normalize(rawPath)
         if (raw.isBlank()) return null
-        DevWorkspace.resolveTarget(root, raw, project)?.takeIf { it.exists() }?.let { return it }
-        if (project.isNotBlank()) {
-            DevWorkspace.resolveTarget(root, raw, "")?.takeIf { it.exists() }?.let { return it }
+        val candidates = LinkedHashSet<String>()
+        candidates += raw
+        candidates += UserPath.projectCandidates(raw)
+        for (c in candidates) {
+            DevWorkspace.resolveTarget(root, c, project)?.takeIf { it.exists() && it.canRead() }?.let { return it }
+            if (project.isNotBlank()) {
+                DevWorkspace.resolveTarget(root, c, "")?.takeIf { it.exists() && it.canRead() }?.let { return it }
+            }
+            findExisting(root, c)?.takeIf { it.exists() && it.canRead() }?.let { return it }
         }
-        return findExisting(root, raw)?.takeIf { it.exists() }
+        return null
     }
 
     /** 解析工作区内的已有文件（允许「分类/子目录/文件名」相对路径）。 */
     private fun findExisting(root: File, rawPath: String): File? {
-        val raw = rawPath.trim().replace('\\', '/').trimStart('/').removePrefix("${DevWorkspace.ROOT_NAME}/")
+        val raw = UserPath.normalize(rawPath).trimStart('/').removePrefix("${DevWorkspace.ROOT_NAME}/")
         if (raw.isBlank() || raw.split('/').any { it == ".." || it == "." }) return null
         val direct = File(root, raw)
         val canonical = runCatching { direct.canonicalFile }.getOrNull() ?: return null
@@ -1634,10 +1641,19 @@ object DevSandbox {
                 }
                 if (file == null) {
                     runCatching { stagedCopy?.delete() }
+                    val normPath = UserPath.normalize(rawPath)
+                    val privateApk = normPath.startsWith("/data/") || normPath.startsWith("/apex/") ||
+                        normPath.startsWith("/system/") || normPath.startsWith("/vendor/")
+                    val hint = if (privateApk) {
+                        "私有目录 APK 未能自动复制，请先执行：${UserPath.copyToWorkspaceCommand(normPath)}，再传 /storage/emulated/0/Mychangwu/其他/${UserPath.fileName(normPath)}"
+                    } else if (UserPath.isAbsoluteLike(normPath)) {
+                        "请确认已授权「所有文件访问权限」，或改传工作区相对路径（如 应用/app-debug.apk）"
+                    } else {
+                        "请用 list_files 确认路径（支持 Mychangwu 相对路径、projects/project-xxx 与 附件/ 下文件）"
+                    }
                     return DevToolResult(
                         false, tool, title, rawPath.ifBlank { "（缺少 path）" },
-                        "APK 文件不存在或不可读：${rawPath.ifBlank { "path 参数为空" }}（支持 Mychangwu 相对路径或 /storage/emulated/0/... 绝对路径；共享目录需已授权所有文件访问权限）。" +
-                            "若 APK 位于 /data/app 等应用私有目录：本工具已尝试经 Shizuku 自动复制，失败时请先 device_shell command=\"mkdir -p /storage/emulated/0/Mychangwu/其他 && cp <apk绝对路径> /storage/emulated/0/Mychangwu/其他/\"，再传 /storage/emulated/0/Mychangwu/其他/<文件名>。",
+                        "APK 不存在或不可读：${rawPath.ifBlank { "path 参数为空" }}。$hint",
                     )
                 }
                 val ctx = context
@@ -1802,13 +1818,10 @@ object DevSandbox {
 
     // ---------------- v0.1.55 共享存储 / 编辑 / 搜索 / 系统信息辅助 ----------------
 
-    private fun isAbsoluteLike(raw: String): Boolean {
-        val p = raw.trim()
-        return p.startsWith("/") || p.startsWith("sdcard/", true) || p.startsWith("storage/", true) || p.startsWith("mnt/sdcard", true)
-    }
+    private fun isAbsoluteLike(raw: String): Boolean = UserPath.isAbsoluteLike(raw)
 
     private fun canonicalSharedPath(raw: String): String {
-        val p = raw.trim().replace('\\', '/')
+        val p = UserPath.normalize(raw)
         return when {
             p == "/sdcard" || p.startsWith("/sdcard/") -> "/storage/emulated/0" + p.removePrefix("/sdcard")
             p.startsWith("sdcard/", true) -> "/storage/emulated/0/" + p.substringAfter('/')
@@ -2208,9 +2221,16 @@ public class MainActivity extends Activity {
     }
 
     private fun resolveAnyFile(root: File, raw: String, project: String): File? {
-        val p = raw.trim()
+        val p = UserPath.normalize(raw)
         if (p.isBlank()) return null
-        if (isAbsoluteLike(p)) return resolveSharedFile(root, p)?.takeIf { it.exists() }
+        if (UserPath.isAbsoluteLike(p)) {
+            val shared = resolveSharedFile(root, p)
+            if (shared != null && shared.exists() && shared.canRead()) return shared
+            // 绝对路径可能直接落在 Mychangwu 子目录但 canonical 校验失败时，回退按工作区相对路径探测
+            val rel = p.substringAfter("/${DevWorkspace.ROOT_NAME}/", "").ifBlank { p.trimStart('/') }
+            return resolveExisting(root, rel, project)
+                ?: shared?.takeIf { it.exists() }
+        }
         return resolveExisting(root, p, project)
     }
 
@@ -2219,7 +2239,7 @@ public class MainActivity extends Activity {
      * 返回（可读取路径, 需清理的临时文件）；已可直读或复制失败则原样返回。
      */
     private fun stagePrivateAppFile(context: Context?, root: File, rawPath: String): Pair<String, File?> {
-        val raw = rawPath.trim()
+        val raw = UserPath.normalize(rawPath)
         if (raw.isEmpty()) return rawPath to null
         val privatePath = raw.startsWith("/data/") || raw.startsWith("/apex/") || raw.startsWith("/system/") || raw.startsWith("/vendor/")
         if (!privatePath) return rawPath to null

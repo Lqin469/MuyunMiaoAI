@@ -649,7 +649,7 @@ internal fun ModelConfigSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x66101420))
+                .background(Color(0x52101420))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

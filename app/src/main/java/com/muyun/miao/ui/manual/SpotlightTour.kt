@@ -230,7 +230,7 @@ object SpotlightTour {
         TourStep(
             id = "env",
             title = "内置真实开发环境",
-            desc = "基于 Alpine Linux（PRoot）的真实容器环境：默认开发环境就绪，可按需安装 Android 开发 / 快速开发 / 逆向 / 编译 APK；每项支持调用、导出 zip 与删除。",
+            desc = "基于 Alpine Linux（Proot）的真实容器环境：默认开发环境就绪，可按需安装 Android 开发 / 快速开发 / 逆向 / 编译 APK；每项支持调用、导出 zip 与删除。",
             screen = Screen.SettingsEnv,
             anchor = "settings.env",
             target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),
@@ -280,7 +280,7 @@ object SpotlightTour {
         TourStep(
             id = "terminal",
             title = "Alpine 容器终端",
-            desc = "终端直接连接真实 Alpine Linux（PRoot）容器，工作目录 /root/workspace（宿主 Mychangwu）；未初始化会自动离线释放 rootfs，顶部提供 help / pwd / ls / uname -a / df / clear 快捷命令。",
+            desc = "终端直接连接真实 Alpine Linux（Proot）容器，工作目录 /root/workspace（宿主 Mychangwu）；未初始化会自动离线释放 rootfs，顶部提供 help / pwd / ls / uname -a / df / clear 快捷命令。",
             screen = Screen.Terminal,
             anchor = "terminal.modes",
             target = TourTarget(0.03f, 0.14f, 0.97f, 0.28f),
@@ -288,7 +288,7 @@ object SpotlightTour {
         TourStep(
             id = "permissions",
             title = "设备控制与权限",
-            desc = "检测并授权无障碍 / Shizuku / Root / 通知 / 悬浮窗 / 所有文件访问权限；权限不足时页面明确列出缺少项，AI 会提示去授权而不会盲目重试。",
+            desc = "检测并授权无障碍 / Shizuku / root / 通知 / 悬浮窗 / 所有文件访问权限；权限不足时页面明确列出缺少项，AI 会提示去授权而不会盲目重试。",
             screen = Screen.SettingsPhoneControl,
             anchor = "settings.permissions",
             target = TourTarget(0.03f, 0.08f, 0.97f, 0.24f),

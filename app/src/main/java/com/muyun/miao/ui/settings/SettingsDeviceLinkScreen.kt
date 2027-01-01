@@ -62,7 +62,7 @@ fun SettingsDeviceLinkScreen(vm: MiaoViewModel, onBack: () -> Unit) {
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ToggleRow("本地文件访问总开关", "默认关闭。关闭时 AI 只能访问当前项目工作区；工作区外路径返回 DEVICE_LINK_DISABLED。", f.localFileAccess) { vm.setLocalFileAccess(it) }
-                ToggleRow("device_shell（Root/Shizuku）", "默认关闭。开启后每次调用仍逐次确认且不可记忆。", f.deviceShellEnabled) { vm.setDeviceShellEnabled(it) }
+                ToggleRow("device_shell（root/Shizuku）", "默认关闭。开启后每次调用仍逐次确认且不可记忆。", f.deviceShellEnabled) { vm.setDeviceShellEnabled(it) }
                 ToggleRow("后台读取当前屏幕", "默认关闭。仅 L1 无特权后台通道；锁屏/支付/密码/安装页自动暂停。", f.backgroundScreenRead) { vm.setBackgroundScreenRead(it) }
                 ToggleRow("全自动持续执行", "开启后开发任务在段预算到顶时自动存档续接，直到验收通过；硬闸门弹窗仍需你确认。", f.autoRunEnabled) { vm.setAutoRunEnabled(it) }
             }
@@ -95,7 +95,7 @@ fun SettingsDeviceLinkScreen(vm: MiaoViewModel, onBack: () -> Unit) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("虚拟屏与读屏分档", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "L1 后台任务通道（无特权，已可用）：非屏控任务在后台继续，锁屏/敏感页自动暂停并要求人工恢复；后台读屏默认关闭。L2 真虚拟屏需 Android 14+ 且 Shizuku UserService/Root 长期进程，本机按能力探针如实提示，不支持时不静默回退主屏点击。",
+                    "L1 后台任务通道（无特权，已可用）：非屏控任务在后台继续，锁屏/敏感页自动暂停并要求人工恢复；后台读屏默认关闭。L2 真虚拟屏需 Android 14+ 且 Shizuku UserService/root 长期进程，本机按能力探针如实提示，不支持时不静默回退主屏点击。",
                     color = palette.textSub, fontSize = 12.sp,
                 )
                 Text(

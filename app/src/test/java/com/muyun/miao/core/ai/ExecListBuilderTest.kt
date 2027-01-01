@@ -142,4 +142,26 @@ class ExecListBuilderTest {
         assertEquals(12, header.summary.changedFiles[0].added)
         assertEquals(3, header.summary.changedFiles[0].removed)
     }
+
+    @Test fun finished_turn_emits_result_footer_with_duration_and_merges_consecutive_thinking() {
+        val msgs = listOf(
+            msg(1, "user", "安装 skill"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先确认附件路径"),
+            ChatMessage(id = 3, role = "assistant", content = "", reasoning = "再检查文件是否存在"),
+            ChatMessage(id = 4, role = "tool", content = "ok", toolCallId = "c1"),
+            ChatMessage(id = 5, role = "tool", content = "ok", toolCallId = "c2"),
+            ChatMessage(id = 6, role = "assistant", content = "结果摘要：已安装", reasoning = "整理结果"),
+        )
+        var exec = execWithTurn("turn-2", running = false)
+        // 展开整轮：连续纯思考消息合并为一条步骤项；结果正文常显；下方带耗时 footer
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
+        val items = ExecListBuilder.build(msgs, exec)
+        val reasoningItems = items.filterIsInstance<ExecItem.Message>().filter { it.part == MessagePart.REASONING_ONLY || (it.message.role == "assistant" && it.part == MessagePart.FULL && it.message.content.isBlank()) }
+        assertEquals(1, reasoningItems.count { it.message.reasoning.contains("先确认附件路径") })
+        assertTrue(reasoningItems.first { it.message.reasoning.contains("先确认附件路径") }.message.reasoning.contains("再检查文件是否存在"))
+        val footer = items.filterIsInstance<ExecItem.ResultFooter>().single()
+        assertEquals(6L, footer.messageId)
+        assertEquals("结果摘要：已安装", footer.content)
+        assertEquals(100L, footer.durationMs)
+    }
 }

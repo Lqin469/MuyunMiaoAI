@@ -581,7 +581,7 @@ private fun WorkbenchInfoTab(
 
     var renameOpen by remember { mutableStateOf(false) }
     var renameText by remember(conv?.id) { mutableStateOf(conv?.title.orEmpty()) }
-    // 真实权限检测（Root / Shizuku / 无障碍 / 所有文件访问）：用于工作台权限行展示
+    // 真实权限检测（root / Shizuku / 无障碍 / 所有文件访问）：用于工作台权限行展示
     val permissionSummary by produceState(
         initialValue = "检测权限…",
         state.features.phoneMode,
@@ -591,10 +591,10 @@ private fun WorkbenchInfoTab(
             val missing = buildList {
                 if (!snap.allFiles) add("文件")
                 if (!snap.accessibility && !snap.root) add("无障碍")
-                if (!snap.root && !snap.shizuku) add("Root")
+                if (!snap.root && !snap.shizuku) add("root")
             }
             val cap = when {
-                (state.features.phoneMode == "root" || state.features.phoneMode == "auto") && snap.root -> "Root"
+                (state.features.phoneMode == "root" || state.features.phoneMode == "auto") && snap.root -> "root"
                 state.features.phoneMode == "shizuku" && snap.shizuku -> "Shizuku"
                 snap.accessibility -> "无障碍"
                 else -> "应用权限"

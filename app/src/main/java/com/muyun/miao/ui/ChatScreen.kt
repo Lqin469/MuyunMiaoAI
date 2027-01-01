@@ -118,6 +118,7 @@ import com.muyun.miao.core.ai.exec.ToolRunState
 import com.muyun.miao.ui.exec.AutoBudgetPromptCard
 import com.muyun.miao.ui.exec.DiffCard
 import com.muyun.miao.ui.exec.ToolCallGroupHeader
+import com.muyun.miao.ui.exec.ResultFooterRow
 import com.muyun.miao.ui.exec.TurnCollapseHeader
 import com.muyun.miao.ui.exec.TransientStatusRow
 import androidx.compose.runtime.derivedStateOf
@@ -298,7 +299,8 @@ fun ChatScreen(
     var apkQuery by remember { mutableStateOf("") }
     var apkApps by remember { mutableStateOf<List<InstalledApkInfo>>(emptyList()) }
     var apkLoading by remember { mutableStateOf(false) }
-    var apkExtractingPkg by remember { mutableStateOf<String?>(null) }
+    var apkExtracting by remember { mutableStateOf(false) }
+    // v0.4.0：安装包批量勾选提取（多选后统一加入引用）
     var fullScreenOpen by remember { mutableStateOf(false) }
     // 待发送附件：图片直接显示图片内容，文件显示格式徽标 + 文件名（不再往输入框塞文字）
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
@@ -378,6 +380,32 @@ fun ChatScreen(
     // Skills 主动引用
     var activeSkill by remember { mutableStateOf<SkillItem?>(null) }
     val scope = rememberCoroutineScope()
+    // v0.4.0：多选附件统一队列（数量 / 总大小上限 + 批量移除）
+    val maxAttachments = 24
+    val maxAttachmentBytes = 80L * 1024L * 1024L
+    fun appendAttachments(incoming: List<PendingAttachment>, emptyNote: String = "") {
+        if (incoming.isEmpty()) {
+            if (emptyNote.isNotBlank()) vm.notify(emptyNote)
+            return
+        }
+        val current = attachments
+        val slots = (maxAttachments - current.size).coerceAtLeast(0)
+        var total = current.sumOf { it.bytes }
+        val accepted = ArrayList<PendingAttachment>()
+        var skipped = 0
+        for (item in incoming) {
+            if (accepted.size >= slots || total + item.bytes > maxAttachmentBytes) {
+                skipped++
+                continue
+            }
+            accepted += item
+            total += item.bytes
+        }
+        if (accepted.isNotEmpty()) attachments = current + accepted
+        if (skipped > 0) {
+            vm.notify("已添加 ${accepted.size} 项，$skipped 项超出数量($maxAttachments)或总大小(80MB)限制未添加")
+        }
+    }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(state.currentConversationId) { activeSkill = null }
 
@@ -476,51 +504,58 @@ fun ChatScreen(
             }
         }
     }
-    val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            val name = displayNameOf(context, uri) ?: "图片"
+    // v0.4.0：相册多选（系统 PickMultipleVisualMedia，最多 20 张）
+    val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
-                // v0.1.61：相册图片压缩并编码为 data URL，发送时随消息交给支持识图的模型
-                val dataUrl = withContext(Dispatchers.IO) { uriToDataUrl(context, uri) }
-                val item = PendingAttachment(
-                    id = System.nanoTime(),
-                    kind = "image",
-                    name = name,
-                    image = loadAlbumThumbnail(context, uri),
-                    dataUrl = dataUrl.orEmpty(),
-                )
-                attachments = attachments + item
-                vm.notify(if (dataUrl != null) "已添加图片，发送时将把图片交给支持识图的模型" else "已添加图片，但图片编码失败，将只发送文字说明")
+                val items = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        val name = runCatching { displayNameOf(context, uri) }.getOrNull() ?: "图片"
+                        val dataUrl = runCatching { uriToDataUrl(context, uri) }.getOrNull().orEmpty()
+                        PendingAttachment(
+                            id = System.nanoTime(),
+                            kind = "image",
+                            name = name,
+                            image = runCatching { loadAlbumThumbnail(context, uri) }.getOrNull(),
+                            dataUrl = dataUrl,
+                            bytes = dataUrl.length.toLong(),
+                        )
+                    }
+                }
+                appendAttachments(items, "未能读取所选图片")
+                if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 张图片" + if (items.any { it.dataUrl.isNotBlank() }) "，发送时交给支持识图的模型" else "，但图片编码失败，将只发送文字说明")
             }
         }
     }
-    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val name = displayNameOf(context, uri) ?: "文件"
-            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            val format = fileFormatOf(name, mime)
+    // v0.4.0：文件多选（OpenMultipleDocuments），逐个落盘工作区 附件/ 并附带文本摘要
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
             scope.launch {
-                // v0.3.14：所有文件附件（含 zip Skill/工具包）都落盘到工作区 附件/，AI 工具可直接按路径安装/处理；
-                // 文本文件仍附带 ≤64KB 文本摘要（二进制返回 null）。
-                val text = withContext(Dispatchers.IO) { readTextFile(context, uri) }
-                val savedPath = withContext(Dispatchers.IO) { saveAttachmentToWorkspace(context, uri, name) }
-                val item = PendingAttachment(
-                    id = System.nanoTime(),
-                    kind = "file",
-                    name = name,
-                    format = format,
-                    text = text.orEmpty(),
-                    savedPath = savedPath.orEmpty(),
-                )
-                attachments = attachments + item
-                vm.notify(
-                    when {
-                        savedPath != null && text != null -> "已添加文件 $name（已保存到工作区 $savedPath）"
-                        savedPath != null -> "已添加文件 $name（已保存到工作区 $savedPath，可直接让 AI 安装/处理）"
-                        text != null -> "已添加文件 $name，发送时将附带文本内容"
-                        else -> "已添加文件 $name（仅附带文件名与格式）"
-                    },
-                )
+                val items = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val name = displayNameOf(context, uri) ?: "文件"
+                            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                            val format = fileFormatOf(name, mime)
+                            val bytes = runCatching {
+                                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                            }.getOrNull()?.takeIf { it > 0L } ?: 0L
+                            val text = readTextFile(context, uri)
+                            val savedPath = saveAttachmentToWorkspace(context, uri, name)
+                            PendingAttachment(
+                                id = System.nanoTime(),
+                                kind = "file",
+                                name = name,
+                                format = format,
+                                text = text.orEmpty(),
+                                savedPath = savedPath.orEmpty(),
+                                bytes = bytes,
+                            )
+                        }.getOrNull()
+                    }
+                }
+                appendAttachments(items, "未能读取所选文件")
+                if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 个文件" + if (items.any { it.savedPath.isNotBlank() }) "（已保存到工作区 附件/）" else "")
             }
         }
     }
@@ -545,6 +580,7 @@ fun ChatScreen(
                         name = snap.name,
                         format = "FOLDER",
                         text = snap.summary,
+                        bytes = snap.summary.length.toLong(),
                     )
                     attachments = attachments + item
                     vm.notify("已添加手机文件夹 ${snap.name}，AI 将读取其中内容")
@@ -671,7 +707,7 @@ fun ChatScreen(
                         if (att.savedPath.isNotBlank()) {
                             append("（已保存到工作区：").append(att.savedPath).append("；")
                             if (att.format.equals("ZIP", true) || att.name.endsWith(".zip", true)) {
-                                append("如需安装 Skills/插件/工具包，请直接调用 skill_install(path=\"").append(att.savedPath).append("\")，不要用 read_file 读取压缩包内容）")
+                                append("如需安装技能/插件/工具包，请直接调用 skill_install(path=\"").append(att.savedPath).append("\")，不要用 read_file 读取压缩包内容）")
                             } else {
                                 append("可直接用 read_file 或对应工具按此路径处理）")
                             }
@@ -695,7 +731,7 @@ fun ChatScreen(
             refs.forEach { ref ->
                 val body = when (ref.kind) {
                     "file" -> if (ref.detail.endsWith(".apk", ignoreCase = true)) {
-                        "APK 文件已保存在工作区：${ref.detail}（请用 device_ui action=app_info 读取应用信息；授权 Root/Shizuku 后可用 device_shell 或 env_call 分析，不要把 APK 当文本读取）"
+                        "APK 文件已保存在工作区：${ref.detail}（请用 device_ui action=app_info 读取应用信息；授权 root/Shizuku 后可用 device_shell 或 env_call 分析，不要把 APK 当文本读取）"
                     } else runCatching {
                         val (root, _) = DevWorkspace.resolveRoot(context)
                         val file = java.io.File(root, ref.detail)
@@ -929,11 +965,16 @@ fun ChatScreen(
                             running = item.running,
                             onToggle = { vm.toggleExecGroup(item.groupId) },
                         )
+                        is ExecItem.ResultFooter -> ResultFooterRow(
+                            durationMs = item.durationMs,
+                            content = item.content,
+                        )
                         is ExecItem.Message -> {
                             val message = item.message
                             MessageBubble(
                                 message = message,
                                 part = item.part,
+                                onContinue = { vm.sendMessage("继续") },
                                 showReasoning = state.showReasoning,
                                 translateThinking = state.features.thinkingTranslate,
                                 onTranslate = { raw, cb -> vm.translateText(raw, cb) },
@@ -1029,6 +1070,7 @@ fun ChatScreen(
                         onRefreshBalance = { vm.refreshBalance() },
                         onSaveBalanceAlert = { vm.setBalanceAlertLow(it) },
                         onClose = { startBalanceCollapse() },
+                        onDismissCost = { vm.dismissTurnCost() },
                     )
                 }
             }
@@ -1158,6 +1200,7 @@ fun ChatScreen(
                 onInputChange = { updateInput(it) },
                 attachments = attachments,
                 onRemoveAttachment = { id -> attachments = attachments.filterNot { it.id == id } },
+                onClearAttachments = { attachments = emptyList() },
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 quoted = quoted,
@@ -1212,11 +1255,16 @@ fun ChatScreen(
 
         // —— 加号附件底部弹层（覆盖下层窗口，参考 dsh-Go app_sheet / Aiqyll AttachmentSheet） ——
         // v0.3.11：遮罩不再做 160ms 淡入，与顶栏遮罩同一帧直接出现，整屏背景同步变暗无延迟
-        if (attachOpen) {
+        // v0.4.0：与顶栏遮罩同一颜色/透明度、同一时长同步渐变（160ms），仅一层遮罩不叠加
+        AnimatedVisibility(
+            visible = attachOpen,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    // 顶部栏区域由 MainActivity 同色遮罩覆盖，这里避开避免叠加过暗
                     .padding(top = 64.dp)
                     .background(Color(0x52101420))
                     .clickable(
@@ -1245,7 +1293,11 @@ fun ChatScreen(
                 onAlbum = {
                     attachOpen = false
                     syncSheetDimNow()
-                    runCatching { albumLauncher.launch("image/*") }.onFailure { vm.notify("无法打开相册") }
+                    runCatching {
+                        albumLauncher.launch(
+                            androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    }.onFailure { vm.notify("无法打开相册") }
                 },
                 onFolder = {
                     attachOpen = false
@@ -1288,40 +1340,37 @@ fun ChatScreen(
                     onQueryChange = { apkQuery = it },
                     apps = apkApps,
                     loading = apkLoading,
-                    extractingPkg = apkExtractingPkg,
-                    onPick = { info ->
-                        if (apkExtractingPkg == null) {
-                            apkExtractingPkg = info.packageName
+                    extracting = apkExtracting,
+                    onPick = { picked ->
+                        if (!apkExtracting && picked.isNotEmpty()) {
+                            apkExtracting = true
                             scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val (root, _) = DevWorkspace.resolveRoot(context)
-                                        val safe = info.label.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(28).ifBlank { info.packageName }
-                                        val target = DevWorkspace.resolveTarget(root, "应用/$safe.apk")
-                                            ?: error("写入路径无效")
-                                        target.parentFile?.mkdirs()
-                                        java.io.File(info.sourcePath).inputStream().use { input ->
-                                            target.outputStream().use { output -> input.copyTo(output) }
-                                        }
-                                        DevWorkspace.relPathOf(root, target)
+                                val rels = withContext(Dispatchers.IO) {
+                                    picked.mapNotNull { info ->
+                                        runCatching {
+                                            val (root, _) = DevWorkspace.resolveRoot(context)
+                                            val safe = info.label.replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_").take(28).ifBlank { info.packageName }
+                                            val target = DevWorkspace.resolveTarget(root, "应用/$safe.apk") ?: return@runCatching null
+                                            target.parentFile?.mkdirs()
+                                            java.io.File(info.sourcePath).inputStream().use { input ->
+                                                target.outputStream().use { output -> input.copyTo(output) }
+                                            }
+                                            DevWorkspace.relPathOf(root, target)
+                                        }.getOrNull()
                                     }
                                 }
-                                apkExtractingPkg = null
-                                result.onSuccess { rel ->
-                                    references = references + ChatReference(
-                                        id = System.nanoTime(),
-                                        kind = "file",
-                                        label = rel,
-                                        detail = rel,
-                                        content = "",
-                                    )
+                                apkExtracting = false
+                                if (rels.isNotEmpty()) {
+                                    references = references + rels.map { rel ->
+                                        ChatReference(id = System.nanoTime(), kind = "file", label = rel, detail = rel, content = "")
+                                    }
                                     if (input.isBlank()) {
-                                        input = "请逆向分析这个 APK（签名、权限、组件与关键代码），并整理分析报告。"
+                                        input = "请逆向分析这些 APK（签名、权限、组件与关键代码），并整理分析报告。"
                                     }
                                     apkSheetOpen = false
-                                    vm.notify("已提取安装包到 $rel，已加入引用；直接发送即可让 AI 逆向分析")
-                                }.onFailure { e ->
-                                    vm.notify("提取安装包失败：${e.message ?: "未知错误"}")
+                                    vm.notify("已提取 ${rels.size} 个安装包到 应用/，已加入引用；直接发送即可让 AI 逆向分析")
+                                } else {
+                                    vm.notify("提取安装包失败")
                                 }
                             }
                         }
@@ -1597,6 +1646,8 @@ private data class PendingAttachment(
     val text: String = "",
     /** v0.3.14：文件已保存到工作区的相对路径（如 附件/xxx.zip），AI 可直接用它安装 Skills/工具包。 */
     val savedPath: String = "",
+    /** v0.4.0：附件字节大小（多选队列总大小限制与汇总显示）。 */
+    val bytes: Long = 0L,
 )
 
 @Composable
@@ -2009,8 +2060,8 @@ private fun ApkPickerSheet(
     onQueryChange: (String) -> Unit,
     apps: List<InstalledApkInfo>,
     loading: Boolean,
-    extractingPkg: String?,
-    onPick: (InstalledApkInfo) -> Unit,
+    extracting: Boolean,
+    onPick: (List<InstalledApkInfo>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val palette = MiaoColors.current
@@ -2021,6 +2072,8 @@ private fun ApkPickerSheet(
             it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
         }
     }
+    // v0.4.0：安装包多选勾选，批量提取到 Mychangwu/应用
+    val selected = remember(apps) { mutableStateOf(setOf<String>()) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -2054,7 +2107,7 @@ private fun ApkPickerSheet(
             Column(modifier = Modifier.weight(1f)) {
                 Text("安装包", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "选择已安装应用，提取安装包到 Mychangwu/应用 并加入引用，发送后 AI 可直接逆向分析",
+                    text = "勾选一个或多个已安装应用，提取安装包到 Mychangwu/应用 并加入引用",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -2085,12 +2138,16 @@ private fun ApkPickerSheet(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(filtered, key = { it.packageName }) { info ->
-                    val busy = extractingPkg == info.packageName
+                    val checked = info.packageName in selected.value
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .pressable(
-                                onClick = { if (extractingPkg == null) onPick(info) },
+                                onClick = {
+                                    if (!extracting) {
+                                        selected.value = if (checked) selected.value - info.packageName else selected.value + info.packageName
+                                    }
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 scaleDown = 0.985f,
                             )
@@ -2130,14 +2187,38 @@ private fun ApkPickerSheet(
                             )
                         }
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (busy) "提取中…" else if (extractingPkg != null) "请稍候" else "提取 ›",
-                            color = if (extractingPkg == null) palette.primary else palette.textFaint,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (checked) palette.primary else palette.text.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (checked) Text("✓", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
+            }
+        }
+        if (!loading && filtered.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            val chosen = filtered.filter { it.packageName in selected.value }
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "已选 ${chosen.size} 个",
+                    color = palette.textSub,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                PillChip(
+                    text = when {
+                        extracting -> "正在提取…"
+                        chosen.isNotEmpty() -> "提取所选 ${chosen.size} 个"
+                        else -> "提取所选"
+                    },
+                    selected = chosen.isNotEmpty(),
+                    onClick = { if (!extracting && chosen.isNotEmpty()) onPick(chosen) },
+                )
             }
         }
     }
@@ -2561,6 +2642,7 @@ private fun QuotedChip(quoted: QuotedMessage, onRemove: () -> Unit) {
 private fun MessageBubble(
     message: ChatMessage,
     part: MessagePart = MessagePart.FULL,
+    onContinue: (() -> Unit)? = null,
     showReasoning: Boolean,
     translateThinking: Boolean,
     onTranslate: (String, (String) -> Unit) -> Unit,
@@ -2695,6 +2777,7 @@ private fun MessageBubble(
                     // 助手消息（v0.1.81）：快速双击正文进入自由选择复制；长按打开菜单（复制全文/引用/重新回答/补充内容/选择复制）
                     AssistantCard(
                         part = part,
+                        onContinue = onContinue,
                         animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
                         reasoningExpanded = reasoningExpanded,
@@ -3517,7 +3600,7 @@ private fun shareDeliveredFile(context: Context, file: File) {
 
 /**
  * v0.1.82：点击交付 APK 直接唤起系统安装器。
- * v0.1.88：先校验 APK 可解析（坏包直接说明原因）；有 Root / Shizuku 权限时自动静默安装。
+ * v0.1.88：先校验 APK 可解析（坏包直接说明原因）；有 root / Shizuku 权限时自动静默安装。
  * v0.1.89：无法安装的完整原因用聊天页可复制弹窗展示；APK 交付行点击即安装，不再有额外检测步骤。
  */
 private fun installDeliveredFile(
@@ -3562,7 +3645,7 @@ private fun startSystemApkInstall(
         onIssue(
             ApkInstaller.InstallIssue(
                 title = "无法安装 ${file.name}",
-                detail = prefix + "未允许「安装未知应用」权限。\n请在系统设置 → 应用 → 沐云杪AI → 安装未知应用 中开启后重试；已开启 Root/Shizuku 时可直接静默安装。",
+                detail = prefix + "未允许「安装未知应用」权限。\n请在系统设置 → 应用 → 沐云杪AI → 安装未知应用 中开启后重试；已开启 root/Shizuku 时可直接静默安装。",
                 openUnknownSources = true,
             ),
         )
@@ -3736,6 +3819,7 @@ private fun AssistantCard(
     onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
     onRetry: (() -> Unit)? = null,
+    onContinue: (() -> Unit)? = null,
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
     reasoningElapsedMs: Long? = null,
@@ -3885,31 +3969,36 @@ private fun AssistantCard(
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
-        // v0.1.42：请求被网络异常等被迫中断后，提供「重新对话」按钮（回滚失败轮次并按原消息重发）
-        if (showError && !message.pending && onRetry != null) {
+        // v0.4.0：中断/失败时在中断位置给出真实可用操作：继续 / 重新对话 / 复制错误（空按钮不再出现）
+        if (showError && !message.pending) {
+            val clipboard = LocalClipboardManager.current
+            val actionScope = rememberCoroutineScope()
+            var copiedErr by remember(message.id) { mutableStateOf(false) }
             Spacer(Modifier.height(2.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-                Row(
-                    modifier = Modifier
-                        .pressable(onClick = onRetry, shape = RoundedCornerShape(999.dp), scaleDown = 0.95f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(palette.primary.copy(alpha = 0.10f))
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "重新对话",
-                        tint = palette.primary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        text = "重新对话",
-                        color = palette.primary,
-                        fontSize = 10.5.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onContinue != null) {
+                    ErrorActionChip(text = "继续", icon = MiaoIcons.ArrowUp, tint = palette.primary, onClick = onContinue)
+                }
+                if (onRetry != null) {
+                    ErrorActionChip(text = "重新对话", icon = Icons.Rounded.Refresh, tint = palette.primary, onClick = onRetry)
+                }
+                if (errorText.isNotBlank() || bodyText.isNotBlank()) {
+                    ErrorActionChip(
+                        text = if (copiedErr) "已复制" else "复制错误",
+                        icon = MiaoIcons.Copy,
+                        tint = if (copiedErr) palette.success else palette.textSub,
+                        onClick = {
+                            clipboard.setText(AnnotatedString(errorText.ifBlank { bodyText }))
+                            copiedErr = true
+                            actionScope.launch {
+                                delay(1500L)
+                                copiedErr = false
+                            }
+                        },
                     )
                 }
             }
@@ -3918,6 +4007,28 @@ private fun AssistantCard(
         if (hasFiles) {
             DeliveredFilesCard(files = message.files, onOpenFile = onOpenFile)
         }
+    }
+}
+
+@Composable
+private fun ErrorActionChip(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .pressable(onClick = onClick, shape = RoundedCornerShape(999.dp), scaleDown = 0.95f)
+            .clip(RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(text = text, color = tint, fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -4141,7 +4252,7 @@ private fun ReasoningStrip(
             .semantics {
                 contentDescription = if (expanded) "收起思考过程" else "展开完整思考过程"
             }
-            .padding(horizontal = 2.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 1.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -4211,7 +4322,7 @@ private fun ReasoningStrip(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 5.dp, start = 25.dp, end = 2.dp, bottom = 2.dp)
+                    .padding(top = 3.dp, start = 25.dp, end = 2.dp, bottom = 1.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.primary.copy(alpha = 0.065f))
                     .border(1.dp, palette.primary.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
@@ -4229,7 +4340,7 @@ private fun ReasoningStrip(
                             scaleDown = 1f,
                         ) else Modifier,
                     )
-                    .padding(start = 10.dp, end = 9.dp, top = 7.dp, bottom = 7.dp),
+                    .padding(start = 10.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 // 思考过程标签行（明确标识：这一块是推理过程，不是代码）
@@ -4622,6 +4733,7 @@ private fun Composer(
     inputState: State<String>,
     attachments: List<PendingAttachment>,
     onRemoveAttachment: (Long) -> Unit,
+    onClearAttachments: () -> Unit = {},
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
     quoted: QuotedMessage?,
@@ -4719,16 +4831,41 @@ private fun Composer(
             }
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
             if (attachments.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    attachments.forEach { att ->
-                        AttachmentChip(att = att, onRemove = { onRemoveAttachment(att.id) })
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    if (attachments.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val totalBytes = attachments.sumOf { it.bytes }
+                            Text(
+                                text = "已选 ${attachments.size} 项" + if (totalBytes > 0) " · ${formatFileSize(totalBytes)}" else "",
+                                color = palette.textSub,
+                                fontSize = 10.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "清空",
+                                color = palette.primary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onClearAttachments)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        attachments.forEach { att ->
+                            AttachmentChip(att = att, onRemove = { onRemoveAttachment(att.id) })
+                        }
                     }
                 }
             }
@@ -4875,7 +5012,7 @@ private fun Composer(
                         // v0.1.35：Skills 入口图标改为「@」（技能 / 引用文件 / 项目 / 对话）
                         ComposerGlyphButton(
                             glyph = "@",
-                            label = if (activeSkillName.isNullOrBlank()) "Skills（技能 / 引用文件 / 引用项目 / 引用对话）" else "已引用技能 $activeSkillName",
+                            label = if (activeSkillName.isNullOrBlank()) "技能（引用文件 / 项目 / 对话）" else "已引用技能 $activeSkillName",
                             onClick = onSkill,
                             tint = if (!activeSkillName.isNullOrBlank()) palette.primary else null,
                         )
@@ -5481,7 +5618,7 @@ private fun SkillPickerSheet(
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Skills", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("技能", color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "选择技能执行本次消息，或 @ 引用文件 / 项目 / 对话（直接提及 AI 也可继续开发项目）",
                     color = palette.textFaint,
@@ -5521,7 +5658,7 @@ private fun SkillPickerSheet(
         ) {
             SectionLabel("技能 · 主动引用")
             if (skills.isEmpty()) {
-                EmptyHint("还没有启用的 Skills。可在「设置 → 插件/skills」中启用内置技能或导入新技能。")
+                EmptyHint("还没有启用的技能。可在「设置 → 插件/技能」中启用内置技能或导入新技能。")
             } else if (filtered.isEmpty()) {
                 EmptyHint("没有找到匹配的技能，换个关键词试试。")
             } else {

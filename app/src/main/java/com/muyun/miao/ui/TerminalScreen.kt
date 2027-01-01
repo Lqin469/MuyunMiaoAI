@@ -43,8 +43,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 容器终端（v0.1.84）：只连接应用内唯一维护的真实 Alpine Linux（PRoot）容器（LinuxEnv）。
- * 旧的内置伪 shell 沙箱与 Root 终端模式已清理，避免多套执行环境导致工作区/路径/行为不一致。
+ * 容器终端（v0.1.84）：只连接应用内唯一维护的真实 Alpine Linux（Proot）容器（LinuxEnv）。
+ * 旧的内置伪 shell 沙箱与 root 终端模式已清理，避免多套执行环境导致工作区/路径/行为不一致。
  * 首次进入若基础环境未释放会自动离线初始化（与 Aiqyll 终端引擎唯一初始化入口一致）。
  */
 @Composable
@@ -71,10 +71,10 @@ fun TerminalScreen(
         }
         linuxReady = ready
         lines = listOf(
-            "沐云杪AI 容器终端 · Alpine Linux（PRoot，无 Root）",
+            "沐云杪AI 容器终端 · Alpine Linux（Proot，无 root）",
             "工作区：${root.absolutePath} ↔ 容器 /root/workspace",
             if (ready) "容器已就绪：输入 Linux 命令执行（apk / sh / java / node / python3 等），每条命令在 /root/workspace 下运行。"
-            else "容器尚未就绪：请确认 APK 含 PRoot 原生库与 Alpine rootfs 资产，然后点击上方「初始化容器」重试。",
+            else "容器尚未就绪：请确认 APK 含 Proot 原生库与 Alpine rootfs 资产，然后点击上方「初始化容器」重试。",
             "输入 help 查看说明，clear 清屏。",
         )
     }
@@ -108,7 +108,7 @@ fun TerminalScreen(
         if (cmd == "help") {
             lines = lines + listOf(
                 "$ $cmd",
-                "当前终端直接运行在真实 Alpine Linux（PRoot 伪 root）容器内：",
+                "当前终端直接运行在真实 Alpine Linux（Proot 伪 root）容器内：",
                 "· 工作目录：/root/workspace（宿主机 Mychangwu）；共享存储：/sdcard；工具目录：/root/env",
                 "· 可执行完整 Linux 命令（ls/cat/grep/sed/apk/sh/java/node/python3/gradle 等）",
                 "· 每条命令独立执行，工作目录固定 /root/workspace；需要切换目录可写 `cd ... && 命令`",
@@ -247,8 +247,8 @@ fun TerminalScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "当前在真实 Alpine Linux（PRoot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；" +
-                "PRoot 不是安全隔离边界，请只运行可信命令。",
+            text = "当前在真实 Alpine Linux（Proot）容器内执行，工作区 Mychangwu 挂载为 /root/workspace；" +
+                "Proot 不是安全隔离边界，请只运行可信命令。",
             color = palette.textFaint,
             fontSize = 11.sp,
             lineHeight = 16.sp,

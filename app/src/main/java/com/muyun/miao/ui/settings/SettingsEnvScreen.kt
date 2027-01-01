@@ -71,7 +71,7 @@ import java.util.Locale
 
 /**
  * 内置真实开发环境（v0.1.22）：
- * - 底层是 APK 内置的 Alpine Linux 3.21（PRoot，离线释放），可运行真实 apk / shell / java / node / python；
+ * - 底层是 APK 内置的 Alpine Linux 3.21（Proot，离线释放），可运行真实 apk / shell / java / node / python；
  * - 四套环境（Android 应用开发 / 快速开发工具 / 逆向开发 / 编译 APK 与其他内容）在真实 Linux 容器内安装；
  * - 统一目录 MuyunData/环境 记录 manifest.json 与 工具清单.md，支持逐项自定义删除。
  */

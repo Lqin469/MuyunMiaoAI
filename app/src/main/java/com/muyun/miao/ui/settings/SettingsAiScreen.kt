@@ -238,7 +238,7 @@ fun SettingsAiScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "选择已配置的云端模型作为简单任务模型（短问答/翻译/总结/分类/日志分诊/错误归类）；开发、调试、多步工具调用等复杂任务仍使用当前会话模型。",
+                    text = "简单任务（短问答/翻译/总结/分类/错误归类）交给所选轻量模型；开发、调试、多步工具调用等复杂任务仍用当前会话模型；轻量模型失败自动回退。",
                     color = palette.textFaint,
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,
@@ -333,7 +333,7 @@ fun SettingsAiScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "提示：同一个 API 配置支持同时添加多个子模型（拉取模型时点「全部添加」，或在供应商编辑页「手动添加模型」一次输入多个模型名，用逗号/换行分隔），再在这里任意选择分层调用。",
+                    text = "同一 API 配置可在供应商编辑页一次添加多个子模型名，再在这里选择分层调用。",
                     color = palette.textFaint,
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,

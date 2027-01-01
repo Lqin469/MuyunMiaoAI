@@ -1,0 +1,55 @@
+package com.muyun.miao.core.ai
+
+import kotlin.math.min
+
+/**
+ * v0.4.0：网络错误分类与自动重试/续传退避（纯逻辑可单测）。
+ * - 可重试：断网、切网、连接重置、DNS 失败、超时、流中断、5xx、429 等；
+ * - 不可重试：鉴权失败、余额不足、参数错误、模型/路径不支持等，直接明确提示终止。
+ */
+object StreamRecovery {
+    const val MAX_PRE_CONTENT_RETRIES = 4
+    const val MAX_MID_STREAM_RESUMES = 3
+
+    private val fatalKeys = listOf(
+        "鉴权失败", "401", "403", "余额不足", "402", "参数错误", "400", "模型不存在", "404",
+        "不被服务商支持", "不支持该", "content_filter", "无效的请求", "缺少 api", "api key",
+        "quota exceeded", "insufficient", "unauthorized", "forbidden", "invalid_request",
+    )
+    private val retryKeys = listOf(
+        "网络", "超时", "连接", "中断", "断网", "流式传输中断", "未收到结束标记", "服务端错误",
+        "5xx", "500", "502", "503", "504", "429", "请求过于频繁", "空响应", "没有返回内容",
+        "dns", "解析失败", "重置", "reconnect", "timeout", "socket", "eof", "connection",
+        "重置", "不可用", "暂时无法",
+    )
+
+    fun isFatal(message: String): Boolean {
+        val m = message.trim().lowercase()
+        if (m.isEmpty()) return false
+        return fatalKeys.any { m.contains(it) }
+    }
+
+    fun isRetryable(message: String): Boolean {
+        val m = message.trim().lowercase()
+        if (m.isEmpty()) return true
+        if (isFatal(m)) return false
+        return retryKeys.any { m.contains(it) }
+    }
+
+    /** 指数退避（毫秒）；attempt 从 1 开始。 */
+    fun backoffMs(attempt: Int, base: Long = 400L, cap: Long = 12_000L): Long {
+        val a = attempt.coerceAtLeast(1)
+        val raw = base shl min(a - 1, 6)
+        return raw.coerceAtMost(cap)
+    }
+
+    fun summarize(message: String): String = when {
+        isFatal(message) -> "不可重试错误"
+        message.contains("网络") || message.contains("断网") || message.contains("连接") -> "网络中断，重连中"
+        message.contains("超时") || message.contains("timeout", true) -> "请求超时，重试中"
+        message.contains("未收到结束标记") || message.contains("中断") -> "流式中断，续传中"
+        message.contains("429") || message.contains("频繁") -> "429 请求过多，重试中"
+        message.contains("5xx") || message.contains("服务端") -> "服务端错误，重试中"
+        else -> message.replace(Regex("\\s+"), " ").take(36)
+    }
+}

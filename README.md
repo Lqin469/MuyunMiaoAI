@@ -3,7 +3,7 @@
 一个安静、克制的 Android 个人 AI 笔记应用：**笔记 + 待办 + 多供应商云端对话 + 主题外观**。
 本工程位于 `F:\AIzyqu\沐云杪AI`，是 2026-12-15 从零开始的全新实现：**不包含原沐云杪AI 的任何代码**，仅沿用其界面设计语言与功能定位；动效与页面转场参考 dsh-Go 与 Aiqyll；多供应商协议实现参考 Aiqyll（GPL-3.0，文件头已标注来源）。
 
-> 当前版本：**v0.3.15（测试版，versionCode 120）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.3.15 （单 APK 资产 `MuyunMiaoAI-v0.3.15-test.apk`）
+> 当前版本：**v0.4.0（测试版，versionCode 121）** — Release：https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.4.0 （单 APK 资产 `MuyunMiaoAI-v0.4.0-test.apk`）
 未经用户明确“更新成正式版”前一律按测试版归档发布。
 
 ## 功能
@@ -25,6 +25,19 @@
 - **插件/skills**：插件与 Skills 严格分开——手动新建归「插件」，导入的 SKILL/文件/ZIP/文件夹合并为一个归「Skills」；添加从底部弹出；启用后注入对话系统提示
 - **MCP 服务**：全局/项目两种作用域；连接测试、工具清单缓存；编辑页「配置 / 工具」双标签，工具页带搜索与单个工具独立开关；对话内支持工具调用标记执行与自动续写
 - **数据**：DataStore 本地持久化（JSON），无数据库、无 DI 框架
+
+## v0.4.0 余额口径/会话提示/预警重做、附件多选、断网续传、路径与文案规范
+- **余额展示对齐 Aiqyll**：金额统一 `¥` + 两位小数；胶囊保持紧凑；展开面板可用余额下方小字显示「官方总消耗」，右侧「今日累计消耗」（软件当天 usageRecords 汇总）+「本次会话消耗」；会话结束胶囊临时显示「本次会话消耗 ¥X.XX」5 秒后恢复，切换会话重置计时。
+- **余额预警重做**：弹窗只留当前余额/阈值/是否触发 + 快捷档位（关闭/5/10/20/50/100）+ 输入校验 + 450ms 防抖保存；触发时胶囊显示轻量红色「预警」标，不遮挡对话/输入框；使用统计余额预警页同步精简。
+- **执行体验**：结果下方新增「总耗时 + 复制」footer（1.5s 已复制反馈）；断网/失败回复下提供真实可用的继续/重新对话/复制错误按钮；连续纯思考消息合并、思考面板与折叠头收紧间距。
+- **附件多选**：相册 `PickMultipleVisualMedia`（最多 20）、文件 `OpenMultipleDocuments`、安装包面板批量勾选提取；附件队列显示数量/总大小/清空并单项移除，数量 24 / 总大小 80MB 限制；加号弹层遮罩与顶栏同一 160ms 同步渐变、统一色值 0x52101420。
+- **路径修复**：新增 `UserPath`（反斜杠/引号/转义/重复斜杠规范化、Mychangwu 相对与绝对路径、`projects/project-xxx` 映射候选）；APK 不存在/不可读报错精简，私有目录给出 exact `device_shell` 复制命令。
+- **网络容错/续传**：新增 `StreamRecovery` 可重试/不可重试分类 + 指数退避（上限 12s）+ 抖动、`NetworkStatus` 网络监听等待恢复；流式请求预内容重试 4 次、流中断续传 3 次（带已输出前缀去重续接），空闲超时放宽到 600s；REST 错误不再因短静默误终止。
+- **分层路由回退**：轻量模型失败自动回退当前会话模型并轻量提示；路由说明文案精简。
+- **Grill Me.**：内置「Grill Me.」技能（105，老用户自动补齐）：逐项拷问/澄清/推荐默认选项，确认后再输出；技能/计划/提问答复始终作为结果常显。
+- **上下文压缩增强**：确定性摘要增加目标/决策/未完成待办/最近报错/涉及文件分层并去重。
+- **文案规范**：用户可见 `Skills`→`技能`、`Root`→`root`，去除混写；保留搜索关键词/代码标识符不受影响。
+- **验证**：`compileDebugKotlin`、`testDebugUnitTest` **224/224**（新增 CostAndRecoveryTest 4、UserPathTest 3、ExecListBuilder footer/merge 1）、`assembleDebug` 通过、架构检查 188 文件/943 引用/0 违规。
 
 ## v0.3.15 返回键收键盘重写、结果摘要常显、步骤归属按 Aiqyll 对齐
 - **返回键只收键盘、不退页不丢草稿**：`BackGuards.kt` 重写为统一守卫 —— 页面/弹层 `AppBackHandler` 只登记到 `core.util.BackRegistry`（纯 Kotlin LIFO 栈），Activity 窗口仅保留始终启用的 `ImeBackGuard`：每次按返回动态判断当前窗口 IME（insets + 高度差，不再依赖组合期状态、不再用会残留的 `isAcceptingText`），可见则只收键盘（IMM + WindowInsetsController，兼容 AndroidView EditText 与 Compose 输入框），不可见才分发页面返回。对话框（重命名会话/优化要求/全屏输入/角色卡/取色/本地安装）增加 `AppDialogBackGuard` 并设 `dismissOnBackPress=false, decorFitsSystemWindows=false`。
