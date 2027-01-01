@@ -1,0 +1,52 @@
+package com.muyun.miao.core.ai
+
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * v0.4.9（A6 执行闸门接线 · B10 补全）：从 shell 命令中提取被执行的脚本/可执行文件，
+ * 计算 SHA-256 并识别「本会话首次出现的可执行文件」，供 `ExecutionGate` 的 NEW_BINARY_ASK 硬闸门使用。
+ * 纯逻辑 + 文件哈希（测试可用临时文件构造）。
+ */
+object ExecutableTrust {
+    private val EXEC_TOKEN = Regex("""[A-Za-z0-9_./\\-]+\.(?:sh|bash|py|js|jar|bin|elf)""", RegexOption.IGNORE_CASE)
+
+    /** 从命令行中提取被直接引用的脚本/可执行文件路径（去重，最多 6 个）。 */
+    fun referencedExecutables(command: String): List<String> =
+        EXEC_TOKEN.findAll(command)
+            .map { it.value.trim('\'', '"').trimStart('(', ';', '&', '|') }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(6)
+            .toList()
+
+    /** 计算文件 SHA-256（十六进制小写）；读取失败返回 null。 */
+    fun sha256(file: File): String? = runCatching {
+        if (!file.isFile) return null
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { ins ->
+            val buf = ByteArray(8192)
+            while (true) {
+                val n = ins.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    /**
+     * 返回首个「本会话尚未见过」的被执行文件哈希（并记入 seen）；没有新文件返回 null。
+     * 解析顺序：绝对路径直接检查，否则依次相对 roots 解析；找不到文件跳过。
+     */
+    fun firstNewExecutable(command: String, roots: List<File>, seen: MutableSet<String>): String? {
+        for (token in referencedExecutables(command)) {
+            val file = if (token.startsWith("/")) File(token)
+            else roots.asSequence().map { File(it, token) }.firstOrNull { it.isFile } ?: continue
+            if (!file.isFile) continue
+            val sha = sha256(file) ?: continue
+            if (seen.add(sha)) return sha
+        }
+        return null
+    }
+}

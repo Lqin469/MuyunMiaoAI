@@ -53,6 +53,8 @@ data class ExpansionOverrides(
     val groups: Map<String, Boolean> = emptyMap(),
     val tools: Map<String, Boolean> = emptyMap(),
     val reasoning: Map<String, Boolean> = emptyMap(),
+    /** v0.4.9：大工具组（> GROUP_PREVIEW_LIMIT 条）是否展开全部（false=仅看最近若干条）。 */
+    val groupAll: Map<String, Boolean> = emptyMap(),
 )
 
 data class ToolGroup(
@@ -79,6 +81,9 @@ data class ExecutionUiState(
 
     fun isGroupExpanded(groupId: String): Boolean = overrides.groups[groupId] ?: false
 
+    /** v0.4.9：大工具组是否展开全部调用（默认仅预览最近若干条，避免密密麻麻）。 */
+    fun isGroupAllExpanded(groupId: String): Boolean = overrides.groupAll[groupId] ?: false
+
     fun isToolExpanded(callId: String): Boolean = overrides.tools[callId] ?: false
 
     fun isReasoningExpanded(messageId: String): Boolean = overrides.reasoning[messageId] ?: false
@@ -103,6 +108,8 @@ sealed interface ExecutionEvent {
     data object TransientsCleared : ExecutionEvent
     data class ToggleTurn(val turnId: String) : ExecutionEvent
     data class ToggleGroup(val groupId: String) : ExecutionEvent
+    /** v0.4.9：大工具组「显示全部 / 仅看最近」切换。 */
+    data class ToggleGroupAll(val groupId: String) : ExecutionEvent
     data class ToggleTool(val callId: String) : ExecutionEvent
     data class ToggleReasoning(val messageId: String) : ExecutionEvent
 }
@@ -213,6 +220,11 @@ object ExecutionUiReducer {
         is ExecutionEvent.ToggleGroup -> state.copy(
             overrides = state.overrides.copy(
                 groups = state.overrides.groups + (event.groupId to !state.isGroupExpanded(event.groupId)),
+            ),
+        )
+        is ExecutionEvent.ToggleGroupAll -> state.copy(
+            overrides = state.overrides.copy(
+                groupAll = state.overrides.groupAll + (event.groupId to !state.isGroupAllExpanded(event.groupId)),
             ),
         )
         is ExecutionEvent.ToggleTool -> state.copy(

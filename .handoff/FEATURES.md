@@ -1111,3 +1111,14 @@
 | APK 交付修复 | ViewModel, core.ai | done（未真机） | 收尾补扫前置且不依赖旧标记；`isApkProductOutput` 中文/大小写兼容；`TaskDeliveryPolicyTest` +1 |
 | 展开动效性能优化 | ui | done（未真机） | 去列表项 `animateContentSize`、去思考/工具行双层布局动画、补 `contentType` |
 | Bug B1/B2/B5 | core.ai, ViewModel | done | 状态码词边界；零预算裁剪；重试校验；测试 +2 |
+
+## v0.4.9 思考链分段、正文段常显、工具组预览、余额修复、B10 接线（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 思考链分段（≤4 段/条） | core.ai.exec | done（未真机） | `REASONING_CHAIN_MAX_SEGMENTS`；`ExecListBuilderTest.reasoning_chains_split_after_max_segments` |
+| 中间重要正文段常显 | core.ai.exec | done（未真机） | `HIGHLIGHT_MIN_CHARS`/`highlightIds`；`substantive_intermediate_content_is_shown_even_when_collapsed` |
+| 大工具组预览+收起操作条 | core.ai.exec, ui, ViewModel | done（未真机） | `GROUP_PREVIEW_LIMIT`、`ExecItem.GroupFooter`、`ExpansionOverrides.groupAll`、`ToolGroupFooterRow`；测试 1 条 |
+| 思考展开流畅度 | ui | done（未真机） | 动画期间轻量文本、结束切 Markdown（`richBodyReady`） |
+| 余额/消耗显示修复（B19） | ViewModel, ui | done（未真机） | 插话轮不再重复 `recordUsage`；胶囊闪现取会话累计；文案「本轮」 |
+| 执行闸门接线（B10 部分） | ViewModel, core.ai | 部分完成 | `ExecutableTrust` + `sensitiveHit`/`newBinarySha256` 传入 `ExecutionGate`；`ExecutableTrustTest` 2 条；trust 污点待做 |

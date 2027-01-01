@@ -14,9 +14,9 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 9 | B3,B4,B6,B7,B8,B9,B10,B11,B12 |
-| 修复中 | 0 | — |
-| 已修复 | 9 | B1,B2,B5,B13–B18 |
+| 待修复 | 8 | B3,B4,B6,B7,B8,B9,B11,B12 |
+| 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
+| 已修复 | 10 | B1,B2,B5,B13–B19 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -140,6 +140,12 @@
 
 ---
 
+### B19 · 插话轮次重复计费导致消耗/余额显示异常【中 · 计费，已修复 v0.4.9】
+- **根因**：插话打断的轮次把 token 带入下一条消息合并结算，但本轮仍 `recordUsage`（写 usageRecords + 累加会话 totalCost）→ 同一批 token 记两次；另外胶囊闪现「本次会话消耗」实际显示单轮 `TurnCost.cost`，与口径不符。
+- **修复**：`steerCut` 轮次不再单独 `recordUsage`（仅下一轮合并记录一次）；胶囊闪现取 `currentConversation.totalCost`；单轮文案改「本轮 -¥」。
+
+---
+
 ## 修复记录（追加区，最新在上）
 
 > 格式：`### <日期> · B<n> · <一句话结论>`：改了什么文件、怎么验证的、遗留什么。
@@ -152,3 +158,8 @@
 ### 2027-01-02 · v0.4.8 · B1/B2/B5 + B17/B18 + 动效优化
 - 改动：`StreamRecovery.kt`、`ContextWindowPolicy.kt`、`ExecListBuilder.kt`、`ChatScreen.kt`、`MiaoViewModel.kt`、`TaskDeliveryPolicy.kt`；测试 +4。
 - 验证：单测 255/255、`assembleDebug`、架构 193 文件/953 引用/0 违规；APK sha256 `51bfa01d3a7cf3195a271151b4e51b2bc43b07ba5901ccdaf40e42576c392b29`；未真机。
+
+### 2027-01-02 · v0.4.9 · B10（部分）/B19 + 思考链分段/正文段/工具组预览/动效
+- 改动：`ExecListBuilder.kt`、`ExecutionUiState.kt`、`ChatScreen.kt`、`WhaleBalance.kt`、`MiaoViewModel.kt`、新增 `ExecutableTrust.kt`；测试 +5（共 260）。
+- 验证：单测 260/260、`assembleDebug`、架构 194/953/0；APK sha256 `c70fcfc7280e1cf4103bc7a8e0082d0754c358100eda288925dfb53fae360a5c`；未真机。
+- 遗留：B10 的 trust 动态污点标记；B11 白名单裁决。

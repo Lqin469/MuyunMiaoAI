@@ -507,6 +507,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
     @Volatile private var moduleTurnCalls = 0
     private val roboGate = ExecutionGate()
+    /** v0.4.9（B10 接线）：本会话已确认过的可执行文件 SHA-256（首次执行才要求确认）。 */
+    private val seenExecutableHashes: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     // ---- v0.3.01 全自动 Run 接入 + 执行展示事件流 ----
     private val autoRuns = java.util.concurrent.ConcurrentHashMap<Long, RunState>()
@@ -1260,6 +1262,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             .put("groups", JSONObject(ov.groups as Map<*, *>))
             .put("tools", JSONObject(ov.tools as Map<*, *>))
             .put("reasoning", JSONObject(ov.reasoning as Map<*, *>))
+            .put("groupAll", JSONObject(ov.groupAll as Map<*, *>))
         val raw = o.toString()
         viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveExecOverrides(raw) } }
     }
@@ -1275,6 +1278,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val ov = ExpansionOverrides(
             turns = boolMap("turns"), groups = boolMap("groups"),
             tools = boolMap("tools"), reasoning = boolMap("reasoning"),
+            groupAll = boolMap("groupAll"),
         )
         _execState.value = _execState.value.copy(overrides = ov)
     }
@@ -1286,6 +1290,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleExecGroup(groupId: String) {
         emitExec(ExecutionEvent.ToggleGroup(groupId))
+        persistExecOverrides()
+    }
+
+    /** v0.4.9：大工具组「显示全部 / 仅看最近」切换。 */
+    fun toggleExecGroupAll(groupId: String) {
+        emitExec(ExecutionEvent.ToggleGroupAll(groupId))
         persistExecOverrides()
     }
 
@@ -5998,24 +6008,29 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         val cost = CostEstimator.buildTurnCost(convId, activeRequestCfg.model, totalInputTok, totalOutputTok)
                         val steerCutNow = cancelledRun && steerAbortConvIds.contains(convId)
+                        // v0.4.9（修复消耗/余额重复计费显示异常）：插话打断的轮次 token 会带入下一条消息合并结算，
+                        // 旧实现此轮仍写一条 usageRecords + 累加会话 totalCost，下一轮又带上同一批 token 再计一次 → 双算。
+                        // 正确处理：插话轮不单独记录，交由下一条消息合并记录一次。
                         if (!turnFailed) {
                             if (steerCutNow) {
-                                // 插话：已消耗 token 带入该会话下一条消息，最终合并显示在本轮费用里
+                                // 插话：已消耗 token 带入该会话下一条消息，最终合并显示在本轮费用里（不在本轮记账，避免双算）
                                 steerCarryByConv[convId] = intArrayOf(totalInputTok, totalOutputTok)
                                 _ui.update { it.copy(lastTurnCost = null) }
                             } else {
                                 _ui.update { it.copy(lastTurnCost = cost) }
                             }
                         }
-                        recordUsage(
-                            convId = convId,
-                            model = activeRequestCfg.model,
-                            inputTokens = totalInputTok,
-                            outputTokens = totalOutputTok,
-                            cost = if (turnFailed) 0.0 else cost.cost,
-                            currency = cost.currency,
-                            durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
-                        )
+                        if (turnFailed || !steerCutNow) {
+                            recordUsage(
+                                convId = convId,
+                                model = activeRequestCfg.model,
+                                inputTokens = totalInputTok,
+                                outputTokens = totalOutputTok,
+                                cost = if (turnFailed) 0.0 else cost.cost,
+                                currency = cost.currency,
+                                durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
+                            )
+                        }
                     }
                     if (!turnFailed && !cancelledRun) {
                         // 模型若仍把整份 HTML/SVG 贴在回复里：自动落盘为可预览产物并精简要展示
@@ -6543,11 +6558,33 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         // v0.3.00（A6）：危险内容执行闸门 —— 下载后执行链 DENY、device_shell 需独立开关、敏感操作硬闸门
+        // v0.4.9（B10 接线）：此前 sensitiveHit/newBinarySha256 从未传入，三个闸门是死代码；
+        // 现从 UI 动作文本识别敏感操作、从命令引用的脚本/二进制计算首次 SHA-256，命中后由下方硬闸门逐次确认。
+        val cmdText = args.optString("command").ifBlank { null }
+        val sensitiveHit = runCatching {
+            if (toolName == "device_ui" || toolName == "app_send_message") {
+                val probe = listOf("text", "message", "query", "content", "target", "title")
+                    .map { args.optString(it).trim() }.filter { it.isNotBlank() }.joinToString(" ")
+                if (probe.isBlank()) null else com.muyun.miao.core.device.link.SensitiveActionDetector.detect(probe)?.keyword
+            } else null
+        }.getOrNull()
+        val newBinarySha = runCatching {
+            if (cmdText != null && toolName in setOf("env_call", "run", "device_shell")) {
+                val ws = moduleWorkspace()
+                com.muyun.miao.core.ai.ExecutableTrust.firstNewExecutable(
+                    cmdText,
+                    listOf(ws, java.io.File(ws, "projects")),
+                    seenExecutableHashes,
+                )
+            } else null
+        }.getOrNull()
         val execDecision = roboGate.evaluate(
             ExecutionRequest(
                 tool = toolName,
-                commandText = args.optString("command").ifBlank { null },
+                commandText = cmdText,
                 trust = ContentTrust.AI_GENERATED,
+                sensitiveHit = sensitiveHit,
+                newBinarySha256 = newBinarySha,
                 planMode = _ui.value.planMode,
                 deviceShellEnabled = _ui.value.features.deviceShellEnabled,
             ),

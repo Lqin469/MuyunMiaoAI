@@ -1016,6 +1016,12 @@ fun ChatScreen(
                             running = item.running,
                             onToggle = { vm.toggleExecGroup(item.groupId) },
                         )
+                        // v0.4.9：展开的工具组底部操作条（显示全部/仅看最近 + 收起列表），大列表方便收回
+                        is ExecItem.GroupFooter -> ToolGroupFooterRow(
+                            footer = item,
+                            onToggleAll = { vm.toggleExecGroupAll(item.groupId) },
+                            onCollapse = { vm.toggleExecGroup(item.groupId) },
+                        )
                         is ExecItem.ResultFooter -> ResultFooterRow(
                             durationMs = item.durationMs,
                             content = item.content,
@@ -4503,6 +4509,18 @@ private fun ReasoningStrip(
     val showTicker = active && !expanded
     val showFull = expanded
     val showBody = showTicker || showFull
+    // v0.4.9（展开卡顿优化）：展开动画期间先渲染轻量纯文本预览，动画结束后再切完整 Markdown，
+    // 避免 expandVertically 每一帧都对大量 Markdown 块重新测量/布局导致掉帧。
+    var richBodyReady by remember { mutableStateOf(false) }
+    LaunchedEffect(showBody) {
+        if (showBody) {
+            richBodyReady = false
+            if (animateTransitions) delay(MiaoMotion.SETTLE_MS.toLong() + 16L)
+            richBodyReady = true
+        } else {
+            richBodyReady = false
+        }
+    }
     fun toggle() {
         userToggled = true
         if (onToggleExpanded != null) onToggleExpanded() else expandedLocal = !expandedLocal
@@ -4664,13 +4682,24 @@ private fun ReasoningStrip(
                     ReasoningTickerWindow(text = text)
                 } else {
                     // 展开全文：完整思考链用次级 Markdown 紧凑渲染（不截断内容）
-                    AssistantMarkdownText(
-                        text = clean,
-                        secondary = true,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (animateTransitions && !richBodyReady) {
+                        // 动画期间轻量文本占位（测量成本极低），动画完成后再上完整 Markdown
+                        Text(
+                            text = clean.take(480),
+                            color = palette.textSub,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        AssistantMarkdownText(
+                            text = clean,
+                            secondary = true,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 if (translateEnabled && onTranslate != null) {
                     Spacer(Modifier.height(5.dp))
@@ -4779,6 +4808,53 @@ private fun TypingDots() {
 }
 
 /** v0.3.08：执行中输出条目从右向左插入（右侧滑入 + 淡入）；非执行态不播放任何动画、直接静态呈现。 */
+/** v0.4.9：展开工具组底部操作条 —— 显示已展示/总条数，支持「显示全部 / 仅看最近」与一键「收起列表」。 */
+@Composable
+private fun ToolGroupFooterRow(
+    footer: ExecItem.GroupFooter,
+    onToggleAll: () -> Unit,
+    onCollapse: () -> Unit,
+) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, bottom = 6.dp, start = 26.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (footer.hidden > 0) "已显示最近 ${footer.shown} / 共 ${footer.total} 次调用" else "共 ${footer.total} 次调用",
+            color = palette.textFaint,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.weight(1f),
+        )
+        if (footer.hidden > 0 || footer.allExpanded) {
+            Text(
+                text = if (footer.allExpanded) "仅看最近" else "显示全部",
+                color = palette.primary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .pressable(onClick = onToggleAll, shape = RoundedCornerShape(8.dp), scaleDown = 0.95f)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text = "收起列表",
+            color = palette.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .pressable(onClick = onCollapse, shape = RoundedCornerShape(8.dp), scaleDown = 0.95f)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
 @Composable
 private fun ExecItemEnter(
     animate: Boolean,

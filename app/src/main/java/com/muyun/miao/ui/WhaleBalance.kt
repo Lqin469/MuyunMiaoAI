@@ -211,7 +211,8 @@ fun WhaleBalanceBar(
         }
     }
     val sessionLabel = "本次会话消耗 ${CostEstimator.formatCost(sessionCost, sessionCurrency)}"
-    val turnLabel = turnCost?.let { "本次会话 -${CostEstimator.formatCost(it.cost, it.currency)}" }
+    // v0.4.9：单轮金额文案改为「本轮」，避免与“本次会话消耗”混淆造成显示口径异常
+    val turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" }
     val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—"
     val bubbleLines = when {
@@ -1071,7 +1072,13 @@ fun BalanceMorphCard(
             flashTurn = null
         }
     }
-    val capsuleDisplay = flashTurn?.let { "本次会话消耗 ${CostEstimator.formatCost(it.cost, it.currency)}" } ?: m.capsuleText
+    // v0.4.9（修复消耗余额显示异常）：闪现文案为「本次会话消耗」时展示会话累计总额（含本轮），
+    // 旧实现误展示单轮 cost（复用 TurnCost），与「本次会话」口径不符看起来数字异常。
+    val capsuleDisplay = flashTurn?.let { ft ->
+        val total = state.currentConversation?.totalCost?.takeIf { it > 0.0 } ?: ft.cost
+        val currency = state.currentConversation?.costCurrency?.takeIf { it.isNotBlank() } ?: ft.currency
+        "本次会话消耗 ${CostEstimator.formatCost(total, currency)}"
+    } ?: m.capsuleText
     var settingsOpen by remember { mutableStateOf(false) }
     val alertLow = state.features.balanceAlertLow
     fun openTopUp() {

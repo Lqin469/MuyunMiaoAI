@@ -212,4 +212,88 @@ class ExecListBuilderTest {
         val reasoning = items.filterIsInstance<ExecItem.Message>().single { it.part == MessagePart.REASONING_ONLY }
         assertEquals(2_800L, reasoning.reasoningElapsedMs)
     }
+
+    @Test fun reasoning_chains_split_after_max_segments() {
+        // v0.4.9：不再一条思考链包揽整轮，超过上限自动另起一条
+        val msgs = ArrayList<ChatMessage>()
+        msgs += msg(1, "user", "继续开发")
+        var id = 2L
+        repeat(6) { i ->
+            msgs += ChatMessage(id = id++, role = "assistant", content = "", reasoning = "第${i + 1}段思考")
+            msgs += msg(id++, "tool", "ok", toolCallId = "c${i + 1}")
+        }
+        msgs += ChatMessage(id = id, role = "assistant", content = "完成")
+        var exec = ExecutionUiState()
+        val turnId = "turn-2"
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnStarted(turnId, 100L))
+        repeat(6) { exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToolStarted(turnId, "c${it + 1}", "run", at = 110L + it)) }
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnFinished(turnId, 300L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn(turnId))
+        val items = ExecListBuilder.build(msgs, exec)
+        val chains = items.filterIsInstance<ExecItem.Message>().filter { it.part == MessagePart.REASONING_ONLY }
+        assertEquals(2, chains.size)
+        assertTrue(chains[0].message.reasoning.contains("第1段思考"))
+        assertTrue(chains[0].message.reasoning.contains("第4段思考"))
+        assertFalse(chains[0].message.reasoning.contains("第5段思考"))
+        assertTrue(chains[1].message.reasoning.contains("第5段思考"))
+        assertTrue(chains[1].message.reasoning.contains("第6段思考"))
+    }
+
+    @Test fun substantive_intermediate_content_is_shown_even_when_collapsed() {
+        // v0.4.9：中间「重要正文段」作为正文始终可见，不随步骤折叠隐藏
+        val longMid = "现在开始修改移动碰撞与重生点的部分："
+        val msgs = listOf(
+            msg(1, "user", "继续开发"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先看代码"),
+            msg(3, "tool", "ok", toolCallId = "c1"),
+            ChatMessage(id = 4, role = "assistant", content = longMid, reasoning = ""),
+            msg(5, "tool", "ok", toolCallId = "c2"),
+            ChatMessage(id = 6, role = "assistant", content = "全部完成"),
+        )
+        val exec = execWithTurn("turn-2", running = false)
+        val items = ExecListBuilder.build(msgs, exec)
+        val promoted = items.filterIsInstance<ExecItem.Message>().filter { it.message.id == 4L }
+        assertEquals(1, promoted.size)
+        assertEquals(MessagePart.FULL, promoted.single().part)
+        assertTrue(promoted.single().message.content.contains("移动碰撞"))
+        // 折叠态下过程（思考链）仍隐藏，但重要正文段与结果可见
+        val ids = items.filterIsInstance<ExecItem.Message>().map { it.message.id }
+        assertTrue(4L in ids)
+        assertTrue(6L in ids)
+        assertFalse(2L in ids)
+    }
+
+    @Test fun large_tool_group_previews_recent_calls_and_has_collapse_footer() {
+        // v0.4.9：大工具组展开默认只预览最近 12 条 + 底部操作条；切换「显示全部」后全部可见
+        val n = 15
+        val msgs = ArrayList<ChatMessage>()
+        msgs += msg(1, "user", "跑很多工具")
+        msgs += ChatMessage(id = 2, role = "assistant", content = "")
+        var id = 3L
+        repeat(n) { i ->
+            msgs += msg(id++, "tool", "ok", toolCallId = "c${i + 1}")
+        }
+        msgs += ChatMessage(id = id, role = "assistant", content = "完成")
+        var exec = ExecutionUiState()
+        val turnId = "turn-2"
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnStarted(turnId, 100L))
+        repeat(n) { exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToolStarted(turnId, "c${it + 1}", "run", at = 110L + it)) }
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnFinished(turnId, 400L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn(turnId))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleGroup("$turnId:g0"))
+        val items = ExecListBuilder.build(msgs, exec)
+        val footer = items.filterIsInstance<ExecItem.GroupFooter>().single()
+        assertEquals(n, footer.total)
+        assertEquals(ExecListBuilder.GROUP_PREVIEW_LIMIT, footer.shown)
+        assertEquals(n - ExecListBuilder.GROUP_PREVIEW_LIMIT, footer.hidden)
+        assertFalse(footer.allExpanded)
+        assertEquals(ExecListBuilder.GROUP_PREVIEW_LIMIT, items.count { it is ExecItem.Message && it.message.role == "tool" })
+
+        val allState = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleGroupAll("$turnId:g0"))
+        val itemsAll = ExecListBuilder.build(msgs, allState)
+        val footerAll = itemsAll.filterIsInstance<ExecItem.GroupFooter>().single()
+        assertTrue(footerAll.allExpanded)
+        assertEquals(0, footerAll.hidden)
+        assertEquals(n, itemsAll.count { it is ExecItem.Message && it.message.role == "tool" })
+    }
 }

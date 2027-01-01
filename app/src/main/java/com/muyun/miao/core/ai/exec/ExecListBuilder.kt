@@ -10,6 +10,11 @@ import com.muyun.miao.core.model.ChatMessage
  * - 当前运行轮不提前定结果（末尾内容仍在生成），整轮默认展开；历史轮默认收起；
  * - 同一轮内连续 ≥2 个工具调用归入 GroupHeader（默认收起，展开才渲染子工具行）；
  * - 旧会话/无运行时状态时退化为原顺序逐条渲染（不阻塞）。
+ *
+ * v0.4.9（用户反馈）：
+ * - 思考链不再把整轮全部思考并成一条巨块：每条最多合并 [REASONING_CHAIN_MAX_SEGMENTS] 段，超出即另起一条；
+ * - 中间助手输出的「重要正文段」（≥ [HIGHLIGHT_MIN_CHARS] 字）不再吞进折叠步骤里，而是作为正文段始终可见；
+ * - 大工具组（> [GROUP_PREVIEW_LIMIT] 次调用）展开时默认只预览最近若干条，底部给「显示全部 / 仅看最近 / 收起」操作条。
  */
 enum class MessagePart {
     /** 完整渲染（思考 + 技能行 + 正文 + 交付文件）。 */
@@ -22,9 +27,9 @@ enum class MessagePart {
 
 sealed interface ExecItem {
     val key: String
+
     /**
      * @param reasoningElapsedMs v0.4.8：合并后的整条思考链总耗时（同轮多段思考/跨工具思考相加）。
-     * 旧实现只取首条消息的计时（每次只算到 0.x 秒），导致「思考时间不变化」。
      */
     data class Message(
         val message: ChatMessage,
@@ -36,9 +41,11 @@ sealed interface ExecItem {
             else -> "m:${message.id}"
         }
     }
+
     data class TurnHeader(val turnId: String, val summary: TurnSummary, val expanded: Boolean) : ExecItem {
         override val key: String get() = "t:$turnId"
     }
+
     data class GroupHeader(
         val groupId: String,
         val count: Int,
@@ -48,6 +55,18 @@ sealed interface ExecItem {
     ) : ExecItem {
         override val key: String get() = "g:$groupId"
     }
+
+    /** v0.4.9：展开的工具组底部操作条（显示全部/仅看最近 + 收起列表），避免大列表密密麻麻且难收回。 */
+    data class GroupFooter(
+        val groupId: String,
+        val total: Int,
+        val shown: Int,
+        val hidden: Int,
+        val allExpanded: Boolean,
+    ) : ExecItem {
+        override val key: String get() = "gf:$groupId"
+    }
+
     /** v0.4.0：任务完成/结束后结果下方的「总耗时 + 复制」操作条（仅完成轮且有耗时）。 */
     data class ResultFooter(
         val messageId: Long,
@@ -59,27 +78,44 @@ sealed interface ExecItem {
 }
 
 object ExecListBuilder {
+    /** v0.4.9：单条思考链最多合并的思考段数（超出另起一条，避免一条巨块包揽整轮）。 */
+    const val REASONING_CHAIN_MAX_SEGMENTS = 4
+    /** v0.4.9：中间助手正文达到该字数视为「重要正文段」，始终可见。 */
+    const val HIGHLIGHT_MIN_CHARS = 12
+    /** v0.4.9：展开大工具组时默认只预览最近 N 条调用。 */
+    const val GROUP_PREVIEW_LIMIT = 12
+
     fun build(messages: List<ChatMessage>, exec: ExecutionUiState): List<ExecItem> {
         val out = ArrayList<ExecItem>(messages.size + 4)
 
-        /** 一轮内的过程项（保持原序）：工具按分组折叠，空占位助手跳过；结果消息本体跳过，必要时抽思考项。 */
+        /**
+         * 一轮内的过程项（保持原序）：工具按分组折叠，空占位助手跳过；结果消息本体跳过，必要时抽思考项。
+         * @param promotedIds 重要正文段消息 id（不进入折叠过程，由外层常显）
+         */
         fun buildProcess(
             range: List<ChatMessage>,
             result: ChatMessage?,
+            promotedIds: Set<Long>,
             emittedGroups: MutableSet<String>,
         ): List<ExecItem> {
             val items = ArrayList<ExecItem>(range.size)
             var reasoningIdx = -1
+            var reasoningCount = 0
 
-            // v0.4.6：同一轮内被工具调用隔开的纯思考消息、以及结果消息的思考，统一并入一条「思考链」条目。
-            // 旧实现只合并相邻纯思考消息，几十次工具调用就会渲染出几十行「思考 X 秒」，列表又长又密。
+            fun closeChain() {
+                reasoningIdx = -1
+                reasoningCount = 0
+            }
+
+            // v0.4.6：同一轮内被工具调用隔开的纯思考消息、以及结果消息的思考，并入思考链条目。
             // v0.4.8：合并时同步累加各段思考计时，展示整轮真实思考总耗时（不再只显示第一段的 0.x 秒）。
+            // v0.4.9：每条思考链最多合并 REASONING_CHAIN_MAX_SEGMENTS 段，超出另起一条，便于分段阅读。
             fun mergeReasoning(source: ChatMessage) {
                 val text = source.reasoning
                 if (text.isBlank()) return
                 val pieceMs = exec.reasoningElapsedMs("msg-${source.id}")
                 val prev = items.getOrNull(reasoningIdx) as? ExecItem.Message
-                if (prev != null && prev.part != MessagePart.CONTENT_ONLY) {
+                if (prev != null && prev.part != MessagePart.CONTENT_ONLY && reasoningCount < REASONING_CHAIN_MAX_SEGMENTS) {
                     val total = when {
                         prev.reasoningElapsedMs == null -> pieceMs
                         pieceMs == null -> prev.reasoningElapsedMs
@@ -91,9 +127,11 @@ object ExecListBuilder {
                         ),
                         reasoningElapsedMs = total,
                     )
+                    reasoningCount++
                     return
                 }
                 reasoningIdx = items.size
+                reasoningCount = 1
                 items += ExecItem.Message(
                     source.copy(content = "", files = emptyList(), skillName = ""),
                     MessagePart.REASONING_ONLY,
@@ -101,14 +139,23 @@ object ExecListBuilder {
                 )
             }
 
+            // v0.4.9：展开工具组的可见范围（null = 全部可见）
+            val visibleToolIds = HashMap<String, Set<String>?>()
+            val expandedGroups = LinkedHashSet<String>()
+
             for (m in range) {
                 if (result != null && m.id == result.id) {
-                    // 结果带技能行时按原样进步骤（含技能标记）；否则其思考并入统一思考链
+                    // 结果带技能行时按原样进步骤（含技能标记）；否则其思考并入当前思考链
                     if (result.skillName.isNotBlank()) {
                         items += ExecItem.Message(result, MessagePart.REASONING_ONLY, exec.reasoningElapsedMs("msg-${result.id}"))
                     } else if (result.reasoning.isNotBlank()) {
                         mergeReasoning(result)
                     }
+                    continue
+                }
+                if (m.id in promotedIds) {
+                    // 重要正文段由外层常显；同时作为思考链分段边界
+                    closeChain()
                     continue
                 }
                 if (m.role == "tool") {
@@ -127,18 +174,50 @@ object ExecListBuilder {
                                 expanded = exec.isGroupExpanded(group.groupId),
                                 running = running,
                             )
+                            if (exec.isGroupExpanded(group.groupId)) {
+                                expandedGroups.add(group.groupId)
+                                val all = exec.isGroupAllExpanded(group.groupId)
+                                val total = group.callIds.size
+                                // v0.4.9：大组默认只预览最近 N 条，避免密密麻麻铺满屏
+                                visibleToolIds[group.groupId] =
+                                    if (all || total <= GROUP_PREVIEW_LIMIT) null
+                                    else group.callIds.takeLast(GROUP_PREVIEW_LIMIT).toSet()
+                            }
                         }
-                        if (exec.isGroupExpanded(group.groupId)) items += ExecItem.Message(m)
+                        if (exec.isGroupExpanded(group.groupId)) {
+                            val visible = visibleToolIds[group.groupId]
+                            if (visible == null || callId in visible) items += ExecItem.Message(m)
+                        }
                     } else {
                         items += ExecItem.Message(m)
                     }
                 } else if (m.role == "assistant") {
                     if (m.content.isBlank() && m.reasoning.isBlank() && m.skillName.isBlank() && m.files.isEmpty()) continue
                     val reasoningOnly = m.content.isBlank() && m.files.isEmpty() && m.skillName.isBlank() && m.reasoning.isNotBlank()
-                    if (reasoningOnly) mergeReasoning(m) else items += ExecItem.Message(m)
+                    if (reasoningOnly) {
+                        mergeReasoning(m)
+                    } else {
+                        items += ExecItem.Message(m)
+                        // 正文段后不再把后续思考并回上一段（保持阅读顺序）
+                        closeChain()
+                    }
                 } else {
                     items += ExecItem.Message(m)
                 }
+            }
+            // v0.4.9：展开工具组末尾追加操作条（显示全部/仅看最近 + 收起）
+            for (gid in expandedGroups) {
+                val group = exec.groups[gid] ?: continue
+                val total = group.callIds.size
+                val visible = visibleToolIds[gid]
+                val shown = visible?.size ?: total
+                items += ExecItem.GroupFooter(
+                    groupId = gid,
+                    total = total,
+                    shown = shown,
+                    hidden = (total - shown).coerceAtLeast(0),
+                    allExpanded = exec.isGroupAllExpanded(gid),
+                )
             }
             return items
         }
@@ -149,6 +228,14 @@ object ExecListBuilder {
             chunk.lastOrNull { c ->
                 c.role == "assistant" && (c.content.isNotBlank() || c.files.isNotEmpty())
             }?.let { if (it.pending) it.copy(pending = false) else it }
+
+        /** v0.4.9：中间助手输出的重要正文段（长度 ≥ 阈值且非错误）→ 作为常显正文段。 */
+        fun highlightIds(chunk: List<ChatMessage>, result: ChatMessage?): Set<Long> =
+            chunk.asSequence()
+                .filter { it.role == "assistant" && it.id != result?.id && !it.error && it.skillName.isBlank() }
+                .filter { it.content.trim().length >= HIGHLIGHT_MIN_CHARS }
+                .map { it.id }
+                .toSet()
 
         var i = 0
         while (i < messages.size) {
@@ -174,7 +261,7 @@ object ExecListBuilder {
                 }
                 if (summary == null || turnId == null) {
                     // 旧会话 / 无运行时状态：退化为原顺序逐条渲染
-                    out += buildProcess(chunk, null, HashSet())
+                    out += buildProcess(chunk, null, emptySet(), HashSet())
                     i = j
                     continue
                 }
@@ -182,11 +269,12 @@ object ExecListBuilder {
                 val running = summary.status == TurnStatus.RUNNING
                 // 对齐 Aiqyll：运行中不提前定结果；结束后最后一条有可见正文的助手消息作为结果常显
                 val result = if (running) null else resultCandidate(chunk)
+                val promoted = highlightIds(chunk, result)
                 val emittedGroups = HashSet<String>()
-                val process = buildProcess(chunk, result, emittedGroups)
+                val process = buildProcess(chunk, result, promoted, emittedGroups)
 
-                val showHeader = process.isNotEmpty() || running
-                if (result != null && process.isEmpty() && !running) {
+                val showHeader = process.isNotEmpty() || running || promoted.isNotEmpty()
+                if (result != null && process.isEmpty() && promoted.isEmpty() && !running) {
                     // 纯问答（无思考/无工具）：不留空的步骤头，直接显示完整结果
                     out += ExecItem.Message(result, MessagePart.FULL)
                 } else {
@@ -194,6 +282,10 @@ object ExecListBuilder {
                         val expanded = exec.isTurnExpanded(turnId)
                         out += ExecItem.TurnHeader(turnId, summary, expanded)
                         if (expanded) out += process
+                    }
+                    // v0.4.9：重要正文段始终可见（不随步骤折叠隐藏）
+                    for (c in chunk) {
+                        if (c.id in promoted) out += ExecItem.Message(c, MessagePart.FULL)
                     }
                     if (result != null) {
                         // 结果摘要等最终答复始终在步骤之外常显
