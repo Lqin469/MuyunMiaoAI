@@ -239,11 +239,12 @@ class MiaoApp : Application() {
         runCatching { com.muyun.miao.core.util.FileLogger.init(this) }
         // 通知渠道（完成 / 错误 / 后台服务 / 防烧屏 / 悬浮窗）
         runCatching { MiaoNotificationCenter.ensureChannels(this) }
-        // 启动即加载 APK 内置模型元数据，避免首屏保存/选择模型时识别不到 1M/384K 而回退 128K/8K
-        runCatching { com.muyun.miao.core.ai.ModelMetadataCatalog.ensureLoaded(this) }
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         val app = this
         Thread {
+            // v0.4.6：模型元数据（磁盘缓存/内置 JSON）解析移出主线程，避免冷启动首帧卡顿；
+            // 解析完成前 ModelCatalog.detect 自动回退内置规则，不影响首屏可用
+            runCatching { com.muyun.miao.core.ai.ModelMetadataCatalog.ensureLoaded(app) }
             runCatching { DevWorkspace.ensureRoot(app) }
             // 统一开发数据管理位置（MuyunData）：环境/软件/数据/模型/配置（Mychangwu 仅存产物）
             runCatching {

@@ -1080,3 +1080,15 @@
 | 轮次状态机 | core.ai, ViewModel | done（未真机） | `TurnPhaseMachine` 阶段/事件/原子转换/终态忽略；VM 接入通知阶段与主流程；`TurnPhaseMachineTest` 4 条 |
 | 上下文增量摘要 | core.ai, ViewModel | done | `ContextWindowPolicy.SummaryCache` 复用前缀 + 增量合并；VM 按会话缓存；测试 +1 |
 | 附件读取进度 | ui | done（未真机） | `attachmentBusy` + Composer 进度文案（相册/文件/文件夹/拍照） |
+
+
+## v0.4.6 上下文压缩修复、占用真实化、思考链合并、卡顿修复、附件失败重试（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 单轮上下文压缩与硬裁剪 | core.ai | done | `ContextWindowPolicy.plan` 不再要求早期历史非空；`charBudgetTrim/clipMessage` 裁剪超长最新消息；`ContextWindowPolicyTest` +2 |
+| 上下文占用真实化 | core.ai, ViewModel, ui | done（未真机） | `ContextUsage`/`MiaoUiState.contextUsage`；工作台与使用统计显示本轮实际发送占用 + 已压缩条数 |
+| 压缩提示不并发操作 | core.ai.exec, ui | done（未真机） | `ExecutionEvent.CompactionCleared`；`ToolStarted`/首片输出清除 Compaction；`ApprovalAndExecStateTest` +1 |
+| 同轮思考链合并 | core.ai.exec | done | `ExecListBuilder.mergeReasoning` 跨工具合并且含结果思考；`ExecListBuilderTest` +1 |
+| 启动与运行时卡顿修复 | app, core.net, ViewModel | done（未真机） | `MiaoApp` 元数据解析移出主线程；`WebcatManager.coldStart` 统计入 IO；VM 启动任务延时 1500ms 错峰；`flushStreamUi` 70ms 节流 |
+| 附件读取失败重试 | ui | done（未真机） | `AttachmentRetry` + `importAlbumUris/importDocumentUris/importFolderUri`；Composer「N 项读取失败 · 点击重试」 |

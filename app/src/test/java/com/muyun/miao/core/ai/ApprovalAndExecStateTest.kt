@@ -82,4 +82,17 @@ class ApprovalAndExecStateTest {
         assertEquals(1, st.transients.count { it is TransientStatus.Compaction })
         assertEquals(2, st.transients.size)
     }
+
+    @Test
+    fun compactionNoticeClearsWhenStreamStartsOrToolRuns() {
+        // v0.4.6：压缩提示不与「模型开始输出 / 工具执行」同屏
+        var st = ExecutionUiReducer.reduce(ExecutionUiState(), ExecutionEvent.TurnStarted("t1", 100L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Compaction("已压缩早期历史")))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TransientAdded(TransientStatus.Retrying(1, 4, "网络中断，重连中")))
+        val cleared = ExecutionUiReducer.reduce(st, ExecutionEvent.CompactionCleared)
+        assertTrue(cleared.transients.none { it is TransientStatus.Compaction })
+        assertEquals(1, cleared.transients.count { it is TransientStatus.Retrying })
+        val toolStarted = ExecutionUiReducer.reduce(st, ExecutionEvent.ToolStarted("t1", "c9", "read_file", at = 200L))
+        assertTrue(toolStarted.transients.none { it is TransientStatus.Compaction })
+    }
 }

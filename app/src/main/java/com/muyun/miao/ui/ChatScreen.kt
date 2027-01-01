@@ -307,6 +307,8 @@ fun ChatScreen(
     var attachments by remember { mutableStateOf<List<PendingAttachment>>(emptyList()) }
     // v0.4.5：附件读取进度提示（相册/文件/文件夹/照片处理中）
     var attachmentBusy by remember { mutableStateOf<String?>(null) }
+    // v0.4.6：附件读取失败重试（失败项保留原始 URI，可一键重新读取）
+    var attachmentFailed by remember { mutableStateOf<AttachmentRetry?>(null) }
     // 交付文件预览（点击工具交付卡片中的文件打开）
     var previewPath by remember { mutableStateOf<String?>(null) }
     // v0.1.81：自由选择复制模式（快速双击 AI 输出或长按菜单「选择复制」进入）
@@ -412,6 +414,106 @@ fun ChatScreen(
         }
         return accepted.size
     }
+    // v0.4.6：附件读取失败重试 —— 失败 URI 保留下来，可一键重新读取（相册 / 文件 / 文件夹共用）
+    fun importAlbumUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            attachmentBusy = "正在读取 ${uris.size} 张图片…"
+            val failed = ArrayList<Uri>()
+            val items = try {
+                withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val name = displayNameOf(context, uri) ?: "图片"
+                            val dataUrl = uriToDataUrl(context, uri)
+                            val thumb = loadAlbumThumbnail(context, uri)
+                            if (dataUrl == null && thumb == null) error("读取失败")
+                            PendingAttachment(
+                                id = System.nanoTime(),
+                                kind = "image",
+                                name = name,
+                                image = thumb,
+                                dataUrl = dataUrl.orEmpty(),
+                                bytes = dataUrl.orEmpty().length.toLong(),
+                            )
+                        }.getOrElse { failed += uri; null }
+                    }
+                }
+            } finally { attachmentBusy = null }
+            attachmentFailed = if (failed.isNotEmpty()) {
+                val retryUris = failed.toList()
+                AttachmentRetry("${retryUris.size} 张图片读取失败", { importAlbumUris(retryUris) })
+            } else null
+            appendAttachments(items, if (failed.isEmpty()) "未能读取所选图片" else "")
+            if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 张图片" + if (items.any { it.dataUrl.isNotBlank() }) "，发送时交给支持识图的模型" else "，但图片编码失败，将只发送文字说明")
+        }
+    }
+    fun importDocumentUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            attachmentBusy = "正在读取 ${uris.size} 个文件…"
+            val failed = ArrayList<Uri>()
+            val items = try {
+                withContext(Dispatchers.IO) {
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            val name = displayNameOf(context, uri) ?: "文件"
+                            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+                            val format = fileFormatOf(name, mime)
+                            val bytes = runCatching {
+                                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                            }.getOrNull()?.takeIf { it > 0L } ?: 0L
+                            val text = readTextFile(context, uri)
+                            val savedPath = saveAttachmentToWorkspace(context, uri, name)
+                            // 文本读不出（二进制正常）但落盘也失败 → 视为读取失败，可重试
+                            if (text == null && savedPath == null) error("读取失败")
+                            PendingAttachment(
+                                id = System.nanoTime(),
+                                kind = "file",
+                                name = name,
+                                format = format,
+                                text = text.orEmpty(),
+                                savedPath = savedPath.orEmpty(),
+                                bytes = bytes,
+                            )
+                        }.getOrElse { failed += uri; null }
+                    }
+                }
+            } finally { attachmentBusy = null }
+            attachmentFailed = if (failed.isNotEmpty()) {
+                val retryUris = failed.toList()
+                AttachmentRetry("${retryUris.size} 个文件读取失败", { importDocumentUris(retryUris) })
+            } else null
+            appendAttachments(items, if (failed.isEmpty()) "未能读取所选文件" else "")
+            if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 个文件" + if (items.any { it.savedPath.isNotBlank() }) "（已保存到工作区 附件/）" else "")
+        }
+    }
+    fun importFolderUri(uri: Uri) {
+        scope.launch {
+            attachmentBusy = "正在读取文件夹…"
+            val snap = try { withContext(Dispatchers.IO) {
+                runCatching { com.muyun.miao.core.dev.PhoneFolderReader.read(context, uri) }.getOrNull()
+            } } finally { attachmentBusy = null }
+            if (snap != null) {
+                attachmentFailed = null
+                val item = PendingAttachment(
+                    id = System.nanoTime(),
+                    kind = "folder",
+                    name = snap.name,
+                    format = "FOLDER",
+                    text = snap.summary,
+                    bytes = snap.summary.length.toLong(),
+                )
+                // v0.4.3：文件夹也走统一队列（受数量/大小上限约束），可多次选择不同文件夹批量添加
+                val added = appendAttachments(listOf(item))
+                if (added > 0) vm.notify("已添加手机文件夹 ${snap.name}，可继续添加多个文件夹")
+            } else {
+                val folderName = runCatching { displayNameOf(context, uri) }.getOrNull()?.takeIf { it.isNotBlank() } ?: "所选文件夹"
+                attachmentFailed = AttachmentRetry("文件夹「$folderName」读取失败", { importFolderUri(uri) })
+                vm.notify("读取手机文件夹失败，可点上方提示重试")
+            }
+        }
+    }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(state.currentConversationId) { activeSkill = null }
 
@@ -513,65 +615,16 @@ fun ChatScreen(
             }
         }
     }
-    // v0.4.0：相册多选（系统 PickMultipleVisualMedia，最多 20 张）
+    // v0.4.0：相册多选（系统 PickMultipleVisualMedia，最多 20 张）；v0.4.6：失败项可重试
     val albumLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                attachmentBusy = "正在读取 ${uris.size} 张图片…"
-                val items = try { withContext(Dispatchers.IO) {
-                    uris.mapNotNull { uri ->
-                        val name = runCatching { displayNameOf(context, uri) }.getOrNull() ?: "图片"
-                        val dataUrl = runCatching { uriToDataUrl(context, uri) }.getOrNull().orEmpty()
-                        PendingAttachment(
-                            id = System.nanoTime(),
-                            kind = "image",
-                            name = name,
-                            image = runCatching { loadAlbumThumbnail(context, uri) }.getOrNull(),
-                            dataUrl = dataUrl,
-                            bytes = dataUrl.length.toLong(),
-                        )
-                    }
-                } } finally { attachmentBusy = null }
-                appendAttachments(items, "未能读取所选图片")
-                if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 张图片" + if (items.any { it.dataUrl.isNotBlank() }) "，发送时交给支持识图的模型" else "，但图片编码失败，将只发送文字说明")
-            }
-        }
+        importAlbumUris(uris)
     }
-    // v0.4.0：文件多选（OpenMultipleDocuments），逐个落盘工作区 附件/ 并附带文本摘要
+    // v0.4.0：文件多选（OpenMultipleDocuments），逐个落盘工作区 附件/ 并附带文本摘要；v0.4.6：失败项可重试
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) {
-            scope.launch {
-                attachmentBusy = "正在读取 ${uris.size} 个文件…"
-                val items = try { withContext(Dispatchers.IO) {
-                    uris.mapNotNull { uri ->
-                        runCatching {
-                            val name = displayNameOf(context, uri) ?: "文件"
-                            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-                            val format = fileFormatOf(name, mime)
-                            val bytes = runCatching {
-                                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
-                            }.getOrNull()?.takeIf { it > 0L } ?: 0L
-                            val text = readTextFile(context, uri)
-                            val savedPath = saveAttachmentToWorkspace(context, uri, name)
-                            PendingAttachment(
-                                id = System.nanoTime(),
-                                kind = "file",
-                                name = name,
-                                format = format,
-                                text = text.orEmpty(),
-                                savedPath = savedPath.orEmpty(),
-                                bytes = bytes,
-                            )
-                        }.getOrNull()
-                    }
-                } } finally { attachmentBusy = null }
-                appendAttachments(items, "未能读取所选文件")
-                if (items.isNotEmpty()) vm.notify("已添加 ${items.size} 个文件" + if (items.any { it.savedPath.isNotBlank() }) "（已保存到工作区 附件/）" else "")
-            }
-        }
+        importDocumentUris(uris)
     }
 
-    // v0.1.27：指定 AI 读取手机文件夹内容（SAF 选取目录，内容摘要随消息发送）
+    // v0.1.27：指定 AI 读取手机文件夹内容（SAF 选取目录，内容摘要随消息发送）；v0.4.6：读取失败可重试
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching {
@@ -580,27 +633,7 @@ fun ChatScreen(
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            scope.launch {
-                attachmentBusy = "正在读取文件夹…"
-                val snap = try { withContext(Dispatchers.IO) {
-                    runCatching { com.muyun.miao.core.dev.PhoneFolderReader.read(context, uri) }.getOrNull()
-                } } finally { attachmentBusy = null }
-                if (snap != null) {
-                    val item = PendingAttachment(
-                        id = System.nanoTime(),
-                        kind = "folder",
-                        name = snap.name,
-                        format = "FOLDER",
-                        text = snap.summary,
-                        bytes = snap.summary.length.toLong(),
-                    )
-                    // v0.4.3：文件夹也走统一队列（受数量/大小上限约束），可多次选择不同文件夹批量添加
-                    val added = appendAttachments(listOf(item))
-                    if (added > 0) vm.notify("已添加手机文件夹 ${snap.name}，可继续添加多个文件夹")
-                } else {
-                    vm.notify("读取手机文件夹失败")
-                }
-            }
+            importFolderUri(uri)
         }
     }
 
@@ -778,6 +811,7 @@ fun ChatScreen(
         promptCanRevert = false
         references = emptyList()
         attachments = emptyList()
+        attachmentFailed = null
         activeSkill = null
         quoted = null
         followBottom = true
@@ -1223,6 +1257,7 @@ fun ChatScreen(
                 onClearAttachments = { attachments = emptyList() },
                 onRemoveAttachments = { ids -> attachments = attachments.filterNot { it.id in ids } },
                 attachmentBusy = attachmentBusy,
+                attachmentFailed = attachmentFailed,
                 references = references,
                 onRemoveReference = { id -> references = references.filterNot { it.id == id } },
                 quoted = quoted,
@@ -1748,6 +1783,9 @@ private data class PendingAttachment(
     /** v0.4.0：附件字节大小（多选队列总大小限制与汇总显示）。 */
     val bytes: Long = 0L,
 )
+
+/** v0.4.6：附件读取失败记录（保留原始 URI 的重试动作）。 */
+private data class AttachmentRetry(val label: String, val retry: () -> Unit)
 
 @Composable
 private fun AttachmentChip(
@@ -4986,6 +5024,8 @@ private fun Composer(
     onClearAttachments: () -> Unit = {},
     onRemoveAttachments: (Set<Long>) -> Unit = {},
     attachmentBusy: String? = null,
+    /** v0.4.6：附件读取失败项（展示「N 项读取失败 · 点击重试」）。 */
+    attachmentFailed: AttachmentRetry? = null,
     references: List<ChatReference>,
     onRemoveReference: (Long) -> Unit,
     quoted: QuotedMessage?,
@@ -5090,15 +5130,35 @@ private fun Composer(
                     QuotedChip(quoted = quoted, onRemove = onRemoveQuote)
                 }
             }
-            // v0.4.5：附件读取进度提示
-            if (!attachmentBusy.isNullOrBlank()) {
-                Text(
-                    text = attachmentBusy,
-                    color = palette.textSub,
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
+            // v0.4.5：附件读取进度提示；v0.4.6：读取失败项显示可点击重试
+            if (!attachmentBusy.isNullOrBlank() || (attachmentFailed != null && attachmentFailed.label.isNotBlank())) {
+                Row(
                     modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!attachmentBusy.isNullOrBlank()) {
+                        Text(
+                            text = attachmentBusy,
+                            color = palette.textSub,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                        )
+                    }
+                    if (attachmentFailed != null && attachmentBusy.isNullOrBlank()) {
+                        Text(
+                            text = "${attachmentFailed.label} · 点击重试",
+                            color = palette.warning,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { attachmentFailed.retry() }
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
             }
             // 附件预览：图片直接显示图片内容（不带文字）；文件显示格式徽标 + 文件名
             if (attachments.isNotEmpty()) {

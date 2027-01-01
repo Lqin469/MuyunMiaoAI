@@ -554,8 +554,13 @@ private fun WorkbenchInfoTab(
     val steps = turnMessages.count { it.role == "tool" } + turnMessages.count { it.role == "assistant" && it.content.isNotBlank() }
     val changedFiles = (turnMessages.flatMap { it.files } + messages.flatMap { it.files }).distinct()
     val userTurns = messages.count { it.role == "user" }
-    val convTokens = messages.sumOf { (it.content.length + it.reasoning.length) / 2 }.toLong()
-    val requestCfgTen = contextWindowFor(state.config.model)
+    // v0.4.6：上下文占用改为「最近一次请求实际发送的上下文」（压缩后 payload），不再用整个会话累计字数
+    // （旧口径把已压缩掉的思考链/工具输出也计入，压缩后仍显示 100% 2.48M，误以为压缩无效）
+    val contextUsage = state.contextUsage[conv?.id]
+    val requestCfgTen = contextUsage?.windowTokens?.takeIf { it > 0 }
+        ?: state.config.contextTokens.takeIf { it > 0 }
+        ?: contextWindowFor(state.config.model)
+    val convTokens = (contextUsage?.usedTokens ?: 0).toLong()
     val contextPct = ((convTokens * 100.0) / requestCfgTen).toInt().coerceIn(0, 100)
     val totalUsed = state.usageRecords.sumOf { it.totalTokens.toLong() }
     val latestUsage = state.usageRecords.lastOrNull()
@@ -707,6 +712,15 @@ private fun WorkbenchInfoTab(
                 )
             }
             Spacer(Modifier.height(7.dp))
+            if (contextUsage?.compressed == true) {
+                Text(
+                    text = "已压缩早期历史 · 本轮发送 ${contextUsage.keptMessages}/${contextUsage.totalMessages} 条消息",
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+                Spacer(Modifier.height(2.dp))
+            }
             Text(
                 text = "已用 ${formatTokensShort(totalUsed)} tokens · 本轮 ${formatTokensShort(turnTokens)} · 会话 $userTurns 轮",
                 color = palette.textFaint,

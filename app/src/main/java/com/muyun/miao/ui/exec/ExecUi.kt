@@ -331,7 +331,8 @@ fun TransientStatusRow(
         is TransientStatus.KeySwitched ->
             "已切换 Key：${status.from} → ${status.to}" to palette.primary
         is TransientStatus.Compaction ->
-            "正在压缩上下文：${status.phase}" to palette.textSub
+            // v0.4.6：压缩是发起请求前的本地动作，提示用完成态文案，不再写「正在压缩」误导为与工具并发
+            status.phase to palette.textSub
         is TransientStatus.SensitivePaused ->
             "敏感操作已暂停：${status.reason}" to palette.warning
     }

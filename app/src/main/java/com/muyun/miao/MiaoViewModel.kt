@@ -86,6 +86,7 @@ import com.muyun.miao.core.ai.ChatTurn
 import com.muyun.miao.core.ai.CloudChatService
 import com.muyun.miao.core.ai.ConversationTitler
 import com.muyun.miao.core.ai.CostEstimator
+import com.muyun.miao.core.ai.ContextUsage
 import com.muyun.miao.core.ai.ContextWindowPolicy
 import com.muyun.miao.core.ai.ModelRouter
 import com.muyun.miao.core.ai.ModelCatalog
@@ -296,6 +297,8 @@ data class MiaoUiState(
     val lastRoundOutputTokens: Int = 0,
     /** v0.1.94：按真实 usage 校准的 token/字符比例（0=未校准，回退默认 1/1.6）。 */
     val tokenPerChar: Float = 0f,
+    /** v0.4.6：各会话最近一次请求实际发送的上下文占用（压缩后的真实 payload，用于工作台/统计展示）。 */
+    val contextUsage: Map<Long, ContextUsage> = emptyMap(),
     /** 每次保存 AI 设置自增：顶栏据此重新播放「模型名 3 秒 → 余额」。 */
     val configVersion: Int = 0,
     /** 提示词优化请求进行中（输入框优化按钮转圈）。 */
@@ -797,6 +800,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // 安装后首次启动自动生成 /storage/emulated/0/Mychangwu 及分类目录（无权限时回退应用专属目录）
         // 同时在后台预释放 APK 内置 Alpine 基础环境，减少用户手动初始化与额外配置
         viewModelScope.launch(Dispatchers.IO) {
+            // v0.4.6：环境安装/模块注册/自动执行恢复等重 IO+CPU 任务错峰到首屏加载之后，
+            // 避免与 store.load()（大会话 JSON 解析）和首帧渲染抢 CPU/IO 导致刚进软件明显卡顿
+            delay(1500L)
             runCatching { DevWorkspace.ensureRoot(getApplication()) }
             runCatching { LinuxEnv.ensureInstalled(getApplication()) }
             // v0.3.00：模块受管目录初始化 + 官方逆向模块首次安装 + 已启用模块工具重新注册
@@ -4709,6 +4715,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val autoArtifacts = LinkedHashMap<String, String>()
             var autoLastGaps: List<String> = emptyList()
             var compactionAnnounced = false
+            // v0.4.6：压缩提示只在「压缩→发起请求」之间短暂可见，模型开始输出/进入工具即收起
+            var compactionNoticeVisible = false
             // v0.4.1：上下文超限自动激进压缩重发（最多 2 次），不把超窗当作本轮失败
             var forceAggressiveCompact = false
             var contextOverflowRetries = 0
@@ -4738,7 +4746,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     // v0.1.99：移除 600 秒墙钟强制截断与 12 步工具调用上限（参考 Aiqyll StatefulAgentWorkflow / dsh-Go Agent 循环）：
                     // 本轮持续运行到模型交付完成或用户主动停止；上下文增长由 ContextWindowPolicy 控制。
                     val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
-                    val baseTurns = buildTurns(
+                    val (baseTurns, contextUsage) = buildTurns(
                         messages = msgs.filter { it.id != currentAiId && it.id !in skippedTurnIds },
                         dynamicContext = knowledgeContext,
                         config = activeRequestCfg,
@@ -4750,12 +4758,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         onCompacted = { summaryChars ->
                             if (!compactionAnnounced) {
                                 compactionAnnounced = true
+                                compactionNoticeVisible = true
                                 runCatching {
                                     emitExec(ExecutionEvent.TransientAdded(TransientStatus.Compaction("已压缩早期历史（保留目标/决策/待办/报错/文件）")))
                                 }
                             }
                         },
                     )
+                    // v0.4.6：把本轮实际发送的上下文占用（压缩后）写入状态，供工作台/使用统计显示真实值
+                    if (_ui.value.contextUsage[convId] != contextUsage) {
+                        _ui.update { st -> st.copy(contextUsage = st.contextUsage + (convId to contextUsage)) }
+                    }
                     val pendingNudge = autoNudge
                     if (pendingNudge != null) autoNudge = null
                     val turns = if (pendingNudge != null) baseTurns + ChatTurn("user", pendingNudge) else baseTurns
@@ -4768,8 +4781,46 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     var reasoningStarted = false
                     var reasoningStopped = false
                     val rawResponse = StringBuilder()
-                    var lastVisible = ""
+                    var lastPushedContent = ""
                     var roundReasoningChars = 0
+                    // v0.4.6：流式正文/思考按 70ms 节流写入 UI。旧实现每个分片都全量 toString + 正则清洗 +
+                    // 复制整份会话列表重建 UI 状态，长回复/多工具轮次会造成明显卡顿；轮次收尾强制刷一次保证不丢内容。
+                    val reasoningBuf = StringBuilder()
+                    var flushedReasoningLen = 0
+                    var lastStreamUiAt = 0L
+                    fun flushStreamUi(force: Boolean = false) {
+                        val nowMs = System.currentTimeMillis()
+                        if (!force && nowMs - lastStreamUiAt < 70L) return
+                        lastStreamUiAt = nowMs
+                        val visible = ReplyTextSanitizer.stripLeadingFriendPrefix(
+                            DevSandbox.stripStreamingCalls(rawResponse.toString()),
+                            streaming = true,
+                        )
+                        var newContent: String? = null
+                        if (visible != lastPushedContent) {
+                            val added = when {
+                                visible.startsWith(lastPushedContent) -> visible.substring(lastPushedContent.length)
+                                lastPushedContent.startsWith(visible) -> ""
+                                else -> visible
+                            }
+                            lastPushedContent = visible
+                            if (added.isNotEmpty()) pendingReply.append(added)
+                            newContent = visible
+                        }
+                        var reasoningDelta: String? = null
+                        if (reasoningBuf.length > flushedReasoningLen) {
+                            reasoningDelta = reasoningBuf.substring(flushedReasoningLen)
+                            flushedReasoningLen = reasoningBuf.length
+                        }
+                        if (newContent == null && reasoningDelta == null) return
+                        if (newContent != null) flushOverlay()
+                        updateMessage(currentAiId) { msg ->
+                            msg.copy(
+                                content = newContent ?: msg.content,
+                                reasoning = if (reasoningDelta != null) msg.reasoning + reasoningDelta else msg.reasoning,
+                            )
+                        }
+                    }
                     var roundDone = false
                     var roundDoneReason: String? = null
                     roundSettled = false
@@ -4798,6 +4849,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             when (chunk) {
                                 is ChatChunk.Delta -> {
                                     runCatching { phaseMachine.on(TurnEvent.Stream) }
+                                    if (compactionNoticeVisible) {
+                                        compactionNoticeVisible = false
+                                        runCatching { emitExec(ExecutionEvent.CompactionCleared) }
+                                    }
                                     // v0.1.28：部分中转在逐片 delta 后又在 completed/message 里回整段全文，
                                     // 去掉与前文重复的前缀/整段，避免正文重复或冲洗（不再每 token toString 两次做全量比较）
                                     val incomingRaw = chunk.text
@@ -4810,24 +4865,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         else -> incomingRaw
                                     }
                                     if (incoming.isNotEmpty()) rawResponse.append(incoming)
-                                    // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记）；内容无变化时跳过状态写入，减少重组
-                                    val rawText = rawResponse.toString()
-                                    // v0.1.91：流式展示内容同步去掉开头旧默认称呼前缀（只隐藏不完整前缀，避免气泡闪现）
-                                    val visible = ReplyTextSanitizer.stripLeadingFriendPrefix(
-                                        DevSandbox.stripStreamingCalls(rawText),
-                                        streaming = true,
-                                    )
-                                    if (visible != lastVisible) {
-                                        val added = when {
-                                            visible.startsWith(lastVisible) -> visible.substring(lastVisible.length)
-                                            lastVisible.startsWith(visible) -> ""
-                                            else -> visible
-                                        }
-                                        lastVisible = visible
-                                        if (added.isNotEmpty()) pendingReply.append(added)
-                                        flushOverlay()
-                                        updateMessage(currentAiId) { it.copy(content = visible) }
-                                    }
+                                    // 流式期间隐藏 DEV_CALL / MCP_CALL 调用块（含半截标记）；按节流窗口刷新到 UI
+                                    flushStreamUi()
                                     if (liveStage != "reply") {
                                         liveStage = "reply"
                                         publishLive("$liveCompleted/$liveTotal", "正在输出回复", phase = "生成回复", detail = "第 ${liveCompleted + 1} 步")
@@ -4840,18 +4879,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 is ChatChunk.Reasoning -> {
                                     runCatching { phaseMachine.on(TurnEvent.Think) }
+                                    if (compactionNoticeVisible) {
+                                        compactionNoticeVisible = false
+                                        runCatching { emitExec(ExecutionEvent.CompactionCleared) }
+                                    }
                                     if (!reasoningStarted) {
                                         reasoningStarted = true
                                         runCatching { emitExec(ExecutionEvent.ReasoningStarted("msg-$currentAiId", System.currentTimeMillis())) }
                                     }
                                     roundReasoningChars += chunk.text.length
                                     pendingThink.append(chunk.text)
+                                    reasoningBuf.append(chunk.text)
                                     flushOverlay()
                                     if (liveStage != "think") {
                                         liveStage = "think"
                                         publishLive("$liveCompleted/$liveTotal", "正在推理下一步", phase = "思考中", detail = "第 ${liveCompleted + 1} 步")
                                     }
-                                    updateMessage(currentAiId) { it.copy(reasoning = it.reasoning + chunk.text) }
+                                    flushStreamUi()
                                 }
                                 is ChatChunk.Usage -> {
                                     inputTok = maxOf(inputTok, chunk.inputTokens)
@@ -4929,6 +4973,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                             }
                         }
+                        // v0.4.6：本轮输出收尾前强制刷新节流中的正文/思考，保证最终内容完整
+                        flushStreamUi(force = true)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -6678,7 +6724,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         forceAggressiveCompact: Boolean = false,
         /** v0.4.5：滚动增量摘要缓存。 */
         summaryCache: ContextWindowPolicy.SummaryCache? = null,
-    ): List<ChatTurn> {
+    ): Pair<List<ChatTurn>, ContextUsage> {
         val plan = ContextWindowPolicy.plan(
             messages, systemChars, config,
             tokenPerChar = tokenPerChar,
@@ -6718,7 +6764,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 else -> null
             }
         }
-        return if (lastUserIndex < 0 && dynamic.isNotBlank()) turns + ChatTurn("user", dynamic) else turns
+        val finalTurns = if (lastUserIndex < 0 && dynamic.isNotBlank()) turns + ChatTurn("user", dynamic) else turns
+        val usage = ContextUsage(
+            usedTokens = plan.estimatedTokens,
+            windowTokens = plan.windowTokens,
+            compressed = plan.compressed,
+            keptMessages = plan.kept.size,
+            totalMessages = messages.size,
+        )
+        return finalTurns to usage
     }
 
     /** 较早的工具输出折叠为短摘要（v0.1.94：上限 240 字，完整最近 2 条保留）。 */

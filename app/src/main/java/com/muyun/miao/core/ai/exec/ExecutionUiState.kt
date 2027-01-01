@@ -98,6 +98,8 @@ sealed interface ExecutionEvent {
     data class ReasoningStarted(val messageId: String, val at: Long) : ExecutionEvent
     data class ReasoningStopped(val messageId: String, val at: Long) : ExecutionEvent
     data class TransientAdded(val status: TransientStatus) : ExecutionEvent
+    /** v0.4.6：模型已开始输出 / 进入工具执行 → 收起「已压缩早期历史」提示，压缩提示不与操作同屏。 */
+    data object CompactionCleared : ExecutionEvent
     data object TransientsCleared : ExecutionEvent
     data class ToggleTurn(val turnId: String) : ExecutionEvent
     data class ToggleGroup(val groupId: String) : ExecutionEvent
@@ -137,6 +139,8 @@ object ExecutionUiReducer {
             var next = state.copy(
                 tools = state.tools + (event.callId to run),
                 toolTurns = state.toolTurns + (event.callId to event.turnId),
+                // v0.4.6：压缩提示不与工具执行同时显示（压缩发生在发起请求前，工具开始即收起提示）
+                transients = state.transients.filterNot { it is TransientStatus.Compaction },
             )
             val turn = next.turns[event.turnId]
             if (turn != null) {
@@ -197,6 +201,9 @@ object ExecutionUiReducer {
             }
             state.copy(transients = (kept + cur).takeLast(8))
         }
+        ExecutionEvent.CompactionCleared ->
+            if (state.transients.none { it is TransientStatus.Compaction }) state
+            else state.copy(transients = state.transients.filterNot { it is TransientStatus.Compaction })
         ExecutionEvent.TransientsCleared -> state.copy(transients = emptyList())
         is ExecutionEvent.ToggleTurn -> state.copy(
             overrides = state.overrides.copy(

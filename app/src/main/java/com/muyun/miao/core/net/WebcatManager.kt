@@ -66,8 +66,11 @@ object WebcatManager {
             started = true
         }
         val app = context.applicationContext
-        runCatching { WebcatStore.recordColdStart(app) }
-        scope.launch { runCatching { sync(app, report = true) } }
+        // v0.4.6：启动次数统计写盘移到 IO 线程，Application.onCreate 不再做同步 SharedPreferences 读写
+        scope.launch {
+            runCatching { WebcatStore.recordColdStart(app) }
+            runCatching { sync(app, report = true) }
+        }
     }
 
     /** 前台开始计时（Activity.onResume）。 */

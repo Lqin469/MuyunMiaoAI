@@ -132,9 +132,12 @@ fun SettingsUsageScreen(
         state.config.model,
         state.effectiveProvider?.name.orEmpty(),
     ).any { it.contains("deepseek", true) }
-    val contextWindow = state.config.contextTokens.takeIf { it > 0 } ?: ContextWindowPolicy.DEFAULT_CONTEXT_TOKENS
-    val currentConvChars = state.currentConversation?.messages?.sumOf { it.content.length + it.reasoning.length + 16 } ?: 0
-    val estimatedContextTokens = ContextWindowPolicy.estimateTokensFor(currentConvChars, state.tokenPerChar)
+    // v0.4.6：与开发工作台同口径 —— 显示最近一次请求实际发送的上下文（压缩后），无请求记录时为 0
+    val contextUsage = state.contextUsage[state.currentConversationId]
+    val contextWindow = contextUsage?.windowTokens?.takeIf { it > 0 }
+        ?: state.config.contextTokens.takeIf { it > 0 }
+        ?: ContextWindowPolicy.DEFAULT_CONTEXT_TOKENS
+    val estimatedContextTokens = contextUsage?.usedTokens ?: 0
     val contextPercent = ((estimatedContextTokens * 100f) / contextWindow.coerceAtLeast(1)).coerceIn(0f, 100f)
     val cacheRateText = (state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate)?.let { "${(it * 100).roundToInt()}%" } ?: "—"
     // v0.2.01：思考 Token 占输出成本比例（监控 output_tokens_details.thinking_tokens，避免被可见回答短误导）
@@ -500,7 +503,7 @@ fun SettingsUsageScreen(
                     Text(text = "上下文与缓存（省 Token）", color = palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(10.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        UsageTile(value = formatTokens(estimatedContextTokens), label = "当前会话估算上下文", modifier = Modifier.weight(1f))
+                        UsageTile(value = formatTokens(estimatedContextTokens), label = "本轮实际发送上下文", modifier = Modifier.weight(1f))
                         UsageTile(value = "${contextPercent.roundToInt()}%", label = "占窗口比例", modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(8.dp))
@@ -515,7 +518,7 @@ fun SettingsUsageScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "预算校准：$calibratedText。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要。",
+                        text = "预算校准：$calibratedText。最近一次请求实际发送：${if (contextUsage?.compressed == true) "已压缩早期历史（保留 ${contextUsage.keptMessages}/${contextUsage.totalMessages} 条消息）" else if (contextUsage != null) "未触发压缩（${contextUsage.keptMessages} 条消息）" else "尚无请求记录"}。上下文达到窗口约 70% 或阶段任务完成后自动生成摘要并切换新上下文；只保留最近 4 轮完整对话，较早工具结果折叠为 240 字摘要；单个超长消息按剩余预算裁剪。",
                         color = palette.textFaint,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,

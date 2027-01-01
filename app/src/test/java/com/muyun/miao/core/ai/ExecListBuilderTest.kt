@@ -164,4 +164,31 @@ class ExecListBuilderTest {
         assertEquals("结果摘要：已安装", footer.content)
         assertEquals(100L, footer.durationMs)
     }
+
+    @Test
+    fun interleavedReasoningAcrossToolStepsMergesIntoOneChainItem() {
+        // v0.4.6：被工具调用隔开的纯思考消息 + 结果思考合并为同一条思考链，避免几十行「思考 X 秒」刷屏
+        val msgs = listOf(
+            msg(1, "user", "开发射击游戏"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先看项目结构"),
+            ChatMessage(id = 3, role = "tool", content = "ok", toolCallId = "c1"),
+            ChatMessage(id = 4, role = "assistant", content = "", reasoning = "再读 GameView"),
+            ChatMessage(id = 5, role = "tool", content = "ok", toolCallId = "c2"),
+            ChatMessage(id = 6, role = "assistant", content = "", reasoning = "开始修改"),
+            ChatMessage(id = 7, role = "tool", content = "ok", toolCallId = "c3"),
+            ChatMessage(id = 8, role = "assistant", content = "已完成", reasoning = "整理结果"),
+        )
+        var exec = execWithTurn("turn-2", running = false)
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
+        val items = ExecListBuilder.build(msgs, exec)
+        val reasoning = items.filterIsInstance<ExecItem.Message>().filter { it.part == MessagePart.REASONING_ONLY }
+        assertEquals(1, reasoning.size)
+        val text = reasoning.single().message.reasoning
+        assertTrue(text.contains("先看项目结构"))
+        assertTrue(text.contains("再读 GameView"))
+        assertTrue(text.contains("开始修改"))
+        assertTrue(text.contains("整理结果"))
+        // 结果正文仍作为 CONTENT_ONLY 常显在步骤之外
+        assertTrue(items.any { it is ExecItem.Message && it.message.id == 8L && it.part == MessagePart.CONTENT_ONLY })
+    }
 }

@@ -15,6 +15,18 @@ import com.muyun.miao.core.model.ChatMessage
  * - 摘要/知识等动态内容由调用方放在**最后一条用户消息**前（动态尾），稳定系统提示与历史保持在前以命中 Prompt Cache；
  * - 若压缩后仍超窗口，则继续收缩完整轮数，最终只保留摘要 + 最近 1 轮。
  */
+/**
+ * v0.4.6：单会话最近一次请求实际发送的上下文占用（压缩后的真实 payload，而非会话累计字数）。
+ * 供开发工作台「上下文」与使用统计页展示，避免用整段历史（含已压缩掉的思考/工具输出）误报 100%。
+ */
+data class ContextUsage(
+    val usedTokens: Int,
+    val windowTokens: Int,
+    val compressed: Boolean,
+    val keptMessages: Int,
+    val totalMessages: Int,
+)
+
 object ContextWindowPolicy {
     const val RECENT_ROUNDS = 4
     const val TRIGGER_RATIO = 0.70
@@ -30,7 +42,14 @@ object ContextWindowPolicy {
         val estimatedChars: Int,
         /** 是否发生了压缩。 */
         val compressed: Boolean,
+        /** v0.4.6：按校准比例换算的本轮实际占用 token 数（含 system + 摘要 + 保留消息）。 */
+        val estimatedTokens: Int = 0,
+        /** v0.4.6：模型上下文窗口（tokens）。 */
+        val windowTokens: Int = 0,
     )
+
+    private fun windowTokensOf(config: AiConfig): Int =
+        config.contextTokens.takeIf { it > 0 } ?: DEFAULT_CONTEXT_TOKENS
 
     /** 估算一段文本的 token 数：未校准按 1.6 字符/token，校准后按真实 usage 比例。 */
     fun estimateTokensFor(chars: Int, tokenPerChar: Float = 0f): Int {
@@ -203,7 +222,10 @@ object ContextWindowPolicy {
         /** v0.4.5：滚动增量摘要缓存（同会话传入同一实例复用已摘要前缀）。 */
         summaryCache: SummaryCache? = null,
     ): Plan {
-        if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false)
+        if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false, 0, windowTokensOf(config))
+        val windowTokens = windowTokensOf(config)
+        fun result(kept: List<ChatMessage>, summary: String, est: Int, compressed: Boolean): Plan =
+            Plan(kept, summary, est, compressed, estimateTokensFor(est, tokenPerChar), windowTokens)
         val effRounds = if (aggressive) 1 else recentRounds
         val budget = availableChars(config, systemChars, tokenPerChar).coerceAtLeast(4096) *
             (if (aggressive) 0.55 else 1.0)
@@ -223,15 +245,16 @@ object ContextWindowPolicy {
             val newEst = systemChars + charsOf(newStage)
             if (newEst <= budget * TRIGGER_RATIO) {
                 val stageSummary = summarizeOld(oldStage, summaryCache)
-                return Plan(newStage, stageSummary, newEst + stageSummary.length, true)
+                return result(newStage, stageSummary, newEst + stageSummary.length, true)
             }
         }
 
-        // 触发条件：达到窗口 70%、较早窗口里存在已完成阶段，或服务端已报上下文超限（aggressive）
+        // 触发条件：达到窗口 70%、较早窗口里存在已完成阶段，或服务端已报上下文超限（aggressive）。
+        // v0.4.6：不再要求 oldMessages 非空——单个用户轮内连续几十次工具调用同样会撑爆窗口，必须照样裁剪。
         val completedBoundary = oldMessages.isNotEmpty() && oldMessages.any { looksCompletedStage(it) }
-        val shouldCompress = aggressive || (oldMessages.isNotEmpty() && (totalChars > budget * TRIGGER_RATIO || completedBoundary))
+        val shouldCompress = aggressive || completedBoundary || totalChars > budget * TRIGGER_RATIO
         if (!shouldCompress) {
-            return Plan(messages, "", totalChars, false)
+            return result(messages, "", totalChars, false)
         }
         val summary = summarizeOld(oldMessages, summaryCache)
         // 逐步收缩完整轮数，避免再次对摘要摘要（摘要始终来自 oldMessages 原文）
@@ -247,21 +270,56 @@ object ContextWindowPolicy {
         val finalSummary = if (rounds < effRounds) summarizeOld(messages.subList(0, messages.size - kept.size), null) else summary
         val finalKept = charBudgetTrim(kept, (budget * 0.92).toInt() - systemChars - finalSummary.length)
         val est = systemChars + finalSummary.length + charsOf(finalKept)
-        return Plan(finalKept, finalSummary, est, true)
+        return result(finalKept, finalSummary, est, true)
     }
 
-    /** 极端超长消息兜底：保留最近消息，超长单条按尾部裁剪（仍保留最新用户意图）。 */
+    /** 极端超长消息兜底：保留最近消息，超长单条按剩余预算裁剪（仍保留最新用户意图）。 */
     private fun charBudgetTrim(messages: List<ChatMessage>, budget: Int): List<ChatMessage> {
         if (budget <= 0) return messages.takeLast(2)
         var used = 0
         val out = ArrayList<ChatMessage>()
         for (m in messages.asReversed()) {
             val len = m.chars() + 16
-            if (out.isNotEmpty() && used + len > budget) break
-            out.add(m)
-            used += len
+            if (used + len <= budget) {
+                out.add(m)
+                used += len
+                continue
+            }
+            // v0.4.6：最新一条自身就超出预算时按剩余预算裁剪大字段，而不是整条塞进去导致超窗
+            if (out.isEmpty()) out.add(clipMessage(m, budget - 16))
+            break
         }
         out.reverse()
         return if (out.isEmpty()) messages.takeLast(2) else out
+    }
+
+    private fun clipText(text: String, max: Int): String {
+        if (text.length <= max) return text
+        if (max <= 0) return ""
+        val marker = "…（已截断 ${text.length - max} 字符）…"
+        if (max <= marker.length + 8) return text.take(max)
+        val head = (max - marker.length) * 2 / 3
+        val tail = max - marker.length - head
+        return text.take(head) + marker + (if (tail > 0) text.takeLast(tail) else "")
+    }
+
+    /** 按比例裁剪单条消息的正文 / 思考 / 工具回放文本，保证 chars() 不超过 maxChars。 */
+    private fun clipMessage(m: ChatMessage, maxChars: Int): ChatMessage {
+        val budget = (maxChars - 16).coerceAtLeast(64)
+        val toolLen = maxOf(m.toolModelResult.length, m.toolResultJson.length, m.toolOutput.length)
+        val total = m.content.length + m.reasoning.length + toolLen
+        if (total <= budget) return m
+        val ratio = budget.toFloat() / total
+        fun capOf(n: Int): Int = if (n <= 0) 0 else (n * ratio).toInt().coerceAtLeast(minOf(n, 24))
+        val cCap = capOf(m.content.length)
+        val rCap = capOf(m.reasoning.length)
+        val tCap = capOf(toolLen)
+        return m.copy(
+            content = clipText(m.content, cCap),
+            reasoning = clipText(m.reasoning, rCap),
+            toolModelResult = clipText(m.toolModelResult, tCap),
+            toolResultJson = clipText(m.toolResultJson, tCap),
+            toolOutput = clipText(m.toolOutput, tCap),
+        )
     }
 }

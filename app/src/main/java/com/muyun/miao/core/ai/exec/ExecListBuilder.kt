@@ -61,17 +61,40 @@ object ExecListBuilder {
             emittedGroups: MutableSet<String>,
         ): List<ExecItem> {
             val items = ArrayList<ExecItem>(range.size)
-            var lastReasoningIdx = -1
+            var reasoningIdx = -1
+
+            // v0.4.6：同一轮内被工具调用隔开的纯思考消息、以及结果消息的思考，统一并入一条「思考链」条目。
+            // 旧实现只合并相邻纯思考消息，几十次工具调用就会渲染出几十行「思考 X 秒」，列表又长又密。
+            fun mergeReasoning(source: ChatMessage) {
+                val text = source.reasoning
+                if (text.isBlank()) return
+                val prev = items.getOrNull(reasoningIdx) as? ExecItem.Message
+                if (prev != null && prev.part != MessagePart.CONTENT_ONLY) {
+                    items[reasoningIdx] = prev.copy(
+                        message = prev.message.copy(
+                            reasoning = listOf(prev.message.reasoning, text).filter { it.isNotBlank() }.joinToString("\n\n"),
+                        ),
+                    )
+                    return
+                }
+                reasoningIdx = items.size
+                items += ExecItem.Message(
+                    source.copy(content = "", files = emptyList(), skillName = ""),
+                    MessagePart.REASONING_ONLY,
+                )
+            }
+
             for (m in range) {
                 if (result != null && m.id == result.id) {
-                    if (result.reasoning.isNotBlank() || result.skillName.isNotBlank()) {
+                    // 结果带技能行时按原样进步骤（含技能标记）；否则其思考并入统一思考链
+                    if (result.skillName.isNotBlank()) {
                         items += ExecItem.Message(result, MessagePart.REASONING_ONLY)
-                        lastReasoningIdx = items.lastIndex
+                    } else if (result.reasoning.isNotBlank()) {
+                        mergeReasoning(result)
                     }
                     continue
                 }
                 if (m.role == "tool") {
-                    lastReasoningIdx = -1
                     val callId = m.toolCallId.ifBlank { "c${m.id}" }
                     val group = exec.groupOf(callId)
                     if (group != null && group.callIds.size >= 2) {
@@ -94,25 +117,9 @@ object ExecListBuilder {
                     }
                 } else if (m.role == "assistant") {
                     if (m.content.isBlank() && m.reasoning.isBlank() && m.skillName.isBlank() && m.files.isEmpty()) continue
-                    // v0.4.0：连续「纯思考」中间消息（无正文/文件/技能）合并为一条思考项，减少碎片化的「思考 X 秒」行
                     val reasoningOnly = m.content.isBlank() && m.files.isEmpty() && m.skillName.isBlank() && m.reasoning.isNotBlank()
-                    val prevIdx = lastReasoningIdx
-                    if (reasoningOnly && prevIdx >= 0 && prevIdx < items.size) {
-                        val prev = items[prevIdx]
-                        if (prev is ExecItem.Message && prev.message.role == "assistant" && prev.part != MessagePart.CONTENT_ONLY) {
-                            val merged = prev.message.copy(
-                                reasoning = listOf(prev.message.reasoning, m.reasoning)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString("\n\n"),
-                            )
-                            items[prevIdx] = prev.copy(message = merged)
-                            continue
-                        }
-                    }
-                    items += ExecItem.Message(m)
-                    lastReasoningIdx = if (reasoningOnly) items.lastIndex else -1
+                    if (reasoningOnly) mergeReasoning(m) else items += ExecItem.Message(m)
                 } else {
-                    lastReasoningIdx = -1
                     items += ExecItem.Message(m)
                 }
             }

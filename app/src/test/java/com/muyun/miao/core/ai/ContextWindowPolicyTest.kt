@@ -118,6 +118,50 @@ class ContextWindowPolicyTest {
     }
 
     @Test
+    fun singleLongTurnOverBudgetStillCompresses() {
+        // v0.4.6：单个用户轮内连续几十次工具调用（oldMessages 为空）也必须触发压缩，旧实现直接跳过
+        val msgs = mutableListOf<ChatMessage>()
+        var id = 1L
+        msgs += user(id++, "实现一个带联网功能的射击游戏")
+        for (round in 1..30) {
+            msgs += ChatMessage(
+                id = id++, role = "assistant", content = "", reasoning = "思考 $round " + "r".repeat(2000),
+            )
+            msgs += ChatMessage(
+                id = id++, role = "tool", content = "工具输出 $round " + "t".repeat(3000),
+                toolName = "read_file", toolCallId = "c$round",
+            )
+        }
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 1000, config = AiConfig(contextTokens = 16_000, maxTokens = 2048))
+        assertTrue(plan.compressed)
+        assertEquals(16_000, plan.windowTokens)
+        assertTrue(plan.estimatedTokens in 1 until 16_000)
+        assertTrue(plan.kept.size < msgs.size)
+        // 实际保留字符数压到预算内（约 0.92 * 可用字符）
+        assertTrue(plan.estimatedChars < 21_000)
+    }
+
+    @Test
+    fun oversizedNewestMessageIsClippedInsteadOfKeptWhole() {
+        // v0.4.6：最新一条自身超预算时按剩余预算裁剪大字段，不再整条塞入导致超窗
+        val msgs = listOf(
+            user(1, "读取大文件"),
+            assistant(2, "已执行"),
+            user(3, "继续"),
+            ChatMessage(
+                id = 4, role = "tool", content = "超长工具结果 " + "x".repeat(50_000),
+                toolName = "read_file", toolCallId = "c1",
+            ),
+        )
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 4_000, maxTokens = 512))
+        assertTrue(plan.compressed)
+        val big = plan.kept.last()
+        assertTrue(big.content.length < 20_000)
+        assertTrue(big.content.contains("已截断"))
+        assertTrue(plan.estimatedTokens < 4_000)
+    }
+
+    @Test
     fun summaryCacheReusesPrefixAndMergesNewOldMessages() {
         fun rounds(n: Int): List<ChatMessage> {
             val out = mutableListOf<ChatMessage>()
