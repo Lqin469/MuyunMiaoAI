@@ -122,11 +122,17 @@ object MiaoNotificationCenter {
      * v0.1.59：常驻运行通知 —— 统一只显示标题大字「沐云杪正在运行中...」，
      * 不再显示唤醒锁/网络锁/看门狗等细节文案。
      */
-    fun runningNotification(context: Context): Notification =
-        base(context, CHANNEL_SERVICE)
+    @Volatile
+    var lastRunningPhase: String = ""
+        private set
+
+    fun runningNotification(context: Context, phase: String = ""): Notification {
+        val sub = phase.trim()
+        val text = if (sub.isBlank()) "" else "$sub · 点击返回会话"
+        return base(context, CHANNEL_SERVICE)
             .setContentTitle("沐云杪正在运行中...")
-            .setContentText("")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("沐云杪正在运行中..."))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (sub.isBlank()) "沐云杪正在运行中..." else "沐云杪正在运行中：$sub（点击返回会话）"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -141,6 +147,17 @@ object MiaoNotificationCenter {
                 ),
             )
             .build()
+    }
+
+    /** v0.4.1：按阶段更新常驻运行通知（思考中 / 工具调用中 / 重连中 / 生成中），低打扰不弹窗。 */
+    fun updateRunningNotification(context: Context, phase: String) {
+        if (!canPostNotifications(context)) return
+        val n = runningNotification(context, phase)
+        runCatching {
+            NotificationManagerCompat.from(context).notify(ID_KEEP_ALIVE, n)
+            lastRunningPhase = phase
+        }
+    }
 
     /**
      * 回复完成 / 出错时发送系统通知（调用方已按 feature 开关过滤；后台时调用）。
@@ -285,6 +302,42 @@ object KeepAliveHelper {
                 )
             }.onFailure { openAppSettings(context) }
         }
+    }
+
+    /** v0.4.1：按阶段刷新任务常驻通知（仅在任务服务活跃时生效）。 */
+    fun updateRunningPhase(context: Context, phase: String) {
+        if (!taskServiceRequested && !isEnabled(context)) return
+        if (MiaoNotificationCenter.lastRunningPhase == phase) return
+        runCatching { MiaoNotificationCenter.updateRunningNotification(context.applicationContext, phase) }
+    }
+
+    /**
+     * v0.4.1：打开各厂商「自启动 / 关联启动 / 后台无限制」页面（失败回退应用详情设置）。
+     * 覆盖小米/HyperOS、华为/荣耀、OPPO/一加/真我、vivo/iQOO、三星、魅族。
+     */
+    fun openAutoStartSettings(context: Context): Boolean {
+        val candidates = listOf(
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.optimize.process.ProtectActivity",
+            "com.hihonor.systemmanager" to "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgUpgradeSettings",
+            "com.samsung.android.lool" to "com.samsung.android.lool.activity.BatteryActivity",
+            "com.meizu.safe" to "com.meizu.safe.security.SHOW_APPSEC",
+        )
+        for ((pkg, cls) in candidates) {
+            val ok = runCatching {
+                context.startActivity(
+                    Intent().setClassName(pkg, cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.isSuccess
+            if (ok) return true
+        }
+        openAppSettings(context)
+        return false
     }
 
     fun openAppSettings(context: Context) {

@@ -1028,3 +1028,16 @@
 | Grill Me. 内置技能 | MiaoViewModel | done | id=105 默认技能 + 老用户补齐；逐项提问/确认；结果常显 |
 | 上下文摘要分层 | ContextWindowPolicy | done | 目标/决策/待完成/报错/文件去重摘要 |
 | 文案规范 | ui, MainActivity, ViewModel | done | 用户可见 Skills→技能、Root→root；搜索关键词保留 |
+
+
+## v0.4.1 上下文超限自愈、代际校验、重试操作、通知阶段（2027-01-01）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 上下文超限自愈 | ContextWindowPolicy, StreamRecovery, ViewModel | done（未单测真机） | 字符估算含 toolModelResult/toolResultJson/toolOutput；aggressive 压缩；isContextOverflow 自动重发 ≤2 次；ContextWindowPolicyTest 2 条 + CostAndRecoveryTest 1 条 |
+| 轮次代际校验 | ViewModel | done | activeTurnGen + chunks.collect 校验 + finally 清理 |
+| 提示去重 | ViewModel | done | 未完整结束提示若已含不重复追加 |
+| 重试手动操作 | StreamRecovery, CloudChatService, ExecUi, ChatScreen | done | StreamRetrySignal + 退避竞争等待；状态行「立即重试/取消」；断网文案 |
+| 通知阶段 + 自启动 | MiaoBackgroundServices, ViewModel, BackgroundKeepAliveSection | done | updateRunningNotification/updateRunningPhase；openAutoStartSettings 厂商列表 |
+| 今日累计消耗 | SettingsUsageScreen | done | 新增 UsageTile「今日累计消耗」 |
+| 开发计划与验证清单 | docs | done | docs/开发计划-v0.4.1.md、docs/真机验证清单-v0.4.1.md |

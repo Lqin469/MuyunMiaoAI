@@ -21,6 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -160,10 +161,18 @@ object CloudChatService {
             if (emittedAny) resumes += 1 else preAttempts += 1
             val attempt = preAttempts + resumes
             val maxAttempts = if (emittedAny) StreamRecovery.MAX_MID_STREAM_RESUMES else StreamRecovery.MAX_PRE_CONTENT_RETRIES
-            onTransient?.invoke(TransientStatus.Retrying(attempt.coerceAtMost(maxAttempts), maxAttempts, StreamRecovery.summarize(reason)))
+            val offline = runCatching { !com.muyun.miao.core.net.NetworkStatus.isOnline() }.getOrDefault(false)
+            val reasonText = if (offline) "网络中断，重连中" else StreamRecovery.summarize(reason)
+            onTransient?.invoke(TransientStatus.Retrying(attempt.coerceAtMost(maxAttempts), maxAttempts, reasonText))
             // v0.4.0：断网/切网时等待网络恢复，再指数退避 + 抖动重试/续传
             runCatching { com.muyun.miao.core.net.NetworkStatus.awaitOnline(20_000L) }
-            delay(StreamRecovery.backoffMs(attempt) + Random.nextLong(0L, 260L))
+            // v0.4.1：退避等待期间监听「立即重试」信号，点击后不必等满退避时间
+            val waitMs = StreamRecovery.backoffMs(attempt) + Random.nextLong(0L, 260L)
+            runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(waitMs) {
+                    StreamRetrySignal.events.first()
+                }
+            }
         }
     }.flowOn(Dispatchers.IO)
 

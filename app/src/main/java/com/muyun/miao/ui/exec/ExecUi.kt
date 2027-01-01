@@ -317,7 +317,13 @@ private fun PromptAction(text: String, primary: Boolean, onClick: () -> Unit) {
 
 /** v0.3.02（13/EX-05）：瞬时状态行 —— 重试 / 切换 Key / 上下文压缩 / 敏感暂停；仅当前轮内存可见，不落库。 */
 @Composable
-fun TransientStatusRow(status: TransientStatus, modifier: Modifier = Modifier) {
+fun TransientStatusRow(
+    status: TransientStatus,
+    modifier: Modifier = Modifier,
+    /** v0.4.1：重试等待期间的真实可用操作（立即重试跳过退避 / 取消本轮）；其它瞬态状态不显示。 */
+    onRetryNow: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
+) {
     val palette = MiaoColors.current
     val (text, tint) = when (status) {
         is TransientStatus.Retrying ->
@@ -338,7 +344,41 @@ fun TransientStatusRow(status: TransientStatus, modifier: Modifier = Modifier) {
             .semantics { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = text, color = tint, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = text,
+            color = tint,
+            fontSize = 11.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (status is TransientStatus.Retrying) {
+            if (onRetryNow != null) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "立即重试",
+                    color = palette.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onRetryNow)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            if (onCancel != null) {
+                Spacer(Modifier.width(2.dp))
+                Text(
+                    text = "取消",
+                    color = palette.textSub,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onCancel)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 package com.muyun.miao
 
+import com.muyun.miao.core.ai.StreamRecovery
+
 import com.muyun.miao.core.module.BuiltinDescriptors
 import com.muyun.miao.core.module.CommandPolicyEngine
 import com.muyun.miao.core.module.ExecutionContext
@@ -536,6 +538,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private var toastSeed = 1L
     /** v0.2.01：按会话保存执行中的协程（同一 API/模型可并发跑多个会话，互不阻塞）。 */
     private val chatJobs = ConcurrentHashMap<Long, Job>()
+    /** v0.4.1：轮次代际号（每会话递增），流/工具/定时器回调进入时校验，过期回调直接丢弃。 */
+    private val turnGenSeq = AtomicLong(0)
+    private val activeTurnGen = ConcurrentHashMap<Long, Long>()
     private var promptJob: Job? = null
 
     /** 聊天输入草稿：跨 Tab / 页面切换保留（不写盘；发送清空时同步置空）。 */
@@ -4494,6 +4499,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             if (_ui.value.liveSummary != progressSummary) {
                 _ui.update { it.copy(liveSummary = progressSummary) }
             }
+            // v0.4.1：常驻通知随阶段更新（思考中 / 工具调用中 / 重连中 / 生成中），低打扰不反复弹窗；
+            // 放在 overlay 开关判断之前，保证关闭悬浮窗时通知阶段仍更新
+            val notifyPhase = when {
+                text.contains("重试") || text.contains("重连") || phase.contains("重连") -> "重连中"
+                text.contains("工具") || detail.contains("工具") -> "工具调用中"
+                phase.isNotBlank() -> phase
+                else -> "生成中"
+            }
+            runCatching { KeepAliveHelper.updateRunningPhase(getApplication(), notifyPhase) }
             if (!liveEnabled) return
             // v0.3.04（EX-09）：不再直接拼 Content；只记录阶段文案提示，由 syncLiveFromExec 结合 TurnSummary 统一更新
             liveTextHint = text
@@ -4571,6 +4585,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
         val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            // v0.4.1：本轮代际号，用于拒绝上一轮的过期回调（并发/重试/取消后迟到的流与工具回调）
+            val turnGen = turnGenSeq.incrementAndGet()
+            activeTurnGen[convId] = turnGen
             val execTurnId = "turn-$aiId"
             execTurnConv[execTurnId] = convId
             liveTextHint = ""
@@ -4641,6 +4658,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val autoArtifacts = LinkedHashMap<String, String>()
             var autoLastGaps: List<String> = emptyList()
             var compactionAnnounced = false
+            // v0.4.1：上下文超限自动激进压缩重发（最多 2 次），不把超窗当作本轮失败
+            var forceAggressiveCompact = false
+            var contextOverflowRetries = 0
+            var contextRetryPending = false
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
@@ -4673,11 +4694,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         systemChars = system.length,
                         tokenPerChar = _ui.value.tokenPerChar,
                         images = turnImages,
+                        forceAggressiveCompact = forceAggressiveCompact,
                         onCompacted = { summaryChars ->
                             if (!compactionAnnounced) {
                                 compactionAnnounced = true
                                 runCatching {
-                                    emitExec(ExecutionEvent.TransientAdded(TransientStatus.Compaction("已折叠早期历史（摘要 ${summaryChars} 字）")))
+                                    emitExec(ExecutionEvent.TransientAdded(TransientStatus.Compaction("已压缩早期历史（保留目标/决策/待办/报错/文件）")))
                                 }
                             }
                         },
@@ -4712,6 +4734,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     try {
                         chunks.collect { chunk ->
+                            // v0.4.1：代际校验——过期轮次的迟到回调直接丢弃并终止本轮收集
+                            if (activeTurnGen[convId] != turnGen) throw CancellationException("过期轮次回调已丢弃")
                             when (chunk) {
                                 is ChatChunk.Delta -> {
                                     // v0.1.28：部分中转在逐片 delta 后又在 completed/message 里回整段全文，
@@ -4801,6 +4825,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 is ChatChunk.Failure -> {
                                     val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
                                         ?.messages?.firstOrNull { it.id == currentAiId }
+                                    // v0.4.1：上下文超限（长对话最常见「未完整生成」根因）→ 激进压缩历史后自动重发，
+                                    // 不标失败、不弹错误，最多重试 2 次
+                                    if (StreamRecovery.isContextOverflow(chunk.message) &&
+                                        contextOverflowRetries < 2 && curMsg?.content.isNullOrBlank()
+                                    ) {
+                                        contextOverflowRetries++
+                                        forceAggressiveCompact = true
+                                        contextRetryPending = true
+                                        runCatching {
+                                            emitExec(
+                                                ExecutionEvent.TransientAdded(
+                                                    TransientStatus.Compaction("上下文超限，已压缩历史后重试 ${contextOverflowRetries}/2"),
+                                                ),
+                                            )
+                                        }
+                                    } else {
                                     val canFallback = routedCfg != null && !routedFallbackUsed &&
                                         activeRequestCfg.model != cfg.model && curMsg?.content.isNullOrBlank()
                                     if (canFallback) {
@@ -4820,6 +4860,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                             msg.copy(content = shown, error = true, pending = false)
                                         }
                                     }
+                                    }
                                 }
                             }
                         }
@@ -4831,6 +4872,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         updateMessage(currentAiId) { msg ->
                             msg.copy(content = "请求失败：${e.message ?: "未知错误"}", error = true, pending = false)
                         }
+                    }
+                    // v0.4.1：上下文超限重发——清空本轮错误占位并继续下一轮（已开启激进压缩）
+                    if (contextRetryPending) {
+                        contextRetryPending = false
+                        updateMessage(currentAiId) { it.copy(content = "", error = false, pending = true) }
+                        runCatching { emitExec(ExecutionEvent.TransientsCleared) }
+                        continue
                     }
                     // v0.4.0：轻量模型失败已回退当前会话模型，本轮回空重发（保留用户草稿与历史）
                     if (routedFallbackThisRound) {
@@ -4894,7 +4942,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         val notice = "（生成未完整结束：$why，已保留已生成内容；可点「继续」或「重新对话」）"
                         updateMessage(currentAiId) { msg ->
-                            msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
+                            // v0.4.1：同一错误不重复追加（避免同一提示刷屏）
+                            if (msg.content.contains("生成未完整结束")) msg.copy(pending = false, error = true)
+                            else msg.copy(content = (msg.content.trimEnd() + "\n\n" + notice).trim(), pending = false, error = true)
                         }
                         flushOverlay(force = true)
                     }
@@ -5951,6 +6001,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                     }
                     // v0.2.01：清理本会话执行态（释放后同会话可立即发起新任务）
+                    if (activeTurnGen[convId] == turnGen) activeTurnGen.remove(convId)
                     chatJobs.remove(convId)
                     _ui.update { st ->
                         val remaining = st.streamingConversationIds - convId
@@ -6542,8 +6593,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         images: List<String> = emptyList(),
         /** v0.3.02（EX-05）：上下文实际发生压缩折叠时回调（摘要字符数），供瞬时状态行展示。 */
         onCompacted: ((Int) -> Unit)? = null,
+        /** v0.4.1：服务端上下文超限后的激进压缩（仅保留最近 1 轮 + 强摘要）。 */
+        forceAggressiveCompact: Boolean = false,
     ): List<ChatTurn> {
-        val plan = ContextWindowPolicy.plan(messages, systemChars, config, tokenPerChar = tokenPerChar)
+        val plan = ContextWindowPolicy.plan(
+            messages, systemChars, config,
+            tokenPerChar = tokenPerChar,
+            aggressive = forceAggressiveCompact,
+        )
         if (plan.compressed) runCatching { onCompacted?.invoke(plan.summary.length) }
         val kept = plan.kept
         val lastUserIndex = kept.indexOfLast { it.role == "user" && it.content.isNotBlank() }

@@ -1082,7 +1082,11 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     execState.transients.takeLast(2).forEach { st ->
-                        TransientStatusRow(status = st)
+                        TransientStatusRow(
+                            status = st,
+                            onRetryNow = { runCatching { com.muyun.miao.core.ai.StreamRetrySignal.requestRetry() } },
+                            onCancel = { vm.stopGeneration() },
+                        )
                     }
                 }
             }

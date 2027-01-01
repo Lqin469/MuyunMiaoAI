@@ -48,4 +48,12 @@ class CostAndRecoveryTest {
         assertEquals(1600L, StreamRecovery.backoffMs(3))
         assertEquals(12_000L, StreamRecovery.backoffMs(20))
     }
+
+    @Test fun contextOverflowIsDetectedAndNotBlindlyRetried() {
+        assertTrue(StreamRecovery.isContextOverflow("This model's maximum context length is 65536 tokens"))
+        assertTrue(StreamRecovery.isContextOverflow("400 context_length_exceeded"))
+        assertTrue(StreamRecovery.isContextOverflow("输入超出上下文窗口，请减少内容"))
+        assertFalse(StreamRecovery.isRetryable("maximum context length exceeded"))
+        assertFalse(StreamRecovery.isContextOverflow("网络连接重置"))
+    }
 }

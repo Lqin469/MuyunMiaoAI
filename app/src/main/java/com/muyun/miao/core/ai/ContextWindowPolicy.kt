@@ -127,7 +127,13 @@ object ContextWindowPolicy {
         return 0
     }
 
-    private fun charsOf(messages: List<ChatMessage>): Int = messages.sumOf { it.content.length + it.reasoning.length + 16 }
+    // v0.4.1：实际回放给模型的是 toolModelResult/toolResultJson（通常比截断后的 content 更长），
+    // 旧实现只按 content 估算导致真实上下文被低估、超窗后被服务端截断或断流而误报「未完整生成」
+    private fun charsOf(messages: List<ChatMessage>): Int = messages.sumOf { it.chars() }
+
+    private fun ChatMessage.chars(): Int =
+        content.length + reasoning.length +
+            maxOf(toolModelResult.length, toolResultJson.length, toolOutput.length) + 16
 
     /**
      * 生成压缩计划。注意 summary 不参与后续压缩输入（只读取原始历史消息）。
@@ -138,11 +144,15 @@ object ContextWindowPolicy {
         config: AiConfig,
         recentRounds: Int = RECENT_ROUNDS,
         tokenPerChar: Float = 0f,
+        /** v0.4.1：服务端报上下文超限后强制激进压缩（仅留最近 1 轮 + 强摘要），用于自动恢复重试。 */
+        aggressive: Boolean = false,
     ): Plan {
         if (messages.isEmpty()) return Plan(emptyList(), "", systemChars, false)
-        val budget = availableChars(config, systemChars, tokenPerChar).coerceAtLeast(4096)
+        val effRounds = if (aggressive) 1 else recentRounds
+        val budget = availableChars(config, systemChars, tokenPerChar).coerceAtLeast(4096) *
+            (if (aggressive) 0.55 else 1.0)
         val totalChars = systemChars + charsOf(messages)
-        val oldBoundary = recentStartIndex(messages, recentRounds)
+        val oldBoundary = recentStartIndex(messages, effRounds)
         val oldMessages = if (oldBoundary > 0) messages.subList(0, oldBoundary) else emptyList()
 
         // v0.1.93：阶段任务完成后（最后一条完成态助手消息之后开始了新的用户请求）→ 立即切换新上下文：
@@ -161,15 +171,15 @@ object ContextWindowPolicy {
             }
         }
 
-        // 触发条件：达到窗口 70% 或较早窗口里存在已完成阶段
+        // 触发条件：达到窗口 70%、较早窗口里存在已完成阶段，或服务端已报上下文超限（aggressive）
         val completedBoundary = oldMessages.isNotEmpty() && oldMessages.any { looksCompletedStage(it) }
-        val shouldCompress = oldMessages.isNotEmpty() && (totalChars > budget * TRIGGER_RATIO || completedBoundary)
+        val shouldCompress = aggressive || (oldMessages.isNotEmpty() && (totalChars > budget * TRIGGER_RATIO || completedBoundary))
         if (!shouldCompress) {
             return Plan(messages, "", totalChars, false)
         }
         val summary = summarizeOld(oldMessages)
         // 逐步收缩完整轮数，避免再次对摘要摘要（摘要始终来自 oldMessages 原文）
-        var rounds = recentRounds
+        var rounds = effRounds
         var kept = messages.subList(oldBoundary, messages.size)
         while (rounds > 1) {
             val est = systemChars + summary.length + charsOf(kept)
@@ -178,7 +188,7 @@ object ContextWindowPolicy {
             val newStart = recentStartIndex(messages, rounds)
             kept = messages.subList(newStart, messages.size)
         }
-        val finalSummary = if (rounds < recentRounds) summarizeOld(messages.subList(0, messages.size - kept.size)) else summary
+        val finalSummary = if (rounds < effRounds) summarizeOld(messages.subList(0, messages.size - kept.size)) else summary
         val finalKept = charBudgetTrim(kept, (budget * 0.92).toInt() - systemChars - finalSummary.length)
         val est = systemChars + finalSummary.length + charsOf(finalKept)
         return Plan(finalKept, finalSummary, est, true)
@@ -190,7 +200,7 @@ object ContextWindowPolicy {
         var used = 0
         val out = ArrayList<ChatMessage>()
         for (m in messages.asReversed()) {
-            val len = m.content.length + 32
+            val len = m.chars() + 16
             if (out.isNotEmpty() && used + len > budget) break
             out.add(m)
             used += len

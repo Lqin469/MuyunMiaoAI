@@ -32,8 +32,26 @@ object StreamRecovery {
     fun isRetryable(message: String): Boolean {
         val m = message.trim().lowercase()
         if (m.isEmpty()) return true
+        // 上下文超限不做原样重试（会同样失败），交给上层做激进压缩后重发
+        if (isContextOverflow(m)) return false
         if (isFatal(m)) return false
         return retryKeys.any { m.contains(it) }
+    }
+
+    private val overflowKeys = listOf(
+        "context_length", "context length", "maximum context", "max context", "context window",
+        "too many tokens", "token limit", "tokens exceed", "input is too long", "prompt is too long",
+        "reduce the length", "context_overflow", "上下文过长", "上下文超长", "上下文长度", "超出上下文",
+        "上下文窗口", "超出.*最大.*token", "请求体过大", "payload too large", "413",
+    )
+
+    /** v0.4.1：是否服务端上下文超限（可通过更激进压缩恢复，不应直接判失败）。 */
+    fun isContextOverflow(message: String): Boolean {
+        val m = message.trim().lowercase()
+        if (m.isEmpty()) return false
+        return overflowKeys.any { key ->
+            if (key.contains(".*")) Regex(key).containsMatchIn(m) else m.contains(key)
+        }
     }
 
     /** 指数退避（毫秒）；attempt 从 1 开始。 */
@@ -51,5 +69,21 @@ object StreamRecovery {
         message.contains("429") || message.contains("频繁") -> "429 请求过多，重试中"
         message.contains("5xx") || message.contains("服务端") -> "服务端错误，重试中"
         else -> message.replace(Regex("\\s+"), " ").take(36)
+    }
+}
+
+/**
+ * v0.4.1：重试等待期间的手动「立即重试」信号。
+ * CloudChatService 在指数退避等待时同时监听该信号，用户点击后立即结束等待进入下一次请求。
+ */
+object StreamRetrySignal {
+    private val _events = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        extraBufferCapacity = 4,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    val events: kotlinx.coroutines.flow.SharedFlow<Unit> = _events
+
+    fun requestRetry() {
+        _events.tryEmit(Unit)
     }
 }

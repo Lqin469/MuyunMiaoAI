@@ -104,6 +104,14 @@ fun BackgroundKeepAliveSection(
                     )
                 }
                 PillChip(
+                    text = "自启动 / 关联启动",
+                    selected = false,
+                    onClick = {
+                        val ok = KeepAliveHelper.openAutoStartSettings(context)
+                        vm.notify(if (ok) "已打开系统自启动设置，请允许本应用自启动与关联启动" else "未找到厂商入口，可在应用信息中开启自启动 / 后台无限制")
+                    },
+                )
+                PillChip(
                     text = "系统应用设置",
                     selected = false,
                     onClick = {

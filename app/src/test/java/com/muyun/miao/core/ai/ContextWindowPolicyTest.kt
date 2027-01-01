@@ -71,4 +71,49 @@ class ContextWindowPolicyTest {
         assertTrue(tight.compressed)
         assertTrue(ContextWindowPolicy.estimateTokensFor(1600, 1.0f) == 1600)
     }
+
+    @Test
+    fun toolReplayPayloadCountsTowardBudget() {
+        // v0.4.1：真实回放的是 toolModelResult/toolResultJson，旧实现只按 content 估算会低估上下文
+        val bigModelText = "模型投影工具结果 " + "y".repeat(9000)
+        val msgs = mutableListOf<ChatMessage>()
+        var id = 1L
+        for (round in 1..5) {
+            msgs += user(id++, "第${round}轮：检查项目")
+            if (round == 1) {
+                msgs += ChatMessage(
+                    id = id++, role = "tool", content = "短内容", toolName = "read_file",
+                    toolCallId = "c1", toolModelResult = bigModelText, toolResultJson = bigModelText,
+                )
+            }
+            msgs += assistant(id++, "第${round}轮说明")
+        }
+        val plan = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 8_000, maxTokens = 1024))
+        assertTrue(plan.compressed)
+        // 大体积工具投影文本被折叠/压缩，不再完整进入后续请求
+        assertFalse(plan.kept.any { it.toolModelResult.length > 500 })
+    }
+
+    @Test
+    fun aggressivePlanKeepsOnlyLatestRoundForOverflowRecovery() {
+        val msgs = mutableListOf<ChatMessage>()
+        var id = 1L
+        for (i in 1..6) {
+            msgs += user(id++, "第${i}轮")
+            msgs += assistant(id++, "第${i}轮结果：已处理")
+        }
+        val aggressive = ContextWindowPolicy.plan(
+            msgs, systemChars = 500,
+            config = AiConfig(contextTokens = 64_000),
+            aggressive = true,
+        )
+        assertTrue(aggressive.compressed)
+        // 仅保留最近 1 轮（最后一条用户消息起）
+        assertTrue(aggressive.kept.all { it.content.contains("第6轮") || it.role == "assistant" && it.content.contains("第6轮") })
+        assertTrue(aggressive.kept.size <= 2)
+        assertTrue(aggressive.summary.contains("第1轮") || aggressive.summary.contains("早期上下文摘要"))
+        // 未超限 + 非 aggressive 时仍不压缩（回归）
+        val normal = ContextWindowPolicy.plan(msgs, systemChars = 500, config = AiConfig(contextTokens = 64_000))
+        assertFalse(normal.compressed)
+    }
 }

@@ -86,6 +86,10 @@ fun SettingsUsageScreen(
                 .joinToString(" · ")
         }
     }
+    // v0.4.1：全应用余额消耗显示统一——今日累计消耗（当前软件当天 usageRecords 汇总，¥ 两位小数）
+    val todayCostText = remember(allRecords) {
+        CostEstimator.formatCost(CostEstimator.todayCost(allRecords), "CNY")
+    }
     val daily = remember(records, now) {
         records.groupBy { startOfDay(it.ts) }.toSortedMap(compareByDescending { it })
     }
@@ -247,6 +251,7 @@ fun SettingsUsageScreen(
                     Spacer(Modifier.height(12.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         UsageTile(value = balanceText, label = "当前余额", modifier = Modifier.weight(1f))
+                        UsageTile(value = todayCostText, label = "今日累计消耗", modifier = Modifier.weight(1f))
                         UsageTile(value = costText, label = "区间估算消耗", modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(10.dp))
