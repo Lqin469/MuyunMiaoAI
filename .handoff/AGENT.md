@@ -36,6 +36,8 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 | 文件 | 什么时候读 |
 |---|---|
 | [CONVENTIONS.md](CONVENTIONS.md) | 每次动手前，尤其末尾「禁止事项」 |
+| `../docs/Bug记录与修复.md` | 每次动手前：领取 1–3 项 Bug 修复（复杂只做 1 项） |
+| `../docs/待开发功能清单.md` | 每次动手前：领取功能开发并先搜最新技术 |
 | [MAP.md](MAP.md) | 不知道改哪个文件时 |
 | [DECISIONS.md](DECISIONS.md) | 想推翻既有设计前 |
 | [FEATURES.md](FEATURES.md) | 想知道做到哪了 |

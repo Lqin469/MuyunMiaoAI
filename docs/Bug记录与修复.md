@@ -1,0 +1,115 @@
+# 沐云杪AI Bug 记录与修复台账
+
+> **定位**：全项目唯一 Bug 台账。发现 Bug 先登记到这里，修复后必须回写「状态」与「修复记录」，不得只改代码不留痕。
+> **使用规则（每次开发前必读）**：
+> 1. 每次开发会话开始前，**先读本文件与 `docs/待开发功能清单.md`**，按优先级领取 **1–3 个 Bug 修复或功能开发**（复杂任务只做 1 个，不贪多）；
+> 2. 动手前**全网搜索最新、最稳定的技术方案**（官方文档优先），把选型结论写进修复方案的「技术参考」；
+> 3. 修复完成后必须：跑单测/编译验证 → 回写本文档状态与修复记录 → 更新 `.handoff/STATE.*` → commit/push/Release；
+> 4. 新发现 Bug 随时追加编号，不重排已有编号。
+> 溯源：B1–B9 由 2027-01-02 00:36 全面分析发现，B10–B12 由 2027-01-02 01:03 第二轮检测发现。
+
+---
+
+## 状态统计（每次修复后更新）
+
+| 状态 | 数量 | 编号 |
+|---|---|---|
+| 待修复 | 12 | B1–B12 |
+| 修复中 | 0 | — |
+| 已修复 | 0 | — |
+| 不修复/待裁决 | 0 | — |
+
+---
+
+## 一、高危 / 中危（建议最先修）
+
+### B1 · StreamRecovery 状态码子串误匹配【中 · 网络容错】
+- **位置**：`app/src/main/java/com/muyun/miao/core/ai/StreamRecovery.kt:14-29`
+- **现象**：`fatalKeys` 用**子串**匹配状态码（`"400"/"401"/"402"/"403"/"404"`），错误消息中任意包含这些数字（如 `code 14040`、`40400`）会被误判为「不可重试」直接终止，不走重试/续传路径。
+- **根因**：用 `contains` 匹配数字型错误码，未按 token/词边界匹配。
+- **修复方案**：状态码改用正则词边界匹配（如 `\b401\b`、`HTTP 401`），中文关键词保持子串匹配；补单测覆盖 `14040`/`40400` 等误报样例。
+- **技术参考**：错误分类参考 OkHttp EventSource onFailure 指数退避实践（掘金《Android 接大模型 SSE 流式输出踩坑实录》）。
+- **验证**：`StreamRecoveryTest` 新增 ≥3 条负例；全量单测绿。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B2 · charBudgetTrim 极端预算绕过【中 · 上下文压缩】
+- **位置**：`app/src/main/java/com/muyun/miao/core/ai/ContextWindowPolicy.kt:277-278`
+- **现象**：`charBudgetTrim` 在 `budget<=0` 时直接返回 `messages.takeLast(2)`，完全绕过字符预算——超长单条 + 小窗口时压缩后仍可能超窗，与函数「兜底裁剪」目的相悖。
+- **根因**：budget 耗尽的兜底分支未做任何裁剪。
+- **修复方案**：`budget<=0` 时改为保留最近 1 条用户消息并按最小预算（如 512 字符）`clipMessage`，其余丢弃。
+- **验证**：`ContextWindowPolicyTest` 新增「budget=-1/0 且消息 10 万字符」用例断言输出长度 ≤ 预算下限。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B5 · retryFailedTurn 不校验消息角色与目标【中 · 交互】
+- **位置**：`app/src/main/java/com/muyun/miao/MiaoViewModel.kt:7152-7164`
+- **现象**：不校验 `msg.role=="assistant"`/`msg.error`，传入任意消息 id 都触发重试；且重试提示固定指向「用户最后一条请求」，失败轮之后若有新消息，重试语义指向错误目标。
+- **修复方案**：① 校验 `msg.role=="assistant"` 且（`msg.error` 或中断标记），否则 toast 忽略；② 重试提示中携带失败轮的用户原话摘要或 `turnGen`，锁定目标轮次。
+- **验证**：UI 手测（对用户消息长按无重试入口即可回归）；逻辑层补纯函数校验测试。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B10 · 执行闸门接线不完整（A6 缺口）【中 · 安全】
+- **位置**：`app/src/main/java/com/muyun/miao/MiaoViewModel.kt:6490-6497`（调用处）；`core/device/link/ContentTrust.kt`（定义已完整）
+- **现象**：`ExecutionGate.evaluate` 调用时 `trust` **硬编码 `AI_GENERATED`**，`sensitiveHit`/`newBinarySha256` 未传，且全工程无任何计算 `newBinarySha256` 的代码。`UNTRUSTED_EXEC_ASK`/`NEW_BINARY_ASK`/`SENSITIVE_ACTION_ASK` 三个设计闸门**实际永不触发**（对应 06 清单 #26 验收 DL-06~DL-11 缺口）。
+- **修复方案**：
+  1. 从工具结果/附件来源打 trust 标（网页/外部文件→`UNTRUSTED_WEB/FILE`），随 `ExecutionRequest` 传入；
+  2. 对 `sh/bash` 目标脚本做 SHA-256 记录（工作区 scripts 目录扫描 + 首见即传 `newBinarySha256`）；
+  3. 接入 `SensitiveActionDetector.detect`（读屏/OCR 文本）传 `sensitiveHit`；
+  4. 闸门判定发生在代码层（`runCatching` 内），不依赖提示词。
+- **技术参考**：内容信任（taint）与不可信数据标记参考 MCP/OWASP LLM Top10「不可信内容作数据处理」原则（专家知识库 `安全与权限边界.md`）。
+- **验证**：单测：模拟网页内容触发的 `env_call` → ASK；含 `sensitiveHit` 的 `device_ui` → hardGate ASK；06 #26 验收用例。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B11 · 命令白名单含 rm/bash/sh/java【中 · 安全，需裁决】
+- **位置**：`app/src/main/java/com/muyun/miao/core/module/CommandPolicyEngine.kt:108-114`
+- **现象**：`DEFAULT_SAFE_COMMANDS` 含 `rm/bash/sh/java/cp/mv`：非递归 `rm 任意文件`、`bash 任意脚本.sh`、`java -jar 任意.jar` 白名单**静默 ALLOW 免确认**；`$VAR` 展开不算 `hasSubstitution`（`rm $TARGET` 放行）；相对通配 `rm *.kt` 不算灾难删除。与 11 文档「删除一律 ASK」「新二进制需确认」冲突。
+- **修复方案**：① `rm/sh/bash/java` 移出白名单 → ASK（可记忆「程序名+子命令」）；② `$VAR` 引用计入 `hasSubstitution`；③ 灾难性删除检查扩展相对通配（`rm *.kt` 全删命中时 ASK）。**若 dev 沙箱工作流确需保留，必须在文档登记裁决后再改回**。
+- **验证**：`CommandPolicyEngineTest` 补 `rm a.txt`/`bash x.sh`/`rm $T` 三条 ASK 断言；既有白名单用例相应调整。
+- **状态**：待修复（先裁决） ｜ **修复记录**：—
+
+## 二、低危
+
+### B3 · clipMessage 保底字符可超预算【低 · 上下文压缩】
+- **位置**：`ContextWindowPolicy.kt:307-313`。`capOf` 三字段各保底 24 字符 + `clipText` 标记开销，裁剪后实际长度可略超 maxChars。
+- **修复方案**：capOf 保底改为按剩余预算分配，或裁剪后再校验总和超限时二次压缩。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B4 · SummaryCache 依赖消息 id 单调【低 · 上下文摘要】
+- **位置**：`ContextWindowPolicy.kt:169`（`it.id > cache.boundaryId`）。若会话恢复后 id 不严格单调，增量摘要漏摘/重摘。
+- **修复方案**：核实 `nextId()` 恢复场景取值；改用「锚点索引位置」+ 全量重摘兜底（已有）+ 单测覆盖乱序 id。
+- **状态**：待修复（先核实 id 生成） ｜ **修复记录**：—
+
+### B6 · DevicePathGate.realPathOrDeny 仅按 READ 复评【低 · 安全】
+- **位置**：`core/device/link/DevicePathGate.kt:155-159`。写/删操作真实路径检查不校验授权单只读标记，安全性取决于调用方是否组合两个决策。
+- **修复方案**：`realPathOrDeny` 增加 `action` 参数按原动作复评；核查全部调用方传入真实动作。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B7 · 主循环每步全量扫描会话消息【低 · 性能】
+- **位置**：`MiaoViewModel.kt:4745`。`while(true)` 每步工具调用执行 `conversations.firstOrNull{}?.messages` 全量扫描，大会话 O(n)。
+- **修复方案**：轮次开始缓存消息列表引用，工具步内用增量更新（工具消息已由 `updateMessage` 维护）；或改从独立消息源读取。
+- **技术参考**：流式列表增量更新参考 CSDN《Android 流式 AI 对话列表 SSE/Chunked 处理》（DiffUtil + 增量节点，只重算末段）。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B8 · 流式内容收缩时 pendingReply 不回退【低 · 悬浮窗】
+- **位置**：`MiaoViewModel.kt:4807`（flushStreamUi）。内容收缩时 `pendingReply` 不回退，悬浮窗可能收到随后被丢弃的文本（旧实现同样存在）。
+- **修复方案**：收缩时向 overlayFeed 发 `onReplyReset`，或 flushStreamUi 改发全量替换模式。
+- **状态**：待修复 ｜ **修复记录**：—
+
+### B12 · maskSecrets 误掩码任意 6 位数字【低 · 可读性】
+- **位置**：`core/device/link/ContentTrust.kt:104-106`。`\b\d{6}\b` 把价格/版本号等正常 6 位数字掩码。
+- **修复方案**：仅在上下文含「验证码/OTP/code」关键词或 isPasswordField 时掩码 6 位数字；普通文本不掩。
+- **状态**：待修复 ｜ **修复记录**：—
+
+## 三、文档与代码卫生
+
+### B9 · STATE.json release 块滞后【文档 · 已部分修复】
+- **位置**：`.handoff/STATE.json` release 块仍指向 v0.4.5（tag/url/asset/sha256），代码与 Release 实际已是 v0.4.6；另 `ArchitectureDependencyTest.kt:13,35` 有 2 条可空类型编译警告。
+- **修复方案**：release 块更新为 v0.4.6 实际值；测试文件补安全调用消除警告。
+- **状态**：待修复 ｜ **修复记录**：—
+
+---
+
+## 修复记录（追加区，最新在上）
+
+> 格式：`### <日期> · B<n> · <一句话结论>`：改了什么文件、怎么验证的、遗留什么。
+
+（暂无）
