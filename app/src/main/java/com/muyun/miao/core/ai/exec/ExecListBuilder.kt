@@ -23,6 +23,11 @@ enum class MessagePart {
     REASONING_ONLY,
     /** 只渲染正文 / 交付文件 / 报错操作（轮结果摘要，始终常显在步骤之外）。 */
     CONTENT_ONLY,
+    /**
+     * v0.5.0：轮中间的「重要正文段」——始终可见，但**不是最终结果**：
+     * 只显示正文，不显示时间、语音播报与交付文件（语音/时间只在会话最终输出后出现）。
+     */
+    INTERMEDIATE,
 }
 
 sealed interface ExecItem {
@@ -38,6 +43,7 @@ sealed interface ExecItem {
     ) : ExecItem {
         override val key: String get() = when (part) {
             MessagePart.REASONING_ONLY -> "m:${message.id}#r"
+            MessagePart.INTERMEDIATE -> "m:${message.id}#i"
             else -> "m:${message.id}"
         }
     }
@@ -284,8 +290,9 @@ object ExecListBuilder {
                         if (expanded) out += process
                     }
                     // v0.4.9：重要正文段始终可见（不随步骤折叠隐藏）
+                    // v0.5.0：用 INTERMEDIATE 标记为中间正文段——不显示时间/语音播报（仅最终输出才有）
                     for (c in chunk) {
-                        if (c.id in promoted) out += ExecItem.Message(c, MessagePart.FULL)
+                        if (c.id in promoted) out += ExecItem.Message(c, MessagePart.INTERMEDIATE)
                     }
                     if (result != null) {
                         // 结果摘要等最终答复始终在步骤之外常显

@@ -1122,3 +1122,15 @@
 | 思考展开流畅度 | ui | done（未真机） | 动画期间轻量文本、结束切 Markdown（`richBodyReady`） |
 | 余额/消耗显示修复（B19） | ViewModel, ui | done（未真机） | 插话轮不再重复 `recordUsage`；胶囊闪现取会话累计；文案「本轮」 |
 | 执行闸门接线（B10 部分） | ViewModel, core.ai | 部分完成 | `ExecutableTrust` + `sensitiveHit`/`newBinarySha256` 传入 `ExecutionGate`；`ExecutableTrustTest` 2 条；trust 污点待做 |
+
+## v0.5.0 思考直接展开、工具失败路径与布局、最终输出时间语音、内置交付 deliver、B3/B8（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 思考过程直接展开（无动画） | ui | done（未真机） | ReasoningStrip 去掉 expandVertically/richBodyReady；AssistantCard 去根 animateContentSize |
+| 工具失败路径改写 | core.dev | done | `SandboxPathMap` + `LinuxEnv.run` 接入；`SandboxPathMapTest` 4 条 |
+| 工具失败错误布局 | ui | done（未真机） | 报错原因精简 + 完整输出字数；`CollapsibleToolDetail` 默认折叠参数/思考链 |
+| 仅最终输出显示语音/时间 | core.ai.exec, ui | done | `MessagePart.INTERMEDIATE`；`showTimeMeta` 排除；ExecListBuilderTest 断言 |
+| 内置交付工具 deliver + 提示词 | core.ai, core.dev, ViewModel | done（未真机） | `DeliveryManifest` + `deliver` 工具（34 内置）+ 系统提示词强制交付；`DeliveryManifestTest` 6 条 |
+| Bug B3 / B8 | core.ai, overlay | done | clipMessage 严格预算 + 测试；`OverlayFeed.onReplySnapshot` 收缩回退 |
+

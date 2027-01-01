@@ -48,6 +48,7 @@ object ToolRegistry {
         "device_shell" to "系统命令",
         "js_run" to "运行 JavaScript",
         "skill_install" to "安装 Skills / 工具包",
+        "deliver" to "交付成品",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */

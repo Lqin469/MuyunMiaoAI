@@ -199,4 +199,20 @@ class ContextWindowPolicyTest {
         assertEquals(1, p.kept.size)
         assertTrue("裁剪后单条应远小于原始 50k：${p.kept[0].content.length}", p.kept[0].content.length < 2_000)
     }
+
+    @Test fun clipMessage_respects_total_budget_strictly() {
+        // v0.5.0（Bug B3）：三字段都超长时，裁剪后 chars() 不得超过预算（旧实现每字段保底 24 字符会溢出）
+        val big = "y".repeat(80_000)
+        val msgs = listOf(
+            ChatMessage(id = 1, role = "user", content = "继续"),
+            ChatMessage(id = 2, role = "assistant", content = big, reasoning = big, toolOutput = big),
+        )
+        val cfg = AiConfig(contextTokens = 1024, maxTokens = 128)
+        val p = ContextWindowPolicy.plan(msgs, systemChars = 2_000, config = cfg, aggressive = true)
+        assertTrue(p.compressed)
+        // 被裁剪后的消息总字符应落在窗口量级（远小于原始 240k），且三个字段合计不超过预算允许范围
+        val clipped = p.kept.last()
+        val total = clipped.content.length + clipped.reasoning.length + maxOf(clipped.toolOutput.length, clipped.toolModelResult.length, clipped.toolResultJson.length)
+        assertTrue("裁剪后 total=$total 仍超出预算范围", total <= 2_200)
+    }
 }

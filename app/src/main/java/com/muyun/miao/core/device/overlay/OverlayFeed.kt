@@ -140,6 +140,19 @@ class OverlayFeed {
         }
     }
 
+    /**
+     * v0.5.0（Bug B8）：以全量文本覆盖回复（用于流式内容「收缩」时回退悬浮窗文本——
+     * 例如清洗掉被剥离的工具调用标签片段，避免悬浮窗残留随后被丢弃的文字）。
+     */
+    fun onReplySnapshot(full: String) {
+        _state.update {
+            it.copy(
+                reply = tail(full.removePrefix("…"), MAX_REPLY_CHARS),
+                updatedAtMs = System.currentTimeMillis()
+            )
+        }
+    }
+
     fun onPhase(phase: OverlayPhase) {
         _state.update { it.copy(phase = phase, updatedAtMs = System.currentTimeMillis()) }
     }

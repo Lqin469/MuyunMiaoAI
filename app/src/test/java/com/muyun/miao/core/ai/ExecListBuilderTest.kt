@@ -10,6 +10,7 @@ import com.muyun.miao.core.model.ChatMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class ExecListBuilderTest {
@@ -254,8 +255,11 @@ class ExecListBuilderTest {
         val items = ExecListBuilder.build(msgs, exec)
         val promoted = items.filterIsInstance<ExecItem.Message>().filter { it.message.id == 4L }
         assertEquals(1, promoted.size)
-        assertEquals(MessagePart.FULL, promoted.single().part)
+        // v0.5.0：中间正文段标记为 INTERMEDIATE（只显示正文，不显示时间/语音播报）；最终结果才是 FULL/CONTENT_ONLY
+        assertEquals(MessagePart.INTERMEDIATE, promoted.single().part)
         assertTrue(promoted.single().message.content.contains("移动碰撞"))
+        val finalMsg = items.filterIsInstance<ExecItem.Message>().first { it.message.id == 6L }
+        assertNotEquals(MessagePart.INTERMEDIATE, finalMsg.part)
         // 折叠态下过程（思考链）仍隐藏，但重要正文段与结果可见
         val ids = items.filterIsInstance<ExecItem.Message>().map { it.message.id }
         assertTrue(4L in ids)

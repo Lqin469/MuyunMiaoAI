@@ -60,6 +60,7 @@ import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.AgentLoopRunner
 import com.muyun.miao.core.ai.BatchItem
 import com.muyun.miao.core.ai.BatchResult
+import com.muyun.miao.core.ai.DeliveryManifest
 import com.muyun.miao.core.ai.LoopAction
 import com.muyun.miao.core.ai.LoopBudgets
 import com.muyun.miao.core.ai.LoopState
@@ -4242,6 +4243,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- Android/Gradle 构建必须走项目内 build.sh：先用 write_file 写构建脚本，再用 env_call name=android command=\"sh /root/workspace/.../build.sh\" 执行；禁止直接拼接 gradle/gradlew 构建命令（探测版本可用 gradle --version）。APK 优先用 apk_build 或该脚本产出已签名 app-debug.apk。")
         sb.append("\n- 大文件/长文档先 write_file 写骨架，再 append_file 分批（每批≤300 行），写完 read_file 校验；不要把整份源码贴正文。")
         sb.append("\n- 交付形态：用户要 APP/应用→必须交付可安装 .apk；要网页→完整 .html；要文档/报告→完整 .md/.txt/.docx 等文件。交付校验未通过前不得输出「已完成/任务完成」。")
+        sb.append("\n- 交付功能（内置，强制）：任务完成时必须调用 deliver 工具声明最终交付物——files=[成品路径]（要 APP 必须是 .apk，不要列源码/说明文件）、kind=apk/web/doc/code、summary=1-3 句交付说明；系统据此生成交付卡片并校验形态。只在正文罗列文件名或贴文件内容不算交付；deliver 返回校验失败时按提示补齐成品（如先 apk_build）再调用 deliver。")
         sb.append("\n- 环境：Alpine PRoot 用 env_call（lite 默认就绪，支持 sh/awk/sed/grep/管道）；android 构建需 aapt2/zipalign 可执行，ARM 不匹配时系统会自动修复 build-tools。")
         sb.append("\n- 数据：工作区 /storage/emulated/0/Mychangwu（容器 /root/workspace）；统一数据 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("。")
         sb.append("\n- 开发文档按 Qyguifan + .handoff 精简保留：AGENTS.md、STATE.md/STATE.json、FEATURES.md、待开发.md；只写必要内容，避免冗长重复。")
@@ -4778,6 +4780,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
             val pendingReply = StringBuilder()
+            // v0.5.0（Bug B8）：流式内容收缩时待推送的全量文本快照（非空时覆盖悬浮窗回复而不是追加）
+            var pendingReplySnapshot: String? = null
             var lastOverlayFlushMs = 0L
             fun flushOverlay(force: Boolean = false) {
                 val nowMs = System.currentTimeMillis()
@@ -4787,7 +4791,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         overlayFeed.onThinking(pendingThink.toString())
                         pendingThink.setLength(0)
                     }
-                    if (pendingReply.isNotEmpty()) {
+                    val snap = pendingReplySnapshot
+                    if (snap != null) {
+                        overlayFeed.onReplySnapshot(snap)
+                        pendingReplySnapshot = null
+                        pendingReply.setLength(0)
+                    } else if (pendingReply.isNotEmpty()) {
                         overlayFeed.onReply(pendingReply.toString())
                         pendingReply.setLength(0)
                     }
@@ -4854,8 +4863,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (visible != lastPushedContent) {
                             val added = when {
                                 visible.startsWith(lastPushedContent) -> visible.substring(lastPushedContent.length)
-                                lastPushedContent.startsWith(visible) -> ""
-                                else -> visible
+                                lastPushedContent.startsWith(visible) -> {
+                                    // v0.5.0（Bug B8）：内容收缩（清洗掉被剥离的片段）→ 记录快照覆盖悬浮窗，旧实现静默不回退
+                                    if (visible.length < lastPushedContent.length) {
+                                        pendingReplySnapshot = visible
+                                        pendingReply.setLength(0)
+                                    }
+                                    ""
+                                }
+                                else -> {
+                                    pendingReplySnapshot = null
+                                    visible
+                                }
                             }
                             lastPushedContent = visible
                             if (added.isNotEmpty()) pendingReply.append(added)
@@ -5505,7 +5524,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     lastToolFailure = null
                                 }
                                 // v0.1.59：只把本轮实际写入/编辑的文件作为交付文件，避免把 preview/read 等无关文件挂成交付导致干扰与误结束
-                                if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build")) {
+                                // v0.5.0：deliver（内置交付工具）声明的交付物同样进入本轮交付集合
+                                if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build", "deliver")) {
                                     // v0.1.82：apk_build 产出的可安装 APK 必须进入交付文件（此前漏加导致应用请求只展示源码）
                                     turnFiles.addAll(result.files)
                                 }
@@ -5522,7 +5542,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 // v0.1.88：累计开发进度（写入文件数 / 工具次数 / 失败 / APK 产物），供灵动岛与通知总结展示
                                 liveToolsDone++
                                 if (!result.ok) liveToolsFailed++
-                                if (result.ok && canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build")) {
+                                if (result.ok && canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "apk_build", "deliver")) {
                                     liveFilesWritten.addAll(result.files)
                                 }
                                 if (result.ok && (canonTool == "apk_build" || result.files.any { it.endsWith(".apk", ignoreCase = true) })) {
@@ -6366,6 +6386,51 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 聊天里添加的文件附件会保存到工作区 附件/ 下；本工具从路径（或直接 content 文本）解析并导入启用，
      * 不再让 AI 盲找附件或读取压缩包内容。模块包（含 manifest.json + SHA256SUMS）走模块仓库校验安装。
      */
+    /**
+     * v0.5.0：内置交付工具（deliver）—— AI 主动声明最终交付物；系统按用户诉求校验形态（要 APP 必须 .apk 等），
+     * 解析为工作区相对路径并作为交付集合返回（由既有交付卡片展示）。只在正文罗列文件不算交付。
+     */
+    private fun deliverArtifacts(args: org.json.JSONObject, convId: Long): DevToolResult {
+        val app = getApplication<Application>()
+        val root = runCatching { DevWorkspace.resolveRoot(app).first }
+            .getOrElse { java.io.File(app.filesDir, "Mychangwu") }
+        val convNow = _ui.value.conversations.firstOrNull { it.id == convId }
+        val scope = convNow?.let { ProjectScope.of(it.projectType, it.projectDir, it.projectSlug, it.projectName) }
+        val base: java.io.File? = if (scope?.type == ProjectScope.TYPE_SANDBOX) {
+            runCatching { ProjectWorkspace.sandboxBase(root, scope) }.getOrNull()
+        } else null
+        val userText = convNow?.messages?.lastOrNull { it.role == "user" }?.content.orEmpty()
+        val manifest = DeliveryManifest.parse(args)
+        val problems = DeliveryManifest.validate(manifest, userText)
+        if (problems.isNotEmpty()) {
+            return DevToolResult(
+                ok = false, tool = "deliver", title = "交付成品", detail = manifest.summary.take(80),
+                output = "交付校验未通过：" + problems.joinToString("；") + "。请先产出并校验成品，再重新调用 deliver。",
+            )
+        }
+        val delivered = ArrayList<String>()
+        val missing = ArrayList<String>()
+        for (raw in manifest.files) {
+            val candidates = DeliveryManifest.candidateRels(raw, root.absolutePath, base?.absolutePath)
+            val hit = candidates.firstOrNull { rel -> java.io.File(root, rel).isFile }
+            if (hit != null) delivered += hit else missing += raw
+        }
+        if (delivered.isEmpty()) {
+            return DevToolResult(
+                ok = false, tool = "deliver", title = "交付成品", detail = manifest.summary.take(80),
+                output = "交付文件均不存在：" + missing.joinToString("、").take(300) +
+                    "。请确认成品已写入工作区（可用 list_files 查看路径）后重试 deliver。",
+            )
+        }
+        val note = if (missing.isNotEmpty()) "\n未找到（未列入交付）：" + missing.joinToString("、").take(200) else ""
+        return DevToolResult(
+            ok = true, tool = "deliver", title = "交付成品",
+            detail = delivered.joinToString("、").take(140),
+            output = DeliveryManifest.successMessage(manifest, delivered, delivered) + note,
+            files = delivered,
+        )
+    }
+
     private suspend fun installSkillOrToolFromArgs(args: org.json.JSONObject): DevToolResult {
         val app = getApplication<Application>()
         val rawPath = args.optString("path").ifBlank { args.optString("file") }
@@ -6664,6 +6729,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 toolName == "subagent" -> runSubAgentTask(cfg, args, convId)
                 toolName == "skill_install" -> installSkillOrToolFromArgs(args)
+                // v0.5.0：内置交付功能 —— AI 主动声明最终交付物，系统校验形态并生成交付卡片
+                toolName == "deliver" -> deliverArtifacts(args, convId)
                 else -> {
                     // v0.1.96：绑定新项目目录（local / sandbox）后，工具层只认 projectDir + projectType，不再走旧分类/项目名逻辑
                     val convNow = _ui.value.conversations.firstOrNull { it.id == convId }

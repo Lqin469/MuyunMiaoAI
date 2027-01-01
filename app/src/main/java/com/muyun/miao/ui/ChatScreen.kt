@@ -3000,7 +3000,9 @@ private fun MessageBubble(
                     )
                 }
                 // v0.3.05：思考链/工具调用等纯执行中间消息（正文为空）不显示时间，减少干扰与占位
-                val showTimeMeta = isUser || (message.content.isNotBlank() && part != MessagePart.REASONING_ONLY)
+                // v0.5.0：轮中间的「重要正文段」（INTERMEDIATE）不是最终输出，不显示时间与语音播报
+                val showTimeMeta = isUser || (message.content.isNotBlank() &&
+                    part != MessagePart.REASONING_ONLY && part != MessagePart.INTERMEDIATE)
                 if (showTimeMeta) {
                 Spacer(Modifier.height(3.dp))
                 val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
@@ -3382,17 +3384,33 @@ private fun DevToolMessage(
                 ) {
                     val running = message.pending && !message.error
                     // v0.3.05：报错时优先展示完整报错日志与复制入口（放在所有详情块之前）
+                    // v0.5.0（错误布局优化）：只展示「精简后的报错原因」而不是整段原样输出（与折叠态预览、
+                    // 调用参数里回显的命令不再重复），并标注完整日志长度；完整原文通过复制按钮获取。
                     if (message.error) {
+                        val errCore = remember(message.id, output) {
+                            val picked = extractErrorOnly(output).ifBlank { output }
+                            if (picked.length > 1800) picked.take(1800) + "\n…（已省略，完整日志点下方复制）" else picked
+                        }
                         ToolDetailBlock(
-                            title = "报错日志（完整 · 可定位修复）",
-                            body = shownOutput.ifBlank { "（无输出）" },
+                            title = "报错原因 · 可定位修复",
+                            body = errCore.ifBlank { "（无输出）" },
                             accent = palette.danger,
                             mono = true,
                         )
-                        ErrorLogCopyPill(
-                            id = message.id,
-                            logText = message.toolOutput.ifBlank { message.content },
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ErrorLogCopyPill(
+                                id = message.id,
+                                logText = message.toolOutput.ifBlank { message.content },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "完整输出 ${output.length} 字符 · 已提取关键报错",
+                                color = palette.textFaint,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                     // 1) AI 当前调用的工具（执行中）
                     if (running) {
@@ -3426,22 +3444,42 @@ private fun DevToolMessage(
                         }
                     }
                     // 3) 其它工具调用参数（或执行中但内容为空的写入工具调用）
+                    // v0.5.0（错误布局优化）：失败时参数/思考链默认折叠成一行，避免展开后密密麻麻铺满整屏
                     if (!hasWriteContent && message.toolInput.isNotBlank()) {
-                        ToolDetailBlock(
-                            title = if (isFileTool) "调用参数" else "调用参数（工具入参）",
-                            body = message.toolInput.take(4000),
-                            accent = palette.textSub,
-                            mono = true,
-                        )
+                        val argTitle = if (isFileTool) "调用参数" else "调用参数（工具入参）"
+                        if (message.error) {
+                            CollapsibleToolDetail(
+                                title = argTitle,
+                                body = message.toolInput.take(4000),
+                                accent = palette.textSub,
+                                mono = true,
+                            )
+                        } else {
+                            ToolDetailBlock(
+                                title = argTitle,
+                                body = message.toolInput.take(4000),
+                                accent = palette.textSub,
+                                mono = true,
+                            )
+                        }
                     }
                     // 4) AI 思考链（本轮调用该工具前的思考过程）
                     if (shownReasoning.isNotBlank()) {
-                        ToolDetailBlock(
-                            title = "AI 思考链",
-                            body = shownReasoning,
-                            accent = palette.textFaint,
-                            mono = false,
-                        )
+                        if (message.error) {
+                            CollapsibleToolDetail(
+                                title = "AI 思考链",
+                                body = shownReasoning,
+                                accent = palette.textFaint,
+                                mono = false,
+                            )
+                        } else {
+                            ToolDetailBlock(
+                                title = "AI 思考链",
+                                body = shownReasoning,
+                                accent = palette.textFaint,
+                                mono = false,
+                            )
+                        }
                     }
                     // 5) 执行输出 / 状态（报错输出已在顶部优先展示，此处不再重复）
                     if (!message.error) {
@@ -3475,6 +3513,72 @@ private fun DevToolMessage(
  * v0.1.87：工具行展开后的详情块（当前调用工具 / 写入内容 / 调用参数 / AI 思考链）。
  * 轻量圆角底衬 + 小标题，正文默认等宽或常规字体，超长内容由调用方先裁剪。
  */
+/**
+ * v0.5.0：可折叠的详情块（失败工具展开时参数/思考链默认折叠一行，点击才展开正文）。
+ */
+@Composable
+private fun CollapsibleToolDetail(
+    title: String,
+    body: String,
+    accent: Color,
+    mono: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val palette = MiaoColors.current
+    var open by remember { mutableStateOf(false) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.surface.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { open = !open },
+                )
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                color = accent,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (open) "收起" else "展开",
+                color = palette.primary,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = if (open) "收起$title" else "展开$title",
+                tint = palette.textFaint,
+                modifier = Modifier
+                    .size(15.dp)
+                    .rotate(if (open) 180f else 0f),
+            )
+        }
+        if (open) {
+            Text(
+                text = body,
+                color = palette.textSub,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                modifier = Modifier.padding(start = 9.dp, end = 9.dp, bottom = 7.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ToolDetailBlock(
     title: String,
@@ -4105,20 +4209,22 @@ private fun AssistantCard(
     val palette = MiaoColors.current
     val showProcessPart = part != MessagePart.CONTENT_ONLY
     val showResultPart = part != MessagePart.REASONING_ONLY
-    val hasSkill = showProcessPart && message.skillName.isNotBlank()
-    val hasReasoning = showReasoning && showProcessPart && message.reasoning.isNotBlank()
+    // v0.5.0：中间正文段只渲染正文（不显示交付文件、报错操作、输入中占位）
+    val isIntermediate = part == MessagePart.INTERMEDIATE
+    val hasSkill = showProcessPart && !isIntermediate && message.skillName.isNotBlank()
+    val hasReasoning = showReasoning && showProcessPart && !isIntermediate && message.reasoning.isNotBlank()
     // v0.1.91：显示层同样清洗开头「朋友」称呼前缀（流式阶段只隐藏不完整前缀，最终内容落盘也已清洗）
     val displayContent = remember(message.content, message.pending) {
         ReplyTextSanitizer.stripLeadingFriendPrefix(message.content, streaming = message.pending)
     }
     val hasContent = showResultPart && displayContent.isNotBlank()
-    val hasFiles = showResultPart && message.files.isNotEmpty()
+    val hasFiles = showResultPart && !isIntermediate && message.files.isNotEmpty()
     // v0.1.65：出错回复拆分正文与报错段，只有报错段显示红色
     val (bodyText, errorText) = remember(displayContent, message.error) {
         if (!message.error) displayContent to "" else splitAssistantError(displayContent)
     }
-    val showError = showResultPart && message.error
-    val canTyping = showResultPart && message.pending
+    val showError = showResultPart && !isIntermediate && message.error
+    val canTyping = showResultPart && !isIntermediate && message.pending
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
     if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !canTyping && !showError) return
@@ -4130,14 +4236,10 @@ private fun AssistantCard(
     val showTyping = canTyping && bodyText.isBlank() && !hasReasoning
     val showBody = hasContent || showTyping || showError
     // v0.1.26：取消 AI 输出对话的外框（参考 dsh-Go 助手消息无框裸排，整行铺满无边框/底色卡片）
-    // v0.3.06：根容器 animateContentSize —— 思考条/正文/交付卡增减时高度平滑过渡（v0.3.08：仅执行中启用）
+    // v0.5.0（展开卡顿优化）：去掉根容器 animateContentSize —— 流式 70ms 刷新 / 思考条展开时它会不断重启
+    // 高度动画、逐帧重排整条消息（含数百行 Markdown），是展开/流式掉帧的主要来源。改为高度直接变化。
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (animateTransitions) Modifier.animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
-                else Modifier,
-            ),
+        modifier = modifier.fillMaxWidth(),
         // v0.3.09：思考条/正文/交付卡之间间距 4dp→2dp，新旧输出衔接更紧凑
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -4509,18 +4611,8 @@ private fun ReasoningStrip(
     val showTicker = active && !expanded
     val showFull = expanded
     val showBody = showTicker || showFull
-    // v0.4.9（展开卡顿优化）：展开动画期间先渲染轻量纯文本预览，动画结束后再切完整 Markdown，
-    // 避免 expandVertically 每一帧都对大量 Markdown 块重新测量/布局导致掉帧。
-    var richBodyReady by remember { mutableStateOf(false) }
-    LaunchedEffect(showBody) {
-        if (showBody) {
-            richBodyReady = false
-            if (animateTransitions) delay(MiaoMotion.SETTLE_MS.toLong() + 16L)
-            richBodyReady = true
-        } else {
-            richBodyReady = false
-        }
-    }
+    // v0.5.0（用户要求）：展开思考过程不再播放展开动画，直接展开（完整 Markdown 一次性渲染），
+    // 消除展开逐帧重排导致的卡顿；展开/收起本身即时生效。
     fun toggle() {
         userToggled = true
         if (onToggleExpanded != null) onToggleExpanded() else expandedLocal = !expandedLocal
@@ -4598,11 +4690,8 @@ private fun ReasoningStrip(
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.width(1.dp))
-            val rotation by animateFloatAsState(
-                targetValue = if (showBody) 180f else 0f,
-                animationSpec = tween(if (animateTransitions) MiaoMotion.QUICK_MS else 0),
-                label = "thinkArrow",
-            )
+            // v0.5.0：箭头直接翻转，不做旋转动画（展开本身已无动画，保持同样即时反馈）
+            val rotation = if (showBody) 180f else 0f
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = if (showBody) "收起思考过程" else "展开思考过程",
@@ -4612,17 +4701,8 @@ private fun ReasoningStrip(
                     .rotate(rotation),
             )
         }
-        AnimatedVisibility(
-            visible = showBody,
-            enter = if (animateTransitions) {
-                fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
-                    animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-                )
-            } else EnterTransition.None,
-            exit = if (animateTransitions) {
-                fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS))
-            } else ExitTransition.None,
-        ) {
+        // v0.5.0：直接展开/收起（无高度动画），用户要求「减少动画显示、直接展开」
+        if (showBody) {
             // v0.3.09：思考内容改为「浅色主题色思考面板」—— 左侧主题色竖条 + 浅主题色底 + 「思考过程 · 推理」标签，
             // 与深色 `</>` 等宽代码卡片形成强烈对比：浅色面板=思考，深色卡片=代码，一眼可辨。
             Column(
@@ -4681,25 +4761,14 @@ private fun ReasoningStrip(
                     // 流式思考折叠态：固定 3 行实时窗口，平滑上滑露出最新文字，布局高度不变（防抽搐）
                     ReasoningTickerWindow(text = text)
                 } else {
-                    // 展开全文：完整思考链用次级 Markdown 紧凑渲染（不截断内容）
-                    if (animateTransitions && !richBodyReady) {
-                        // 动画期间轻量文本占位（测量成本极低），动画完成后再上完整 Markdown
-                        Text(
-                            text = clean.take(480),
-                            color = palette.textSub,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        AssistantMarkdownText(
-                            text = clean,
-                            secondary = true,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    // 展开全文：完整思考链用次级 Markdown 紧凑渲染（不截断内容）；直接展开无过渡动画
+                    AssistantMarkdownText(
+                        text = clean,
+                        secondary = true,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 if (translateEnabled && onTranslate != null) {
                     Spacer(Modifier.height(5.dp))

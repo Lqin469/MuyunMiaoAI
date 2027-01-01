@@ -450,6 +450,9 @@ object LinuxEnv {
         }
         val tmpDir = File(rootfs, "tmp").apply { mkdirs() }
         // v0.3.00：PRoot 参数统一由 buildProotArgv 生成（默认不绑定 /sdcard，模块目录只读绑定）
+        // v0.5.0：命令里的宿主工作区路径（/storage/emulated/0/Mychangwu/... 等）在容器内不存在，
+        // 先改写为容器内 /root/workspace，避免 ls/wc 等直接报 No such file or directory（工具调用失败）。
+        val containerCommand = SandboxPathMap.rewriteCommand(command, workspaceRoot)
         val argv = buildProotArgv(
             context = context,
             rootfs = rootfs,
@@ -458,7 +461,7 @@ object LinuxEnv {
             workdir = workdir,
             sharedStorageMode = sharedStorageMode,
             moduleBinds = moduleBinds,
-            shellCommand = command,
+            shellCommand = containerCommand,
         )
 
         val pb = ProcessBuilder(argv)

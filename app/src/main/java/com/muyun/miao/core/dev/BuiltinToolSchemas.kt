@@ -44,6 +44,7 @@ object BuiltinToolSchemas {
         "dex_strings" to "列出 APK DEX 字符串表（可按 query 过滤）。",
         "dex_search" to "在 DEX 类名与字符串中搜索关键字。",
         "skill_install" to "安装 Skills/插件/模块工具包：path 指向聊天附件（已自动保存到工作区 附件/）或工作区里的 .zip/.md/目录，或直接传 content 文本；装好后自动启用。",
+        "deliver" to "交付成品（内置交付功能）：调用并列出最终交付文件 files（要 APP 必须 .apk、网页 .html、文档最终文档）+ summary 交付说明 + kind 形态；系统据此生成交付卡片。",
     )
 
     private class SchemaBuilder {
@@ -203,6 +204,11 @@ object BuiltinToolSchemas {
                 b.str("path", "附件或工作区内的 .zip / .md / .txt / 文件夹路径（如 附件/xxx.zip）")
                 b.str("content", "直接要安装的 Skills/插件正文（SKILL.md 内容，与 path 二选一）")
                 b.str("name", "插件名（使用 content 安装时可选）")
+            }
+            "deliver" -> {
+                b.arr("files", "交付文件路径列表（工作区相对路径、项目相对路径或 /storage/emulated/0/Mychangwu/... 均可）；只列最终成品", req = true)
+                b.str("summary", "交付说明：产物是什么、如何安装/打开、已知限制（1-3 句）")
+                b.str("kind", "成果形态：auto/apk/web/doc/code", enum = listOf("auto", "apk", "web", "doc", "code"))
             }
             else -> Unit
         }

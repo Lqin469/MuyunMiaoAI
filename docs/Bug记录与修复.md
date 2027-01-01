@@ -14,9 +14,9 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 8 | B3,B4,B6,B7,B8,B9,B11,B12 |
+| 待修复 | 6 | B4,B6,B7,B9,B11,B12 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 10 | B1,B2,B5,B13–B19 |
+| 已修复 | 16 | B1,B2,B3,B5,B8,B13–B23 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -71,7 +71,7 @@
 ### B3 · clipMessage 保底字符可超预算【低 · 上下文压缩】
 - **位置**：`ContextWindowPolicy.kt:307-313`。`capOf` 三字段各保底 24 字符 + `clipText` 标记开销，裁剪后实际长度可略超 maxChars。
 - **修复方案**：capOf 保底改为按剩余预算分配，或裁剪后再校验总和超限时二次压缩。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.5.0，clipMessage 严格按总预算分配，去掉每字段 24 字符保底；`ContextWindowPolicyTest.clipMessage_respects_total_budget_strictly`） ｜ **修复记录**：见修复记录区
 
 ### B4 · SummaryCache 依赖消息 id 单调【低 · 上下文摘要】
 - **位置**：`ContextWindowPolicy.kt:169`（`it.id > cache.boundaryId`）。若会话恢复后 id 不严格单调，增量摘要漏摘/重摘。
@@ -92,7 +92,7 @@
 ### B8 · 流式内容收缩时 pendingReply 不回退【低 · 悬浮窗】
 - **位置**：`MiaoViewModel.kt:4807`（flushStreamUi）。内容收缩时 `pendingReply` 不回退，悬浮窗可能收到随后被丢弃的文本（旧实现同样存在）。
 - **修复方案**：收缩时向 overlayFeed 发 `onReplyReset`，或 flushStreamUi 改发全量替换模式。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.5.0，OverlayFeed 新增 `onReplySnapshot`，流式内容收缩时用快照覆盖悬浮窗回复） ｜ **修复记录**：见修复记录区
 
 ### B12 · maskSecrets 误掩码任意 6 位数字【低 · 可读性】
 - **位置**：`core/device/link/ContentTrust.kt:104-106`。`\b\d{6}\b` 把价格/版本号等正常 6 位数字掩码。
@@ -144,6 +144,33 @@
 - **根因**：插话打断的轮次把 token 带入下一条消息合并结算，但本轮仍 `recordUsage`（写 usageRecords + 累加会话 totalCost）→ 同一批 token 记两次；另外胶囊闪现「本次会话消耗」实际显示单轮 `TurnCost.cost`，与口径不符。
 - **修复**：`steerCut` 轮次不再单独 `recordUsage`（仅下一轮合并记录一次）；胶囊闪现取 `currentConversation.totalCost`；单轮文案改「本轮 -¥」。
 
+## 六、v0.5.0 用户反馈与工具调用失败（2027-01-02 已修复）
+
+### B20 · 工具调用失败：宿主路径 /storage/emulated/0/Mychangwu/... 在容器内不存在【高 · 工具执行，已修复 v0.5.0】
+- **现象**：截图所示 `ls -la /storage/emulated/0/Mychangwu/projects/... && wc -l ...` 报 `No such file or directory`，整条命令失败。
+- **根因**：系统提示与工具返回值给模型的是手机宿主路径，而 PRoot 容器默认不挂载 /sdcard，`/storage/emulated/0` 不存在；容器内工作区真实路径是 `/root/workspace`，模型照抄宿主路径执行必然失败。
+- **修复**：新增 `core/dev/SandboxPathMap.kt`，在 `LinuxEnv.run` 执行前把命令里的 `/storage/emulated/0/Mychangwu`、`/sdcard/Mychangwu`、`/mnt/sdcard/Mychangwu`（含回退工作区根）按边界改写为 `/root/workspace`；不误伤相似名称（Mychangwu2）与已有容器路径。`SandboxPathMapTest` 4 条覆盖。
+- **状态**：已修复（v0.5.0）
+
+### B21 · 工具调用失败错误布局杂乱【中 · UI，已修复 v0.5.0】
+- **现象**：失败工具展开后「报错日志（完整）」「调用参数 JSON」「AI 思考链」三块大卡片全部铺开，报错内容与参数/输出重复，密密麻麻难以定位。
+- **修复**：展开态顶部改「报错原因 · 可定位修复」（`extractErrorOnly` 精简 + 1800 字上限）并标注完整输出字符数；失败时「调用参数」「AI 思考链」默认折叠为一行 `CollapsibleToolDetail`，点击才展开。
+- **状态**：已修复（v0.5.0）
+
+### B22 · 展开思考过程卡顿（动画不流畅）【中 · 动效，已修复 v0.5.0】
+- **现象**：点击展开思考链动画卡顿；流式输出期间列表反复重排。
+- **根因**：`ReasoningStrip` 展开用 `AnimatedVisibility + expandVertically` 逐帧改高度并要对大量 Markdown 重排；`AssistantCard` 根容器还有 `animateContentSize`，流式 70ms 刷新/高度变化都会重启高度动画、反复重排整条消息。
+- **修复**：用户要求「减少动画、直接展开」——去掉展开/收起高度动画与轻量预览过渡，直接渲染完整思考内容；去掉 `AssistantCard` 根容器 `animateContentSize`；箭头改为直接翻转（无旋转动画）。
+- **状态**：已修复（v0.5.0，待真机确认流畅度）
+
+### B23 · 中间正文段误显示时间与语音播报【中 · 展示，已修复 v0.5.0】
+- **现象**：截图 2 中「现在开始应用 v1.9 的改动。」等轮中间正文段带 ▶ 语音播报按钮与 07:39 时间，用户要求只有会话最终输出才显示。
+- **根因**：v0.4.9 把中间重要正文段提升为 `MessagePart.FULL`，与最终结果同样触发时间/语音渲染。
+- **修复**：新增 `MessagePart.INTERMEDIATE`，提升的中间正文段用该标记；`ChatScreen.showTimeMeta` 排除 INTERMEDIATE；`AssistantCard` 对中间段不显示交付文件/报错操作/输入中占位；`ExecItem.Message.key` 用 `#i` 区分。仅最终结果（FULL/CONTENT_ONLY）显示语音播报与时间。`ExecListBuilderTest` 断言已更新。
+- **状态**：已修复（v0.5.0）
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -163,3 +190,9 @@
 - 改动：`ExecListBuilder.kt`、`ExecutionUiState.kt`、`ChatScreen.kt`、`WhaleBalance.kt`、`MiaoViewModel.kt`、新增 `ExecutableTrust.kt`；测试 +5（共 260）。
 - 验证：单测 260/260、`assembleDebug`、架构 194/953/0；APK sha256 `c70fcfc7280e1cf4103bc7a8e0082d0754c358100eda288925dfb53fae360a5c`；未真机。
 - 遗留：B10 的 trust 动态污点标记；B11 白名单裁决。
+
+### 2027-01-02 · v0.5.0 · 思考直接展开 + 工具失败路径/布局 + 中间正文段时间语音 + 内置交付工具 deliver + B3/B8
+- 改动：`ChatScreen.kt`（ReasoningStrip 直接展开、去 AssistantCard 根 animateContentSize、错误布局 CollapsibleToolDetail、INTERMEDIATE 不显示时间语音）、`ExecListBuilder.kt`（MessagePart.INTERMEDIATE）、新增 `core/dev/SandboxPathMap.kt` + `LinuxEnv.kt` 接入、新增 `core/ai/DeliveryManifest.kt` + `deliver` 工具（DevSandbox.tools/BuiltinToolSchemas/ToolRegistry/MiaoViewModel 分发与提示词）、`ContextWindowPolicy.kt`（B3）、`OverlayFeed.kt` + `MiaoViewModel.kt`（B8）。
+- 验证：单测 271/271（新增 SandboxPathMapTest 4、DeliveryManifestTest 6、B3 1、更新 ExecListBuilderTest/ModuleHarnessTest 断言）；`assembleDebug` 通过；架构检查 196 文件 / 954 引用 / 0 违规；APK 108,359,789 字节 sha256 `51f3b829c565803936493bd3d2a029dc79dfd45c8ae4ac6f742c1d273d0dcc40`；未真机（无连接设备）。
+- 遗留：B4/B6/B7/B9/B11/B12 待修复；B10 的 trust 污点待做；deliver 交互需真机复验。
+

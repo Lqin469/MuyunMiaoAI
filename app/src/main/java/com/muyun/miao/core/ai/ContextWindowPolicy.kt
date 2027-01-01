@@ -313,8 +313,15 @@ object ContextWindowPolicy {
         val toolLen = maxOf(m.toolModelResult.length, m.toolResultJson.length, m.toolOutput.length)
         val total = m.content.length + m.reasoning.length + toolLen
         if (total <= budget) return m
-        val ratio = budget.toFloat() / total
-        fun capOf(n: Int): Int = if (n <= 0) 0 else (n * ratio).toInt().coerceAtLeast(minOf(n, 24))
+        // v0.5.0（Bug B3）：严格按总预算分配（旧实现每字段保底 24 字符，裁剪后仍可能超出 maxChars）。
+        // 分配额一旦给出即从 remain 扣减，保证 cCap + rCap + tCap <= budget，即 chars() <= maxChars。
+        var remain = budget
+        fun capOf(n: Int): Int {
+            if (n <= 0 || remain <= 0) return 0
+            val cap = ((n.toLong() * budget) / total).toInt().coerceAtMost(n).coerceAtMost(remain)
+            remain -= cap
+            return cap
+        }
         val cCap = capOf(m.content.length)
         val rCap = capOf(m.reasoning.length)
         val tCap = capOf(toolLen)
