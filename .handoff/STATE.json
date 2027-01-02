@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "9e96520",
-    "dirty": true,
+    "commit": "6182e8d",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.4：对齐参考页 web/liquid-glass —— clear 材质中心完全清透（alpha=0）+ 边缘折射/色散/菲涅尔；液态 Tabs（uZoom 1.38 + spring 0.42）接入常规/AI；Metaball 按钮（smin 水滴拉丝，带 icon 主按钮启用）；全部 AlertDialog 玻璃化（35 处）；单测 336/336；模拟器 API34 截图验证；真机未验证",
