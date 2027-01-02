@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "f3df627",
-    "dirty": true,
+    "commit": "156734b",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.2：玻璃液态模式升级为苹果风格原生 Compose 材质（drawWithCache 分层矢量：主体渐变 + 斜向高光 + bevel 内壁 + RGB 色散 + 菲涅尔亮线 + glassAccent；背景流体色场）；修复纯白预设（色环白点 + 主色选中环、液态模式纯白底保持 #FFFFFF）；模拟器 API34 走查通过；单测 331/331；真机未验证",
