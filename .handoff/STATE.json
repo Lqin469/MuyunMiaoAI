@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "bb4d35e",
-    "dirty": true,
+    "commit": "4647d1e",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.8：补齐 B58/B51 残留——插话等待可被停止/删除取消、插话等待窗口内新消息强制排队（TurnGuard.decideIncoming）、reconcileStaleExecTurns 接入生产路径、过期轮次不再停新轮次实时活动；单测 349/349；真机未验证",
