@@ -101,10 +101,14 @@ object McpWorkspaceSync {
 
     /** headers 支持 JSON 对象 / JSON 数组 [{name,value}] / 文本行 "Key: Value"。 */
     private fun formatHeaders(value: Any?): String = when (value) {
-        is JSONObject -> value.keys().asSequence()
-            .map { k -> "$k: ${value.opt(k).toString().trim()}" }
-            .filter { it.substringAfter(':').isNotBlank() }
-            .joinToString("\n")
+        is JSONObject -> {
+            // 提升智能转型到局部 val：字符串模板 lambda 内编译器可能丢失 when 分支智能转型（编译警告）
+            val obj: JSONObject = value
+            obj.keys().asSequence()
+                .map { k -> "$k: ${obj.opt(k).toString().trim()}" }
+                .filter { it.substringAfter(':').isNotBlank() }
+                .joinToString("\n")
+        }
         is JSONArray -> (0 until value.length()).mapNotNull { i ->
             val o = value.optJSONObject(i) ?: return@mapNotNull null
             val k = o.optString("name").trim()

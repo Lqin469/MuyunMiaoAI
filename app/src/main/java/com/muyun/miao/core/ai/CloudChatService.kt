@@ -176,25 +176,6 @@ object CloudChatService {
         }
     }.flowOn(Dispatchers.IO)
 
-    private fun isRetryableFailure(message: String): Boolean {
-        if (message.contains("不被服务商支持")) return false
-        val keys = listOf(
-            "请求过于频繁", "429", "服务端错误", "5xx", "请求超时", "超时", "网络不可用",
-            "无法连接服务器", "网络异常", "流式传输中断", "返回空响应", "没有返回内容", "超过 180 秒",
-        )
-        return keys.any { message.contains(it) }
-    }
-
-    private fun summarizeRetryReason(message: String): String = when {
-        message.contains("请求过于频繁") || message.contains("429") -> "429 请求过多"
-        message.contains("服务端错误") || message.contains("5xx") -> "5xx 服务端错误"
-        message.contains("超时") -> "请求超时"
-        message.contains("流式传输中断") || message.contains("连接") -> "连接中断"
-        message.contains("网络") -> "网络异常"
-        message.contains("空响应") || message.contains("没有返回内容") -> "服务商返回空响应"
-        else -> message.replace(Regex("\\s+"), " ").take(36)
-    }
-
     /** 单次流式请求（多 Key 顺序切换在内层完成）；对外统一经 [stream] 包装重试与瞬时事件。 */
     private fun streamOnce(
         config: AiConfig,
