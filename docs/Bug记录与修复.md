@@ -6,7 +6,7 @@
 > 2. 动手前**全网搜索最新、最稳定的技术方案**（官方文档优先），把选型结论写进修复方案的「技术参考」；
 > 3. 修复完成后必须：跑单测/编译验证 → 回写本文档状态与修复记录 → 更新 `.handoff/STATE.*` → commit/push/Release；
 > 4. 新发现 Bug 随时追加编号，不重排已有编号。
-> 溯源：B1–B9 由 2027-01-02 00:36 全面分析发现，B10–B12 由 2027-01-02 01:03 第二轮检测发现。
+> 溯源：B1–B9 由 2027-01-02 00:36 全面分析发现，B10–B12 由 2027-01-02 01:03 第二轮检测发现；B47–B53 由 2027-01-02 用户反馈与 Agent 故障分析发现（v0.6.0 已修复）。
 
 ---
 
@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 3 | B9,B11,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 42 | B1,B2,B3,B4,B5,B6,B7,B8,B12,B13–B29,B30,B32–B44,B45,B46 |
+| 已修复 | 49 | B1–B8,B12–B29,B30,B32–B44,B45,B46,B47–B53 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -423,3 +423,50 @@
 - 技术参考：Android ViewModel 生命周期（Activity 销毁 → ViewModelStore.cleared → viewModelScope 取消）；OneUI 后台保活前台服务但销毁 Activity 的行为特征。
 - 验证：单测 316/316（+1：AutoRunControllerTest）；`assembleDebug` 通过；架构检查 203 文件 / 974 引用 / 0 违规；APK 108,448,557 字节 sha256 `6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24`；未真机（无设备）。
 - 遗留：B9/B11/B31 待修复；B10 trust 污点待做；真机需复验：长任务切后台→返回不出现红色未完整生成/AutoRun 不卡暂停、对话执行中不显示暂停卡。
+
+---
+
+## 十三、v0.6.0 输入框/无障碍/自检归因/Agent 状态同步/MCP 去重/出错折叠/玻璃液态（B47–B53，2027-01-02 已修复）
+
+### B47 · 输入框多行文字遮挡发送/操作按钮【中 · UI 布局，已修复 v0.6.0】
+- **位置**：`ui/ChatScreen.kt` Composer。
+- **根因**：输入框容器使用 `animateContentSize` 高度动画，换行时 EditText 已按新高度测量但外层高度动画滞后，多行文字短暂溢出绘制到下方操作栏；同时输入区仅限制 `maxLines=6` 未显式约束 Compose 高度与内部滚动容器。
+- **修复**：移除输入框容器 `animateContentSize`（高度即时生效）；输入区 `heightIn(max = 6×21sp 行高，随字体缩放)` + `clipToBounds`；EditText 设置 `isScrollContainer`、`isVerticalScrollBarEnabled`、`SCROLLBARS_INSIDE_INSET`、`OVER_SCROLL_IF_CONTENT_SCROLLS`、`setHorizontallyScrolling(false)`，超过 6 行在输入框内部纵向滚动；操作按钮始终位于固定流式布局下方，不再被遮挡。
+
+### B48 · 点击开启无障碍权限无响应/停留当前页【中 · 权限跳转，已修复 v0.6.0】
+- **位置**：`ui/PermissionOnboardingScreen.kt`、`ui/settings/SettingsPhoneControlScreen.kt`、新增 `core/util/AccessibilitySettingsNavigator.kt`。
+- **根因**：两处入口直接 `startActivity` 且 `runCatching` 吞掉异常；无 `FLAG_ACTIVITY_NEW_TASK` 在非 Activity Context 下必抛异常；部分 ROM 不支持应用无障碍详情页 action 无回退；引导页无障碍按钮 `enabled = detected && ...`，root/Shizuku 探测未完成前点击被静默丢弃。
+- **修复**：统一 `AccessibilitySettingsNavigator`：首选通用 `android.settings.ACCESSIBILITY_SETTINGS`，失败回退 `android.settings.ACCESSIBILITY_DETAILS_SETTINGS(package:...)`，再回退系统设置首页；均带 `NEW_TASK`、逐级捕获 `ActivityNotFoundException/SecurityException`；全部失败 toast 明确手动路径；引导页无障碍按钮不再依赖探测完成，随时可点。
+
+### B49 · AI 自检输出「未归类失败」且未区分软件自身/外部环境【中 · 归因，已修复 v0.6.0】
+- **位置**：`core/ai/ToolFailureDiagnosis.kt`、`ui/ChatScreen.kt`、`MiaoViewModel.kt`。
+- **根因**：旧规则仅覆盖路径/权限/网络等中文场景，Python `Traceback`、`ValueError: subsection not found`、`KeyError: 5` 均落入兜底 `category="未归类失败"`；未提取 filesize / dyn 地址与大小 / 缺失键 / 行号；无问题归属字段。
+- **修复**：四类必命中且禁止未归类：`SECTION_OR_SUBSECTION_NOT_FOUND`（节表/子节偏移越界、文件大小与头不一致）、`DICT_KEY_OR_INDEX_MISSING`（dyn/索引缺失、`.get()` 保护）、`TOOL_RUNTIME_EXCEPTION`（其他 Traceback/运行时异常兜底）、`STATE_DESYNC_OR_ABORTED`（UI 运行中但已中断且无有效输出）；提取 `filesize/dyn/size/索引键/行号/首行`；区分 `软件自身` 与 `外部工具/环境`；严格六字段自检块；UI 展示归属 + 类别说明 + 建议；兼容解析旧自检块与反馈复制。
+
+### B50 · 工具失败未正确归因、同参数连续失败仍原样重试空转【高 · Agent 循环，已修复 v0.6.0】
+- **位置**：`MiaoViewModel.kt` 工具循环、`core/ai/ToolFailureDiagnosis.kt`。
+- **根因**：失败后只追加纠偏文案仍继续原样执行；无同参数拦截与失败上限终止；诊断只看 `result.output` 忽略 `result.log` 中的 Traceback；无最终失败摘要。
+- **修复**：诊断合并 output+log（剥离旧自检块）；新增 `toolSignature/shouldBlockOriginalRetry/shouldTerminateToolLoop` 纯策略；同一工具+参数连续失败 2 次后执行前拦截不再调用；连续失败上限 3 次或原样重试被阻止即终止工具循环，沿用上一次真实根因写入最终摘要（**当前状态 / 失败次数 / 最后一次根因 / 下一步可执行建议**），且不再新建下一轮空占位；其他 `turnFailed` 收尾路径也补终止摘要。
+
+### B51 · UI 状态不同步：流式异常/结束事件丢失后仍显示「运行中」【高 · 状态同步，已修复 v0.6.0】
+- **位置**：`MiaoViewModel.kt`、`core/ai/exec/ExecutionUiState.kt`、`ui/ChatScreen.kt`。
+- **根因**：主循环 `try/finally` 无 `catch(Exception)`，未捕获异常导致收尾变量（turnFailed 等）未置位/异常直抛；`TurnFinished` 可重复覆盖终态且不关闭仍 RUNNING 的工具；`stopGeneration` 只清 UI 消息与 streaming，未即时收口执行中轮次/工具；异常发生在主循环前无兜底；后端结束事件丢失后无 stale 收口函数。
+- **修复**：主循环补 `catch(CancellationException)`/`catch(Exception)`；外层 `CoroutineExceptionHandler` + `invokeOnCompletion`；finally 内 `try/finally` 调 `ensureTurnUiStopped`（关 RUNNING 轮次/清 streaming/pending 落错误/AutoRun 不停留 EXECUTING）；`ExecutionUiReducer.TurnFinished` 幂等并收口本轮 RUNNING/QUEUED 工具与未停思考计时；`stopGeneration` 立即同步收口；新增 `reconcileStaleTurns` 纯函数处理结束事件丢失/延迟；终止分支跳过下一轮占位。
+
+### B52 · 重复添加相同 MCP 配置（手动 / 导入 / AI 自动）【中 · 集成，已修复 v0.6.0】
+- **位置**：`core/ai/McpWorkspaceSync.kt`、`MiaoViewModel.kt`。
+- **根因**：手动保存只查同名不查 URL；`merge` 只按 URL 去重，同名不同 URL 会加 `-2` 重复加入；`mcp_register` 走 `merge` 同样重复。
+- **修复**：新增 `findDuplicate`（归一化 URL 或同名忽略大小写均视为相同）；`saveMcpServer` 改为同名/同地址均拒绝并 toast；`merge` 跳过重复、仅补 headers；`registerMcpFromArgs` 先判重并明确回报「已存在，未重复添加」；工作区自动/手动导入同步生效。
+
+### B53 · 出错时思考与工具过程默认展开占满屏幕【中 · 展示，已修复 v0.6.0】
+- **位置**：`core/ai/exec/ExecutionUiState.kt`。
+- **根因**：`isTurnExpanded` 对 RUNNING 恒返回 true，即使本轮已有失败工具/报错仍展开整轮过程。
+- **修复**：默认展开条件改为 `RUNNING && failedCallCount == 0`；出现失败调用/失败/取消轮默认折叠思考与工具过程；失败工具与报错助手仍常显标红；用户手动展开覆盖仍优先。
+
+### 功能 · 外观新增「玻璃液态模式」（v0.6.0）
+- **实现**：`MiaoStore` 持久化 `glass_liquid`；`MiaoTheme` 增加 `glassLiquid` 参数与 `MiaoPalettes.liquidOf`（背景流动感增强、玻璃表面更通透、高光描边，保持文字原高对比语义色）；新增 `core/ui/LiquidGlass.kt`（`glassSurface` / `liquidPrimaryBrush` / `liquidStrokeBrush`）；适配全局 `MiaoBackground/GlassCard/PrimaryButton/PillChip/GlassIconButton/MiaoInput/MiaoSwitch`、聊天输入区/发送键/状态胶囊；外观主题页新增开关卡；悬浮窗主题同步跟随。
+
+### v0.6.0 验证
+- 单测 **330/330** 通过（+14：ToolFailureDiagnosisTest 新增 6、AgentStateSyncTest 7、McpWorkspaceSyncTest +1；更新 ExecListBuilder/DeviceLink 适配断言）；`compileDebugKotlin`、`assembleDebug` 通过；架构检查 **205 文件 / 978 引用 / 0 违规**。
+- APK：108,509,977 字节，sha256 `2b21133585fcaac82acf1e13186bbd3179548a327a40ded7ca74721939ed3e6b`；归档 `e开发产物/测试版/a沐云杪AI-v0.6.0-20270102测试版.apk`（已替换旧测试包）。
+- **未真机验证**（无 adb/设备）：多行输入滚动防遮挡、无障碍跳转、真实模型连续失败终止与玻璃液态模式观感需真机复验。

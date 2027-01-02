@@ -170,8 +170,13 @@ fun SettingsPhoneControlScreen(
     }
 
     fun openAccessibilitySettings() {
-        runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        vm.notify("请在无障碍列表中找到「沐云杪AI」并开启后返回")
+        // v0.6.0：统一安全跳转（详情页→无障碍列表→系统设置首页逐级回退，带 NEW_TASK），失败给出明确手动路径
+        val opened = com.muyun.miao.core.util.AccessibilitySettingsNavigator.open(context)
+        if (opened) {
+            vm.notify("请在无障碍列表中找到「沐云杪AI」并开启后返回")
+        } else {
+            vm.notify("无法打开系统无障碍设置，请手动进入：系统设置 → 无障碍 → 已下载的服务 → 沐云杪AI 开启")
+        }
     }
 
     fun downloadShizuku() {

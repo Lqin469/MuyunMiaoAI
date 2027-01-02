@@ -1,0 +1,151 @@
+package com.muyun.miao.core.ai
+
+import com.muyun.miao.core.ai.exec.ExecItem
+import com.muyun.miao.core.ai.exec.ExecListBuilder
+import com.muyun.miao.core.ai.exec.ExecutionEvent
+import com.muyun.miao.core.ai.exec.ExecutionUiReducer
+import com.muyun.miao.core.ai.exec.ExecutionUiState
+import com.muyun.miao.core.ai.exec.MessagePart
+import com.muyun.miao.core.ai.exec.ToolCallStatus
+import com.muyun.miao.core.ai.exec.TurnStatus
+import com.muyun.miao.core.model.ChatMessage
+import com.muyun.miao.core.ui.MiaoPalettes
+import com.muyun.miao.core.util.AccessibilitySettingsNavigator
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * v0.6.0 回归：
+ * - 流式异常中断 / 会话待重试 / 后端结束事件丢失或延迟 → 前端执行状态机同步（不残留运行中）；
+ * - 报错时默认折叠思考与工具过程（失败卡片仍可见）；
+ * - 玻璃液态主题解析与可读性；
+ * - 无障碍设置跳转候选顺序（不测试真实 startActivity）。
+ */
+class AgentStateSyncTest {
+
+    private fun runningTurn(): ExecutionUiState {
+        var st = ExecutionUiState()
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnStarted("turn-1", 1_000L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.ToolStarted("turn-1", "c1", "run", "运行", "python probe.py", 1_100L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.ReasoningStarted("msg-1", 1_050L))
+        return st
+    }
+
+    @Test fun stream_exception_closes_running_turn_and_tools() {
+        var st = runningTurn()
+        assertTrue(st.hasRunningTurn())
+        assertEquals(ToolCallStatus.RUNNING, st.tools["c1"]!!.status)
+        // 模拟主循环异常/流式失败后的收尾事件（failed=true）
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnFinished("turn-1", 2_000L, failed = true))
+        assertEquals(TurnStatus.FAILED, st.turns["turn-1"]!!.status)
+        assertEquals(ToolCallStatus.ERROR, st.tools["c1"]!!.status)
+        assertEquals(2_000L, st.tools["c1"]!!.endedAt)
+        assertFalse("失败后不得残留运行中轮次", st.hasRunningTurn())
+        assertFalse("失败轮默认折叠", st.isTurnExpanded("turn-1"))
+        assertTrue(st.reasonings["msg-1"]?.endedAt != null)
+        // 迟到/重复的结束事件不得覆盖已收口的状态
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnFinished("turn-1", 3_000L, cancelled = true))
+        assertEquals(TurnStatus.FAILED, st.turns["turn-1"]!!.status)
+        assertEquals(2_000L, st.turns["turn-1"]!!.endedAt)
+    }
+
+    @Test fun cancelled_turn_marks_tool_cancelled_and_collapses() {
+        var st = runningTurn()
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnFinished("turn-1", 2_100L, cancelled = true))
+        assertEquals(TurnStatus.CANCELLED, st.turns["turn-1"]!!.status)
+        assertEquals(ToolCallStatus.CANCELLED, st.tools["c1"]!!.status)
+        assertFalse(st.hasRunningTurn())
+        assertFalse(st.isTurnExpanded("turn-1"))
+        assertTrue(st.transients.isEmpty())
+    }
+
+    @Test fun reconcile_stale_turns_when_backend_end_event_lost_or_delayed() {
+        val st = runningTurn()
+        // 后端结束事件丢失/延迟：本地已无活跃轮次，补发取消收口，禁止 UI 永远显示运行中
+        val reconciled = ExecutionUiReducer.reconcileStaleTurns(st, activeTurnIds = emptySet(), now = 5_000L, cancelled = true)
+        assertEquals(TurnStatus.CANCELLED, reconciled.turns["turn-1"]!!.status)
+        assertEquals(ToolCallStatus.CANCELLED, reconciled.tools["c1"]!!.status)
+        assertFalse(reconciled.hasRunningTurn())
+        assertFalse(reconciled.isTurnExpanded("turn-1"))
+        // 仍活跃的轮次不受影响
+        val kept = ExecutionUiReducer.reconcileStaleTurns(st, activeTurnIds = setOf("turn-1"), now = 5_000L)
+        assertTrue(kept.hasRunningTurn())
+        assertEquals(TurnStatus.RUNNING, kept.turns["turn-1"]!!.status)
+    }
+
+    @Test fun error_collapses_turn_but_failed_tool_and_error_assistant_stay_visible() {
+        // ExecListBuilder 以首条助手消息 id 映射 turnId：首条助手 id=2 → turn-2
+        var st = ExecutionUiState()
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnStarted("turn-2", 1_000L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.ToolStarted("turn-2", "c1", "run", "运行", "python probe.py", 1_100L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.ToolFinished("c1", false, "boom", 1_200L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnFinished("turn-2", 2_000L, failed = true))
+        val msgs = listOf(
+            ChatMessage(id = 1, role = "user", content = "分析固件"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先解析 ELF 节表…"),
+            ChatMessage(id = 3, role = "tool", content = "工具调用失败\nValueError: subsection not found", toolCallId = "c1", error = true, toolName = "run", ts = 1_100),
+            ChatMessage(id = 4, role = "assistant", content = "解析失败：filesize 与头信息不一致", error = true),
+        )
+        val items = ExecListBuilder.build(msgs, st)
+        val header = items.filterIsInstance<ExecItem.TurnHeader>().single()
+        assertFalse("报错后默认折叠思考与工具过程", header.expanded)
+        assertEquals(1, header.summary.failedCallCount)
+        val vis = items.filterIsInstance<ExecItem.Message>()
+        val failedTool = vis.firstOrNull { it.message.id == 3L }
+        assertTrue("失败工具卡片必须常显", failedTool != null && failedTool.part == MessagePart.FULL)
+        // 末条报错助手消息会作为轮结果常显（error=true 标红）；非结果位的报错助手则以 ERROR_VISIBLE 常显
+        val errVisible = vis.firstOrNull { it.message.id == 4L }
+        assertTrue("报错助手消息必须常显", errVisible != null && errVisible.message.error && errVisible.part != MessagePart.REASONING_ONLY)
+        assertTrue("普通思考过程折叠隐藏", vis.none { it.message.id == 2L })
+    }
+
+    @Test fun waiting_retry_state_uses_desync_diagnosis_and_interrupted_ui() {
+        val d = ToolFailureDiagnosis.diagnoseStateDesync("app", "后端结束事件丢失，12s 无新输出")
+        assertEquals(ToolFailureDiagnosis.DECISION_WAIT_RETRY, d.decision)
+        assertEquals(ToolFailureDiagnosis.UI_INTERRUPTED, d.uiState)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_SOFTWARE, d.originLabel())
+    }
+
+    @Test fun glass_liquid_theme_resolves_for_all_presets_and_keeps_text_contrast() {
+        val normal = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false)
+        val liquid = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false, glassLiquid = true)
+        assertFalse(normal.glassLiquid)
+        assertTrue(liquid.glassLiquid)
+        assertTrue("液态模式玻璃表面更通透", liquid.glass.alpha < normal.glass.alpha)
+        assertEquals("文字前景色保持原语义色以保证可读性", normal.text, liquid.text)
+        assertEquals(normal.primary, liquid.primary)
+
+        val darkLiquid = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = true, glassLiquid = true)
+        assertTrue(darkLiquid.glassLiquid && darkLiquid.isDark)
+        assertTrue(darkLiquid.glass.alpha < MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = true).glass.alpha)
+
+        MiaoPalettes.all.forEach { preset ->
+            val l = MiaoPalettes.resolve(preset.id, 0xFF4F6BEDL, dark = false, glassLiquid = true)
+            assertTrue("${preset.id} 应启用液态", l.glassLiquid)
+            assertTrue("${preset.id} 玻璃透明度需保持可读", l.glass.alpha >= 0.55f)
+            assertTrue("${preset.id} 卡片表面需保持可读", l.glassSoft.alpha >= 0.40f)
+        }
+        // 关闭开关恢复原主题
+        assertEquals(normal, MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false, glassLiquid = false))
+    }
+
+    @Test fun accessibility_settings_targets_fall_back_in_correct_order() {
+        val targets = AccessibilitySettingsNavigator.targets("com.muyun.miao")
+        assertEquals(
+            listOf(
+                "android.settings.ACCESSIBILITY_SETTINGS",
+                "android.settings.ACCESSIBILITY_DETAILS_SETTINGS",
+                "android.settings.SETTINGS",
+            ),
+            targets.map { it.action },
+        )
+        // 详情页候选携带本应用包名
+        assertEquals("package:com.muyun.miao", targets[1].dataUri)
+        // 包名为空时不生成详情页候选（避免无效 package:）但仍保留通用无障碍页与设置首页
+        val emptyPkg = AccessibilitySettingsNavigator.targets("   ")
+        assertEquals(2, emptyPkg.size)
+        assertEquals("android.settings.ACCESSIBILITY_SETTINGS", emptyPkg.first().action)
+    }
+}

@@ -43,6 +43,8 @@ data class MiaoPalette(
     val warning: Color = Color(0xFFD97706),
     val danger: Color = Color(0xFFE5484D),
     val isDark: Boolean = false,
+    /** v0.6.0：玻璃液态模式（全局按钮/输入框/卡片使用半透明液态玻璃表面）。 */
+    val glassLiquid: Boolean = false,
 )
 
 object MiaoPalettes {
@@ -232,28 +234,48 @@ object MiaoPalettes {
         } else light
     }
 
-    /** 解析主题：custom 自定义配色 / image 图片主题；其余按预设（可附加深色变体）。 */
+    /**
+     * v0.6.0：玻璃液态模式变体 —— 保留原明暗/主色语义，增强背景流动感并降低表面不透明度，
+     * 让控件呈现半透明玻璃质感；文字仍使用原高对比语义色，保证可读性。
+     */
+    fun liquidOf(base: MiaoPalette): MiaoPalette {
+        val dark = base.isDark
+        return base.copy(
+            bgTop = lerp(base.bgTop, base.primary, if (dark) 0.16f else 0.10f),
+            bgBottom = lerp(base.bgBottom, base.accent, if (dark) 0.20f else 0.18f),
+            glass = base.glass.copy(alpha = if (dark) 0.74f else 0.66f),
+            glassSoft = base.glassSoft.copy(alpha = if (dark) 0.58f else 0.50f),
+            hairline = if (dark) Color(0x45FFFFFF) else Color(0x38FFFFFF),
+            glassLiquid = true,
+        )
+    }
+
+    /** 解析主题：custom 自定义配色 / image 图片主题；其余按预设（可附加深色变体与玻璃液态模式）。 */
     fun resolve(
         themeId: String,
         customColor: Long,
         dark: Boolean,
         imageTheme: ImageThemeColors? = null,
         customColors: CustomThemeColors? = null,
-    ): MiaoPalette = when {
-        themeId == "image" && imageTheme != null && imageTheme.active -> imageOf(imageTheme, dark)
-        themeId == "custom" -> {
-            val colors = when {
-                customColors != null && customColors.primary == customColor -> customColors
-                customColors != null && customColors.isDefault -> seedColors(customColor)
-                customColors != null -> customColors.copy(primary = customColor)
-                else -> seedColors(customColor)
+        glassLiquid: Boolean = false,
+    ): MiaoPalette {
+        val base = when {
+            themeId == "image" && imageTheme != null && imageTheme.active -> imageOf(imageTheme, dark)
+            themeId == "custom" -> {
+                val colors = when {
+                    customColors != null && customColors.primary == customColor -> customColors
+                    customColors != null && customColors.isDefault -> seedColors(customColor)
+                    customColors != null -> customColors.copy(primary = customColor)
+                    else -> seedColors(customColor)
+                }
+                customOf(colors, dark)
             }
-            customOf(colors, dark)
+            else -> {
+                val preset = byId(themeId)
+                if (dark) darkOf(preset) else preset
+            }
         }
-        else -> {
-            val base = byId(themeId)
-            if (dark) darkOf(base) else base
-        }
+        return if (glassLiquid) liquidOf(base) else base
     }
 }
 
@@ -270,6 +292,8 @@ object MiaoThemeState {
     val imageTheme = MutableStateFlow(ImageThemeColors())
     /** 自定义四槽位配色（悬浮窗等复用主界面主题时同步）。 */
     val customColors = MutableStateFlow(CustomThemeColors())
+    /** v0.6.0：玻璃液态模式开关（悬浮窗等复用主界面主题时同步）。 */
+    val glassLiquid = MutableStateFlow(false)
 }
 
 object MiaoColors {
@@ -287,6 +311,7 @@ fun MiaoTheme(
     wallpaper: WallpaperConfig = WallpaperConfig(),
     imageTheme: ImageThemeColors = ImageThemeColors(),
     customColors: CustomThemeColors = CustomThemeColors(),
+    glassLiquid: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = when (themeMode) {
@@ -294,7 +319,7 @@ fun MiaoTheme(
         "system" -> isSystemInDarkTheme()
         else -> false
     }
-    val palette = MiaoPalettes.resolve(themeId, customColor, dark, imageTheme, customColors)
+    val palette = MiaoPalettes.resolve(themeId, customColor, dark, imageTheme, customColors, glassLiquid)
     val scheme = if (dark) {
         darkColorScheme(
             primary = palette.primary,

@@ -145,8 +145,8 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
                 else Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom)),
             ),
     ) {
-        // 纯白外观：不绘制光晕，保持纯白底
-        if (palette.id != "white") Canvas(modifier = Modifier.fillMaxSize()) {
+        // 纯白外观：不绘制光晕，保持纯白底；玻璃液态模式例外（需要流动光斑承托半透明玻璃控件）
+        if (palette.glassLiquid || palette.id != "white") Canvas(modifier = Modifier.fillMaxSize()) {
             val topCenter = Offset(size.width * 0.12f, size.height * 0.08f)
             drawCircle(
                 brush = Brush.radialGradient(
@@ -167,6 +167,40 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
                 radius = size.width * 0.66f,
                 center = bottomCenter,
             )
+            if (palette.glassLiquid) {
+                // v0.6.0 玻璃液态：追加两团主色/强调色折射光斑 + 一条斜向高光带（静态绘制，零重组/零实时模糊开销）
+                val liquidTop = Offset(size.width * 0.80f, size.height * 0.16f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent),
+                        center = liquidTop,
+                        radius = size.width * 0.52f,
+                    ),
+                    radius = size.width * 0.52f,
+                    center = liquidTop,
+                )
+                val liquidMid = Offset(size.width * 0.22f, size.height * 0.74f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(palette.primary.copy(alpha = 0.18f), Color.Transparent),
+                        center = liquidMid,
+                        radius = size.width * 0.58f,
+                    ),
+                    radius = size.width * 0.58f,
+                    center = liquidMid,
+                )
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (palette.isDark) 0.07f else 0.16f),
+                            Color.Transparent,
+                        ),
+                        start = Offset(0f, size.height * 0.20f),
+                        end = Offset(size.width, size.height * 0.46f),
+                    ),
+                )
+            }
         }
         content()
     }
@@ -194,8 +228,7 @@ fun GlassCard(
                 spotColor = palette.primary.copy(alpha = 0.16f),
             )
             .clip(shape)
-            .background(background)
-            .border(1.dp, palette.hairline, shape)
+            .glassSurface(shape = shape, palette = palette, fill = background, borderColor = palette.hairline)
             .padding(contentPadding),
         content = content,
     )
@@ -217,7 +250,7 @@ fun PrimaryButton(
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
     val background = if (enabled) {
-        palette.primaryBrush()
+        liquidPrimaryBrush(palette)
     } else {
         SolidColor(palette.text.copy(alpha = 0.10f))
     }
@@ -225,7 +258,11 @@ fun PrimaryButton(
         modifier = modifier
             .height(52.dp)
             .pressable(onClick = onClick, shape = shape, enabled = enabled, scaleDown = 0.97f)
-            .background(background, shape),
+            .background(background, shape)
+            .then(
+                if (palette.glassLiquid && enabled) Modifier.border(1.dp, liquidStrokeBrush(palette), shape)
+                else Modifier,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -280,8 +317,7 @@ fun PillChip(
     Box(
         modifier = modifier
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.93f)
-            .background(bg, shape)
-            .border(1.dp, line, shape)
+            .glassSurface(shape = shape, palette = palette, fill = bg, borderColor = line)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -311,8 +347,7 @@ fun GlassIconButton(
         modifier = modifier
             .size(size)
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.88f)
-            .background(palette.glass, shape)
-            .border(1.dp, palette.hairline, shape),
+            .glassSurface(shape = shape, palette = palette, fill = palette.glass, borderColor = palette.hairline),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -349,8 +384,7 @@ fun MiaoInput(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(bg)
-            .border(1.dp, palette.hairline, shape),
+            .glassSurface(shape = shape, palette = palette, fill = bg, borderColor = palette.hairline),
     ) {
         BasicTextField(
             value = value,
@@ -523,11 +557,16 @@ fun MiaoSwitch(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val track by animateColorAsState(
-        targetValue = if (checked) palette.primary else palette.text.copy(alpha = 0.14f),
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "miaoSwitchTrack",
-    )
+    val track: Brush = if (palette.glassLiquid && checked) {
+        Brush.verticalGradient(
+            listOf(
+                androidx.compose.ui.graphics.lerp(palette.primary, Color.White, 0.24f).copy(alpha = 0.92f),
+                palette.primaryDeep.copy(alpha = 0.88f),
+            ),
+        )
+    } else {
+        SolidColor(if (checked) palette.primary else palette.text.copy(alpha = 0.14f))
+    }
     val thumbOffset by animateDpAsState(
         targetValue = if (checked) 18.dp else 2.dp,
         animationSpec = tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard),
@@ -538,6 +577,10 @@ fun MiaoSwitch(
             .size(width = 40.dp, height = 24.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(track)
+            .then(
+                if (palette.glassLiquid) Modifier.border(1.dp, liquidStrokeBrush(palette), RoundedCornerShape(999.dp))
+                else Modifier,
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

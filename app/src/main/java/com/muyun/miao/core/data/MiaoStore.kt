@@ -1,6 +1,7 @@
 package com.muyun.miao.core.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -123,6 +124,8 @@ data class StoredState(
     val pinnedSkills: Set<String> = emptySet(),
     /** 首次启动权限申请页是否已跳过/完成（v0.1.55）。 */
     val onboardingDone: Boolean = false,
+    /** v0.6.0：玻璃液态模式（全局按钮/输入框/卡片液态玻璃质感）。 */
+    val glassLiquid: Boolean = false,
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -156,6 +159,7 @@ class MiaoStore(private val context: Context) {
         val CURRENT_CONV = longPreferencesKey("current_conversation_id")
         val CONFIG = stringPreferencesKey("config_json")
         val THEME = stringPreferencesKey("theme_id")
+        val GLASS_LIQUID = booleanPreferencesKey("glass_liquid")
         val MEMORY = stringPreferencesKey("memory_enabled")
         val SHOW_REASONING = stringPreferencesKey("show_reasoning")
         val LAST_MODE = stringPreferencesKey("last_mode")
@@ -352,6 +356,7 @@ class MiaoStore(private val context: Context) {
                 )
             } ?: ImageThemeColors(),
             onboardingDone = prefs[Keys.ONBOARDING_DONE] == "1",
+            glassLiquid = prefs[Keys.GLASS_LIQUID] ?: false,
         )
     }
 
@@ -545,6 +550,11 @@ class MiaoStore(private val context: Context) {
 
     suspend fun saveThemeMode(mode: String) {
         context.miaoDataStore.edit { it[Keys.THEME_MODE] = mode }
+    }
+
+    /** v0.6.0：持久化玻璃液态模式开关。 */
+    suspend fun saveGlassLiquid(enabled: Boolean) {
+        context.miaoDataStore.edit { it[Keys.GLASS_LIQUID] = enabled }
     }
 
     suspend fun saveCustomThemeColor(argb: Long) {

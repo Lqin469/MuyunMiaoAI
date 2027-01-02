@@ -47,21 +47,33 @@ class ExecListBuilderTest {
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L), items.map { (it as ExecItem.Message).message.id })
     }
 
-    @Test fun running_turn_expands_header_and_group_is_collapsed_by_default() {
+    @Test fun running_turn_with_failure_collapses_process_but_keeps_failed_tool_visible() {
+        // v0.6.0：出现报错时默认折叠思考/工具过程；失败工具仍常显标红
         val exec = execWithTurn("turn-2", running = true)
-        val items = ExecListBuilder.build(sampleMessages(), exec)
-        // user, turn header, assistant(2), group header; collapsed group hides 3 tool messages; final assistant(6)
+        val msgs = sampleMessages().map { if (it.id == 4L) it.copy(error = true) else it }
+        val items = ExecListBuilder.build(msgs, exec)
         val header = items.filterIsInstance<ExecItem.TurnHeader>().single()
-        assertTrue(header.expanded)
+        assertFalse("有失败调用时运行轮默认折叠", header.expanded)
         assertEquals(3, header.summary.toolCallCount)
         assertEquals(1, header.summary.failedCallCount)
-        val group = items.filterIsInstance<ExecItem.GroupHeader>().single()
-        assertEquals(3, group.count)
-        assertEquals(1, group.failed)
-        assertTrue(group.running)
-        assertFalse(group.expanded)
-        assertTrue(items.none { it is ExecItem.Message && it.message.role == "tool" })
+        // 失败工具直接可见（不藏进过程/分组），其他工具与中间思考过程隐藏
+        val visibleTools = items.filterIsInstance<ExecItem.Message>().filter { it.message.role == "tool" }
+        assertEquals(listOf(4L), visibleTools.map { it.message.id })
+        assertTrue(items.none { it is ExecItem.GroupHeader })
+        assertTrue(items.none { it is ExecItem.Message && it.message.id == 2L })
         assertEquals(1L, (items[0] as ExecItem.Message).message.id)
+    }
+
+    @Test fun running_turn_without_failure_still_expands_by_default() {
+        var exec = ExecutionUiState()
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.TurnStarted("turn-2", 100L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToolStarted("turn-2", "c1", "read_file", at = 110L))
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToolFinished("c1", true, "ok", at = 120L))
+        assertTrue(exec.isTurnExpanded("turn-2"))
+        val items = ExecListBuilder.build(sampleMessages(), exec)
+        val header = items.filterIsInstance<ExecItem.TurnHeader>().single()
+        assertTrue(header.expanded)
+        assertEquals(0, header.summary.failedCallCount)
     }
 
     @Test fun expanding_group_shows_tool_rows_and_finished_turn_keeps_result_outside_steps() {

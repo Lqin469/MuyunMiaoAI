@@ -1,12 +1,172 @@
 package com.muyun.miao.core.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** v0.5.5：工具/对话失败自检诊断（类别/原因/建议/依据），便于 AI 自愈与用户复制反馈。 */
+/** v0.6.0：工具失败自检诊断 —— 四类错误归因、严格六字段、软件/环境归属区分与重试终止策略。 */
 class ToolFailureDiagnosisTest {
+
+    private fun assertStrictBlock(d: FailureDiagnosis) {
+        val lines = d.block().lines()
+        assertEquals("【AI 自检 · 失败原因】", lines.firstOrNull())
+        val labels = listOf(
+            "错误分类：", "根因定位：", "关键上下文：",
+            "建议修复动作：", "状态决策：", "UI 状态同步：",
+        )
+        labels.forEachIndexed { i, p ->
+            val line = lines.getOrNull(i + 1).orEmpty()
+            assertTrue("第 ${i + 2} 行应以「$p」开头，实际为「$line」", line.startsWith(p))
+        }
+        assertEquals(7, lines.size)
+        assertTrue("错误分类必须是四类之一：${d.errorClass}", d.errorClass in ToolFailureDiagnosis.ALL_CLASSES)
+        assertTrue(d.origin == ToolFailureDiagnosis.ORIGIN_SOFTWARE || d.origin == ToolFailureDiagnosis.ORIGIN_EXTERNAL)
+        assertTrue(d.decision in setOf(
+            ToolFailureDiagnosis.DECISION_CONTINUE,
+            ToolFailureDiagnosis.DECISION_STOP,
+            ToolFailureDiagnosis.DECISION_WAIT_RETRY,
+        ))
+        assertTrue(d.uiState in setOf(
+            ToolFailureDiagnosis.UI_RUNNING,
+            ToolFailureDiagnosis.UI_FAILED,
+            ToolFailureDiagnosis.UI_INTERRUPTED,
+        ))
+        assertFalse("禁止输出未归类失败", d.block().contains("未归类失败"))
+        assertFalse("错误分类名必须写在「错误分类：」同行", d.block().contains("错误分类：\n"))
+    }
+
+    @Test fun section_not_found_sample_is_classified_with_boundary_guard() {
+        val raw = """
+            Traceback (most recent call last):
+              File "elf_probe.py", line 42, in parse_sections
+                sec = sections[name]
+            ValueError: subsection not found
+            filesize 0xa42899d
+        """.trimIndent()
+        val d = ToolFailureDiagnosis.diagnose("run", raw)!!
+        assertEquals(ToolFailureDiagnosis.CLASS_SECTION, d.errorClass)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_EXTERNAL, d.origin)
+        assertTrue("关键上下文需带 filesize：${d.keyContext}", d.keyContext.contains("filesize=0xa42899d"))
+        assertTrue("关键上下文需带行号：${d.keyContext}", d.keyContext.contains("行号="))
+        assertTrue("建议需要求校验文件大小/节表偏移越界：${d.suggestion}", d.suggestion.contains("偏移") && d.suggestion.contains("越界"))
+        assertTrue("必须禁止固定偏移硬解析：${d.suggestion}", d.suggestion.contains("禁止固定偏移"))
+        assertTrue("建议需包含安全探测/边界检查：${d.suggestion}", d.suggestion.contains("安全探测") || d.suggestion.contains("边界检查"))
+        assertEquals(ToolFailureDiagnosis.DECISION_CONTINUE, d.decision)
+        assertEquals(ToolFailureDiagnosis.UI_RUNNING, d.uiState)
+        assertStrictBlock(d)
+
+        // 第 2 次相同失败：必须禁止原样重试
+        val second = ToolFailureDiagnosis.diagnose("run", raw, attempt = 2)!!
+        assertTrue("第 2 次需禁止原样重试：${second.suggestion}", second.suggestion.contains("禁止原样重试"))
+        assertStrictBlock(second)
+
+        // 达到终止条件：终止并返回错误 / UI 已失败
+        val terminal = ToolFailureDiagnosis.diagnose("run", raw, attempt = 2, forceTerminal = true, finalized = true)!!
+        assertEquals(ToolFailureDiagnosis.DECISION_STOP, terminal.decision)
+        assertEquals(ToolFailureDiagnosis.UI_FAILED, terminal.uiState)
+        assertStrictBlock(terminal)
+
+        // 已追加自检块的报错再次诊断：复用原块结果（不重复追加、决策不丢）
+        val withBlock = raw + "\n\n" + terminal.block()
+        val parsed = ToolFailureDiagnosis.diagnose("run", withBlock)!!
+        assertEquals(ToolFailureDiagnosis.CLASS_SECTION, parsed.errorClass)
+        assertEquals(terminal.decision, parsed.decision)
+        assertEquals(terminal.uiState, parsed.uiState)
+        assertEquals(terminal.reason, parsed.reason)
+        assertEquals(1, Regex("【AI 自检 · 失败原因】").findAll(withBlock).count())
+    }
+
+    @Test fun key_error_sample_is_classified_with_dyn_context_and_get_guard() {
+        val raw = """
+            Traceback (most recent call last):
+              File "dyn_scan.py", line 17, in table_lookup
+                entry = dynamic_table[5]
+            KeyError: 5
+            dyn 0x9bef158 0x230
+        """.trimIndent()
+        val d = ToolFailureDiagnosis.diagnose("run", raw)!!
+        assertEquals(ToolFailureDiagnosis.CLASS_DICT, d.errorClass)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_EXTERNAL, d.origin)
+        assertTrue("关键上下文需带 dyn 地址：${d.keyContext}", d.keyContext.contains("dyn=0x9bef158"))
+        assertTrue("关键上下文需带 dyn 大小：${d.keyContext}", d.keyContext.contains("size=0x230"))
+        assertTrue("关键上下文需带缺失索引/键：${d.keyContext}", d.keyContext.contains("索引/键=5"))
+        assertTrue("建议需用 .get()/默认分支：${d.suggestion}", d.suggestion.contains(".get()"))
+        assertTrue("建议需判断索引表长范围：${d.suggestion}", d.suggestion.contains("表长") || d.suggestion.contains("越界"))
+        assertTrue("建议需打印缺失键与可用键：${d.suggestion}", d.suggestion.contains("可用键"))
+        assertStrictBlock(d)
+        // 字符串键同样命中
+        val s = ToolFailureDiagnosis.diagnose("run", "KeyError: 'sections'")!!
+        assertEquals(ToolFailureDiagnosis.CLASS_DICT, s.errorClass)
+        assertStrictBlock(s)
+    }
+
+    @Test fun runtime_exception_and_unknown_never_report_unclassified() {
+        val py = ToolFailureDiagnosis.diagnose(
+            "run",
+            "Traceback (most recent call last):\n  File \"a.py\", line 3, in <module>\nNameError: name 'x' is not defined",
+        )!!
+        assertEquals(ToolFailureDiagnosis.CLASS_RUNTIME, py.errorClass)
+        assertTrue(py.reason.contains("NameError"))
+        assertNotEquals("未归类失败", py.category)
+        assertStrictBlock(py)
+
+        val odd = ToolFailureDiagnosis.diagnose("run", "something odd happened")!!
+        assertEquals(ToolFailureDiagnosis.CLASS_RUNTIME, odd.errorClass)
+        assertNotEquals("未归类失败", odd.category)
+        assertTrue(odd.reason.contains("something odd happened"))
+        assertStrictBlock(odd)
+
+        assertEquals(null, ToolFailureDiagnosis.diagnose("run", "   "))
+    }
+
+    @Test fun state_desync_is_software_origin_and_marks_interrupted() {
+        val d = ToolFailureDiagnosis.diagnoseStateDesync("app", "会话 #8 显示运行中但 12s 无新输出")
+        assertEquals(ToolFailureDiagnosis.CLASS_DESYNC, d.errorClass)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_SOFTWARE, d.origin)
+        assertEquals(ToolFailureDiagnosis.DECISION_WAIT_RETRY, d.decision)
+        assertEquals(ToolFailureDiagnosis.UI_INTERRUPTED, d.uiState)
+        assertTrue(d.suggestion.contains("TurnFinished"))
+        assertFalse(d.suggestion.contains("空转工具调用").not())
+        assertStrictBlock(d)
+
+        val fromText = ToolFailureDiagnosis.diagnose("app", "【状态同步】UI 状态不同步：界面显示运行中但已中断")!!
+        assertEquals(ToolFailureDiagnosis.CLASS_DESYNC, fromText.errorClass)
+        assertStrictBlock(fromText)
+    }
+
+    @Test fun final_summary_contains_required_fields() {
+        val d = ToolFailureDiagnosis.diagnose("run", "ValueError: subsection not found\nfilesize 0xa42899d", forceTerminal = true)!!
+        val summary = ToolFailureDiagnosis.finalSummary("已终止（工具连续失败）", 3, d)
+        assertTrue(summary.contains("当前状态：已终止（工具连续失败）"))
+        assertTrue(summary.contains("失败次数：3"))
+        assertTrue(summary.contains("最后一次根因：${ToolFailureDiagnosis.CLASS_SECTION}"))
+        assertTrue(summary.contains("下一步可执行建议："))
+        assertTrue(summary.contains("节表") || summary.contains("偏移") || summary.contains("安全探测"))
+        // 诊断缺失时也必须有完整四字段（禁止空/未归类）
+        val fallback = ToolFailureDiagnosis.finalSummary("已终止", 3, null)
+        listOf("当前状态：", "失败次数：", "最后一次根因：", "下一步可执行建议：").forEach {
+            assertTrue("缺少字段 $it", fallback.contains(it))
+        }
+        assertTrue(fallback.contains(ToolFailureDiagnosis.CLASS_DESYNC))
+    }
+
+    @Test fun retry_gate_blocks_original_retry_after_two_identical_failures() {
+        val sigA = ToolFailureDiagnosis.toolSignature("run", "python probe.py --a")
+        val sigB = ToolFailureDiagnosis.toolSignature("run", "python probe_fixed.py --a")
+        assertNotEquals(sigA, sigB)
+        assertEquals(sigA, ToolFailureDiagnosis.toolSignature(" run ", "python probe.py --a"))
+        // 2 次以后（第 3 次起）禁止原样重试
+        assertFalse(ToolFailureDiagnosis.shouldBlockOriginalRetry(1))
+        assertTrue(ToolFailureDiagnosis.shouldBlockOriginalRetry(2))
+        assertTrue(ToolFailureDiagnosis.shouldTerminateToolLoop(0, blockedOriginalRetry = true))
+        // 修正后仍失败（连续第 3 次）→ 终止；未达上限且非原样重试 → 允许继续修正
+        assertFalse(ToolFailureDiagnosis.shouldTerminateToolLoop(2, blockedOriginalRetry = false))
+        assertTrue(ToolFailureDiagnosis.shouldTerminateToolLoop(3, blockedOriginalRetry = false))
+        assertFalse(ToolFailureDiagnosis.shouldTerminateToolLoop(1, blockedOriginalRetry = false))
+    }
 
     @Test fun detects_missing_path_and_extracts_evidence() {
         val d = ToolFailureDiagnosis.diagnose(
@@ -14,11 +174,12 @@ class ToolFailureDiagnosisTest {
             "ls: /root/workspace/projects: No such file or directory\nls: /root/workspace/projects/demo: No such file or directory",
         )!!
         assertEquals("路径不存在", d.category)
+        assertEquals(ToolFailureDiagnosis.CLASS_RUNTIME, d.errorClass)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_EXTERNAL, d.origin)
         assertTrue(d.reason.contains("不存在"))
         assertTrue(d.suggestion.contains("list_files"))
         assertTrue(d.evidence.contains("/root/workspace/projects"))
-        assertTrue(d.block().contains("【AI 自检 · 失败原因】"))
-        assertTrue(d.block().contains("类别：路径不存在"))
+        assertStrictBlock(d)
     }
 
     @Test fun classifies_common_failure_modes() {
@@ -34,6 +195,17 @@ class ToolFailureDiagnosisTest {
         assertEquals("编译/构建失败", ToolFailureDiagnosis.diagnose("run", "FAILURE: Build failed with an exception.\n> Task :app:compileDebugKotlin FAILED")!!.category)
         assertEquals("内存不足", ToolFailureDiagnosis.diagnose("env_call", "java.lang.OutOfMemoryError: Java heap space")!!.category)
         assertEquals("执行超时或已取消", ToolFailureDiagnosis.diagnose("run", "命令执行超时（120s）已终止")!!.category)
+        // 既有分类也必须映射到四类之一（禁止未归类）
+        listOf(
+            "/bin/sh: ./aapt2: Exec format error",
+            "open failed: EACCES (Permission denied)",
+            "HTTP 401 Unauthorized: invalid api key",
+            "FAILURE: Build failed with an exception.",
+        ).forEach { raw ->
+            val d = ToolFailureDiagnosis.diagnose("run", raw)!!
+            assertEquals(ToolFailureDiagnosis.CLASS_RUNTIME, d.errorClass)
+            assertStrictBlock(d)
+        }
     }
 
     @Test fun reuses_existing_block_instead_of_double_appending() {
@@ -41,23 +213,23 @@ class ToolFailureDiagnosisTest {
         val auto = ToolFailureDiagnosis.diagnose("run", raw)!!
         val withBlock = raw + "\n\n" + auto.block()
         val parsed = ToolFailureDiagnosis.diagnose("run", withBlock)!!
-        assertEquals(auto.category, parsed.category)
+        assertNotNull(parsed)
+        assertEquals(auto.errorClass, parsed.errorClass)
         assertEquals(auto.reason, parsed.reason)
         assertEquals(auto.suggestion, parsed.suggestion)
+        assertEquals(auto.decision, parsed.decision)
+        assertEquals(auto.uiState, parsed.uiState)
         val fb = ToolFailureDiagnosis.feedbackText("run", withBlock)
         assertTrue(fb.startsWith("【反馈信息 · 沐云杪AI】"))
         assertTrue(fb.contains("工具：run"))
-        assertTrue(fb.contains(auto.category))
+        assertTrue(fb.contains(auto.errorClass))
+        assertTrue(fb.contains("错误分类：${auto.errorClass}"))
         // 同一段文本里自检块只出现一次（不重复注入上下文）
         val count = Regex("【AI 自检 · 失败原因】").findAll(fb).count()
         assertEquals(1, count)
-    }
-
-    @Test fun blank_output_has_no_diagnosis_and_unknown_falls_back() {
-        assertEquals(null, ToolFailureDiagnosis.diagnose("run", "   "))
-        val d = ToolFailureDiagnosis.diagnose("run", "something odd happened")!!
-        assertEquals("未归类失败", d.category)
-        assertNotNull(d.suggestion)
-        assertTrue(d.reason.contains("something odd happened"))
+        // 反馈文本兜底诊断也必须给出四类之一
+        val fbOdd = ToolFailureDiagnosis.feedbackText("run", "totally unknown failure")
+        assertTrue(fbOdd.contains("错误分类：TOOL_RUNTIME_EXCEPTION"))
+        assertFalse(fbOdd.contains("未归类失败"))
     }
 }

@@ -229,6 +229,8 @@ import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.pressableLong
+import com.muyun.miao.core.ui.glassSurface
+import com.muyun.miao.core.ui.liquidStrokeBrush
 import com.muyun.miao.core.ui.primaryBrush
 import com.muyun.miao.ui.dev.DevFileBadge
 import com.muyun.miao.ui.dev.DevFilePreviewDialog
@@ -3260,7 +3262,7 @@ private fun DevToolMessage(
     } else ""
     // v0.5.5：失败自检诊断（类别/原因/建议/依据），折叠态与展开态都展示，并随复制反馈
     val failureDiagnosis = remember(message.id, output, message.error) {
-        if (message.error) ToolFailureDiagnosis.diagnose(tool, output) else null
+        if (message.error) ToolFailureDiagnosis.diagnose(tool, output, finalized = true) else null
     }
     // v0.5.4：工具执行中按 0.1 秒平滑计时（起始时间取执行状态 startedAt，缺省用消息时间戳）
     // v0.5.5：运行判定兼容 toolState 为 RUNNING（message.pending 被清洗/恢复时也能继续计时）；完成后显示实际耗时
@@ -3392,13 +3394,14 @@ private fun DevToolMessage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     failureDiagnosis?.let { d ->
+                        // v0.6.0：明确区分「软件自身 / 外部工具或环境」并给出错误类别说明（禁止未归类失败）
                         Text(
-                            text = "AI 自检 · ${d.oneLine()}",
+                            text = "AI 自检 · ${d.originLabel()}｜${d.errorClass}\n${d.classExplanation()}",
                             color = palette.danger,
                             fontSize = 10.sp,
                             lineHeight = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            maxLines = 2,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -3800,7 +3803,7 @@ private fun ErrorLogCopyPill(
     val palette = MiaoColors.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(id) { mutableStateOf(false) }
-    val diag = remember(diagnosis, logText) { diagnosis ?: ToolFailureDiagnosis.diagnose("", logText) }
+    val diag = remember(diagnosis, logText) { diagnosis ?: ToolFailureDiagnosis.diagnose("", logText, finalized = true) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1800)
@@ -4439,7 +4442,7 @@ private fun AssistantCard(
     val canTyping = showResultPart && !isIntermediate && !isErrorNotice && message.pending
     // v0.5.5：失败自检诊断（AI 自检原因，界面直接展示，反馈时随复制一起带走）
     val chatDiagnosis = remember(message.id, errorText, bodyText, message.error) {
-        if (message.error) ToolFailureDiagnosis.diagnose("chat", errorText.ifBlank { bodyText }) else null
+        if (message.error) ToolFailureDiagnosis.diagnose("chat", errorText.ifBlank { bodyText }, finalized = true) else null
     }
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
@@ -4545,13 +4548,23 @@ private fun AssistantCard(
                 )
             }
             // v0.5.5：AI 自检诊断行（红色会话里直接给出原因与建议，用户反馈可一键复制）
-            if (chatDiagnosis != null && errorText.isNotBlank()) {
+            // v0.6.0：流式请求失败（无 errorText 分段）与未完整生成也展示自检归属/类别说明；终止摘要/已含自检块消息不重复生成
+            if (chatDiagnosis != null &&
+                !displayContent.contains("【任务终止摘要】") &&
+                !displayContent.contains("【AI 自检 · 失败原因】") &&
+                (errorText.isNotBlank() || bodyText.startsWith("请求失败") ||
+                    bodyText.startsWith("（本轮回复未完整") || bodyText.startsWith("（生成未完整") ||
+                    bodyText.startsWith("（本轮任务未完成") || bodyText.startsWith("（执行异常中断"))
+            ) {
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "AI 自检 · ${chatDiagnosis.oneLine()}\n建议：${chatDiagnosis.suggestion}",
+                    text = "AI 自检 · ${chatDiagnosis.originLabel()}｜${chatDiagnosis.errorClass}\n" +
+                        "${chatDiagnosis.classExplanation()}\n建议：${chatDiagnosis.suggestion}",
                     color = palette.danger.copy(alpha = 0.85f),
                     fontSize = 10.5.sp,
                     lineHeight = 15.sp,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -5262,8 +5275,7 @@ private fun StreamingStatusPill(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.surface.copy(alpha = 0.94f))
-            .border(1.dp, palette.hairline, shape)
+            .glassSurface(shape = shape, palette = palette, fill = palette.surface.copy(alpha = 0.94f), borderColor = palette.hairline)
             .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -5451,6 +5463,8 @@ private fun Composer(
     val optimizing = state.promptOptimizing
     val textStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp, color = palette.text)
     val shape = RoundedCornerShape(20.dp)
+    // v0.6.0：输入区最多 6 行（随字体缩放自适应），超出后在输入框内部滚动；布局固定高度流，绝不遮挡下方发送/操作按钮
+    val maxInputHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 21.sp.toDp() * 6 }
     // v0.4.3：附件队列管理（多选批量移除）
     var attachManage by remember { mutableStateOf(false) }
     var attachSelected by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -5479,15 +5493,18 @@ private fun Composer(
                 .tourAnchor("chat.composer")
                 // 视频同款 Aiqyll 输入框：圆角 20dp、无可视投影、仅 1dp 细描边，
                 // 无输入时 surface 76% 半透明透出背后内容；输入内容/附件/引用时变不透明，防背后文字干扰
+                // v0.6.0：玻璃液态模式下由 glassSurface 统一渲染半透明液态渐变 + 高光描边
                 .clip(shape)
-                .background(palette.surface.copy(alpha = composerBgAlpha))
-                .border(1.dp, palette.hairline, shape)
+                .glassSurface(
+                    shape = shape,
+                    palette = palette,
+                    fill = palette.surface.copy(alpha = if (palette.glassLiquid && hasDraft) 0.90f else composerBgAlpha),
+                    borderColor = palette.hairline,
+                )
                 .padding(horizontal = 16.dp)
-                .padding(top = 9.dp, bottom = 6.dp)
-                // 多行输入/展开键出现时高度平滑过渡（沿用 dsh-Go 动效时长与曲线令牌）
-                .animateContentSize(
-                    animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-                ),
+                .padding(top = 9.dp, bottom = 6.dp),
+                // v0.6.0：移除 animateContentSize —— 旧实现高度动画滞后于 EditText 实际测量，
+                // 输入多行时文字会短暂溢出到下方操作栏遮挡发送键；改为固定高度流式布局，高度即时生效。
         ) {
             // 主动引用的技能（Skills）：显示在输入区上方可移除
             if (!activeSkillName.isNullOrBlank()) {
@@ -5703,9 +5720,10 @@ private fun Composer(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 42.dp, max = maxInputHeight + 4.dp)
+                    .clipToBounds()
                     .padding(top = 4.dp),
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = Alignment.TopStart,
             ) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxWidth(),
@@ -5720,6 +5738,13 @@ private fun Composer(
                             maxLines = 6
                             minLines = 1
                             setSingleLine(false)
+                            // v0.6.0：内容超过 6 行时输入框内部纵向滚动（含滚动条/过度滚动），避免文字溢出遮挡按钮
+                            setHorizontallyScrolling(false)
+                            isVerticalScrollBarEnabled = true
+                            scrollBarStyle = android.view.View.SCROLLBARS_INSIDE_INSET
+                            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                            isScrollContainer = true
+                            setGravity(android.view.Gravity.TOP or android.view.Gravity.START)
                             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
                             setLineSpacing(0f, 1.12f)
                             setTextColor(palette.text.toArgb())
@@ -6912,8 +6937,20 @@ private fun SendButton(
     Box(
         modifier = Modifier
             .requiredSize(30.dp)
-            .clip(CircleShape)
-            .background(buttonColor)
+            .then(
+                if (palette.glassLiquid && mode != "idle") {
+                    val top = androidx.compose.ui.graphics.lerp(buttonColor, Color.White, 0.30f)
+                    val bottom = androidx.compose.ui.graphics.lerp(buttonColor, Color.Black, 0.12f)
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Brush.verticalGradient(listOf(top, buttonColor, bottom)), CircleShape)
+                        .border(1.dp, liquidStrokeBrush(palette), CircleShape)
+                } else {
+                    Modifier
+                        .clip(CircleShape)
+                        .background(buttonColor)
+                },
+            )
             .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {

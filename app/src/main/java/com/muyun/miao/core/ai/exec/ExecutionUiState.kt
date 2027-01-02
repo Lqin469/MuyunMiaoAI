@@ -75,9 +75,20 @@ data class ExecutionUiState(
     val transients: List<TransientStatus> = emptyList(),
     val overrides: ExpansionOverrides = ExpansionOverrides(),
 ) {
-    /** 整轮是否展开：用户覆盖优先，其次当前 RUNNING 轮默认展开、历史轮默认收起。 */
-    fun isTurnExpanded(turnId: String): Boolean =
-        overrides.turns[turnId] ?: (turns[turnId]?.status == TurnStatus.RUNNING)
+    /**
+     * 整轮是否展开：
+     * - 用户覆盖优先；
+     * - v0.6.0：出现报错（本轮失败或已有失败工具）时默认折叠思考/工具过程，失败卡片仍常显标红，避免占用过多空间；
+     * - 其余运行轮默认展开，历史轮默认收起。
+     */
+    fun isTurnExpanded(turnId: String): Boolean {
+        overrides.turns[turnId]?.let { return it }
+        val turn = turns[turnId] ?: return false
+        return turn.status == TurnStatus.RUNNING && turn.failedCallCount == 0
+    }
+
+    /** 是否存在仍处于「运行中」的轮次（用于 UI 状态同步校验）。 */
+    fun hasRunningTurn(): Boolean = turns.values.any { it.status == TurnStatus.RUNNING }
 
     fun isGroupExpanded(groupId: String): Boolean = overrides.groups[groupId] ?: false
 
@@ -117,7 +128,8 @@ sealed interface ExecutionEvent {
 object ExecutionUiReducer {
     private const val LIVE_LIMIT = 64 * 1024
 
-    fun reduce(state: ExecutionUiState, event: ExecutionEvent): ExecutionUiState = when (event) {
+    fun reduce(state: ExecutionUiState, event: ExecutionEvent): ExecutionUiState {
+        return when (event) {
         is ExecutionEvent.TurnStarted -> {
             val summary = TurnSummary(turnId = event.turnId, startedAt = event.at)
             state.copy(
@@ -127,14 +139,38 @@ object ExecutionUiReducer {
         }
         is ExecutionEvent.TurnFinished -> {
             val cur = state.turns[event.turnId] ?: return state
+            // v0.6.0：幂等收口 —— 终态轮次忽略迟到/重复的结束事件，避免把已取消/失败状态覆盖
+            if (cur.status != TurnStatus.RUNNING) return state
             val status = when {
                 event.cancelled -> TurnStatus.CANCELLED
                 event.failed -> TurnStatus.FAILED
                 else -> TurnStatus.DONE
             }
+            // v0.6.0：轮结束时兜底收口本轮遗留的工具/思考计时，避免中断后 UI 仍显示「运行中」
+            val turnCallIds = state.toolTurns.filterValues { it == event.turnId }.keys
+            val stoppedTools = if (turnCallIds.isEmpty()) state.tools else state.tools.mapValues { (id, t) ->
+                if (id in turnCallIds && (t.status == ToolCallStatus.RUNNING || t.status == ToolCallStatus.QUEUED)) {
+                    t.copy(
+                        status = when {
+                            event.cancelled -> ToolCallStatus.CANCELLED
+                            event.failed -> ToolCallStatus.ERROR
+                            else -> ToolCallStatus.CANCELLED
+                        },
+                        endedAt = event.at,
+                        liveOutput = null,
+                    )
+                } else t
+            }
+            val stoppedReasonings = if (state.reasonings.values.none { it.endedAt == null }) state.reasonings else {
+                state.reasonings.mapValues { (_, r) ->
+                    if (r.endedAt == null) r.copy(endedAt = maxOf(event.at, r.startedAt)) else r
+                }
+            }
             // 轮结束：瞬时状态行自动消失（不落库）
             state.copy(
                 turns = state.turns + (event.turnId to cur.copy(endedAt = event.at, status = status)),
+                tools = stoppedTools,
+                reasonings = stoppedReasonings,
                 transients = emptyList(),
             )
         }
@@ -237,6 +273,7 @@ object ExecutionUiReducer {
                 reasoning = state.overrides.reasoning + (event.messageId to !state.isReasoningExpanded(event.messageId)),
             ),
         )
+        }
     }
 
     /** 同轮连续 ≥2 个工具归组；单条不分组。 */
@@ -253,4 +290,23 @@ object ExecutionUiReducer {
     }
 
     private fun ExecutionUiState.findTurnOf(callId: String): String? = toolTurns[callId]
+
+    /**
+     * v0.6.0：UI 状态同步兜底 —— 对不在活跃集合中的 RUNNING 轮次补发结束事件（默认标记取消/已中断）。
+     * 用于「后端结束事件丢失/延迟」「进程恢复后遗留运行态」等场景，保证界面不会永远显示运行中。
+     */
+    fun reconcileStaleTurns(
+        state: ExecutionUiState,
+        activeTurnIds: Set<String>,
+        now: Long,
+        cancelled: Boolean = true,
+    ): ExecutionUiState {
+        var next = state
+        state.turns.forEach { (turnId, turn) ->
+            if (turn.status == TurnStatus.RUNNING && turnId !in activeTurnIds) {
+                next = reduce(next, ExecutionEvent.TurnFinished(turnId, now, failed = !cancelled, cancelled = cancelled))
+            }
+        }
+        return next
+    }
 }

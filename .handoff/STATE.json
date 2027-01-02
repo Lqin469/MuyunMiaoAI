@@ -1,29 +1,40 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T11:35:00+08:00",
+  "updated_at": "2027-01-02T11:43:25+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "a11c620",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.5.7：修复 OneUI 后台误报「未完整生成」/AutoRun 误判进程死亡/执行中 UI 显示中断（共享 ViewModel + 取消语义 + 暂停卡隐藏）；单测 316/316；未真机",
+  "phase": "v0.6.0：修复 B47–B53（输入框防遮挡 / 无障碍安全跳转 / AI 自检四类归因+归属+严格六字段 / 同工具同参数失败2次拦截+失败上限终止摘要 / UI 执行状态同步兜底 / MCP 全入口去重 / 出错默认折叠）+ 新增外观玻璃液态模式；单测 330/330；未真机",
   "now": {
-    "task": "修复后台误报本轮回复未完整生成与执行中页面显示中断",
-    "started_at": "2027-01-02T10:55:00+08:00",
+    "task": "修复 8 项用户反馈与 Agent 工具失败未归因、UI 状态不同步专项",
+    "started_at": "2027-01-02T11:20:00+08:00",
     "files_touched": [
+      "core/ai/ToolFailureDiagnosis.kt",
+      "core/ai/exec/ExecutionUiState.kt",
+      "core/ai/McpWorkspaceSync.kt",
+      "core/util/AccessibilitySettingsNavigator.kt",
+      "core/ui/Theme.kt",
+      "core/ui/LiquidGlass.kt",
+      "core/ui/Components.kt",
+      "core/data/MiaoStore.kt",
+      "core/device/overlay/OverlayMiaoTheme.kt",
       "MiaoViewModel.kt",
       "MainActivity.kt",
       "ui/ChatScreen.kt",
-      "core/ai/autorun/AutoRunController.kt",
+      "ui/PermissionOnboardingScreen.kt",
+      "ui/settings/SettingsPhoneControlScreen.kt",
+      "ui/settings/SettingsAppearanceScreen.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.5.7/versionCode 138；单测 316/316；架构 203 文件/974 引用/0 违规；APK 108,448,557 字节 sha256 6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24；归档 a沐云杪AI-v0.5.7-20270102测试版.apk；未真机（无 adb 设备）"
+    "note": "0.6.0/versionCode 139；单测 330/330（+14）；架构 205 文件/978 引用/0 违规；APK 108,509,977 字节 sha256 2b21133585fcaac82acf1e13186bbd3179548a327a40ded7ca74721939ed3e6b；归档 e开发产物/测试版/a沐云杪AI-v0.6.0-20270102测试版.apk；未真机（无 adb 设备）"
   },
   "next": [
-    "真机复验 v0.5.7（三星 OneUI）：长任务切后台/返回不误报未完整生成、AutoRun 不直接暂停、执行中不显示暂停卡",
+    "真机复验 v0.6.0：多行输入滚动不遮挡按钮；引导页/设备权限页无障碍跳转；Python 报错自检归属/类别/六字段；同工具同参数失败 2 次拦截与失败上限终止摘要；执行中断/结束事件丢失后 UI 不残留运行中；玻璃液态模式观感与可读性",
     "剩余待修复：B9（测试编译警告/文档）、B11（命令白名单裁决）、B31（插话末轮 token 兜底入账）；B10 动态 trust 污点",
     "若再闪退：运行日志页复制 miao.log CRASH 段"
   ],
@@ -37,15 +48,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（316/316 通过）",
+    "test": "ok（330/330 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-02T11:35:00+08:00"
+    "last_checked": "2027-01-02T11:43:25+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
-    "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（316/316 通过）"
+    "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.gradle/wrapper/dists/gradle-8.14-all/8mguqc37c200i71ledpgw8n5m/gradle-8.14/bin/gradle :app:assembleDebug --offline",
+    "test": "离线 :app:testDebugUnitTest --offline（330/330 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -53,17 +64,17 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.5.7",
-    "tag": "v0.5.7",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.7",
-    "asset": "MuyunMiaoAI-v0.5.7-test.apk",
-    "size": 108448557,
-    "sha256": "6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24"
+    "version": "0.6.0",
+    "tag": "v0.6.0",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.0",
+    "asset": "MuyunMiaoAI-v0.6.0-test.apk",
+    "size": 108509977,
+    "sha256": "2b21133585fcaac82acf1e13186bbd3179548a327a40ded7ca74721939ed3e6b"
   },
   "decisions": {
-    "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",
+    "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
     "D19": "已裁决 2026-12-28：与 Aiqyll/dsh-Go 同款，不设任务级硬预算（MAX_SEGMENTS_PER_RUN=0、MAX_TASK_WALL_MS=0 不限）",
-    "D14L2": "已裁决 2026-12-28：L2 真虚拟屏后期再做，当前维持 L1"
-  },
-  "note": "v0.4.1 文档整理：单源文档 docs/开发进展与计划.md + docs/发布说明.md + scripts/release_github.sh；APK 未变（108,266,633 字节 sha256 e0998ca28c947e41ccdf09a7a13a4a07e34d564b4b42913fd428b6a763481929）"
+    "D14L2": "已裁决 2026-12-28：L2 真虚拟屏后期再做，当前维持 L1",
+    "D20": "玻璃液态模式作为所有主题共用的外观开关（非独立配色预设），通过 MiaoPalette.glassLiquid + LiquidGlass 修饰符统一适配并保持文字高对比"
+  }
 }

@@ -159,9 +159,25 @@ object McpWorkspaceSync {
     }
 
     /**
+     * v0.6.0：判断条目是否与现有 MCP 重复 —— **同归一化 URL 或 同名（忽略大小写）** 均视为相同 MCP。
+     * 用于手动添加、工作区导入与 AI 自动注册（mcp_register）所有入口，避免重复添加。
+     */
+    fun findDuplicate(existing: List<McpServer>, entry: McpImportEntry): McpServer? {
+        val norm = normalizeUrl(entry.url)
+        if (norm.isBlank()) return null
+        val name = entry.name.trim()
+        return existing.firstOrNull { srv ->
+            srv.builtin.isBlank() && (
+                normalizeUrl(srv.url) == norm ||
+                    (name.isNotBlank() && srv.name.trim().equals(name, ignoreCase = true))
+                )
+        }
+    }
+
+    /**
      * 合并导入条目到现有 MCP 列表（可单测）：
-     * - 同 URL（归一化后）视为已存在：仅当原条目 headers 为空而新条目有 headers 时补齐，不重复添加；
-     * - 名称冲突自动加 "-2"、"-3" 后缀（不覆盖用户已有同名服务）。
+     * - 同 URL（归一化后）或同名均视为已存在：不重复添加；仅当原条目 headers 为空而新条目有 headers 时补齐；
+     * - 其余新服务自动加入列表（名称冲突保护仍保留，防止极端数据覆盖用户已有同名服务）。
      * @return Pair(合并后的完整列表, 本次新增的服务列表)
      */
     fun merge(
@@ -174,11 +190,14 @@ object McpWorkspaceSync {
         for (e in entries) {
             val norm = normalizeUrl(e.url)
             if (norm.isBlank()) continue
-            val idx = list.indexOfFirst { it.builtin.isBlank() && normalizeUrl(it.url) == norm }
-            if (idx >= 0) {
-                val hit = list[idx]
-                if (hit.headers.isBlank() && e.headers.isNotBlank()) {
-                    list[idx] = hit.copy(headers = e.headers.trim(), updatedAt = System.currentTimeMillis())
+            val dup = findDuplicate(list, e)
+            if (dup != null) {
+                val idx = list.indexOfFirst { it.id == dup.id }
+                if (idx >= 0) {
+                    val hit = list[idx]
+                    if (hit.headers.isBlank() && e.headers.isNotBlank()) {
+                        list[idx] = hit.copy(headers = e.headers.trim(), updatedAt = System.currentTimeMillis())
+                    }
                 }
                 continue
             }

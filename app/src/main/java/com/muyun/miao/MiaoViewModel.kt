@@ -63,6 +63,7 @@ import com.muyun.miao.core.ai.BatchResult
 import com.muyun.miao.core.ai.DeliveryManifest
 import com.muyun.miao.core.ai.McpImportEntry
 import com.muyun.miao.core.ai.McpWorkspaceSync
+import com.muyun.miao.core.ai.FailureDiagnosis
 import com.muyun.miao.core.ai.ToolFailureDiagnosis
 import com.muyun.miao.core.ai.LoopAction
 import com.muyun.miao.core.ai.LoopBudgets
@@ -75,6 +76,7 @@ import com.muyun.miao.core.ai.exec.ExecutionEvent
 import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.core.ai.exec.ExecutionUiReducer
 import com.muyun.miao.core.ai.exec.ExecutionUiState
+import com.muyun.miao.core.ai.exec.TurnStatus
 import com.muyun.miao.core.ai.exec.ExpansionOverrides
 import com.muyun.miao.core.ai.exec.ExecutionProjection
 import com.muyun.miao.core.ai.exec.LivePhase
@@ -175,6 +177,7 @@ import com.muyun.miao.core.model.WallpaperConfig
 import com.muyun.miao.core.model.CloudProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -252,6 +255,8 @@ data class MiaoUiState(
     /** 自定义主题四槽位配色（v0.1.53：主色/强调色/背景顶/背景底）。 */
     val customThemeColors: CustomThemeColors = CustomThemeColors(),
     val themeId: String = "mist",
+    /** v0.6.0：玻璃液态模式（全局按钮/输入框/卡片使用液态玻璃表面）。 */
+    val glassLiquid: Boolean = false,
     /** 自定义背景图配置（参考 dsh-Go 壁纸：取景 / 模糊 / 提亮压暗 / 文字清晰保护）。 */
     val wallpaper: WallpaperConfig = WallpaperConfig(),
     /** 图片主题配色（背景图/图片取色结果；themeId == "image" 时生效）。 */
@@ -742,6 +747,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 customThemeColor = stored.customThemeColors.primary,
                 customThemeColors = stored.customThemeColors,
                 themeId = stored.themeId,
+                glassLiquid = stored.glassLiquid,
                 memoryEnabled = stored.memoryEnabled,
                 showReasoning = stored.showReasoning,
                 lastMode = stored.lastMode,
@@ -803,6 +809,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 MiaoThemeState.theme.value = Triple(base.themeId, base.themeMode, base.customThemeColor)
                 MiaoThemeState.imageTheme.value = base.imageTheme
                 MiaoThemeState.customColors.value = base.customThemeColors
+                MiaoThemeState.glassLiquid.value = base.glassLiquid
             }
             if (base.config.isConfigured) refreshBalance()
             // v0.5.5：启动后把工作区里已有的 mcp.json 同步进「设置 → MCP 服务」（AI 曾配对但只写了文件）
@@ -1639,6 +1646,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             MiaoThemeState.theme.value = Triple(st.themeId, st.themeMode, st.customThemeColor)
             MiaoThemeState.imageTheme.value = st.imageTheme
             MiaoThemeState.customColors.value = st.customThemeColors
+            MiaoThemeState.glassLiquid.value = st.glassLiquid
         }
     }
 
@@ -1692,6 +1700,16 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(themeMode = mode) }
         persist {
             store.saveThemeMode(mode)
+            syncThemeState()
+        }
+    }
+
+    /** v0.6.0：玻璃液态模式开关（全局按钮 / 输入框 / 卡片 / 主要交互控件统一适配）。 */
+    fun setGlassLiquid(enabled: Boolean) {
+        if (_ui.value.glassLiquid == enabled) return
+        _ui.update { it.copy(glassLiquid = enabled) }
+        persist {
+            store.saveGlassLiquid(enabled)
             syncThemeState()
         }
     }
@@ -2197,12 +2215,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 "需要 url（http/https 的 Streamable HTTP 地址）或 path（工作区里的 mcp.json）。注册后服务会出现在「设置 → MCP 服务」并加载其工具。",
             )
         }
-        val (merged, added) = McpWorkspaceSync.merge(_ui.value.mcpServers, entries) { nextId() }
+        val before = _ui.value.mcpServers
+        // v0.6.0：AI 自动添加前检测是否已存在相同 MCP（同 URL 或同名）→ 不重复添加
+        val duplicates = entries.mapNotNull { e -> McpWorkspaceSync.findDuplicate(before, e) }.distinctBy { it.id }
+        val (merged, added) = McpWorkspaceSync.merge(before, entries) { nextId() }
         _ui.update { it.copy(mcpServers = merged) }
         persistMcpServers()
-        val targets = if (added.isNotEmpty()) added else merged.filter { s ->
-            s.builtin.isBlank() && entries.any { McpWorkspaceSync.normalizeUrl(it.url) == McpWorkspaceSync.normalizeUrl(s.url) }
-        }
+        val targets = if (added.isNotEmpty()) added else merged.filter { s -> duplicates.any { it.id == s.id } }
         val reports = ArrayList<String>()
         var anyOk = false
         for (srv in targets) {
@@ -2228,7 +2247,15 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val output = buildString {
-            append("已注册到应用「设置 → MCP 服务」：").append(entries.size).append(" 个服务（用户可在设置页看到并管理）。\n")
+            if (added.isEmpty()) {
+                append("已存在相同的 MCP 服务（${duplicates.joinToString("、") { it.name }.ifBlank { entries.joinToString("、") { it.name }}}），未重复添加；沿用现有配置。\n")
+            } else {
+                append("已注册到应用「设置 → MCP 服务」：").append(added.size).append(" 个服务（用户可在设置页看到并管理）。")
+                if (duplicates.isNotEmpty()) {
+                    append("\n已跳过已存在的相同 MCP：").append(duplicates.joinToString("、") { it.name }).append("（未重复添加）")
+                }
+                append('\n')
+            }
             append(reports.joinToString("\n"))
             if (!anyOk) {
                 append("\n连接失败排查：1) 确认 MCP 服务已启动并监听本机端口（127.0.0.1 指手机本机）；2) 确认地址是 Streamable HTTP 端点（通常以 /mcp 结尾）；3) 需要鉴权时在 headers 填「Key: Value」逐行；4) 可在设置页点该服务手动「测试连接」。")
@@ -2237,10 +2264,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         return DevToolResult(
-            ok = anyOk,
+            ok = anyOk || (added.isEmpty() && duplicates.isNotEmpty()),
             tool = "mcp_register",
             title = "注册 MCP 服务",
-            detail = entries.joinToString("、") { it.name }.take(80),
+            detail = added.ifEmpty { duplicates }.joinToString("、") { it.name }.take(80),
             output = output,
         )
     }
@@ -2257,8 +2284,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             return false
         }
         val st = _ui.value
-        if (st.mcpServers.any { it.id != server.id && it.name.equals(name, ignoreCase = true) }) {
-            toast("已有同名 MCP 服务器")
+        // v0.6.0：手动添加/编辑前检测是否已存在相同 MCP（同名或同归一化 URL），避免重复添加
+        val normUrl = McpWorkspaceSync.normalizeUrl(url)
+        val conflict = st.mcpServers.firstOrNull {
+            it.id != server.id && it.builtin.isBlank() &&
+                (it.name.trim().equals(name, ignoreCase = true) || McpWorkspaceSync.normalizeUrl(it.url) == normUrl)
+        }
+        if (conflict != null) {
+            val why = if (conflict.name.trim().equals(name, ignoreCase = true)) {
+                "已存在同名 MCP 服务器「${conflict.name}」"
+            } else {
+                "已存在相同地址的 MCP 服务器「${conflict.name}」"
+            }
+            toast("$why，未重复添加")
             return false
         }
         val id = if (server.id == 0L) nextId() else server.id
@@ -4839,7 +4877,28 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.59：同时持有 WiFi 高性能锁并把唤醒锁延长到 6 小时，长时间后台任务不断网
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
-        val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        // v0.6.0：外层异常兜底 —— 即使异常发生在主循环 try 之前的准备阶段，也要捕获、落错误消息并同步 UI 状态，绝不让任务静默消失或 UI 停在运行中
+        val outerExceptionHandler = CoroutineExceptionHandler { _, e ->
+            if (e is CancellationException) return@CoroutineExceptionHandler
+            FileLogger.e("Chat", "会话任务外层异常：${e.message ?: e::class.java.simpleName}", e)
+            runCatching {
+                val pendingId = _ui.value.conversations.firstOrNull { it.id == convId }
+                    ?.messages?.lastOrNull { it.role == "assistant" && it.pending }?.id
+                if (pendingId != null) {
+                    updateMessage(pendingId) { msg ->
+                        val reasonText = e.message?.take(160)?.ifBlank { e::class.java.simpleName } ?: e::class.java.simpleName
+                        msg.copy(
+                            content = if (msg.content.isBlank()) "请求失败：$reasonText" else "${msg.content}\n\n（执行异常中断：$reasonText）",
+                            error = true,
+                            pending = false,
+                        )
+                    }
+                }
+                ensureTurnUiStopped(convId, "turn-$aiId", failed = true, cancelled = false)
+                runCatching { MiaoServices.overlayFeed.onTaskFinished(false) }
+            }
+        }
+        val job = viewModelScope.launch(context = outerExceptionHandler, start = CoroutineStart.LAZY) {
             // v0.4.1：本轮代际号，用于拒绝上一轮的过期回调（并发/重试/取消后迟到的流与工具回调）
             val turnGen = turnGenSeq.incrementAndGet()
             activeTurnGen[convId] = turnGen
@@ -4898,6 +4957,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // v0.1.81：任务未完成判定——最后一次工具失败信息（后续成功清除）与相同调用重复失败计数（工具循环纠偏）
             var lastToolFailure: String? = null
             val repeatedToolFailures = HashMap<String, Int>()
+            // v0.6.0：工具失败归因与重试策略运行态
+            // - 同一工具+参数连续失败 2 次后禁止原样重试（执行前拦截）；
+            // - 连续失败达到上限 / 被拦截 → 终止工具循环并输出失败摘要。
+            var consecutiveToolFailures = 0
+            var toolLoopTerminated = false
+            var lastFailureDiagnosis: FailureDiagnosis? = null
             // v0.1.58：自动续跑时被跳过 API 上下文的「只说不做」助手消息（UI 仍展示，避免模型反复复读同一句说明）
             val skippedTurnIds = LinkedHashSet<Long>()
             // v0.1.56：任务未完成但模型停在说明/计划时自动续跑（用户只需发一遍消息）
@@ -5495,6 +5560,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 val toolMsgId = nextId()
                                 val execCallId = if (nativeCallId.isNotBlank()) nativeCallId else "c$toolMsgId"
                                 val canonTool = ToolRegistry.canonical(devCall.tool)
+                                // v0.6.0：同工具+同参数连续失败 2 次后禁止原样重试（执行前拦截，不再空转）
+                                val callSig = ToolFailureDiagnosis.toolSignature(canonTool, devCall.args)
+                                val priorSameFailures = repeatedToolFailures[callSig] ?: 0
+                                val blockedOriginalRetry = ToolFailureDiagnosis.shouldBlockOriginalRetry(priorSameFailures)
                                 val diffInfo = diffSummaryOfTool(canonTool, devCall.args)
                                 val mcpRoute = NativeToolCatalog.resolveMcp(_ui.value.mcpServers, devCall.tool)
                                 val prefix = when {
@@ -5619,14 +5688,26 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 // v0.1.57：移除「同参数失败缓存跳过」——OCR 初始化/环境首次就绪等瞬时失败后模型重试会直接执行，
                                 // 不再被误判为重复失败而跳过（避免工具被永久判定失败、无法恢复）。
+                                // v0.6.0：例外——同工具+同参数连续失败 2 次后禁止原样重试（直接返回失败与终止自检，不再执行）。
                                 var result: DevToolResult = try {
-                                    // v0.3.01：并行预执行结果按原索引回填；未预执行的调用保持顺序执行
-                                    // v0.3.04：模块工具批量预审批结果按索引传入
-                                    precomputed[callIndex] ?: executeDevCall(
-                                        cfg, devCall, convId,
-                                        onOutput = ::appendLive,
-                                        modulePreApproval = modulePreApprovals[callIndex],
-                                    )
+                                    if (blockedOriginalRetry) {
+                                        DevToolResult(
+                                            ok = false,
+                                            tool = canonTool,
+                                            title = "禁止原样重试",
+                                            detail = initialDetail.take(80),
+                                            output = "相同工具调用（$canonTool）与相同参数已连续失败 $priorSameFailures 次，已禁止原样重试，本次未执行。必须修改参数/修正解析逻辑（边界检查、字典 .get、节区存在性校验）或换用安全探测方式；无法修正则终止任务并返回失败原因。",
+                                            code = "BLOCKED_RETRY",
+                                        )
+                                    } else {
+                                        // v0.3.01：并行预执行结果按原索引回填；未预执行的调用保持顺序执行
+                                        // v0.3.04：模块工具批量预审批结果按索引传入
+                                        precomputed[callIndex] ?: executeDevCall(
+                                            cfg, devCall, convId,
+                                            onOutput = ::appendLive,
+                                            modulePreApproval = modulePreApprovals[callIndex],
+                                        )
+                                    }
                                 } catch (e: CancellationException) {
                                     progressJob.cancel()
                                     updateMessage(toolMsgId) {
@@ -5647,26 +5728,80 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     result.output.contains("当前已开启计划模式")
                                 if (!result.ok && !policyBlocked) {
                                     val repairNote = maybeAutoRepairToolFailure(canonTool, devCall, result, convId)
-                                    // v0.1.81（工具循环优化）：同一工具+参数连续失败时明确纠偏，避免模型原样反复重试空转
-                                    val sig = canonTool + "|" + devCall.args.toString()
+                                    // v0.6.0：读取 Traceback / 首行报错 / 关键上下文做结构化归因；禁止「未归类失败」
+                                    val previousDiag = lastFailureDiagnosis
+                                    val sig = callSig
                                     val repeatN = (repeatedToolFailures[sig] ?: 0) + 1
                                     repeatedToolFailures[sig] = repeatN
-                                    val retryHint = if (repeatN >= 2) {
-                                        "【系统纠偏】相同工具调用（$canonTool）与参数已连续失败 $repeatN 次：请停止原样重试，先读取报错根因并更换参数/改换工具（如 list_files/read_file 核对路径、env_list/env_check 查环境），或向用户说明阻塞点。"
-                                    } else ""
-                                    val extraNotes = listOf(repairNote, retryHint).filter { it.isNotBlank() }.joinToString("\n\n")
-                                    if (extraNotes.isNotBlank()) {
-                                        result = result.copy(output = result.output.trimEnd() + "\n\n" + extraNotes)
-                                    }
-                                    // v0.5.5：AI 自检失败原因（结构化：类别/原因/建议/依据），模型据此自愈，也随报错日志一起复制反馈
-                                    if (!result.output.contains("【AI 自检 · 失败原因】")) {
-                                        runCatching { ToolFailureDiagnosis.diagnose(canonTool, result.output) }.getOrNull()?.let { d ->
-                                            result = result.copy(output = result.output.trimEnd() + "\n\n" + d.block())
+                                    consecutiveToolFailures++
+                                    // 优先使用完整日志（部分工具把 traceback 放进 log 字段），并去掉上一轮附加的自检块避免重复匹配
+                                    val rawFailure = buildString {
+                                        val out = result.output.substringBefore("【AI 自检 · 失败原因】").trim()
+                                        if (out.isNotBlank()) append(out)
+                                        val log = result.log.substringBefore("【AI 自检 · 失败原因】").trim()
+                                        if (log.isNotBlank() && log != out) {
+                                            if (isNotEmpty()) append('\n')
+                                            append(log)
                                         }
+                                    }.ifBlank { result.output.ifBlank { result.log } }
+                                    val reachLimit = ToolFailureDiagnosis.shouldTerminateToolLoop(consecutiveToolFailures, blockedOriginalRetry)
+                                    var diag: FailureDiagnosis? = if (blockedOriginalRetry && previousDiag != null) {
+                                        // 原样重试已被阻止：沿用上一次真实失败归因作为「最后一次根因」，并改为终止决策
+                                        previousDiag.copy(
+                                            suggestion = "相同工具与参数连续失败 $priorSameFailures 次后仍原样重试，已阻止执行并终止工具循环，不再空转。${previousDiag.suggestion}",
+                                            decision = ToolFailureDiagnosis.DECISION_STOP,
+                                            uiState = ToolFailureDiagnosis.UI_FAILED,
+                                        )
+                                    } else {
+                                        runCatching {
+                                            ToolFailureDiagnosis.diagnose(
+                                                tool = canonTool,
+                                                output = rawFailure.ifBlank { "工具返回失败：${result.title.ifBlank { canonTool }}（无输出）" },
+                                                attempt = repeatN,
+                                                forceTerminal = reachLimit,
+                                                finalized = reachLimit,
+                                            )
+                                        }.getOrNull()
                                     }
-                                    lastToolFailure = "${result.title.ifBlank { canonTool }}：${result.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(100)}"
+                                    if (diag == null) {
+                                        diag = ToolFailureDiagnosis.diagnose(
+                                            tool = canonTool,
+                                            output = rawFailure.ifBlank { "工具返回失败：${result.title.ifBlank { canonTool }}（无输出）" },
+                                            attempt = repeatN,
+                                            forceTerminal = reachLimit,
+                                            finalized = reachLimit,
+                                        )
+                                    }
+                                    if (diag != null && reachLimit) {
+                                        diag = diag.withDecision(ToolFailureDiagnosis.DECISION_STOP, ToolFailureDiagnosis.UI_FAILED)
+                                    }
+                                    lastFailureDiagnosis = diag
+                                    if (reachLimit) toolLoopTerminated = true
+                                    val retryPolicy = when {
+                                        reachLimit ->
+                                            "【系统纠偏 · 终止】$canonTool 连续失败 $consecutiveToolFailures 次" +
+                                                (if (blockedOriginalRetry) "（且再次原样重试已被阻止）" else "") +
+                                                "：已达到失败上限，停止工具循环，不再重复调用，返回失败原因。"
+                                        repeatN >= ToolFailureDiagnosis.MAX_IDENTICAL_ATTEMPTS ->
+                                            "【系统纠偏 · 禁止原样重试】相同工具调用（$canonTool）与参数已连续失败 $repeatN 次：下一次必须修改参数/修正解析逻辑（边界检查、字典 .get、节区存在性校验）或换用安全探测方式；再次原样重试会被直接阻止并终止任务。"
+                                        else -> ""
+                                    }
+                                    val blockText = diag?.block().orEmpty()
+                                    val extraNotes = listOf(repairNote, blockText, retryPolicy).filter { it.isNotBlank() }.joinToString("\n\n")
+                                    if (extraNotes.isNotBlank()) {
+                                        result = result.copy(
+                                            output = result.output.trimEnd() + "\n\n" + extraNotes,
+                                            log = if (result.log.isBlank()) result.log else (
+                                                result.log.trimEnd() + "\n\n" + listOf(blockText, retryPolicy)
+                                                    .filter { it.isNotBlank() }.joinToString("\n\n")
+                                                ),
+                                        )
+                                    }
+                                    lastToolFailure = "${result.title.ifBlank { canonTool }}：${diag?.errorClass ?: ToolFailureDiagnosis.CLASS_RUNTIME} · ${diag?.reason.orEmpty().take(120)}"
                                 } else if (result.ok) {
                                     lastToolFailure = null
+                                    consecutiveToolFailures = 0
+                                    lastFailureDiagnosis = null
                                     repeatedToolFailures.clear()
                                     failuresOf(convId).counts.remove(failureKeyOf(canonTool, devCall.args))
                                     // v0.1.70：文件类工具执行成功后通知全盘索引刷新
@@ -5797,7 +5932,30 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     segmentCutReason = loopState.stopReason
                                     break
                                 }
+                                // v0.6.0：工具连续失败达上限 / 原样重试被阻止 → 本批剩余调用不再执行
+                                if (toolLoopTerminated) break
                             }
+                            // v0.6.0：工具失败终止 → 写最终失败回复（必须包含：当前状态/失败次数/最后一次根因/下一步建议），跳出主循环
+                            if (toolLoopTerminated) {
+                                val failDiag = lastFailureDiagnosis
+                                val summary = ToolFailureDiagnosis.finalSummary(
+                                    status = "已终止（工具连续失败，已停止工具循环；可点「重试」或修正后继续）",
+                                    failureCount = consecutiveToolFailures,
+                                    diagnosis = failDiag,
+                                )
+                                runCatching {
+                                    updateMessage(currentAiId) { msg ->
+                                        val head = msg.content.trim().takeIf { it.isNotBlank() }?.let { "$it\n\n" }.orEmpty()
+                                        msg.copy(content = head + summary, error = true, pending = false)
+                                    }
+                                }
+                                lastToolFailure = "${failDiag?.errorClass ?: ToolFailureDiagnosis.CLASS_RUNTIME} · ${failDiag?.reason.orEmpty().take(120)}"
+                                turnFailed = true
+                                outputIncomplete = true
+                                runCatching { flushOverlay(force = true) }
+                            }
+                            // v0.6.0：若本轮工具循环已被终止，不再处理段续接/新建下一轮占位，避免多出「本轮回复未完整生成」
+                            if (!toolLoopTerminated) {
                             // v0.3.01：批内触发段预算/打转熔断 → 落检查点并注入续接提示（下一轮自动新段）
                             if (segmentCutReason != null) {
                                 val runCut = activeAutoRunOf(convId)?.takeIf { it.status == RunStatus.EXECUTING }
@@ -5846,6 +6004,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             handled = true
                             liveStage = "think"
                             publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
+                            }
                         }
                     }
                     // 外部 MCP 工具调用（仅用户自行配置的外部服务器；内置能力全部走 DEV_CALL，不走 MCP）
@@ -5940,6 +6099,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             publishLive("$liveCompleted/$liveTotal", "正在整理结果", phase = "思考中", detail = "下一步")
                         }
                     }
+                    // v0.6.0：工具循环已因连续失败/禁止原样重试终止 → 跳出 while 主循环（不再继续请求模型空转）
+                    if (toolLoopTerminated) break
                     if (handled) continue
 
                     // v0.1.55：模型误用 MCP_CALL 调内置能力但无法映射（或外部服务未配置）→ 明确纠正并让它改用 DEV_CALL 重试
@@ -6159,9 +6320,30 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     break
                 }
+            } catch (e: CancellationException) {
+                // 用户停止 / 插话打断 / 生命周期取消：交给 finally 收尾（不伪装成完成，也不标红）
+                throw e
+            } catch (e: Exception) {
+                // v0.6.0：主循环异常不再直接抛崩导致状态残留 —— 标记失败、写入错误说明，再由 finally 统一收口 UI/执行状态
+                turnFailed = true
+                FileLogger.e("Chat", "会话主循环异常终止：${e.message ?: e::class.java.simpleName}", e)
+                withContext(NonCancellable) {
+                    runCatching {
+                        updateMessage(currentAiId) { msg ->
+                            val reasonText = e.message?.take(160)?.ifBlank { e::class.java.simpleName } ?: e::class.java.simpleName
+                            val shown = if (msg.content.isBlank()) {
+                                "请求失败：$reasonText"
+                            } else {
+                                "${msg.content}\n\n（执行异常中断：$reasonText）"
+                            }
+                            msg.copy(content = shown, error = true, pending = false)
+                        }
+                    }
+                }
             } finally {
                 val cancelledRun = !isActive
                 var queuedNext: QueuedSend? = null
+                try {
                 withContext(NonCancellable) {
                     flushOverlay(force = true)
                     if (!localMode) {
@@ -6270,6 +6452,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             if (best != null) {
                                 turnFiles.add(best.relPath)
                                 turnApkBuilt = true
+                            }
+                        }
+                    }
+                    // v0.6.0：任何失败收尾的最终回复都必须包含「当前状态 / 失败次数 / 最后一次根因 / 下一步可执行建议」
+                    // （工具连续失败终止路径已写入带标记的摘要，这里补齐流式失败/异常中断等其它失败路径，避免只有一句报错）
+                    if (turnFailed && !cancelledRun) {
+                        val failedBody = messageInTurn(currentAiId)?.content.orEmpty()
+                        if (failedBody.isNotBlank() &&
+                            !failedBody.contains("【任务终止摘要】") &&
+                            !failedBody.contains("【AI 自检 · 失败原因】")
+                        ) {
+                            val summaryDiag = lastFailureDiagnosis ?: runCatching {
+                                ToolFailureDiagnosis.diagnose("chat", failedBody, forceTerminal = true, finalized = true)
+                            }.getOrNull()
+                            val summaryText = ToolFailureDiagnosis.finalSummary(
+                                status = "已失败（本轮请求/工具执行失败，可点「重试」或修正后继续）",
+                                failureCount = maxOf(1, consecutiveToolFailures),
+                                diagnosis = summaryDiag,
+                            )
+                            updateMessage(currentAiId) {
+                                it.copy(content = failedBody.trimEnd() + "\n\n" + summaryText, error = true, pending = false)
                             }
                         }
                     }
@@ -6398,6 +6601,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
+                } catch (e: CancellationException) {
+                    // NonCancellable 内部正常不应取消；若仍被取消则继续走下方状态兜底
+                } catch (e: Exception) {
+                    FileLogger.e("Chat", "收尾阶段异常（已忽略，继续兜底同步状态）：${e.message ?: e::class.java.simpleName}", e)
+                } finally {
+                    // v0.6.0 最终兜底：任何退出路径（正常/失败/取消/异常）都关闭执行中轮次并清理 streaming/pending，
+                    // 防止 UI 停在「正在执行 N 步 / 运行中」或残留旧轮次幽灵状态。
+                    runCatching {
+                        ensureTurnUiStopped(
+                            convId = convId,
+                            turnId = execTurnId,
+                            failed = turnFailed || outputIncomplete,
+                            cancelled = cancelledRun,
+                        )
+                    }
+                }
                 KeepAliveHelper.releaseWakeLock(streamWakeLock)
                 KeepAliveHelper.releaseWifiLock(streamWifiLock)
                 if (!turnFailed && !localMode && cfg.isConfigured) refreshBalance()
@@ -6412,6 +6631,20 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         images = q.images,
                         pendingEchoId = q.echoId,
                         targetConvId = q.convId.takeIf { id -> id != 0L && _ui.value.conversations.any { it.id == id } },
+                    )
+                }
+            }
+        }
+        // v0.6.0：协程完成兜底 —— 任何异常/取消导致任务结束但内部 finally 未完成收口时，再次确保 UI/执行状态同步
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                FileLogger.w("Chat", "会话任务异常结束：${cause.message ?: cause::class.java.simpleName}")
+                runCatching {
+                    ensureTurnUiStopped(
+                        convId = convId,
+                        turnId = "turn-$aiId",
+                        failed = cause !is CancellationException,
+                        cancelled = cause is CancellationException,
                     )
                 }
             }
@@ -7516,6 +7749,79 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
+     * v0.6.0：执行态/UI 状态同步最终兜底。
+     * 任何退出路径调用都应保证：执行中轮次收口（TurnFinished，不能再显示「正在执行」）、streaming 清理、
+     * padding 助手消息落地、AutoRun 不停留在幽灵 EXECUTING；幂等，可安全重复调用。
+     */
+    private fun ensureTurnUiStopped(convId: Long, turnId: String, failed: Boolean, cancelled: Boolean) {
+        val now = System.currentTimeMillis()
+        runCatching {
+            val ids = LinkedHashSet<String>()
+            if (turnId.isNotBlank()) ids += turnId
+            execTurnConv.forEach { (tid, cid) -> if (cid == convId) ids += tid }
+            ids.forEach { tid ->
+                if (_execState.value.turns[tid]?.status == TurnStatus.RUNNING) {
+                    emitExec(ExecutionEvent.TurnFinished(tid, now, failed = failed && !cancelled, cancelled = cancelled))
+                }
+            }
+        }
+        // 清理 streaming 标记（即使 finishAssistant 未执行或中途抛异常）
+        _ui.update { st ->
+            if (convId in st.streamingConversationIds || st.streamingConversationId == convId) {
+                val remaining = st.streamingConversationIds - convId
+                st.copy(
+                    streaming = remaining.isNotEmpty(),
+                    streamingConversationIds = remaining,
+                    streamingConversationId = remaining.lastOrNull() ?: 0L,
+                    taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
+                )
+            } else st
+        }
+        // 仍处于 pending 的助手占位消息必须落地为中断/失败态，不能一直显示「生成中」
+        var pendingChanged = false
+        val convs = _ui.value.conversations.map { c ->
+            if (c.id != convId) c else {
+                var localChanged = false
+                val msgs = c.messages.map { m ->
+                    if (m.role == "assistant" && m.pending) {
+                        localChanged = true
+                        m.copy(
+                            pending = false,
+                            error = true,
+                            content = m.content.ifBlank { "（本轮执行已中断，可点「重试」或「继续」）" },
+                        )
+                    } else m
+                }
+                if (localChanged) {
+                    pendingChanged = true
+                    c.copy(messages = msgs, updatedAt = now)
+                } else c
+            }
+        }
+        if (pendingChanged) {
+            _ui.update { it.copy(conversations = convs) }
+            persistConversations()
+        }
+        // AutoRun 不允许停在幽灵 EXECUTING（cancel → 用户暂停；异常失败 → FAILED）
+        val run = autoRuns[convId]
+        if (run != null && run.status == RunStatus.EXECUTING) {
+            val next = if (cancelled) {
+                AutoRunController.onUserStop(run, now)
+            } else {
+                run.copy(
+                    status = RunStatus.FAILED,
+                    lastError = "本轮执行异常终止",
+                    updatedAt = now,
+                    finishedAt = now,
+                )
+            }
+            autoRuns[convId] = next
+            _autoRun.value = next
+            runCatching { persistAutoRunsAsync() }
+        }
+    }
+
+    /**
      * 停止生成（v0.2.01：按会话停止）。
      * - 默认只停止当前会话的任务，其他并发会话继续执行；
      * - convId = 0 表示全部停止（清空全部会话等场景）。
@@ -7591,6 +7897,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistConversations()
+        // v0.6.0：用户停止后立即同步执行态（不等协程 finally 异步收尾）——关闭本会话所有 RUNNING 轮次，禁止 UI 显示运行中
+        runCatching {
+            val closeConvs = if (convId == 0L) execTurnConv.values.toSet() else targetSet
+            closeConvs.forEach { cid -> ensureTurnUiStopped(convId = cid, turnId = "", failed = false, cancelled = true) }
+        }
         stoppedId?.let { maybeNotifyTask(it, stopped = true) }
     }
 

@@ -1203,3 +1203,16 @@
 | B45 AutoRun 取消暂停 + 恢复额度重置 | autorun / ViewModel | done | 取消→`PAUSED_BY_USER`；`onUserContinue` reset restartCount；`AutoRunControllerTest` +1 |
 | B46 执行中不显示暂停/中断 | ViewModel / ui | done（未真机） | `finishAssistant` 按剩余会话重算 streaming；`ChatScreen` 流式隐藏 AutoRun 卡 |
 
+## v0.6.0 输入框/无障碍/自检归因/状态同步/MCP 去重/玻璃液态（2027-01-02）
+
+| 功能 / 修复 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| B47 输入框多行不遮挡发送/操作按钮 | ui | done（未真机） | `ChatScreen.Composer`：去 `animateContentSize`、输入区 `heightIn(max=6行)` + `clipToBounds`、EditText 内部纵向滚动 |
+| B48 无障碍设置安全跳转 | core.util / ui / settings | done（未真机） | `AccessibilitySettingsNavigator` 逐级回退 + NEW_TASK；`PermissionOnboardingScreen`/`SettingsPhoneControlScreen` 接入；引导页按钮不依赖探测；`AgentStateSyncTest` 断言顺序 |
+| B49 自检四类归因 + 归属 + 严格六字段 | core.ai / ui | done | `ToolFailureDiagnosis` 重写；`ToolFailureDiagnosisTest` 10 条（两报错样本/归属/六字段/终止摘要/重试闸门） |
+| B50 同参失败 2 次禁止原样重试 + 上限终止摘要 | ViewModel / core.ai | done（未真机） | `toolSignature/shouldBlockOriginalRetry/shouldTerminateToolLoop/finalSummary`；循环执行前拦截；终止摘要四字段；其它 turnFailed 也补摘要 |
+| B51 UI 执行状态同步 | ViewModel / core.ai.exec | done（未真机） | 主循环 catch + 外层 `CoroutineExceptionHandler` + `invokeOnCompletion` + `ensureTurnUiStopped`；`TurnFinished` 幂等收口工具/计时；`stopGeneration` 即时同步；`reconcileStaleTurns`；`AgentStateSyncTest` 覆盖 |
+| B52 MCP 全入口去重 | core.ai / ViewModel | done | `McpWorkspaceSync.findDuplicate`（同 URL 或同名）；`saveMcpServer`/`merge`/`registerMcpFromArgs` 判重；`McpWorkspaceSyncTest` +1 |
+| B53 出错默认折叠思考/工具过程 | core.ai.exec | done | `ExecutionUiState.isTurnExpanded`：RUNNING 且无失败才默认展开；失败工具/报错助手仍常显；`ExecListBuilderTest` 更新 + 新增 |
+| 玻璃液态模式（外观主题） | core.ui / data / ViewModel / ui / settings | done（未真机） | `Theme.kt` `liquidOf`、`LiquidGlass.kt`、`Components.kt` 共享控件、ChatScreen 输入区/发送键/状态胶囊、`MiaoStore.glass_liquid`、`setGlassLiquid`、外观页开关、悬浮窗同步；`AgentStateSyncTest` 主题解析断言 |
+

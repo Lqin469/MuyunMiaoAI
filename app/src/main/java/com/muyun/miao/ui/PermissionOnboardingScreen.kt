@@ -148,14 +148,13 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
     }
 
     fun openAccessibility() {
-        val ok = runCatching {
-            context.startActivity(
-                Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS", Uri.parse("package:${context.packageName}")),
-            )
-            true
-        }.getOrDefault(false)
-        if (!ok) runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        vm.notify("请在无障碍列表中找到「沐云杪AI」并开启，返回后自动检测连接状态")
+        // v0.6.0：统一安全跳转（详情页→无障碍列表→系统设置首页逐级回退，带 NEW_TASK），失败不再静默无响应
+        val opened = com.muyun.miao.core.util.AccessibilitySettingsNavigator.open(context)
+        if (opened) {
+            vm.notify("请在无障碍列表中找到「沐云杪AI」并开启，返回后自动检测连接状态")
+        } else {
+            vm.notify("无法打开系统无障碍设置，请手动进入：系统设置 → 无障碍 → 已下载的服务 → 沐云杪AI 开启")
+        }
     }
 
     fun requestShizuku() {
@@ -320,7 +319,8 @@ fun PermissionOnboardingScreen(vm: MiaoViewModel) {
                     },
                     granted = snapshot.accessibility,
                     actionText = if (snapshot.accessibility) "已就绪" else "去开启",
-                    actionEnabled = detected && !snapshot.accessibility,
+                    // v0.6.0：不依赖 root/Shizuku 探测完成，任何时候点击都能跳转系统无障碍设置页（避免检测期间点击无响应）
+                    actionEnabled = !snapshot.accessibility,
                     onClick = { openAccessibility() },
                 )
                 Spacer(Modifier.height(10.dp))

@@ -134,6 +134,43 @@ fun SettingsAppearanceScreen(
                 )
             }
         }
+        Spacer(Modifier.height(16.dp))
+
+        // ---------------- 玻璃液态模式（v0.6.0：全局按钮 / 输入框 / 卡片 / 主要交互控件适配） ----------------
+        SettingsGroupLabel("玻璃液态模式")
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            elevation = 4.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "玻璃液态模式",
+                        color = palette.text,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (state.glassLiquid) {
+                            "已开启：按钮、输入框、卡片与主要交互控件使用半透明液态玻璃质感，自动适配当前明暗与配色，并保持文字可读"
+                        } else {
+                            "开启后全局按钮、输入框、卡片及主要交互控件呈现半透明液态玻璃质感，自动跟随明暗模式与配色预设"
+                        },
+                        color = palette.textSub,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                MiaoSwitch(
+                    checked = state.glassLiquid,
+                    onCheckedChange = { vm.setGlassLiquid(it) },
+                )
+            }
+        }
         Spacer(Modifier.height(20.dp))
 
         // ---------------- 配色预设 + 自定义色环 ----------------

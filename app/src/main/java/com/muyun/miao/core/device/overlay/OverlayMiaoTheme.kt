@@ -15,12 +15,14 @@ internal fun OverlayMiaoTheme(content: @Composable () -> Unit) {
     val theme by MiaoThemeState.theme.collectAsState()
     val imageTheme by MiaoThemeState.imageTheme.collectAsState()
     val customColors by MiaoThemeState.customColors.collectAsState()
+    val glassLiquid by MiaoThemeState.glassLiquid.collectAsState()
     MiaoTheme(
         themeId = theme.first,
         themeMode = theme.second,
         customColor = theme.third,
         imageTheme = imageTheme,
         customColors = customColors,
+        glassLiquid = glassLiquid,
         content = content,
     )
 }

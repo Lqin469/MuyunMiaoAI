@@ -59,27 +59,45 @@ class McpWorkspaceSyncTest {
         assertEquals(2, entries.distinctBy { McpWorkspaceSync.normalizeUrl(it.url) }.size)
     }
 
-    @Test fun merge_dedupes_by_url_fills_headers_and_renames_conflicts() {
+    @Test fun merge_dedupes_by_url_or_name_fills_headers_and_adds_only_new() {
         var idGen = 100L
         val existing = listOf(
             McpServer(id = 1L, name = "xie", url = "http://127.0.0.1:8788/mcp/", headers = ""),
             McpServer(id = 2L, name = "other", url = "http://127.0.0.1:9999/mcp"),
         )
         val entries = listOf(
-            // 同 URL（尾斜杠差异）→ 视为已存在，仅补 headers
-            McpImportEntry("xie", "http://127.0.0.1:8788/mcp", "X-Key: t", "project"),
-            // 同名不同 URL → 自动重命名避免覆盖
-            McpImportEntry("xie", "http://127.0.0.1:7777/mcp", "", "global"),
+            // 同 URL（尾斜杠/大小写差异）→ 已存在，仅补 headers
+            McpImportEntry("xie", "HTTP://127.0.0.1:8788/mcp", "X-Key: t", "project"),
+            // 同名不同 URL → v0.6.0 视为相同 MCP，不重复添加（不再自动 -2）
+            McpImportEntry("XIE", "http://127.0.0.1:7777/mcp", "", "global"),
+            // 同 URL 不同名 → 已存在，不重复添加
+            McpImportEntry("other-new-name", "http://127.0.0.1:9999/mcp/", "", "global"),
             McpImportEntry("fresh", "http://127.0.0.1:6666/mcp"),
+            // 同一批里重复的 fresh 也只添加一次
+            McpImportEntry("FRESH", "http://127.0.0.1:6666/mcp", "", "global"),
         )
         val (merged, added) = McpWorkspaceSync.merge(existing, entries) { idGen++ }
-        assertEquals(2, added.size)
-        assertEquals(4, merged.size)
+        assertEquals(1, added.size)
+        assertEquals(3, merged.size)
+        assertEquals(listOf("fresh"), added.map { it.name })
         val xie = merged.first { it.url.contains("8788") }
         assertEquals("X-Key: t", xie.headers)
-        assertEquals("xie-2", merged.first { it.url.contains("7777") }.name)
-        assertEquals("fresh", merged.last().name)
-        assertTrue(added.any { it.name == "xie-2" })
-        assertFalse(merged.any { it.name == "xie" && it.url.contains("7777") })
+        assertFalse(merged.any { it.url.contains("7777") })
+        assertFalse(merged.any { it.name == "xie-2" || it.name == "other-new-name" })
+    }
+
+    @Test fun find_duplicate_matches_normalized_url_or_name_ignore_case() {
+        val existing = listOf(
+            McpServer(id = 1L, name = "xie", url = "http://127.0.0.1:8788/mcp/", enabled = true),
+            McpServer(id = 2L, name = "builtin-x", url = "http://127.0.0.1:9999/mcp", builtin = "locamcp"),
+        )
+        // 同 URL（大小写/尾斜杠）
+        assertEquals(1L, McpWorkspaceSync.findDuplicate(existing, McpImportEntry("alias", "HTTP://127.0.0.1:8788/mcp"))?.id)
+        // 同名（忽略大小写）
+        assertEquals(1L, McpWorkspaceSync.findDuplicate(existing, McpImportEntry("XIE", "http://127.0.0.1:7777/mcp"))?.id)
+        // 内置服务不参与重复判定
+        assertEquals(null, McpWorkspaceSync.findDuplicate(existing, McpImportEntry("b", "http://127.0.0.1:9999/mcp")))
+        // 全新服务不重复
+        assertEquals(null, McpWorkspaceSync.findDuplicate(existing, McpImportEntry("new", "http://127.0.0.1:6666/mcp")))
     }
 }
