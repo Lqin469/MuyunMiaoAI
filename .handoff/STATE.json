@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T10:50:00+08:00",
+  "updated_at": "2027-01-02T11:35:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,23 +9,21 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.5.6：批量修复 B4/B6/B7/B12/B30；单测 315/315；未真机",
+  "phase": "v0.5.7：修复 OneUI 后台误报「未完整生成」/AutoRun 误判进程死亡/执行中 UI 显示中断（共享 ViewModel + 取消语义 + 暂停卡隐藏）；单测 316/316；未真机",
   "now": {
-    "task": "批量修复 5 个待修复 Bug：B4/B6/B7/B12/B30",
-    "started_at": "2027-01-02T10:03:00+08:00",
+    "task": "修复后台误报本轮回复未完整生成与执行中页面显示中断",
+    "started_at": "2027-01-02T10:55:00+08:00",
     "files_touched": [
-      "core/ai/ContextWindowPolicy.kt",
-      "core/device/link/DevicePathGate.kt",
-      "core/device/link/ContentTrust.kt",
-      "core/ai/TurnRequestWindow.kt",
-      "core/ai/StreamingReplyAccumulator.kt",
       "MiaoViewModel.kt",
+      "MainActivity.kt",
+      "ui/ChatScreen.kt",
+      "core/ai/autorun/AutoRunController.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.5.6/versionCode 137；单测 315/315；架构 203 文件/974 引用/0 违规；APK 108,447,621 字节 sha256 e27cbd694206b10c6bfdddbe94525b4ee5e2e4d373edb30e9116dd3b874fd99f；归档 a沐云杪AI-v0.5.6-20270102测试版.apk；未真机（无 adb 设备）"
+    "note": "0.5.7/versionCode 138；单测 316/316；架构 203 文件/974 引用/0 违规；APK 108,448,557 字节 sha256 6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24；归档 a沐云杪AI-v0.5.7-20270102测试版.apk；未真机（无 adb 设备）"
   },
   "next": [
-    "真机复验 v0.5.6：长会话工具链性能（B7）、悬浮窗流式回复收缩后继续增长（B30）、验证码/价格文本掩码（B12）",
+    "真机复验 v0.5.7（三星 OneUI）：长任务切后台/返回不误报未完整生成、AutoRun 不直接暂停、执行中不显示暂停卡",
     "剩余待修复：B9（测试编译警告/文档）、B11（命令白名单裁决）、B31（插话末轮 token 兜底入账）；B10 动态 trust 污点",
     "若再闪退：运行日志页复制 miao.log CRASH 段"
   ],
@@ -39,15 +37,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（315/315 通过）",
+    "test": "ok（316/316 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-02T10:50:00+08:00"
+    "last_checked": "2027-01-02T11:35:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（315/315 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（316/316 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -55,12 +53,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.5.6",
-    "tag": "v0.5.6",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.6",
-    "asset": "MuyunMiaoAI-v0.5.6-test.apk",
-    "size": 108447621,
-    "sha256": "e27cbd694206b10c6bfdddbe94525b4ee5e2e4d373edb30e9116dd3b874fd99f"
+    "version": "0.5.7",
+    "tag": "v0.5.7",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.7",
+    "asset": "MuyunMiaoAI-v0.5.7-test.apk",
+    "size": 108448557,
+    "sha256": "6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

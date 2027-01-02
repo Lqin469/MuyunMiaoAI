@@ -1194,3 +1194,12 @@
 | B12 仅验证码语境掩码 6 位数字 | core.device | done | `ContentTrust.maskSecrets`；`mask_secrets_only_masks_six_digits_in_otp_context` |
 | B30 回复增量/快照状态机 | core.ai / ViewModel | done | `StreamingReplyAccumulator`；`StreamingReplyAccumulatorTest` 4 条 |
 
+## v0.5.7 后台误报中断与执行中 UI 状态错位修复（2027-01-02）
+
+| 修复 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| B45 进程级共享 ViewModel（Activity 销毁不取消任务） | ViewModel / MainActivity | done（未真机） | `MiaoViewModel.shared(application)`；`MainActivity` 改用共享实例 |
+| B45 取消轮按中断收尾（不误报未完整生成） | ViewModel | done（未真机） | `contentReady` 排除 cancelledRun；`finishAssistant(interrupted=cancelledRun)` |
+| B45 AutoRun 取消暂停 + 恢复额度重置 | autorun / ViewModel | done | 取消→`PAUSED_BY_USER`；`onUserContinue` reset restartCount；`AutoRunControllerTest` +1 |
+| B46 执行中不显示暂停/中断 | ViewModel / ui | done（未真机） | `finishAssistant` 按剩余会话重算 streaming；`ChatScreen` 流式隐藏 AutoRun 卡 |
+

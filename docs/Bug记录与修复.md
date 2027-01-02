@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 3 | B9,B11,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 40 | B1,B2,B3,B4,B5,B6,B7,B8,B12,B13–B29,B30,B32–B44 |
+| 已修复 | 42 | B1,B2,B3,B4,B5,B6,B7,B8,B12,B13–B29,B30,B32–B44,B45,B46 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -339,6 +339,27 @@
 
 ---
 
+## 十二、v0.5.7 后台误报中断与 UI 状态错位（B45/B46，2027-01-02 已修复）
+
+### B45 · 长任务在后台被误报「本轮回复未完整生成」并卡在「自动执行已暂停」【高 · 后台/生命周期，已修复 v0.5.7】
+- **现象**（三星 S25 Ultra / OneUI 9 / Android 17）：一开始正常，长时间后台/多次切换后开始出现红色「（本轮回复未完整生成，可点「继续 / 重新对话」重试）」，随后底部出现「自动执行已暂停（第 N 段）」，用户以为后台被杀（已给满权限）。
+- **根因链**：
+  1. `MainActivity` 用 Compose `viewModel()` 获取 `MiaoViewModel`（Activity 级 ViewModelStore）。OneUI 在后台销毁 Activity（进程因前台保活服务仍存活）→ ViewModel `onCleared` → `viewModelScope` 被取消；
+  2. 对话主循环运行在 `viewModelScope.launch` 上，被取消后进入 `finally`：非插话取消时 `cancelledRun=true` 但 `steerCut=false` → 旧实现传 `finishAssistant(interrupted=steerCut=false, outputComplete=false)`；此时末尾助手占位消息正文为空 → 走 `finishAssistant` 的 `else` 分支写入「本轮回复未完整生成，可点「继续 / 重新对话」重试」并 `error=true` 持久化（这不是进程真被杀时的恢复文案，所以看不到「应用在后台被系统回收」）；
+  3. 同一 `finally` 中 AutoRun 仍保持 `EXECUTING` 落盘；Activity 重建后新 ViewModel `init → recoverAutoRunsOnStart` 把 EXECUTING 当进程死亡 → `PAUSED_RECOVERABLE` → `onRecovered` 累计 `restartCount`（≤2 自动续；第 3 次起转 `WAITING_USER`）→ 卡片「自动执行已暂停（第 N 段）」（标题为 WAITING_USER/PAUSED_* 分支，非 BLOCKED 分支）。这也解释了「一开始不会出现、后面才出现」：反复后台销毁累计 restartCount 超过上限；且 `onUserContinue` 未重置 `restartCount`，手动再继续后下次仍直接卡住。
+- **修复**：
+  1. **进程级共享 ViewModel**：新增 `MiaoViewModel.shared(application)`（`@Volatile` 单例 + 同步初始化），`MainActivity` 改用共享实例——后台 Activity 被销毁/重建不再触发 `onCleared`，流式/工具协程、`viewModelScope` 保活收集器与 UI 状态跨 Activity 存活，任务不中断；只有进程真被杀才走 pending 恢复。
+  2. **取消语义修正**：`contentReady` 排除 `cancelledRun`；`finishAssistant(interrupted = cancelledRun, outputComplete = willComplete)`（取消轮不再进「未完整生成」红色报错分支，保留已有正文/停止说明、不置 error）；interrupted 分支保留已有内容不再补错误文案。
+  3. **AutoRun 状态一致**：非插话取消时把仍为 `EXECUTING` 的 Run 落为 `PAUSED_BY_USER`（可恢复、不误判进程死亡）；`onUserContinue` 重置 `restartCount=0`（手动继续后重新给 2 次自动恢复额度）。
+- **验证**：新增 `AutoRunControllerTest.user_continue_after_restart_limit_resets_auto_recovery_budget`（3 次后 WAITING_USER → 手动继续 restartCount=0 → 再两次自动恢复、第三次再 WAITING_USER）；全量单测 316/316；`assembleDebug` 通过；未真机。
+
+### B46 · AI 仍在执行任务但页面显示已中断/暂停【中 · UI 状态，已修复 v0.5.7】
+- **根因**：① `finishAssistant` 收尾时无条件 `streaming=false / streamingConversationId=0 / taskStartedAt=0`，多会话或某会话仍在执行时会被另一会话的收尾清掉全局流式状态；② `ChatScreen` 的 `autoCardRun`（自动执行暂停/阻断决策卡）未判断当前会话是否正在流式执行，旧 Run 的 `PAUSED_* / WAITING_USER` 状态会在 AI 正在输出时继续显示「自动执行已暂停」，造成「AI 在干活但页面显示中断」。
+- **修复**：① `finishAssistant` 只从 `streamingConversationIds` 移除本会话并按剩余会话重算 `streaming / streamingConversationId / taskStartedAt`；② `ChatScreen` 当前会话 `convStreaming` 为真时隐藏暂停/阻断决策卡（`val autoCardRun = if (convStreaming) null else ...`），本轮真正结束再显示；结合 B45 的共享 ViewModel，Activity 重建后仍保持同一执行态。
+- **验证**：全量单测 316/316、`assembleDebug` 通过；需真机长任务切后台/返回复验。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -396,3 +417,9 @@
 - 改动：`ContextWindowPolicy.kt`（B4 锚点位置增量摘要）、`DevicePathGate.kt`（B6 动作复评 + DELETE 只读保护）、`ContentTrust.kt`（B12 OTP 语境才掩码）、新增 `core/ai/TurnRequestWindow.kt` + `MiaoViewModel.kt`（B7 历史快照 + 尾部增量 + messageInTurn）、新增 `core/ai/StreamingReplyAccumulator.kt` + `MiaoViewModel.kt`（B30 回复快照/增量统一状态机）。
 - 验证：单测 315/315（+10：ContextWindowPolicyTest 1、DeviceLinkAndExecTest 2、TurnRequestWindowTest 3、StreamingReplyAccumulatorTest 4）；`assembleDebug` 通过；架构检查 203 文件 / 974 引用 / 0 违规；APK 108,447,621 字节 sha256 `e27cbd694206b10c6bfdddbe94525b4ee5e2e4d373edb30e9116dd3b874fd99f`；未真机（无 adb 设备）。
 - 遗留：待修复 Bug 剩 B9（文档/测试警告）、B11（命令白名单需裁决）、B31（插话末轮 token 兜底入账）；B10 动态 trust 污点待做。
+
+### 2027-01-02 · v0.5.7 · B45/B46（后台误报未完整生成、AutoRun 误判进程死亡、UI 执行中被显示中断）
+- 改动：`MiaoViewModel.kt`（`shared()` 进程级单例、取消轮 interrupted 收尾、取消时 AutoRun→PAUSED_BY_USER、finishAssistant 按剩余会话重算 streaming）、`MainActivity.kt`（改用 `MiaoViewModel.shared(application)`）、`ui/ChatScreen.kt`（流式中隐藏 AutoRun 暂停/阻断卡）、`core/ai/autorun/AutoRunController.kt`（onUserContinue 重置 restartCount）。
+- 技术参考：Android ViewModel 生命周期（Activity 销毁 → ViewModelStore.cleared → viewModelScope 取消）；OneUI 后台保活前台服务但销毁 Activity 的行为特征。
+- 验证：单测 316/316（+1：AutoRunControllerTest）；`assembleDebug` 通过；架构检查 203 文件 / 974 引用 / 0 违规；APK 108,448,557 字节 sha256 `6fc9819b2f05c6abdc977bbae0bccc613cb7ec98fa908c6fdf3c826f3dbd4a24`；未真机（无设备）。
+- 遗留：B9/B11/B31 待修复；B10 trust 污点待做；真机需复验：长任务切后台→返回不出现红色未完整生成/AutoRun 不卡暂停、对话执行中不显示暂停卡。

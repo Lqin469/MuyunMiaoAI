@@ -1168,12 +1168,16 @@ fun ChatScreen(
                 }
             }
             // v0.3.01：自动执行预算到顶 / 验收阻断 / 暂停时的内联决策卡（复用审批卡位置，不遮挡输入框）
-            val autoCardRun = autoBudgetPrompt?.takeIf { it.conversationId == state.currentConversationId }
-                ?: autoRun?.takeIf {
-                    it.conversationId == state.currentConversationId && !it.status.terminal &&
-                        (it.status == RunStatus.PAUSED_BY_USER || it.status == RunStatus.PAUSED_RECOVERABLE ||
-                            it.status == RunStatus.BLOCKED || it.status == RunStatus.SUSPENDED_BUDGET || it.status == RunStatus.WAITING_USER)
-                }
+            // v0.5.7（修复「AI 还在执行任务但页面显示已中断/暂停」）：当前会话正在执行时隐藏暂停/阻断决策卡，
+            // 等本轮真正结束再显示，避免旧 Run 状态覆盖正在执行的界面。
+            val autoCardRun = if (convStreaming) null else {
+                autoBudgetPrompt?.takeIf { it.conversationId == state.currentConversationId }
+                    ?: autoRun?.takeIf {
+                        it.conversationId == state.currentConversationId && !it.status.terminal &&
+                            (it.status == RunStatus.PAUSED_BY_USER || it.status == RunStatus.PAUSED_RECOVERABLE ||
+                                it.status == RunStatus.BLOCKED || it.status == RunStatus.SUSPENDED_BUDGET || it.status == RunStatus.WAITING_USER)
+                    }
+            }
             if (autoCardRun != null) {
                 AutoBudgetPromptCard(
                     run = autoCardRun,

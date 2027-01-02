@@ -207,8 +207,12 @@ object AutoRunController {
         return if (base.status == RunStatus.SUSPENDED_BUDGET) {
             AutoRunStateMachine.reduce(base, RunEvent.BUDGET_EXTEND).first
         } else {
-            // 阻断后由用户明确恢复：重置完成失败计数，允许新一轮 3 次验收尝试
-            val fresh = if (base.status == RunStatus.BLOCKED) base.copy(completionFailCount = 0) else base
+            // 阻断后由用户明确恢复：重置完成失败计数，允许新一轮 3 次验收尝试；
+            // v0.5.7：同时重置重启次数——用户手动继续后重新给 2 次自动恢复额度，避免多次后台回收后每次都直接卡在 WAITING_USER
+            val fresh = base.copy(
+                completionFailCount = if (base.status == RunStatus.BLOCKED) 0 else base.completionFailCount,
+                restartCount = 0,
+            )
             AutoRunStateMachine.reduce(fresh, RunEvent.USER_CONTINUE).first
         }
     }

@@ -6275,7 +6275,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     val finalDeliveryIssues = TaskDeliveryPolicy.deliveryIssues(text, turnFiles, turnWarnings, turnApkBuilt, devTurn, lastToolFailure)
                     val deliveryOk = finalDeliveryIssues.isEmpty()
-                    val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !steerCut
+                    // v0.5.7：任何取消（用户停止 / 插话 / 生命周期中断）都不是「未完整生成」的失败，取消轮一律不判完成也不标红
+                    val contentReady = finalBody.isNotBlank() && !outputIncomplete && !turnFailed && !cancelledRun
                     val willComplete = contentReady && deliveryOk
                     // v0.4.5：轮次状态机收尾（终态后忽略迟到事件）
                     runCatching {
@@ -6307,6 +6308,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     val (doneRun, _) = AutoRunController.onModelDone(runNow, tNow, true, emptyList())
                                     autoRuns[convId] = doneRun
                                     _autoRun.value = doneRun
+                                    persistAutoRunsAsync()
+                                }
+                                // v0.5.7：被取消（且非插话续跑）的轮次把仍在 EXECUTING 的 Run 落为「用户暂停」，
+                                // 避免 AutoRun 停在幽灵 EXECUTING 状态（下次启动被当作进程死亡累计 restartCount）
+                                cancelledRun && !steerCut && runNow.status == RunStatus.EXECUTING -> {
+                                    val pausedRun = AutoRunController.onUserStop(runNow, tNow)
+                                    autoRuns[convId] = pausedRun
+                                    _autoRun.value = pausedRun
                                     persistAutoRunsAsync()
                                 }
                                 turnFailed && !cancelledRun && runNow.status == RunStatus.EXECUTING -> {
@@ -6351,7 +6360,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             if (msg.role == "assistant") msg.copy(files = (msg.files + deliveredFiles).distinct()) else msg
                         }
                     }
-                    val persisted = finishAssistant(currentAiId, interrupted = steerCut, outputComplete = willComplete)
+                    // v0.5.7：取消轮按「中断」收尾（不再走 outputComplete=false 的「本轮回复未完整生成」红色报错路径）
+                    val persisted = finishAssistant(currentAiId, interrupted = cancelledRun, outputComplete = willComplete)
                     val completionOk = willComplete && persisted
                     runCatching {
                         when {
@@ -7314,7 +7324,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     messages = c.messages.map { m ->
                         if (m.id == aiId && m.pending) {
                             val fallback = when {
-                                interrupted -> ""
+                                // v0.5.7：中断保留已落盘内容（含停止生成写入的说明），不再补「未完整生成」错误文案
+                                interrupted -> m.content
                                 m.content.isNotBlank() -> m.content
                                 outputComplete -> when {
                                     // v0.1.45：交付文件不等于任务完成，不再伪造「已完成，共交付 N 个文件」
@@ -7342,14 +7353,19 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val saved = if (found) {
             runCatching { store.saveConversations(updated, currentId) }.isSuccess
         } else true
-        _ui.update {
-            val started = it.taskStartedAt
-            it.copy(
+        // v0.5.7（修复「AI 还在执行任务，页面却显示中断/空闲」）：只移除本会话的流式标记，
+        // 不把全局 streaming 无条件清零，其他仍在执行的会话不会被这一轮收尾误伤。
+        val finishingConvId = _ui.value.conversations.firstOrNull { c -> c.messages.any { it.id == aiId } }?.id
+        _ui.update { st ->
+            val remaining = if (finishingConvId != null) st.streamingConversationIds - finishingConvId else st.streamingConversationIds
+            val started = st.taskStartedAt
+            st.copy(
                 conversations = updated,
-                streaming = false,
-                streamingConversationId = 0L,
-                lastTaskDurationMs = if (started > 0L) (now - started).coerceAtLeast(0L) else it.lastTaskDurationMs,
-                taskStartedAt = 0L,
+                streaming = remaining.isNotEmpty(),
+                streamingConversationIds = remaining,
+                streamingConversationId = remaining.lastOrNull() ?: 0L,
+                lastTaskDurationMs = if (remaining.isEmpty() && started > 0L) (now - started).coerceAtLeast(0L) else st.lastTaskDurationMs,
+                taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
             )
         }
         if (!saved) {
@@ -7580,4 +7596,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 提示类 Toast 供界面直接调用。 */
     fun notify(text: String) = toast(text)
+
+    companion object {
+        /**
+         * v0.5.7（修复后台被系统销毁 Activity 导致长任务被取消、误报「本轮回复未完整生成」与 AutoRun 误判进程死亡）：
+         * 进程级共享实例。Activity 被 OneUI 等系统在后台销毁/重建时不再触发 ViewModel.onCleared → viewModelScope 取消，
+         * 正在流式输出/执行工具的对话协程继续运行，新 Activity 直接复用同一实例（状态与任务都不丢）。
+         * 仅当进程真正被杀死时才会重建实例，此时由落盘 pending 消息 + AutoRun 恢复逻辑接管。
+         */
+        @Volatile private var sharedInstance: MiaoViewModel? = null
+
+        fun shared(application: Application): MiaoViewModel {
+            sharedInstance?.let { return it }
+            return synchronized(this) {
+                sharedInstance ?: MiaoViewModel(application.applicationContext as? Application ?: application).also {
+                    sharedInstance = it
+                }
+            }
+        }
+    }
 }

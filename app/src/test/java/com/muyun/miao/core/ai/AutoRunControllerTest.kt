@@ -188,4 +188,31 @@ class AutoRunControllerTest {
         assertTrue(doneOutcome is AutoRunOutcome.Continue)
         assertEquals(RunStatus.EXECUTING, afterDone.status)
     }
+
+
+    @Test fun user_continue_after_restart_limit_resets_auto_recovery_budget() {
+        // v0.5.7：多次后台回收后 Run 进入 WAITING_USER；用户手动「继续」应清零 restartCount，重新获得自动恢复额度
+        val run = started()
+        val dead = AutoRunController.onProcessDeath(run, 1000L)
+        var r = dead
+        repeat(3) { i ->
+            val (next, _) = AutoRunController.onRecovered(r.copy(status = RunStatus.PAUSED_RECOVERABLE), 2000L + i)
+            r = next
+        }
+        assertEquals(RunStatus.WAITING_USER, r.status)
+        assertEquals(3, r.restartCount)
+        val resumed = AutoRunController.onUserContinue(r, 9000L)
+        assertEquals(RunStatus.EXECUTING, resumed.status)
+        assertEquals(0, resumed.restartCount)
+        // 重置后再遇到两次进程死亡仍可自动恢复（第三次才转 WAITING_USER）
+        val (a1, auto1) = AutoRunController.onRecovered(AutoRunController.onProcessDeath(resumed, 10000L), 11000L)
+        assertTrue(auto1)
+        assertEquals(1, a1.restartCount)
+        val (a2, auto2) = AutoRunController.onRecovered(a1.copy(status = RunStatus.PAUSED_RECOVERABLE), 12000L)
+        assertTrue(auto2)
+        assertEquals(2, a2.restartCount)
+        val (a3, auto3) = AutoRunController.onRecovered(a2.copy(status = RunStatus.PAUSED_RECOVERABLE), 13000L)
+        assertTrue(!auto3)
+        assertEquals(RunStatus.WAITING_USER, a3.status)
+    }
 }

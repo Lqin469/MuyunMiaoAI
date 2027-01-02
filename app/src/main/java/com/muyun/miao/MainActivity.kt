@@ -351,7 +351,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent {
-            val vm: MiaoViewModel = viewModel()
+            // v0.5.7：使用进程级共享 ViewModel —— 后台 Activity 被系统销毁/重建时任务协程不被取消，界面重连后继续显示执行中
+            val vm: MiaoViewModel = MiaoViewModel.shared(application)
             appVm = vm
             val state by vm.ui.collectAsState()
             // 前台每 20 秒落一次使用时长，避免长时间停留或异常退出丢数据
