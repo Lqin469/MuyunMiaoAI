@@ -4246,6 +4246,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 交付功能（内置，强制）：任务完成时必须调用 deliver 工具声明最终交付物——files=[成品路径]（要 APP 必须是 .apk，不要列源码/说明文件）、kind=apk/web/doc/code、summary=1-3 句交付说明；系统据此生成交付卡片并校验形态。只在正文罗列文件名或贴文件内容不算交付；deliver 返回校验失败时按提示补齐成品（如先 apk_build）再调用 deliver。")
         sb.append("\n- 环境：Alpine PRoot 用 env_call（lite 默认就绪，支持 sh/awk/sed/grep/管道）；android 构建需 aapt2/zipalign 可执行，ARM 不匹配时系统会自动修复 build-tools。")
         sb.append("\n- 数据：工作区 /storage/emulated/0/Mychangwu（容器 /root/workspace）；统一数据 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("。")
+        sb.append("\n- 工作区结构：projects/<slug>/ 为项目根（标准骨架：AGENTS.md、开发文档/、测试调试/、参考/、.handoff/）；散文件按类型入 应用/代码/文档/图片/数据/其他；日志与说明写项目内 开发文档/；根目录有 目录说明.md。")
         sb.append("\n- 开发文档按 Qyguifan + .handoff 精简保留：AGENTS.md、STATE.md/STATE.json、FEATURES.md、待开发.md；只写必要内容，避免冗长重复。")
         // ---------- v0.2.01：AI 开发输出规范（结果摘要 / 关键变更 / 必要提示） ----------
         sb.append("\n\n## 输出规范（让用户快速理解产出，避免堆叠代码）")

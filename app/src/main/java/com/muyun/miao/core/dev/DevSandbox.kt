@@ -1084,7 +1084,9 @@ object DevSandbox {
         val project = args.optString("project").trim()
         val activeScope = scope?.takeIf { it.isActive }
         val scopedBase: File? = when (activeScope?.type) {
-            ProjectScope.TYPE_SANDBOX -> ProjectWorkspace.sandboxBase(root, activeScope)
+            // v0.5.1：项目目录在当前工作区根缺失时，回退探测公共/回退 Mychangwu 下的同名 projects/<slug>
+            ProjectScope.TYPE_SANDBOX -> DevWorkspace.resolveSandboxProjectDir(root, activeScope.dir, context)
+                ?: ProjectWorkspace.sandboxBase(root, activeScope)
             ProjectScope.TYPE_LOCAL -> DevWorkspace.resolveLocalProjectRoot(activeScope.dir)
             else -> null
         }
@@ -1626,20 +1628,17 @@ object DevSandbox {
             // v0.1.55：逆向分析直连工具（原生解析 APK / DEX / AXML，无需 MCP）
             "apk_info", "apk_analyze", "apk_verify", "apk_verify_v2", "axml_dump", "dex_info", "dex_strings", "dex_search" -> {
                 // v0.1.80（自检报告 P2-2）：/data/app 私有目录 APK 先用 Shizuku/Root 临时复制到工作区再分析，用完删除
-                val (stagePath, stagedCopy) = if (scopedBase == null) {
-                    stagePrivateAppFile(context, root, rawPath)
-                } else {
-                    rawPath to null
-                }
-                val file: File? = if (scopedBase != null) {
-                    val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, stagePath, allowOutside = allowOutside)
-                    if (err != null) {
-                        runCatching { stagedCopy?.delete() }
-                        return err
+                // v0.5.1：绑定项目目录（scopedBase 非空）时也保留私有目录 APK 的 Shizuku/Root 暂存兜底：
+                // 原先 scoped 模式直接跳过暂存，/data/app 私有目录 APK 在绑定项目后无法分析。暂存文件直接使用。
+                val (stagePath, stagedCopy) = stagePrivateAppFile(context, root, rawPath)
+                val file: File? = when {
+                    stagedCopy != null -> stagedCopy
+                    scopedBase != null -> {
+                        val (resolved, err) = resolveScopedOrFail(tool, title, scopedBase, stagePath, allowOutside = allowOutside)
+                        if (err != null) return err
+                        resolved?.takeIf { it.exists() && it.isFile }
                     }
-                    resolved?.takeIf { it.exists() && it.isFile }
-                } else {
-                    resolveAnyFile(root, stagePath, project)
+                    else -> resolveAnyFile(root, stagePath, project)
                 }
                 if (file == null) {
                     runCatching { stagedCopy?.delete() }

@@ -1134,3 +1134,14 @@
 | 内置交付工具 deliver + 提示词 | core.ai, core.dev, ViewModel | done（未真机） | `DeliveryManifest` + `deliver` 工具（34 内置）+ 系统提示词强制交付；`DeliveryManifestTest` 6 条 |
 | Bug B3 / B8 | core.ai, overlay | done | clipMessage 严格预算 + 测试；`OverlayFeed.onReplySnapshot` 收缩回退 |
 
+## v0.5.1 工具失败即显、容器项目路径预检与自动映射、布局优化、Mychangwu 目录规范（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 工具失败点击即刻展开 | ui | done（未真机） | DevToolMessage `if (open)` 直接渲染；折叠摘要 3 行/220 字 |
+| 容器项目目录预检/自动绑定 | core.dev | done | `WorkspacePreflight` + `LinuxEnv.extraBinds`；`WorkspacePreflightTest` 8 条 |
+| 路径规范化（反斜杠/宿主路径） | core.dev | done | `SandboxPathMap` 反斜杠变体；`WorkspacePreflightTest.rewrites_host_paths_and_backslash_before_checks` |
+| 私有 APK 暂存覆盖 scoped 模式 | core.dev | done | `stagePrivateAppFile` 始终先尝试；失败回退原解析 |
+| 布局紧凑 + 状态条阶段化 | ui / core.ai.exec | done（未真机） | `ExecUi` 收紧、`GROUP_PREVIEW_LIMIT=6`、`StreamingStatusPill(execState)` 阶段/已用时/最近动作 |
+| Mychangwu 目录规范整理 | core.dev | done | `ensureWorkspaceLayout`/`ensureProjectSkeleton`/`resolveSandboxProjectDir`；`WorkspaceLayoutTest` 2 条 |
+

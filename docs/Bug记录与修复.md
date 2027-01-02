@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 6 | B4,B6,B7,B9,B11,B12 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 16 | B1,B2,B3,B5,B8,B13–B23 |
+| 已修复 | 19 | B1,B2,B3,B5,B8,B13–B26 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -171,6 +171,31 @@
 
 ---
 
+## 七、v0.5.1 工具失败即刻可见、容器项目路径预检、思考/状态布局（2027-01-02 已修复）
+
+### B24 · 工具调用失败后点击展开看不到内容，要等一会才显示【中 · UI/执行展示，已修复 v0.5.1】
+- **位置**：`ui/ChatScreen.kt` DevToolMessage 展开区（原 `AnimatedVisibility + expandVertically`）。
+- **根因**：失败工具展开走 `AnimatedVisibility(enter = fadeIn + expandVertically(tween(SETTLE_MS)))`；执行中每 0.5~1s 的进度刷新（`updateMessage`）+ 流式重组会反复推动大段日志（最多 1800 字）逐帧测量/布局，展开动画被严重拖慢，表现为点击后空白、过一会内容才出来。
+- **修复**：工具详情展开改为 `if (open) { Column { ... } }` **直接渲染无动画**；同时收紧紧凑布局（行距/内边距/图标字号、折叠态报错摘要 6 行→3 行 220 字、失败时参数/思考链默认折叠）。
+- **验证**：`compileDebugKotlin`/`assembleDebug` 通过；待真机点击确认即时显示。
+
+### B25 · 工具调用失败：`/root/workspace/projects` 不存在，ls/wc/cd 直接报 No such file or directory【高 · 工具执行，已修复 v0.5.1】
+- **位置**：`core/dev/LinuxEnv.kt`（容器执行入口）、新增 `core/dev/WorkspacePreflight.kt`、`core/dev/DevWorkspace.kt`、`core/dev/DevSandbox.kt`。
+- **根因**：① 容器 `/root/workspace` 绑定的是当前解析到的工作区根（权限变化后可能是应用专属回退根），而项目 `projects/<slug>` 实际在公共 Mychangwu 下 → 容器内 `projects/` 不存在；② v0.5.0 的宿主路径改写只做字符串替换，不校验目录是否存在、也不会自动挂载候选根里的真实项目目录；③ 文件工具绑定项目目录（scoped）时跳过了 `/data/app` 私有 APK 的 Shizuku/Root 暂存兜底；④ 文件工具项目目录缺失时不会回退探测另一工作区根。
+- **修复**：
+  1. 新增 `WorkspacePreflight.prepare`：命令进容器前提取 `/root/workspace/projects[/<slug>]` 引用 → 探测当前工作区根与候选根（公共 Mychangwu、应用专属 Mychangwu）；缺失则 `mkdir` 挂载点并加 `-b <真实目录>:/root/workspace/projects[/<slug>]` 自动绑定；都没有则返回 5 行内结构化错误（`[PATH_NOT_FOUND]` + 已探测路径 + 可用项目 + 处理建议），不再对空路径执行 shell；
+  2. `LinuxEnv.buildProotArgv` 增加 `extraBinds`；`run()` 接入预检，命令改写兼容 `/` 与 `\`（`SandboxPathMap` 支持反斜杠宿主路径）；
+  3. `DevWorkspace.resolveSandboxProjectDir`：文件工具按项目目录解析时，当前根无则回退探测候选根；
+  4. `DevSandbox` 私有目录 APK 暂存保留且覆盖 scoped 模式（`stagePrivateAppFile` 始终先尝试 Shizuku/Root 复制）。
+- **验证**：`WorkspacePreflightTest` 8 条（自动映射/单项目映射/结构化缺失/占位创建/路径改写/反斜杠/引用提取）；全量单测 281/281。
+
+### B26 · 思考链与执行状态布局拥挤、看不出还在干活【中 · 布局/动效，已修复 v0.5.1】
+- **现象**：截图里大量「已调用工具」逐行铺开、失败红卡堆叠、底部状态条长期只显示「思考中 已思考 02:10」，看起来像卡住。
+- **修复**：① 收紧布局：轮次头/工具组头 min 高度 30→26dp、竖向 padding 5→3dp、字号 12→11.5sp；工具行图标 18→16dp、padding 4→2dp；思考行 18→16dp、摘要 42→30 字；大工具组默认预览 12→6 条（页脚可「显示全部/收起」）；② 移除工具详情与正文区的 `AnimatedVisibility` 高度动画；③ 底部状态条 `StreamingStatusPill` 接入 `ExecutionUiState`：阶段细分「思考中 / 工具调用中（带正在执行的工具动作）/ 等待结果 / 压缩上下文 / 网络重连 / 生成中」、时长文案改「已用时 mm:ss」、摘要合并「正在执行：xxx · 已写入 N 文件 · 工具 N 次 · 失败 M」并保持 spark 呼吸指示；去掉状态条自身 `animateContentSize`。
+- **验证**：`assembleDebug` 通过；待真机确认观感与流畅度。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -195,4 +220,10 @@
 - 改动：`ChatScreen.kt`（ReasoningStrip 直接展开、去 AssistantCard 根 animateContentSize、错误布局 CollapsibleToolDetail、INTERMEDIATE 不显示时间语音）、`ExecListBuilder.kt`（MessagePart.INTERMEDIATE）、新增 `core/dev/SandboxPathMap.kt` + `LinuxEnv.kt` 接入、新增 `core/ai/DeliveryManifest.kt` + `deliver` 工具（DevSandbox.tools/BuiltinToolSchemas/ToolRegistry/MiaoViewModel 分发与提示词）、`ContextWindowPolicy.kt`（B3）、`OverlayFeed.kt` + `MiaoViewModel.kt`（B8）。
 - 验证：单测 271/271（新增 SandboxPathMapTest 4、DeliveryManifestTest 6、B3 1、更新 ExecListBuilderTest/ModuleHarnessTest 断言）；`assembleDebug` 通过；架构检查 196 文件 / 954 引用 / 0 违规；APK 108,359,789 字节 sha256 `51f3b829c565803936493bd3d2a029dc79dfd45c8ae4ac6f742c1d273d0dcc40`；未真机（无连接设备）。
 - 遗留：B4/B6/B7/B9/B11/B12 待修复；B10 的 trust 污点待做；deliver 交互需真机复验。
+
+### 2027-01-02 · v0.5.1 · B24/B25/B26 + Mychangwu 目录规范整理
+- 改动：新增 `core/dev/WorkspacePreflight.kt`、`core/dev/WorkspaceLayout`（DevWorkspace 内 `ensureWorkspaceLayout`/`ensureProjectSkeleton`/`resolveSandboxProjectDir`）；`LinuxEnv.kt`（extraBinds+预检）、`SandboxPathMap.kt`（反斜杠）、`DevSandbox.kt`（scoped 私有 APK 暂存 + 项目目录回退）、`ChatScreen.kt`（工具详情/正文直接渲染、紧凑布局、状态条阶段/已用时/最近动作）、`ExecListBuilder.kt`（预览 6 条）、`ExecUi.kt`（头紧凑）、`MiaoViewModel.kt`（提示词工作区结构）。
+- 规范参考：qyguifan v1.0.2（项目库/源码根结构、收尾清单）+ muyun-handoff v1.1.0（.handoff 九文件、交接状态）。
+- 验证：单测 281/281（新增 WorkspacePreflightTest 8、WorkspaceLayoutTest 2）；`assembleDebug` 通过；架构检查 197 文件 / 957 引用 / 0 违规；APK 108,373,533 字节 sha256 `67793a57e5dc7455e3fcc8a760503cd243b3cec803616ffffe5d12c95913c51b`；未真机（无设备）。
+- 遗留：B4/B6/B7/B9/B11/B12 待修复；B10 trust 污点待做；工作区目录规范整理后 AI 新项目自动带标准骨架，旧项目不迁移文件。
 

@@ -88,8 +88,8 @@ object ExecListBuilder {
     const val REASONING_CHAIN_MAX_SEGMENTS = 4
     /** v0.4.9：中间助手正文达到该字数视为「重要正文段」，始终可见。 */
     const val HIGHLIGHT_MIN_CHARS = 12
-    /** v0.4.9：展开大工具组时默认只预览最近 N 条调用。 */
-    const val GROUP_PREVIEW_LIMIT = 12
+    /** v0.4.9：展开大工具组时默认只预览最近 N 条调用；v0.5.1：12 → 6，减少展开后密密麻麻。 */
+    const val GROUP_PREVIEW_LIMIT = 6
 
     fun build(messages: List<ChatMessage>, exec: ExecutionUiState): List<ExecItem> {
         val out = ArrayList<ExecItem>(messages.size + 4)

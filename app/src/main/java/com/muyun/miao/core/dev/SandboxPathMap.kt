@@ -18,7 +18,7 @@ object SandboxPathMap {
         "/mnt/sdcard/Mychangwu",
     )
 
-    private fun isPathChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '.' || c == '-'
+    private fun isPathChar(c: Char): Boolean = c.isLetterOrDigit() || c == '_' || c == '.' || c == '-' || c == '\\'
 
     /**
      * 改写命令中的宿主工作区路径前缀 → `/root/workspace`。
@@ -33,11 +33,18 @@ object SandboxPathMap {
         roots += HOST_ROOTS
         workspaceRoot?.absolutePath?.replace('\\', '/')?.trimEnd('/')?.takeIf { it.length > 1 }?.let { roots += it }
         var out = command
+        // v0.5.1：兼容反斜杠写法（\storage\emulated\0\Mychangwu\...）与 / 混用
+        val variants = LinkedHashSet<String>()
         for (root in roots) {
-            out = replaceRoot(out, root)
+            variants += root
+            variants += root.replace('/', '\\')
             val bare = root.removePrefix("/")
-            if (bare.isNotEmpty()) out = replaceRoot(out, bare)
+            if (bare.isNotEmpty()) {
+                variants += bare
+                variants += bare.replace('/', '\\')
+            }
         }
+        for (root in variants) out = replaceRoot(out, root)
         return out
     }
 
@@ -49,7 +56,7 @@ object SandboxPathMap {
             if (text.startsWith(root, i)) {
                 val beforeOk = i == 0 || !isPathChar(text[i - 1])
                 val end = i + root.length
-                val afterOk = end >= text.length || text[end] == '/' || !isPathChar(text[end])
+                val afterOk = end >= text.length || text[end] == '/' || text[end] == '\\' || !isPathChar(text[end])
                 if (beforeOk && afterOk) {
                     sb.append("/root/workspace")
                     i = end

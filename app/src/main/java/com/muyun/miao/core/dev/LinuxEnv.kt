@@ -383,6 +383,8 @@ object LinuxEnv {
         workdir: String = "/root/workspace",
         sharedStorageMode: SharedStorageMode = SharedStorageMode.NONE,
         moduleBinds: List<ModuleBind> = emptyList(),
+        /** v0.5.1：预检自动映射的额外绑定（hostPath -> guestPath），如候选根 projects 目录挂到 /root/workspace/projects。 */
+        extraBinds: List<Pair<String, String>> = emptyList(),
         shellCommand: String,
     ): List<String> {
         val proot = File(prootDir, "libproot.so")
@@ -417,6 +419,13 @@ object LinuxEnv {
             argv.add("-b")
             argv.add("${bind.hostDir.absolutePath}:$guest")
         }
+        // v0.5.1：自动映射绑定（工作区 projects 缺失时把真实项目目录挂到容器内）
+        for ((host, guest) in extraBinds) {
+            if (host.isBlank() || guest.isBlank() || !guest.startsWith("/root/workspace")) continue
+            runCatching { File(rootfs, guest.trimStart('/')).mkdirs() }
+            argv.add("-b")
+            argv.add("$host:$guest")
+        }
         argv.add("-w")
         argv.add(workdir)
         argv.add(shellFor(rootfs))
@@ -450,9 +459,16 @@ object LinuxEnv {
         }
         val tmpDir = File(rootfs, "tmp").apply { mkdirs() }
         // v0.3.00：PRoot 参数统一由 buildProotArgv 生成（默认不绑定 /sdcard，模块目录只读绑定）
-        // v0.5.0：命令里的宿主工作区路径（/storage/emulated/0/Mychangwu/... 等）在容器内不存在，
-        // 先改写为容器内 /root/workspace，避免 ls/wc 等直接报 No such file or directory（工具调用失败）。
-        val containerCommand = SandboxPathMap.rewriteCommand(command, workspaceRoot)
+        // v0.5.1（修复 /root/workspace/projects 不存在导致 ls/wc/cd 失败）：
+        // 执行前预检项目目录是否存在：缺失时自动绑定候选根（公共 Mychangwu / 应用专属 Mychangwu）里的真实项目目录；
+        // 真的没有该目录则直接返回结构化可操作错误，不把空路径交给 shell 报一堆 No such file or directory。
+        // 同时完成宿主路径 → /root/workspace 的归一改写（兼容 / 与 \）。
+        val candidateRoots = ArrayList<File>(3)
+        runCatching { candidateRoots += File(Environment.getExternalStorageDirectory(), DevWorkspace.ROOT_NAME) }
+        runCatching { context.getExternalFilesDir(null)?.let { candidateRoots += File(it, DevWorkspace.ROOT_NAME) } }
+        val preflight = WorkspacePreflight.prepare(workspaceRoot, command, candidateRoots)
+        if (!preflight.ok) return Result(false, preflight.error, -1)
+        val containerCommand = preflight.command
         val argv = buildProotArgv(
             context = context,
             rootfs = rootfs,
@@ -461,6 +477,7 @@ object LinuxEnv {
             workdir = workdir,
             sharedStorageMode = sharedStorageMode,
             moduleBinds = moduleBinds,
+            extraBinds = preflight.binds,
             shellCommand = containerCommand,
         )
 
@@ -591,7 +608,9 @@ object LinuxEnv {
             }
         }
         val code = runCatching { process.exitValue() }.getOrDefault(-1)
-        val text = out.build().trimEnd()
+        val rawText = out.build().trimEnd()
+        // v0.5.1：自动映射提示只加一行（精简，不把长模板反复注入上下文）
+        val text = if (preflight.note.isBlank()) rawText else (preflight.note + if (rawText.isBlank()) "" else "\n" + rawText)
         return when {
             cancelled -> Result(
                 false,

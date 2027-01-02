@@ -151,6 +151,8 @@ object DevWorkspace {
         val dir = File(projects, clean)
         if (dir.exists()) error("项目目录已存在：projects/$clean/")
         if (!dir.mkdirs() || !dir.isDirectory) error("无法创建项目目录：projects/$clean/")
+        // v0.5.1：新建沙盒项目自动铺设标准骨架（AGENTS.md / 开发文档 / 测试调试 / 参考 / .handoff）
+        ensureProjectSkeleton(dir, clean)
         dir
     }
 
@@ -188,12 +190,143 @@ object DevWorkspace {
 
     fun ensureCategories(root: File) {
         val key = root.absolutePath
-        if (categoriesReadyFor == key && DevCategories.all { File(root, it.dir).isDirectory }) return
+        if (categoriesReadyFor == key && DevCategories.all { File(root, it.dir).isDirectory } &&
+            File(root, "projects").isDirectory && File(root, "工具索引").isDirectory
+        ) return
         DevCategories.forEach { cat ->
             runCatching { File(root, cat.dir).mkdirs() }
         }
+        // v0.5.1（按 qyguifan / muyun-handoff 规范整理 Mychangwu 目录）：补齐标准目录与目录说明
+        runCatching { ensureWorkspaceLayout(root) }
         categoriesReadyFor = key
     }
+
+    /** 工作区标准目录名（v0.5.1）：项目目录 / 附件 / 工具索引（其余 应用·代码·文档·图片·数据·其他 为散文件分类）。 */
+    val WORKSPACE_STANDARD_DIRS: List<String> = listOf("projects", "附件", "工具索引")
+
+    /** 项目标准骨架子目录（对齐 qyguifan 源码根与 muyun-handoff 记忆层）。 */
+    val PROJECT_STANDARD_DIRS: List<String> = listOf("开发文档", "测试调试", "参考", ".handoff")
+
+    /**
+     * v0.5.1：Mychangwu 根目录标准结构（幂等，纯文件操作可单测）：
+     * - 保留既有 6 个散文件分类目录，新增 projects（项目）、附件、工具索引；
+     * - 写入 `目录说明.md`（给用户与 AI 的目录约定；已存在不覆盖）。
+     */
+    fun ensureWorkspaceLayout(root: File) {
+        runCatching { root.mkdirs() }
+        WORKSPACE_STANDARD_DIRS.forEach { runCatching { File(root, it).mkdirs() } }
+        writeIfMissing(File(root, "目录说明.md"), WORKSPACE_LAYOUT_DOC)
+    }
+
+    /**
+     * v0.5.1：单个沙盒项目的标准骨架（幂等，不覆盖已有文件）：
+     * ```
+     * projects/<slug>/
+     * ├── AGENTS.md
+     * ├── 开发文档/ (开发日志.md · 功能日志.md · 开发过程恢复.md)
+     * ├── 测试调试/
+     * ├── 参考/
+     * └── .handoff/ (AGENT.md · STATE.md · STATE.json · FEATURES.md · MAP.md · CONVENTIONS.md)
+     * ```
+     */
+    fun ensureProjectSkeleton(projectDir: File, projectName: String = "") {
+        runCatching {
+            projectDir.mkdirs()
+            PROJECT_STANDARD_DIRS.forEach { File(projectDir, it).mkdirs() }
+            val name = projectName.trim().ifBlank { projectDir.name }
+            writeIfMissing(File(projectDir, "AGENTS.md"), projectAgentsDoc(name))
+            writeIfMissing(File(projectDir, "开发文档/开发日志.md"), "# 开发日志 · $name\n\n> 按版本记录改动、验证与遗留，最新在上。\n")
+            writeIfMissing(File(projectDir, "开发文档/功能日志.md"), "# 功能日志 · $name\n\n> 按版本记录新增/变更功能，最新在上。\n")
+            writeIfMissing(File(projectDir, "开发文档/开发过程恢复.md"), "# 开发过程恢复 · $name\n\n> 交接摘要：当前进度、下一步、验证方式。\n")
+            writeIfMissing(File(projectDir, ".handoff/AGENT.md"), "# 项目入口 · $name\n\n动手前读 `STATE.md`（进度/下一步）与 `CONVENTIONS.md`（约定）；改完代码同步 STATE / FEATURES。\n")
+            writeIfMissing(File(projectDir, ".handoff/STATE.md"), "# 状态 · $name\n\n- 当前：项目初始化完成\n- 下一步：按需求开始开发\n")
+            writeIfMissing(File(projectDir, ".handoff/STATE.json"), "{\n  \"schema\": 1,\n  \"project\": \"$name\",\n  \"phase\": \"初始化\",\n  \"next\": []\n}\n")
+            writeIfMissing(File(projectDir, ".handoff/FEATURES.md"), "# 功能台账 · $name\n\n| 功能 | 状态 | 证据 |\n|---|---|---|\n")
+            writeIfMissing(File(projectDir, ".handoff/MAP.md"), "# 任务→文件 · $name\n\n| 我要做什么 | 改这些文件 | 注意 |\n|---|---|---|\n")
+            writeIfMissing(File(projectDir, ".handoff/CONVENTIONS.md"), "# 约定 · $name\n\n- 命名/目录/接口保持一致；改动不破坏既有路径、权限声明与工具参数\n- 文档写进 `开发文档/`，过程文件与临时产物不散落根目录\n")
+        }
+    }
+
+    /** v0.5.1：候选工作区根（公共 Mychangwu + 应用专属 Mychangwu），用于项目目录缺失时的自动回退探测。 */
+    fun workspaceCandidates(context: Context? = null): List<File> {
+        val out = ArrayList<File>(3)
+        runCatching { out += publicRoot() }
+        runCatching { context?.getExternalFilesDir(null)?.let { out += File(it, ROOT_NAME) } }
+        return out.distinctBy { it.absolutePath }
+    }
+
+    /**
+     * v0.5.1：解析沙盒项目目录 `projects/<slug>`；当前工作区根下不存在时自动回退探测候选根
+     * （如公共 Mychangwu 与回退根切换后项目仍在另一处）。都不存在时返回 root 下预期路径。
+     */
+    fun resolveSandboxProjectDir(root: File, scopeDir: String, context: Context? = null): File? {
+        val segs = scopeDir.trim().replace('\\', '/').trim('/').split('/').filter { it.isNotBlank() }
+        if (segs.size != 2 || segs[0] != SandboxProjects.PROJECTS_SEGMENT) return null
+        val slug = segs[1]
+        if (slug.isBlank() || slug == "." || slug == ".." || slug.contains("..")) return null
+        val direct = runCatching {
+            File(File(root, SandboxProjects.PROJECTS_SEGMENT), slug).canonicalFile
+        }.getOrNull() ?: return null
+        if (direct.isDirectory) return direct
+        for (cand in workspaceCandidates(context)) {
+            val alt = runCatching {
+                if (cand.canonicalPath == root.canonicalPath) return@runCatching null
+                File(File(cand, SandboxProjects.PROJECTS_SEGMENT), slug).canonicalFile
+            }.getOrNull()
+            if (alt != null && alt.isDirectory) return alt
+        }
+        return direct
+    }
+
+    private fun writeIfMissing(file: File, text: String) {
+        runCatching {
+            if (!file.exists()) {
+                file.parentFile?.mkdirs()
+                file.writeText(text)
+            }
+        }
+    }
+
+    private val WORKSPACE_LAYOUT_DOC: String = """
+# Mychangwu 工作区目录说明
+
+> 参考 qyguifan 项目库规范与 muyun-handoff 交接规范整理；AI 与用户共用同一结构约定。
+
+## 根目录
+- `projects/`：沙盒项目目录（每个项目一个 `<slug>/`，标准骨架见下）。
+- `应用/` `代码/` `文档/` `图片/` `数据/` `其他/`：未绑定项目的散文件按类型归档（保持兼容）。
+- `附件/`：聊天附件保存目录。
+- `工具索引/`：工具使用记录（`<工具名>.md`：用途、实际路径、备注）。
+- `目录说明.md`：本文件。
+
+## 沙盒项目标准骨架（projects/<slug>/）
+- `AGENTS.md`：项目入口（30 秒了解先读什么、改完要回写什么）。
+- `开发文档/`：`开发日志.md`、`功能日志.md`、`开发过程恢复.md`（涉及 UI 再加 `UI设计规范.md`）。
+- `测试调试/`：测试日志与调试记录（未授权测试不补写）。
+- `参考/`：参考代码、素材与外部资料。
+- `.handoff/`：交接记忆（`AGENT.md`、`STATE.md`、`STATE.json`、`FEATURES.md`、`MAP.md`、`CONVENTIONS.md`）。
+- 成品（如 `.apk`、`.html`、最终文档）放项目根或原有输出位置，交付用内置 `deliver` 工具声明。
+
+## 约定
+- 不破坏既有路径调用、权限声明、工具参数与已有功能；旧文件无需搬家，新文件按上述结构落位。
+- 日志与说明写进 `开发文档/`，临时文件写 `其他/临时分析/` 或系统临时目录。
+""".trimStart()
+
+    private fun projectAgentsDoc(name: String): String = """
+# $name · 项目入口
+
+> 由沐云杪AI 按工作区规范自动生成（v0.5.1），可自由补充。
+
+## 先读什么
+1. `开发文档/开发过程恢复.md`：上次做到哪、下一步。
+2. `.handoff/STATE.md`：当前阶段与待办。
+3. `.handoff/CONVENTIONS.md`：命名、目录与禁止事项。
+
+## 约定
+- 新改动同步更新 `开发文档/开发日志.md` 与 `.handoff/STATE.md`。
+- 成品放项目根（如 `app-debug.apk`、`index.html`），交付时调用 `deliver` 工具声明。
+- 不删除/破坏既有路径与工具参数。
+""".trimStart()
 
     /**
      * v0.1.82（第四轮 P3-N2）：清理应用自身产生的过期临时分析副本（其他/临时分析 下超过 24 小时的自动中转 APK），

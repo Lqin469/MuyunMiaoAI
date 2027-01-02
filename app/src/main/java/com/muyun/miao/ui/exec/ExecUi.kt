@@ -82,27 +82,27 @@ fun TurnCollapseHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 30.dp)
+            .heightIn(min = 26.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 5.dp)
+            .padding(horizontal = 4.dp, vertical = 3.dp)
             .semantics { contentDescription = "本轮执行，$label，${if (expanded) "已展开" else "已折叠"}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             color = palette.textSub,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = "›",
             color = palette.textFaint,
-            fontSize = 17.sp,
+            fontSize = 15.sp,
             lineHeight = 17.sp,
             modifier = Modifier.graphicsLayer { rotationZ = chevron },
         )
@@ -138,10 +138,10 @@ fun ToolCallGroupHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 30.dp)
+            .heightIn(min = 26.dp)
             .clip(RoundedCornerShape(9.dp))
             .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 5.dp)
+            .padding(horizontal = 4.dp, vertical = 3.dp)
             .semantics {
                 contentDescription = "$count 次工具调用" +
                     (if (failed > 0) "，失败 $failed 次" else "") +
@@ -153,12 +153,12 @@ fun ToolCallGroupHeader(
         Text(
             text = "$count 次工具调用" + if (running) " · 运行中" else "",
             color = palette.textSub.copy(alpha = pulse),
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
         if (failed > 0) {
-            Text(text = "失败 $failed", color = palette.danger, fontSize = 10.5.sp)
+            Text(text = "失败 $failed", color = palette.danger, fontSize = 10.sp)
             Spacer(Modifier.width(6.dp))
         }
         Text(

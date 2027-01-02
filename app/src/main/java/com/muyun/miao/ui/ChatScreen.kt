@@ -113,8 +113,11 @@ import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.autorun.RunStatus
 import com.muyun.miao.core.ai.exec.ExecItem
 import com.muyun.miao.core.ai.exec.ExecListBuilder
+import com.muyun.miao.core.ai.exec.ExecutionUiState
 import com.muyun.miao.core.ai.exec.MessagePart
+import com.muyun.miao.core.ai.exec.ToolCallStatus
 import com.muyun.miao.core.ai.exec.ToolRunState
+import com.muyun.miao.core.ai.exec.TransientStatus
 import com.muyun.miao.ui.exec.AutoBudgetPromptCard
 import com.muyun.miao.ui.exec.DiffCard
 import com.muyun.miao.ui.exec.ToolCallGroupHeader
@@ -1254,6 +1257,7 @@ fun ChatScreen(
                     Box(modifier = Modifier.fillMaxWidth().tourAnchor("chat.streaming")) {
                         StreamingStatusPill(
                             state = state,
+                            execState = execState,
                             preview = showStreamingTourDemo,
                         )
                     }
@@ -3179,7 +3183,8 @@ private fun DevToolMessage(
     val errorPreview = if (message.error) {
         // 优先提取报错关键字/系统报错段（可定位修复），提取不到时回退完整输出前几行
         val source = extractErrorOnly(output).ifBlank { output }
-        source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(6).joinToString("\n").take(420)
+        // v0.5.1：折叠态报错摘要收紧为 3 行 / 220 字，避免多条失败卡堆满屏幕（展开可看完整报错原因）
+        source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n").take(220)
     } else ""
     val rowShape = RoundedCornerShape(14.dp)
     // v0.4.8（动效优化）：去掉外层 animateContentSize（展开由内部 AnimatedVisibility 单次动画负责），
@@ -3193,19 +3198,19 @@ private fun DevToolMessage(
             modifier = Modifier
                 .fillMaxWidth()
                 .pressable(onClick = onToggleExpand, shape = rowShape, scaleDown = 0.985f)
-                .padding(horizontal = 2.dp, vertical = 4.dp),
+                .padding(horizontal = 2.dp, vertical = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(16.dp)
                         .clip(CircleShape)
                         .background((if (message.error) palette.danger else palette.primary).copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (message.pending && !message.error) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                             color = palette.primary,
                             strokeWidth = 1.5.dp,
                         )
@@ -3214,16 +3219,16 @@ private fun DevToolMessage(
                             imageVector = icon,
                             contentDescription = null,
                             tint = if (message.error) palette.danger else palette.primary,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(10.dp),
                         )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = rowTitle,
                     color = if (message.error) palette.danger else palette.text,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -3249,12 +3254,12 @@ private fun DevToolMessage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, start = 26.dp, end = 2.dp)
+                        .padding(top = 2.dp, start = 24.dp, end = 2.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(palette.danger.copy(alpha = 0.07f))
                         .border(1.dp, palette.danger.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 9.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     val fixText = message.toolOutput.ifBlank { message.content }
                     val fixCmd = remember(message.id, fixText) { FixCommand.extractShellCommand(fixText) }
@@ -3365,22 +3370,15 @@ private fun DevToolMessage(
                     }
                 }
             }
-            AnimatedVisibility(
-                visible = open,
-                enter = if (animateTransitions) {
-                    fadeIn(tween(MiaoMotion.QUICK_MS)) + expandVertically(
-                        animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard),
-                    )
-                } else EnterTransition.None,
-                exit = if (animateTransitions) {
-                    fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS))
-                } else ExitTransition.None,
-            ) {
+            // v0.5.1（修复「点击失败工具看不到内容、要等一会才显示」）：去掉展开的 AnimatedVisibility
+            // 高度动画——流式期间每 500ms~1s 进度刷新 + 大段日志展开动画逐帧重排会严重卡顿，内容像要等一会才出来。
+            // 现在点击即直接渲染完整详情（无动画延迟）。
+            if (open) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 5.dp, start = 27.dp, end = 2.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(top = 3.dp, start = 24.dp, end = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val running = message.pending && !message.error
                     // v0.3.05：报错时优先展示完整报错日志与复制入口（放在所有详情块之前）
@@ -4264,16 +4262,8 @@ private fun AssistantCard(
                 animateTransitions = animateTransitions,
             )
         }
-        // v0.3.06：正文区从「思考中」过渡到正文时淡入 + 展开（v0.3.08：仅执行中启用）
-        AnimatedVisibility(
-            visible = showBody,
-            enter = if (animateTransitions) {
-                fadeIn(tween(MiaoMotion.SETTLE_MS)) + expandVertically(tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
-            } else EnterTransition.None,
-            exit = if (animateTransitions) {
-                fadeOut(tween(MiaoMotion.QUICK_MS)) + shrinkVertically(tween(MiaoMotion.QUICK_MS, easing = MiaoMotion.Standard))
-            } else ExitTransition.None,
-        ) {
+        // v0.5.1：正文区直接渲染（去掉高度展开动画）——流式输出/思考转正文时逐帧重排是卡顿来源之一
+        if (showBody) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             when {
                 showTyping -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4600,7 +4590,7 @@ private fun ReasoningStrip(
     var translating by remember { mutableStateOf(false) }
     val clean = remember(text) { text.trim() }
     // 思考中不计算折叠摘要（标签固定为「思考中」），减少每个 token 的字符串扫描
-    val snippet = if (active) "" else remember(clean) { reasoningPreviewLine(clean, false) }.take(42)
+    val snippet = if (active) "" else remember(clean) { reasoningPreviewLine(clean, false) }.take(30)
     // 一轮结束（streaming true→false）时：用户没手动展开过则自动收成一行动态摘要；用户主动展开则保留阅读
     var wasStreaming by remember { mutableStateOf(streaming) }
     LaunchedEffect(streaming) {
@@ -4623,7 +4613,7 @@ private fun ReasoningStrip(
         active && expanded -> "思考中 · 完整思考链"
         active -> "思考中"
         expanded -> (elapsedLabel?.let { "$it · 完整思考链" } ?: "思考 · 完整思考链")
-        else -> (elapsedLabel?.let { "$it · $snippet" } ?: ("思考 · " + snippet + if (snippet.length >= 42) "…" else ""))
+        else -> (elapsedLabel?.let { "$it · $snippet" } ?: ("思考 · " + snippet + if (snippet.length >= 30) "…" else ""))
     }
     // 进行中呼吸透明度：在 graphicsLayer 绘制阶段读取动画值，避免 60fps 重组整个思考行
     val labelPulse: State<Float>? = if (active && !expanded) {
@@ -4650,12 +4640,12 @@ private fun ReasoningStrip(
             .semantics {
                 contentDescription = if (expanded) "收起思考过程" else "展开完整思考过程"
             }
-            .padding(horizontal = 2.dp, vertical = 1.dp),
+            .padding(horizontal = 2.dp, vertical = 0.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(16.dp)
                     .clip(CircleShape)
                     .background(palette.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
@@ -4664,15 +4654,15 @@ private fun ReasoningStrip(
                     imageVector = MiaoIcons.Spark,
                     contentDescription = null,
                     tint = palette.primary,
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.size(10.dp),
                 )
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 text = label,
                 color = if (active) palette.primary else palette.textSub,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -4964,6 +4954,8 @@ private fun StreamingStatusPill(
     state: MiaoUiState,
     modifier: Modifier = Modifier,
     preview: Boolean = false,
+    /** v0.5.1：用于显示阶段（工具调用中/等待结果/压缩上下文/网络重连）与最近动作摘要。 */
+    execState: ExecutionUiState? = null,
 ) {
     val palette = MiaoColors.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -4976,12 +4968,20 @@ private fun StreamingStatusPill(
     val started = if (preview) now - 12_000L else (state.taskStartedAt.takeIf { it > 0L } ?: now)
     val secs = ((now - started) / 1000L).coerceAtLeast(0L)
     val latest = state.currentConversation?.messages?.lastOrNull()
+    // v0.5.1（持续有进度感）：阶段按执行状态细分，避免长时间只有「思考中」看起来像卡住
+    val runningTool = if (preview) null else execState?.tools?.values?.lastOrNull { it.status == ToolCallStatus.RUNNING }
+    val retrying = if (preview) false else execState?.transients?.any { it is TransientStatus.Retrying } == true
+    val compacting = if (preview) false else execState?.transients?.any { it is TransientStatus.Compaction } == true
     val actualPhase = when {
         preview -> ""
         state.promptOptimizing -> "优化提示词中"
-        latest?.role == "tool" && latest.pending -> "执行工具中"
-        latest?.content.isNullOrBlank() -> "思考中"
-        else -> "生成中"
+        compacting -> "压缩上下文"
+        retrying -> "网络重连"
+        runningTool != null -> "工具调用中"
+        latest?.role == "tool" && latest.pending -> "等待结果"
+        latest?.role == "assistant" && latest.pending && latest.content.isBlank() -> "思考中"
+        latest?.pending == true -> "生成中"
+        else -> "思考中"
     }
     val transition = rememberInfiniteTransition(label = "streamPill")
     val dotAlpha by transition.animateFloat(
@@ -4994,7 +4994,11 @@ private fun StreamingStatusPill(
         label = "streamDot",
     )
     val shape = RoundedCornerShape(999.dp)
-    val summaryText = if (preview) "" else state.liveSummary.trim()
+    val actionText = if (preview) "" else runningTool?.let { t ->
+        "正在执行：" + t.actionLabel.ifBlank { t.toolName }.take(18)
+    }.orEmpty()
+    val summaryText = if (preview) "" else listOf(actionText, state.liveSummary.trim())
+        .filter { it.isNotBlank() }.joinToString(" · ")
     val phaseTitle = when {
         preview -> "思考中"
         actualPhase.isNotBlank() -> actualPhase
@@ -5003,7 +5007,6 @@ private fun StreamingStatusPill(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .animateContentSize(animationSpec = tween(MiaoMotion.SETTLE_MS, easing = MiaoMotion.Standard))
             .heightIn(min = 40.dp)
             .shadow(
                 elevation = 4.dp,
@@ -5040,7 +5043,7 @@ private fun StreamingStatusPill(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "已思考 %02d:%02d".format(secs / 60, secs % 60),
+                    text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
                     color = palette.textSub,
                     fontSize = 10.sp,
                     lineHeight = 13.sp,
