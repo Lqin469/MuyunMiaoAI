@@ -44,6 +44,7 @@ import com.muyun.miao.core.device.link.ExecutionGate
 import com.muyun.miao.core.device.link.ExecutionRequest
 import com.muyun.miao.core.device.link.ContentTrust
 import com.muyun.miao.core.device.link.GateDecision
+import com.muyun.miao.core.device.link.TrustTaintTracker
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -614,8 +615,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val queuedSends = ArrayDeque<QueuedSend>()
     private val queuedSendLock = Any()
-    /** 插话打断时上一段生成已消耗的 token（按会话保存，带入下一次 sendMessage 合并计费）。 */
-    private val steerCarryByConv = ConcurrentHashMap<Long, IntArray>()
+    /**
+     * v0.6.3（Bug B31）：插话打断时上一段生成已消耗的 token（按会话保存，带入下一次 sendMessage 合并计费）。
+     * 任何终止路径（停止 / 新建或切换会话 / 删除 / 重启恢复）都会兜底入账一次，避免未入账。
+     */
+    private val steerCarryByConv = ConcurrentHashMap<Long, com.muyun.miao.core.ai.SteerCarry>()
+    /** v0.6.3（Bug B10）：每轮来源污点（网页/外部附件/屏幕 → 执行闸门 trust）。 */
+    private val trustTaint = TrustTaintTracker()
     /** 最近一次非图片主题的配色 id（关闭背景图取色/移除背景图时回退）。 */
     private var lastNonImageTheme: String = "mist"
     /** v0.1.59：移动数据安装询问是否已被用户忽略（本次运行内不再弹）。 */
@@ -790,6 +796,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 stored.userMemory
             }
             _ui.value = base.copy(userMemory = memory)
+            // v0.6.3（B31）：恢复上次进程被杀时尚未合并入账的插话 token，并立即兜底入账一次
+            runCatching {
+                restoreSteerCarries(stored.steerCarry)
+                if (steerCarryByConv.isNotEmpty()) flushAllSteerCarries("restore_after_restart")
+            }.onFailure { FileLogger.w("Chat", "恢复插话未入账 token 失败：${it.message}") }
             lastNonImageTheme = stored.themeId.takeIf { it.isNotBlank() && it != "image" } ?: "mist"
             // 迁移后的供应商配置落盘，后续启动直接读取新格式
             if (stored.providers.isNotEmpty()) {
@@ -4164,6 +4175,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (ids.isEmpty()) return
         val st = _ui.value
         st.streamingConversationIds.filter { it in ids }.forEach { stopGeneration(it) }
+        ids.forEach { flushSteerCarry(it, "delete_conversations") }
         val remaining = st.conversations.filterNot { it.id in ids }
         val newCurrent = if (st.currentConversationId in ids) {
             remaining.firstOrNull()?.id ?: 0L
@@ -4242,6 +4254,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun newConversation() {
+        // v0.6.3（B31）：切换/新建会话前对遗留未入账的插话 token 兜底入账
+        flushAllSteerCarries("new_conversation")
         // v0.2.00：新对话不中断正在执行的任务（参考 dsh-Go / Aiqyll 多会话独立运行），且默认不继承上个会话的目录绑定
         val st = _ui.value
         val cur = st.conversations.firstOrNull { it.id == st.currentConversationId }
@@ -4268,6 +4282,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val st = _ui.value
         if (st.currentConversationId == id) return
         if (st.conversations.none { it.id == id }) return
+        // v0.6.3（B31）：切换会话前兜底入账遗留的插话 token
+        flushAllSteerCarries("switch_conversation")
         _ui.update { it.copy(currentConversationId = id, lastTurnCost = null, lastRouteLabel = "") }
         persistConversations()
         // v0.3.12：会话可能绑定不同供应商/模型，切换后刷新余额与归属校验，避免显示上一供应商的余额
@@ -4277,6 +4293,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 删除某个会话；若删的是当前会话则自动切到最近一条；仅在删除正在执行的会话时停止任务。 */
     fun deleteConversation(id: Long) {
         if (_ui.value.isStreamingConversation(id)) stopGeneration(id)
+        flushSteerCarry(id, "delete_conversation")
         val st = _ui.value
         val remaining = st.conversations.filterNot { it.id == id }
         val newCurrent = if (st.currentConversationId == id) {
@@ -4617,7 +4634,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         turnBrowseReadsByConv.remove(convId)
         if (!steer && resumePrompt == null) {
             approvedToolsOf(convId).clear()
-            steerCarryByConv.remove(convId)
+            // v0.6.3（B31）：非插话新轮次若仍有未入账的插话 token，先兜底入账再清空，避免丢失
+            flushSteerCarry(convId, "new_turn")
+            // v0.6.3（B10）：新一轮用户消息清空上轮污点；本轮带图片附件时按外部不可信内容标记
+            trustTaint.beginTurn(convId)
+            if (turnImages.isNotEmpty()) trustTaint.mark(convId, ContentTrust.UNTRUSTED_FILE)
         }
         // v0.1.90：会话标题与项目名按对话内容自动生成并更新（简洁概括核心需求、保留关键功能词）
         val previousUserTexts = active.messages.filter { it.role == "user" }.map { it.content }
@@ -4932,8 +4953,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             // 插话续写：接续上一段被打断生成已消耗的 token（按会话取），最终合并显示在本轮费用里
             if (steer) {
                 steerCarryByConv.remove(convId)?.let { carry ->
-                    totalInputTok = carry.getOrElse(0) { 0 }
-                    totalOutputTok = carry.getOrElse(1) { 0 }
+                    totalInputTok = carry.inputTokens
+                    totalOutputTok = carry.outputTokens
+                    totalCachedTok = carry.cachedTokens
+                    saveSteerCarriesAsync()
                 }
             }
             var currentAiId = aiId
@@ -5804,6 +5827,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     lastFailureDiagnosis = null
                                     repeatedToolFailures.clear()
                                     failuresOf(convId).counts.remove(failureKeyOf(canonTool, devCall.args))
+                                    // v0.6.3（B10）：记录本轮来源污点（网页/外部附件/屏幕）与 AI 写入的脚本路径
+                                    runCatching {
+                                        trustTaint.noteToolResult(convId, canonTool, devCall.args.optString("path").ifBlank { null })
+                                    }
                                     // v0.1.70：文件类工具执行成功后通知全盘索引刷新
                                     if (canonTool in setOf("write_file", "append_file", "edit_file", "create_file", "delete_file", "make_dir", "run", "env_install", "env_remove", "apk_build")) {
                                         runCatching { PhoneFileScanner.notifyLocalChange() }
@@ -6374,7 +6401,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (!turnFailed) {
                             if (steerCutNow) {
                                 // 插话：已消耗 token 带入该会话下一条消息，最终合并显示在本轮费用里（不在本轮记账，避免双算）
-                                steerCarryByConv[convId] = intArrayOf(totalInputTok, totalOutputTok)
+                                steerCarryByConv[convId] = com.muyun.miao.core.ai.SteerCarry(totalInputTok, totalOutputTok, totalCachedTok, activeRequestCfg.model)
+                                saveSteerCarriesAsync()
                                 _ui.update { it.copy(lastTurnCost = null) }
                             } else {
                                 _ui.update { it.copy(lastTurnCost = cost) }
@@ -6667,9 +6695,59 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         persist { store.saveAppUsage(next) }
     }
 
+    // ---------------- v0.6.3（B31）：插话未入账 token 持久化 + 兜底入账 ----------------
+
+    private fun encodeSteerCarries(): String =
+        com.muyun.miao.core.ai.SteerCarryCodec.encode(steerCarryByConv)
+
+    private fun restoreSteerCarries(raw: String) {
+        val decoded = com.muyun.miao.core.ai.SteerCarryCodec.decode(raw)
+        if (decoded.isEmpty()) return
+        steerCarryByConv.putAll(decoded)
+    }
+
+    private fun saveSteerCarriesAsync() {
+        val encoded = encodeSteerCarries()
+        persist { store.saveSteerCarry(encoded) }
+    }
+
+    /**
+     * 兜底入账：对某会话遗留的插话未入账 token 记一次 usage。
+     * 用 `steerCarryByConv.remove` 原子取出 → 只会入账一次，不会与后续插话合并重复计费。
+     */
+    private fun flushSteerCarry(convId: Long, reason: String) {
+        val carry = steerCarryByConv.remove(convId) ?: return
+        saveSteerCarriesAsync()
+        if (carry.inputTokens <= 0 && carry.outputTokens <= 0) return
+        val model = carry.model.ifBlank { _ui.value.config.model }
+        val cost = CostEstimator.buildTurnCost(
+            convId, model, carry.inputTokens, carry.outputTokens, carry.cachedTokens,
+        )
+        recordUsage(
+            convId = convId,
+            model = model,
+            inputTokens = carry.inputTokens,
+            outputTokens = carry.outputTokens,
+            cost = cost.cost,
+            currency = cost.currency,
+            durationMs = 0L,
+            cachedTokens = carry.cachedTokens,
+        )
+        _ui.update { it.copy(lastTurnCost = cost) }
+        runCatching {
+            FileLogger.i(
+                "Chat",
+                "插话未入账 token 兜底入账 conv=$convId reason=$reason in=${carry.inputTokens} out=${carry.outputTokens} cached=${carry.cachedTokens} model=$model",
+            )
+        }
+    }
+
+    private fun flushAllSteerCarries(reason: String) {
+        steerCarryByConv.keys.toList().forEach { id -> flushSteerCarry(id, reason) }
+    }
+
     /** 记录一次 AI 轮次的使用情况（Token / 金额 / 使用时长），供「使用统计」按日聚合。 */
-    private fun recordUsage(
-        convId: Long,
+    private fun recordUsage(        convId: Long,
         model: String,
         inputTokens: Int,
         outputTokens: Int,
@@ -7052,7 +7130,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             ExecutionRequest(
                 tool = toolName,
                 commandText = cmdText,
-                trust = ContentTrust.AI_GENERATED,
+                // v0.6.3（B10）：动态 trust 污点 —— 本轮读过网页/外部附件，或命令执行来源不明脚本 → 不可信（UNTRUSTED_EXEC_ASK 硬闸门）
+                trust = TrustTaintTracker.deriveExecTrust(
+                    turnTaint = trustTaint.current(convId),
+                    commandText = cmdText,
+                    writtenFiles = trustTaint.writtenFiles(convId),
+                ),
                 sensitiveHit = sensitiveHit,
                 newBinarySha256 = newBinarySha,
                 planMode = _ui.value.planMode,
@@ -7841,6 +7924,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             steerAbortConvIds.remove(id)
             chatJobs.remove(id)?.cancel()
         }
+        // v0.6.3（B31）：停止生成时对遗留未入账的插话 token 兜底入账一次
+        if (convId == 0L) flushAllSteerCarries("stop_all") else flushSteerCarry(convId, "stop")
         if (convId == 0L) {
             synchronized(queuedSendLock) { queuedSends.clear() }
         } else {

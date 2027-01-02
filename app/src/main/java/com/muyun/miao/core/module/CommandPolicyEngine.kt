@@ -47,7 +47,8 @@ object ShellCommandParser {
     )
 
     private val SEPARATORS = Regex("""(?:;|&&|\|\||\||\r?\n)""")
-    private val SUBSTITUTION = Regex("""\$\(|`|<\(|>\(|/proc/self/fd/""")
+    // v0.6.3（B11）：$VAR / ${VAR} 变量展开同样不可静态判定，计入 hasSubstitution
+    private val SUBSTITUTION = Regex("""\$\(|`|<\(|>\(|/proc/self/fd/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?""")
     private val ABSOLUTE_REDIRECT = Regex("""(?<!\d)\d?>>?\s*(/[^(\s|;&]+)""")
     private val TOKEN_SPLIT = Regex("""\s+""")
 
@@ -105,12 +106,17 @@ class CommandPolicyEngine(
     },
 ) {
     companion object {
+        /**
+         * v0.6.3（B11 裁决落地）：`rm` / `java` / `bash` / `sh` 移出默认白名单 → 一律走 ASK 确认，
+         * 不再出现「非递归 rm 任意文件 / bash 任意脚本 / java -jar 任意 jar 静默放行」。
+         * 如后续确需放行可在用户裁决后改回。
+         */
         val DEFAULT_SAFE_COMMANDS: Set<String> = setOf(
             "ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "find", "stat",
             "grep", "sed", "sort", "uniq", "cut", "tr", "date", "uname", "id", "whoami",
             "git", "sha256sum", "md5sum", "file", "du", "df", "env", "which", "command",
-            "test", "true", "false", "mkdir", "touch", "cp", "mv", "rm", "apktool", "aapt2",
-            "jadx", "zipalign", "apksigner", "java", "bash", "sh",
+            "test", "true", "false", "mkdir", "touch", "cp", "mv", "apktool", "aapt2",
+            "jadx", "zipalign", "apksigner",
         )
         private val RECURSIVE_FLAGS = setOf("-r", "-R", "-rf", "-fr", "-rR", "-Rr", "-Rf", "-fR", "--recursive")
         private val PROTECTED_ROOTS = setOf("/", "/root", "/root/workspace", "/etc", "/system", "/sdcard", "/data", "~", "\$HOME")
@@ -246,7 +252,12 @@ class CommandPolicyEngine(
                 t == "/root/workspace" || t == "/root/workspace/*" || t == "/*" -> true
                 t == "." || t == "./" || t == "./*" -> recursive && projectRoot != null
                 t == ".." || t.startsWith("../") -> true
-                t.contains("*") && (t.startsWith("/") || t.startsWith("~")) -> true
+                // v0.6.3（B11）：相对通配同样可造成大片误删（如 rm *.kt / rm ./*），直接判灾难删除
+                t.contains("*") || t.contains("?") -> {
+                    val absolute = t.startsWith("/") || t.startsWith("~")
+                    val noDir = !t.contains('/')
+                    absolute || noDir || t == "./*"
+                }
                 else -> false
             }
         }

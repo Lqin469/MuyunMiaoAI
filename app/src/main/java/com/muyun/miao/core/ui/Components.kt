@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -141,6 +144,15 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
     // 纯白预设（含玻璃液态模式）始终保持纯白底：不染色、不叠光晕，避免“纯白变淡蓝”
     val white = palette.id == "white"
     val dark = palette.isDark
+    // v0.6.3：玻璃液态模式生成/更新环境光场位图（1/2 分辨率，仅主题或窗口尺寸变化时重建），
+    // 供 AGSL 折射着色器按屏幕位置采样；非玻璃模式不生成。
+    if (palette.glassLiquid) {
+        val density = LocalDensity.current
+        val windowSize = LocalWindowInfo.current.containerSize
+        val wPx = if (windowSize.width > 0) windowSize.width else with(density) { 1080.dp.roundToPx() }
+        val hPx = if (windowSize.height > 0) windowSize.height else with(density) { 2340.dp.roundToPx() }
+        SideEffect { LiquidGlassEnv.update(palette, wPx, hPx) }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()

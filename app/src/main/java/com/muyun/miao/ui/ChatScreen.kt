@@ -5499,7 +5499,9 @@ private fun Composer(
                 .glassSurface(
                     shape = shape,
                     palette = palette,
-                    fill = palette.surface.copy(alpha = if (palette.glassLiquid && hasDraft) 0.90f else composerBgAlpha),
+                    fill = palette.surface.copy(
+                        alpha = if (palette.glassLiquid) (if (hasDraft) 0.94f else 0.86f) else composerBgAlpha,
+                    ),
                     borderColor = palette.hairline,
                 )
                 .padding(horizontal = 16.dp)

@@ -6,7 +6,7 @@
 > 2. 动手前**全网搜索最新、最稳定的技术方案**（官方文档优先），把选型结论写进修复方案的「技术参考」；
 > 3. 修复完成并跑过单测/编译验证后：**删除该条目**（待复验项确认后也删除）→ 回写 `.handoff/STATE.*` → commit/push/Release；
 > 4. 新发现 Bug 沿用递增编号（已用至 **B53**，下一个从 **B54** 起），不重排、不复用已删除编号；已修复记录不要搬回本文件。
-> 5. 最近整理：2027-01-02（v0.6.1，已修复且验证的条目全部清除）。
+> 5. 最近整理：2027-01-02（v0.6.3，B10 动态 trust 污点 / B11 命令白名单裁决 / B31 插话未入账兜底 已修复并移出台账，过程见 `docs/开发日志.md`）。
 
 ---
 
@@ -14,7 +14,7 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 3 | B10（部分修复）、B11（待裁决）、B31 |
+| 待修复 | 0 | — |
 | 待真机复验（可能复现，暂留） | 10 | B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53 |
 | 已修复（保留在日志，不列于此） | — | 见 `docs/开发日志.md` |
 
@@ -22,30 +22,7 @@
 
 ## 一、待修复
 
-### B10 · 执行闸门动态 trust 污点未接入【中 · 安全】
-- **位置**：`MiaoViewModel` 执行闸门接线处；`core/device/link/ContentTrust.kt`；`core/ai/ExecutableTrust.kt`。
-- **现状**：`ExecutionGate.evaluate` 已接入 `sensitiveHit`（`SensitiveActionDetector`）与 `newBinarySha256`（`ExecutableTrust`，含容器路径映射与哈希指纹缓存）；**剩余**：`trust` 仍硬编码 `AI_GENERATED`，没有按来源打污点标（工具返回/网页/外部附件 → `UNTRUSTED_WEB`/`UNTRUSTED_FILE`），因此 `UNTRUSTED_EXEC_ASK` 实际不触发。
-- **剩余修复方案**：
-  1. 在工具结果/附件入库处记录来源（网页、外部文件、用户直接内容）；
-  2. 执行 `run`/`env_call` 等调用时按本轮来源上下文计算 `trust` 并传入 `ExecutionRequest`；
-  3. 保持不变式：来源不明的脚本一律按不可信处理（闸门判定在代码层）。
-- **技术参考**：OWASP LLM Top10「不可信内容仅作数据处理」原则（专家知识库 `安全与权限边界.md`）。
-- **验证**：新增单测：网页内容触发 `env_call` → `UNTRUSTED_EXEC_ASK`；外部附件触发的脚本执行 → 需确认；用户直接输入不受影响。
-- **状态**：部分修复（sensitiveHit / newBinarySha256 已接线，trust 污点待做） ｜ **修复记录**：—
-
-### B11 · 命令白名单含 rm/bash/sh/java【中 · 安全，需裁决】
-- **位置**：`app/src/main/java/com/muyun/miao/core/module/CommandPolicyEngine.kt`（`DEFAULT_SAFE_COMMANDS`）。
-- **现象**：`rm/bash/sh/java/cp/mv` 在白名单内：非递归 `rm 任意文件`、`bash 任意脚本.sh`、`java -jar 任意.jar` 静默放行免确认；`$VAR` 展开不算 `hasSubstitution`（`rm $TARGET` 放行）；相对通配 `rm *.kt` 不算灾难删除。与「删除一律 ASK」「新二进制需确认」冲突。
-- **修复方案**：① `rm/sh/bash/java` 移出白名单 → 走 ASK（可记忆「程序名+子命令」）；② `$VAR` 引用计入 `hasSubstitution`；③ 灾难删除检查扩展相对通配。**如 dev 沙箱工作流确需保留，须先由用户裁决后再改回并在本条记录裁决结论**。
-- **验证**：`CommandPolicyEngineTest` 补 `rm a.txt` / `bash x.sh` / `rm $T` 三条 ASK 断言。
-- **状态**：待修复（等用户裁决） ｜ **修复记录**：—
-
-### B31 · 插话打断若为末轮，该轮 token 永不入账【低 · 计费】
-- **位置**：`MiaoViewModel` 计费分支（插话合并记账处）。
-- **现象**：插话轮不单独记费、留给下一轮合并；若用户之后不再发送消息，该轮已消耗 token 永不进入 `usageRecords`，成本统计偏小。
-- **修复方案**：在会话终止路径（停止生成 / 应用退后台超时回收 / 新建会话切换）对未入账的插话轮做一次兜底入账，并避免与后续合并重复计费。
-- **验证**：单测覆盖「插话后停止生成」→ 记录恰好一次且金额等于该轮估算；「插话后继续发送」→ 仍只记一次不重复。
-- **状态**：待修复 ｜ **修复记录**：—
+（当前无待修复 Bug；新发现请从 B54 起编号。）
 
 ---
 

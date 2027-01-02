@@ -126,6 +126,8 @@ data class StoredState(
     val onboardingDone: Boolean = false,
     /** v0.6.0：玻璃液态模式（全局按钮/输入框/卡片液态玻璃质感）。 */
     val glassLiquid: Boolean = false,
+    /** v0.6.3（B31）：插话打断轮次待合并入账的 token 快照（进程被杀后重启兜底入账）。 */
+    val steerCarry: String = "",
 )
 
 /** 本地存储仓库（全新实现）：读取一次快照，按模块原子写入。 */
@@ -201,6 +203,7 @@ class MiaoStore(private val context: Context) {
         val IMAGE_THEME_BG_BOTTOM = longPreferencesKey("image_theme_bg_bottom")
         val IMAGE_THEME_ACTIVE = stringPreferencesKey("image_theme_active")
         val ONBOARDING_DONE = stringPreferencesKey("onboarding_done")
+        val STEER_CARRY = stringPreferencesKey("steer_carry")
         val DEVICE_GRANTS = stringPreferencesKey("device_folder_grants")
         val AUTO_RUNS = stringPreferencesKey("auto_runs_v1")
         /** v0.3.01：执行展示展开态覆盖（按会话保存，13/EX-01）。 */
@@ -357,6 +360,7 @@ class MiaoStore(private val context: Context) {
             } ?: ImageThemeColors(),
             onboardingDone = prefs[Keys.ONBOARDING_DONE] == "1",
             glassLiquid = prefs[Keys.GLASS_LIQUID] ?: false,
+            steerCarry = prefs[Keys.STEER_CARRY].orEmpty(),
         )
     }
 
@@ -555,6 +559,13 @@ class MiaoStore(private val context: Context) {
     /** v0.6.0：持久化玻璃液态模式开关。 */
     suspend fun saveGlassLiquid(enabled: Boolean) {
         context.miaoDataStore.edit { it[Keys.GLASS_LIQUID] = enabled }
+    }
+
+    /** v0.6.3（B31）：持久化插话待入账 token 快照（空串表示清除）。 */
+    suspend fun saveSteerCarry(raw: String) {
+        context.miaoDataStore.edit { prefs ->
+            if (raw.isBlank()) prefs.remove(Keys.STEER_CARRY) else prefs[Keys.STEER_CARRY] = raw
+        }
     }
 
     suspend fun saveCustomThemeColor(argb: Long) {

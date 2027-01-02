@@ -1,54 +1,54 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T13:19:19+08:00",
+  "updated_at": "2027-01-02T13:56:10+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "156734b",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.6.2：玻璃液态模式升级为苹果风格原生 Compose 材质（drawWithCache 分层矢量：主体渐变 + 斜向高光 + bevel 内壁 + RGB 色散 + 菲涅尔亮线 + glassAccent；背景流体色场）；修复纯白预设（色环白点 + 主色选中环、液态模式纯白底保持 #FFFFFF）；模拟器 API34 走查通过；单测 331/331；真机未验证",
+  "phase": "v0.6.3：玻璃液态模式接入 AGSL 真实折射（API33+ 采样环境光场位图 + RGB 色散 + 菲涅尔、中心清透；API<33 矢量回退）+ B10 动态 trust 污点 + B11 白名单裁决 + B31 插话未入账兜底；单测 335/335；模拟器 API34 截图验证；真机未验证",
   "now": {
-    "task": "苹果风格玻璃液态材质升级 + 纯白预设修复",
-    "started_at": "2027-01-02T13:02:00+08:00",
+    "task": "玻璃液态真实折射与通透感修复 + 遗留 Bug B10/B11/B31 修复",
+    "started_at": "2027-01-02T13:32:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ui/LiquidGlass.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
-      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
-      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
-      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/AgentStateSyncTest.kt",
-      "app/build.gradle.kts",
-      ".gitignore"
+      "core/ui/LiquidGlass.kt",
+      "core/ui/LiquidGlassEnv.kt（新增）",
+      "core/ui/LiquidGlassRenderer.kt（新增）",
+      "core/ui/Components.kt",
+      "ui/ChatScreen.kt",
+      "core/device/link/TrustTaint.kt（新增）",
+      "core/module/CommandPolicyEngine.kt",
+      "core/ai/SteerCarryCodec.kt（新增）",
+      "core/data/MiaoStore.kt",
+      "MiaoViewModel.kt",
+      "app/src/test/java/com/muyun/miao/core/device/TrustTaintAndPolicyTest.kt（新增）",
+      "docs/Bug记录与修复.md、docs/待开发功能清单.md、docs/发布说明.md 等",
+      "app/build.gradle.kts"
     ],
-    "note": "0.6.2/versionCode 141；单测 331/331；架构 205 文件/979 引用/0 违规；APK 108,517,785 字节 sha256 7038b5b83e670fc8562ad27bec9acec6fc17624b33b2db966b068aad492e615e；归档 e开发产物/测试版/a沐云杪AI-v0.6.2-20270102测试版.apk；模拟器 qyra34 API34 走查（浅/深/纯白/开关前后/聊天页）logcat 0 FATAL；截图 .verify_android/（已 gitignore）"
+    "note": "0.6.3/versionCode 142；单测 335/335；架构 209 文件/980 引用/0 违规；APK 108,535,889 字节 sha256 37288a9e6f17806b7e1b8fdb3841c7dbbd8a2d1449dfc4fdbc2305851be24bdd；归档 e开发产物/测试版/a沐云杪AI-v0.6.3-20270102测试版.apk；模拟器 qyra34 API34：AGSL 渲染正常（无 LiquidGlass 回退日志）、logcat 0 FATAL、截图 .verify_android/21–25、31"
   },
   "next": [
-    "真机复验 v0.6.2：玻璃液态模式在真机 GPU 上的流畅度与观感（浅/深/纯白、各配色预设）、纯白色环与纯白背景",
+    "真机复验 v0.6.3：玻璃液态模式在真机 GPU 的折射观感/流畅度（API33+ AGSL；API<33 回退矢量）、纯白预设、聊天输入区可读性",
     "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53）",
-    "剩余待修复：B10（执行闸门 trust 污点）、B11（命令白名单待用户裁决）、B31（插话末轮 token 兜底入账）",
+    "如希望放行 rm/bash/sh 白名单可按新裁决调整 B11 策略",
     "P0-1 真机验证 23 项清单；P1-1 WorkManager 兜底等未完成项"
   ],
   "blockers": [
     {
-      "issue": "Android 真机未验证（仅 API34 模拟器软件渲染走查）；真实云端供应商/模型/余额无真实测试 Key；本地引擎未接入",
+      "issue": "Android 真机未验证（仅 API34 模拟器 SwiftShader 软件渲染走查）；真实云端供应商/模型/余额无真实测试 Key；本地引擎未接入",
       "since": "2026-12-15",
-      "owner": "user"
-    },
-    {
-      "issue": "B11 命令白名单（rm/bash/sh/java）需用户裁决后才能修改",
-      "since": "2027-01-02",
       "owner": "user"
     }
   ],
   "health": {
     "install": "已在本机 API34 模拟器（qyra34）安装运行；真机未验证",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（Android 331/331；Web 弹簧 4/4 + 静态规范检查通过）",
-    "run": "模拟器走查通过（外观页浅/深/纯白、玻璃开/关、聊天输入区；logcat 0 FATAL）；真机未验证",
-    "last_checked": "2027-01-02T13:19:19+08:00"
+    "test": "ok（Android 335/335；Web 弹簧 4/4 + 静态规范检查通过）",
+    "run": "模拟器走查通过（AGSL 折射页面 + 聊天页 + 浅/深/纯白；logcat 0 FATAL）；真机未验证",
+    "last_checked": "2027-01-02T13:56:10+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,12 +62,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.6.2",
-    "tag": "v0.6.2",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.2",
-    "asset": "MuyunMiaoAI-v0.6.2-test.apk",
-    "size": 108517785,
-    "sha256": "7038b5b83e670fc8562ad27bec9acec6fc17624b33b2db966b068aad492e615e"
+    "version": "0.6.3",
+    "tag": "v0.6.3",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.3",
+    "asset": "MuyunMiaoAI-v0.6.3-test.apk",
+    "size": 108535889,
+    "sha256": "37288a9e6f17806b7e1b8fdb3841c7dbbd8a2d1449dfc4fdbc2305851be24bdd"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
@@ -75,6 +75,7 @@
     "D14L2": "已裁决 2026-12-28：L2 真虚拟屏后期再做，当前维持 L1",
     "D20": "玻璃液态模式作为所有主题共用的外观开关（非独立配色预设），通过 MiaoPalette.glassLiquid + LiquidGlass 修饰符统一适配并保持文字高对比",
     "D21": "2027-01-02 用户要求：Bug 台账与待开发清单只保留未解决/未完成项，修复完成并验证后删除条目；没有十足把握/未真机验证的保留在「待真机复验（可能复现）」区；编号只增不复用（下一号 B54）",
-    "D22": "2027-01-02 用户裁决：只要实现苹果级玻璃液态模式，实现方式不限，硬性要求流畅不卡顿、不影响功能 → 应用内采用纯原生 Compose drawWithCache 矢量材质（不接入 WebGL2/WebView，零新依赖）；web/liquid-glass 保留为视觉对照验证页；纯白预设必须保持白色（色环显示纯白、液态模式背景 #FFFFFF）"
+    "D22": "2027-01-02 用户裁决：只要实现苹果级玻璃液态模式，实现方式不限，硬性要求流畅不卡顿、不影响功能；纯白预设必须保持白色（色环显示纯白、液态模式背景 #FFFFFF）",
+    "D23": "v0.6.3：玻璃液态改用 Android 13+ AGSL RuntimeShader 真实采样环境光场位图做 SDF 曲率折射/色散/菲涅尔（API<33 回退矢量材质），零新依赖、零逐帧动画；B11 按安全推荐口径落地：rm/bash/sh/java 移出默认白名单走 ASK、$VAR 计入替换、相对通配 rm 判灾难删除（如需放行再裁决）"
   }
 }

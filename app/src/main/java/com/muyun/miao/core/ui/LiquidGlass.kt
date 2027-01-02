@@ -2,6 +2,8 @@ package com.muyun.miao.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -16,22 +18,28 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * v0.6.2：苹果风格玻璃液态模式（Liquid Glass）表面材质。
+ * v0.6.3：苹果风格玻璃液态模式（Liquid Glass）表面材质。
  *
- * 设计目标：通透、有厚度的液态玻璃 —— 中心清透透出背景、边缘有内壁增亮（bevel）、
- * 菲涅尔亮线、RGB 棱镜色散细边、左上镜面高光与右下环境色回光；文字仍用主题高对比前景色。
+ * 两条渲染路径：
+ * 1. **API 33+（首选）**：AGSL RuntimeShader 真实采样环境光场位图（[LiquidGlassEnv]），
+ *    按圆角矩形 SDF 曲率在边缘做偏移折射 + RGB 三通道色散 + 菲涅尔描边；中心 `bend=0` 不做偏移、
+ *    只保留极薄色调（uCenterAlpha），因此**清透、能透出背后内容且边缘折射清晰可见**；
+ * 2. **API < 33 / 着色器创建失败（回退）**：纯 `drawWithCache` 矢量分层（主体渐变 + 斜向高光 +
+ *    bevel 内壁 + RGB 色散细边 + 菲涅尔亮线 + 发丝线），继续保证通透观感与零逐帧开销。
  *
- * 性能约束（硬性要求：流畅不卡顿、不影响功能）：
- * - 全部通过 `drawWithCache` 在 draw 阶段矢量绘制（Path + 渐变 Brush），**不引入实时模糊 / RenderEffect / 纹理采样 / 逐帧动画**，
- *   不会触发重组或重新布局，只在尺寸/主题变化时重建缓存，滚动与输入路径零额外开销；
- * - 不新增任何依赖，不改变原有 `background/border` 的布局与命中区域；
- * - 每个表面最多 8 次轻量 draw 调用（GPU 渐变填充），数量级与原实现（2 次 background+border）同阶。
+ * 性能与稳定性：
+ * - 每条玻璃表面只缓存 1 个 RuntimeShader + 1 次 drawPath（比矢量版 6 次 draw 更少）；
+ * - 环境位图仅在主题/窗口尺寸变化时生成一次（1/2 分辨率），非逐帧生成；
+ * - 无实时模糊 / RenderEffect / 逐帧动画；不改变布局、命中区域与触摸行为。
  */
+@Composable
 fun Modifier.glassSurface(
     shape: Shape,
     palette: MiaoPalette,
@@ -43,12 +51,36 @@ fun Modifier.glassSurface(
             .background(fill, shape)
             .border(1.dp, borderColor, shape)
     }
-    return this.drawWithCache {
-        val path = buildGlassPath(shape, size, layoutDirection, this)
-        onDrawBehind {
-            drawLiquidGlassSurface(path, size, palette, fill, borderColor)
+    val renderer = remember { LiquidGlassRenderer() }
+    return this
+        .onGloballyPositioned { coords ->
+            val pos = coords.positionInWindow()
+            renderer.originX = pos.x.toFloat()
+            renderer.originY = pos.y.toFloat()
         }
-    }
+        .drawWithCache {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val path = glassPathOf(outline, size)
+            val rounded = outline is Outline.Rounded
+            val radiusPx = if (outline is Outline.Rounded) {
+                val rr = outline.roundRect
+                maxOf(
+                    rr.topLeftCornerRadius.x,
+                    rr.topRightCornerRadius.x,
+                    rr.bottomLeftCornerRadius.x,
+                    rr.bottomRightCornerRadius.x,
+                )
+            } else {
+                0f
+            }
+            onDrawBehind {
+                // AGSL 真实折射（仅圆角形状）；不可用/失败时走矢量回退，保证任何设备都不花屏
+                val agslDrawn = rounded && renderer.draw(this, path, size, radiusPx, palette, fill)
+                if (!agslDrawn) {
+                    drawLiquidGlassSurface(path, size, palette, fill, borderColor)
+                }
+            }
+        }
 }
 
 /**
@@ -76,14 +108,13 @@ private fun buildGlassPath(
     size: Size,
     layoutDirection: LayoutDirection,
     density: Density,
-): Path {
-    val outline = shape.createOutline(size, layoutDirection, density)
-    return Path().apply {
-        when (outline) {
-            is Outline.Rounded -> addRoundRect(outline.roundRect)
-            is Outline.Generic -> addPath(outline.path)
-            is Outline.Rectangle -> addRect(outline.rect)
-        }
+): Path = glassPathOf(shape.createOutline(size, layoutDirection, density), size)
+
+private fun glassPathOf(outline: Outline, size: Size): Path = Path().apply {
+    when (outline) {
+        is Outline.Rounded -> addRoundRect(outline.roundRect)
+        is Outline.Generic -> addPath(outline.path)
+        is Outline.Rectangle -> addRect(outline.rect)
     }
 }
 
