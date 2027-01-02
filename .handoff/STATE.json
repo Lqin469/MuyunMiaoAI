@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "156734b",
-    "dirty": true,
+    "commit": "9e96520",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.3：玻璃液态模式接入 AGSL 真实折射（API33+ 采样环境光场位图 + RGB 色散 + 菲涅尔、中心清透；API<33 矢量回退）+ B10 动态 trust 污点 + B11 白名单裁决 + B31 插话未入账兜底；单测 335/335；模拟器 API34 截图验证；真机未验证",
