@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "659b31c",
-    "dirty": true,
+    "commit": "bb4d35e",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.7：修复前台发消息 0.1~0.2 秒立即中断（轮次收尾竞态）——TurnGuard 轮次归属守卫、ensureTurnUiStopped 按 turnGen/aiMsgId 收口、finishAssistant 过期合并、steer 串行排队、幽灵 streaming/pending 自愈；单测 346/346；真机未验证",
