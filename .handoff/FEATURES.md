@@ -1153,3 +1153,14 @@
 | 执行闸门容器路径映射（B27） | core.ai, ViewModel | done（未真机） | `ExecutableTrust.firstNewExecutable(containerWorkspaceHost)` 把 `/root/workspace/...` 映射回宿主工作区根；`ExecutableTrustTest.container_workspace_paths_map_to_host_root` |
 | 重试状态码词边界（B28） | core.ai | done | `StreamRecovery.retryCodeRegex`（429/500/502/503/504）；`CostAndRecoveryTest.retryStatusCodesMatchAtWordBoundaryOnly` |
 | 文件哈希指纹缓存（B29） | core.ai | done | `cachedSha256`（path→mtime+size→sha）；`ExecutableTrustTest.hash_cache_invalidates_when_file_changes` |
+
+## v0.5.3 计费口径修正、思考模式 400 修复、产出文件卡片与思考布局、开发提速（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 今日消耗计费修正（缓存命中价+空闲半价） | core.ai | done | `CostEstimator` 分项计费 + `cachedTokens`；`CostAndRecoveryTest` +1 |
+| DeepSeek reasoning_content 全量回传 | core.ai | done | `CloudProtocols`；`CloudProtocolsTest.deepseekThinkingMode_passesReasoningContentOnAllAssistantTurnsWhenToolsPresent` |
+| 产出文件卡片重排 | ui | done（未真机） | `ChatScreen.DeliveredFilesCard` |
+| 思考聚合收敛 + 运行中实时用时 | core.ai.exec / ui | done | `ExecListBuilder` 合并；`ExecUi` 计时；测试 +1 |
+| 只读逆向分析工具并行 | ViewModel | done | `parallelSafeTools` 扩展 |
+

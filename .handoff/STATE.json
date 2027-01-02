@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T08:32:00+08:00",
+  "updated_at": "2027-01-02T09:10:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,25 +9,27 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.5.2：B27 执行闸门容器路径映射、B28 重试码词边界、B29 哈希缓存；单测 284/284；未真机",
+  "phase": "v0.5.3：计费口径修正、DeepSeek reasoning_content 400 修复、产出文件卡片/思考布局、开发提速；单测 287/287；未真机",
   "now": {
-    "task": "v0.5.2 修复第三方检查发现的 M1-M3（B27/B28/B29）+ 构建",
-    "started_at": "2027-01-02T08:10:00+08:00",
+    "task": "今日消耗计费修正 / reasoning_content 400 / 产出文件卡片布局 / 思考聚合与实时用时 / 只读工具并行",
+    "started_at": "2027-01-02T08:50:00+08:00",
     "files_touched": [
-      "app/src/main/java/com/muyun/miao/core/ai/ExecutableTrust.kt",
-      "app/src/main/java/com/muyun/miao/core/ai/StreamRecovery.kt",
-      "app/src/main/java/com/muyun/miao/MiaoViewModel.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/ExecutableTrustTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/CostAndRecoveryTest.kt",
-      "app/build.gradle.kts",
-      "docs/Bug记录与修复.md"
+      "core/ai/CostEstimator.kt",
+      "core/ai/CloudProtocols.kt",
+      "core/model/Models.kt",
+      "core/data/MiaoStore.kt",
+      "core/ai/exec/ExecListBuilder.kt",
+      "ui/exec/ExecUi.kt",
+      "ui/ChatScreen.kt",
+      "MiaoViewModel.kt",
+      "app/build.gradle.kts"
     ],
-    "note": "0.5.2/versionCode 133；单测 284/284；架构 197/957/0；APK 108,374,829 字节 sha256 9502b27512081552f4246f889468ea8ae554e08b894a09347019ed15a21e4596；归档 e开发产物/测试版/a沐云杪AI-v0.5.2-20270102测试版.apk；未真机"
+    "note": "0.5.3/versionCode 134；单测 287/287；架构 197 文件/957 引用/0 违规；APK 108,386,937 字节 sha256 819ba5b89bbaaae33bad35f2d15cab46c8dc8f78d415d5889ed9f736553aef7b；归档 a沐云杪AI-v0.5.3-20270102测试版.apk；未真机（无 adb 设备）"
   },
   "next": [
-    "修复 B30（悬浮窗快照边缘）/B31（末轮插话 token 入账）",
-    "B10 trust 污点传播（P0-4 剩余）；B11 白名单待裁决",
-    "真机验证 23 项清单 + B13/B16 模拟器已验，待真机复核"
+    "真机复验 v0.5.3：今日已耗数值与官方余额对照、deepseek-flash 思考模式连续工具调用不再 400、产出文件卡片布局",
+    "继续 B4/B6/B7/B9/B11/B12/B30/B31 与 B10 trust 污点",
+    "若再闪退：运行日志页复制 miao.log CRASH 段"
   ],
   "blockers": [
     {
@@ -39,15 +41,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（284/284 通过）",
+    "test": "ok（287/287 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-02T08:32:00+08:00"
+    "last_checked": "2027-01-02T09:10:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（284/284 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（287/287 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -55,12 +57,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.5.2",
-    "tag": "v0.5.2",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.2",
-    "asset": "MuyunMiaoAI-v0.5.2-test.apk",
-    "size": 108374829,
-    "sha256": "9502b27512081552f4246f889468ea8ae554e08b894a09347019ed15a21e4596"
+    "version": "0.5.3",
+    "tag": "v0.5.3",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.3",
+    "asset": "MuyunMiaoAI-v0.5.3-test.apk",
+    "size": 108386937,
+    "sha256": "819ba5b89bbaaae33bad35f2d15cab46c8dc8f78d415d5889ed9f736553aef7b"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

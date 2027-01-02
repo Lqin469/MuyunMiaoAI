@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 8 | B4,B6,B7,B9,B11,B12,B30,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 22 | B1,B2,B3,B5,B8,B13–B29 |
+| 已修复 | 25 | B1,B2,B3,B5,B8,B13–B29,B32–B34 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -227,6 +227,33 @@
 - **位置**：`MiaoViewModel.kt` 记账分支（B19 修复处）。
 - **现象**：插话轮不单独记账、交由下一条消息合并；若插话打断后用户不再发送，该轮已消耗 token 永不进入 usageRecords——成本统计偏小。属有意取舍的边缘，建议后续在会话终止（App 退后台超时/停止生成）时兜底入账一次。
 
+## 八、v0.5.3 计费口径、思考模式 400、产出文件/思考布局（2027-01-02 已修复）
+
+### B32 · 今日已消耗余额显示偏高（14 元用了 7 元显示消耗 28）【中 · 计费，已修复 v0.5.3】
+- **位置**：`core/ai/CostEstimator.kt`、`MiaoViewModel.kt`（结算处）、`Models.kt`（TurnCost/UsageRecord）、`MiaoStore.kt`（usage 落盘）。
+- **根因**：① `CostEstimator.estimate` 把所有输入 token 按「缓存未命中价」计费，完全忽略缓存命中价（截图缓存命中率 93%；`deepseek-flash` 官方：命中 0.04 元/百万 vs 未命中 2 元）；② 未套用 DeepSeek 空闲时段（高峰外）半价；③ 价格表把 deepseek 输出按 8 元（高峰 flash 价）计，空闲时应为 4 元。叠加后高缓存命中场景高估约 4~6 倍（7 元被算成 28 元）。
+- **修复**：`Price` 增加 `cachedInputPerM` 与 `offPeakHalf`；按官方「模型 & 价格」（2027-01-02 核实，以最新文档为准）更新 deepseek-flash / v4-flash / v4-pro / reasoner / chat 价格并区分高峰（周一至周五 09:00–12:00、14:00–18:00 北京时间）与空闲半价；`estimate/buildTurnCost` 增加 `cachedTokens` 参数分项计费（命中 token 被钳制在输入内）；`UsageRecord/TurnCost` 记录 `cachedTokens` 并落盘兼容老数据；结算处传入 `totalCachedTok`。
+- **验证**：`CostAndRecoveryTest.deepseekCostUsesCacheHitPriceAndOffPeakDiscount`（命中率 93% 时空闲 0.4886 元 vs 旧口径 2.80 元；高峰为 2 倍；缓存 token 超输入被钳制；其他模型不受分时影响）。
+
+### B33 · DeepSeek 思考模式 400：reasoning_content 未回传导致会话中毒【高 · 稳定性/开发速度，已修复 v0.5.3】
+- **位置**：`core/ai/CloudProtocols.kt`（OpenAI 兼容 chatRequest）。
+- **证据**：运行日志两处 `E/Chat: 流式请求失败：… The reasoning_content in the thinking mode must be passed back to the API`（00:56:15、08:07:46）。
+- **根因**：DeepSeek 官方规定「请求带 tools 时，历史中所有 assistant 消息（含没有工具调用的轮次）都要原样回传 reasoning_content（空串也满足）」；旧实现只在带 `tool_calls` 的消息上才放该字段 → 缺字段即 400，且该消息进入历史后每轮复现（会话中毒）。
+- **修复**：当模型为 DeepSeek 且请求带 tools（或该消息有 tool_calls）时，对所有 assistant 消息写入 `reasoning_content = turn.reasoning`（可为空串）；非 DeepSeek 不写入。
+- **验证**：`CloudProtocolsTest.deepseekThinkingMode_passesReasoningContentOnAllAssistantTurnsWhenToolsPresent`（无工具调用 assistant 带真实思考、带 tool_calls 且思考为空带空串、gpt-4o 不写入）。
+
+### B34 · 运行中「用时 0.0 秒」+ 中间正文段思考逐条刷屏【中 · 展示，已修复 v0.5.3】
+- **位置**：`ui/exec/ExecUi.kt` TurnCollapseHeader、`core/ai/exec/ExecListBuilder.kt`。
+- **根因**：运行中 `endedAt=null` 使 `durationMs=(endedAt?:startedAt)-startedAt=0`；中间正文段（INTERMEDIATE）与其后的助手消息各自带 reasoning，旧逻辑对 promoted 直接跳过、对带正文消息原样渲染 → 每条各占一行「思考 X 秒 · …」（截图 14+ 行）。
+- **修复**：运行中轮次头每秒实时计时（结束后仍显示总耗时）；中间正文段/混合助手消息的 reasoning 并入统一思考链（步骤内，最多 4 段/链），正文项去掉 reasoning 再渲染，中间正文仍始终可见且不显示时间/语音。
+- **验证**：`ExecListBuilderTest.mixed_assistant_reasoning_is_merged_into_chains_and_promoted_content_has_no_reasoning`。
+
+### 功能优化（v0.5.3，非 Bug）
+- **产出文件卡片布局重排**（`ChatScreen.kt` DeliveredFilesCard）：标题左侧类型徽标 + 标题（「已交付可安装 APK / 交付了 N 个文件」）+ 右侧总大小；安装包单独以主产物行突出（30dp 徽标 + 「Android 安装包 · 大小」+ 主色「安装」按钮）；其余文件放进浅底紧凑单行列表（22dp 徽标 + 文件名 + 「类型 · 大小 · 短路径」+ 预览 ›）；路径过长从中间省略（…/末两级）。
+- **开发提速**：`parallelSafeTools` 扩展只读逆向分析工具（apk_info/apk_analyze/apk_verify/axml_dump/dex_info/dex_strings/dex_search），同批多文件分析并行执行；修复 B33 后思考模式工具链不再因 400 中断重试。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -264,3 +291,8 @@
 - 验证：单测 281/281（新增 WorkspacePreflightTest 8、WorkspaceLayoutTest 2）；`assembleDebug` 通过；架构检查 197 文件 / 957 引用 / 0 违规；APK 108,373,533 字节 sha256 `67793a57e5dc7455e3fcc8a760503cd243b3cec803616ffffe5d12c95913c51b`；未真机（无设备）。
 - 遗留：B4/B6/B7/B9/B11/B12 待修复；B10 trust 污点待做；工作区目录规范整理后 AI 新项目自动带标准骨架，旧项目不迁移文件。
 
+### 2027-01-02 · v0.5.3 · B32/B33/B34 + 产出文件卡片布局 + 开发提速
+- 改动：`CostEstimator.kt`（缓存命中价+空闲半价+高峰判定）、`Models.kt`（TurnCost/UsageRecord.cachedTokens）、`MiaoStore.kt`（usage cachedTokens 存取）、`MiaoViewModel.kt`（结算传缓存 token；parallelSafeTools 扩展）、`CloudProtocols.kt`（DeepSeek 全量回传 reasoning_content）、`ExecUi.kt`（运行中实时计时）、`ExecListBuilder.kt`（中间正文/混合消息思考并入链）、`ChatScreen.kt`（DeliveredFilesCard 重排）。
+- 技术参考：DeepSeek 官方「模型 & 价格」与「Thinking Mode」文档（2027-01-02 核实，以官方最新为准）；运行日志.txt（两处 reasoning_content 400）。
+- 验证：单测 287/287（+3：计费口径、reasoning 回传、思考聚合）；`assembleDebug` 通过；架构检查 197 文件 / 957 引用 / 0 违规；APK 108,386,937 字节 sha256 `819ba5b89bbaaae33bad35f2d15cab46c8dc8f78d415d5889ed9f736553aef7b`；未真机（无设备）。
+- 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做；老 usage 记录（无 cachedTokens）无法回溯修正。

@@ -598,10 +598,13 @@ private object OpenAiCodec : ProtocolCodec {
                             )
                         }
                         o.put("tool_calls", calls)
-                        // DeepSeek 思考模式 + tools：assistant tool_calls 轮必须回传 reasoning_content，否则 400
-                        if (config.model.contains("deepseek", ignoreCase = true)) {
-                            o.put("reasoning_content", turn.reasoning)
-                        }
+                    }
+                    // v0.5.3（修复运行日志 400：The `reasoning_content` in the thinking mode must be passed back to the API）：
+                    // DeepSeek 官方要求「请求带 tools 时，历史中所有 assistant 消息都要回传 reasoning_content」——
+                    // 包括没有工具调用的轮次（空串也满足）。旧实现只在带 tool_calls 的消息上才放该字段，
+                    // 一旦某条 assistant 缺该字段，后续每一轮都 400（会话中毒）。现对 DeepSeek 全量回传。
+                    if (config.model.contains("deepseek", ignoreCase = true) && (tools.isNotEmpty() || turn.toolCalls.isNotEmpty())) {
+                        o.put("reasoning_content", turn.reasoning)
                     }
                     messages.put(o)
                 }

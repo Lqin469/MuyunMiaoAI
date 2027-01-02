@@ -268,6 +268,8 @@ data class TurnCost(
     val model: String,
     /** v0.4.0：本轮结算时间（余额胶囊 5 秒会话消耗提示的计时键，切换会话/重复消费重置）。 */
     val ts: Long = System.currentTimeMillis(),
+    /** v0.5.3：本轮缓存命中的输入 token 数（计费分项：命中价远低于未命中价）。 */
+    val cachedTokens: Int = 0,
 ) {
     val symbol: String
         get() = if (currency.equals("USD", ignoreCase = true)) "$" else "¥"
@@ -284,6 +286,8 @@ data class UsageRecord(
     val currency: String = "CNY",
     /** 本轮使用时长（毫秒）。 */
     val durationMs: Long = 0L,
+    /** v0.5.3：缓存命中输入 token（老记录缺失按 0 处理）。 */
+    val cachedTokens: Int = 0,
 ) {
     val totalTokens: Int get() = inputTokens + outputTokens
 }

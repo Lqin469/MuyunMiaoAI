@@ -1416,6 +1416,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** v0.3.01：同批可并行执行的只读内置工具（无审批/非模块/无副作用）。 */
     private val parallelSafeTools: Set<String> = setOf(
         "read_file", "list_files", "search_files", "system_info", "phone_files", "env_list", "env_check",
+        // v0.5.3（开发提速）：只读逆向分析类工具纳入同批并行（无副作用、无交互），多文件分析不再逐个串行等待
+        "apk_info", "apk_analyze", "apk_verify", "axml_dump", "dex_info", "dex_strings", "dex_search",
     )
 
     /** 执行展示用：写/改类工具的结构化差异（无差异返回 null）。 */
@@ -6027,7 +6029,10 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (!turnFailed && requestAttempted && totalInputTok <= 0 && totalOutputTok <= 0) {
                             totalInputTok = CostEstimator.estimateTokens(inflightInputChars)
                         }
-                        val cost = CostEstimator.buildTurnCost(convId, activeRequestCfg.model, totalInputTok, totalOutputTok)
+                        // v0.5.3：计入缓存命中 token（命中价远低于未命中价），并自动套用空闲时段半价
+                        val cost = CostEstimator.buildTurnCost(
+                            convId, activeRequestCfg.model, totalInputTok, totalOutputTok, totalCachedTok,
+                        )
                         val steerCutNow = cancelledRun && steerAbortConvIds.contains(convId)
                         // v0.4.9（修复消耗/余额重复计费显示异常）：插话打断的轮次 token 会带入下一条消息合并结算，
                         // 旧实现此轮仍写一条 usageRecords + 累加会话 totalCost，下一轮又带上同一批 token 再计一次 → 双算。
@@ -6050,6 +6055,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 cost = if (turnFailed) 0.0 else cost.cost,
                                 currency = cost.currency,
                                 durationMs = (System.currentTimeMillis() - turnStartMs).coerceAtLeast(0L),
+                                cachedTokens = if (turnFailed) 0 else totalCachedTok,
                             )
                         }
                     }
@@ -6276,6 +6282,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         cost: Double,
         currency: String,
         durationMs: Long,
+        cachedTokens: Int = 0,
     ) {
         val rec = UsageRecord(
             id = nextId(),
@@ -6286,6 +6293,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             cost = cost,
             currency = currency,
             durationMs = durationMs,
+            cachedTokens = cachedTokens,
         )
         // 只保留最近 2000 条，避免 DataStore 无限增长
         val list = (_ui.value.usageRecords + rec).takeLast(2000)

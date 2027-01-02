@@ -456,4 +456,35 @@ class CloudProtocolsTest {
         assertEquals("lite", JSONObject(call.arguments).getString("name"))
         assertTrue(chunks.any { it is ChatChunk.Done && it.reason == "stop" })
     }
+
+
+    @Test
+    fun deepseekThinkingMode_passesReasoningContentOnAllAssistantTurnsWhenToolsPresent() {
+        // v0.5.3：DeepSeek 思考模式 + tools 要求所有 assistant 历史消息都回传 reasoning_content（空串也要带），
+        // 否则 400「The reasoning_content in the thinking mode must be passed back to the API」（见运行日志）。
+        val codec = Codecs.forProvider(CloudProvider.OPENAI)
+        val cfg = AiConfig(provider = CloudProvider.OPENAI, baseUrl = "https://api.deepseek.com/v1", apiKey = "k", model = "deepseek-flash", maxTokens = 2048)
+        val turns = listOf(
+            ChatTurn("user", "继续开发"),
+            ChatTurn("assistant", "先看代码结构", reasoning = "第一轮思考"),
+            ChatTurn("user", "继续"),
+            ChatTurn("assistant", "", toolCalls = listOf(com.muyun.miao.core.model.ToolCallRecord("call_1", "env_call", "{}")), reasoning = ""),
+            ChatTurn("tool", "ok", toolCallId = "call_1", toolName = "env_call"),
+        )
+        val body = bodyOf(codec.chatRequest(cfg, "sys", turns, sampleTools))
+        val msgs = body.getJSONArray("messages")
+        val assistants = (0 until msgs.length()).map { msgs.getJSONObject(it) }.filter { it.getString("role") == "assistant" }
+        assertEquals(2, assistants.size)
+        assertTrue("无工具调用的 assistant 也必须带 reasoning_content", assistants[0].has("reasoning_content"))
+        assertEquals("第一轮思考", assistants[0].getString("reasoning_content"))
+        assertTrue("带 tool_calls 但思考为空也必须是空串字段", assistants[1].has("reasoning_content"))
+        assertEquals("", assistants[1].getString("reasoning_content"))
+
+        // 非 DeepSeek 模型不额外塞 reasoning_content（避免污染其他服务商请求）
+        val other = AiConfig(provider = CloudProvider.OPENAI, baseUrl = "https://api.openai.com/v1", apiKey = "k", model = "gpt-4o", maxTokens = 2048)
+        val body2 = bodyOf(codec.chatRequest(other, "sys", turns, sampleTools))
+        val msgs2 = body2.getJSONArray("messages")
+        val firstAssistant = (0 until msgs2.length()).map { msgs2.getJSONObject(it) }.first { it.getString("role") == "assistant" }
+        assertTrue(!firstAssistant.has("reasoning_content"))
+    }
 }

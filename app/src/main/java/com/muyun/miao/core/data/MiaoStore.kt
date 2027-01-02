@@ -647,7 +647,8 @@ class MiaoStore(private val context: Context) {
                     .put("outputTokens", r.outputTokens)
                     .put("cost", r.cost)
                     .put("currency", r.currency)
-                    .put("durationMs", r.durationMs),
+                    .put("durationMs", r.durationMs)
+                    .put("cachedTokens", r.cachedTokens),
             )
         }
         context.miaoDataStore.edit { it[Keys.USAGE_RECORDS] = arr.toString() }
@@ -1204,6 +1205,7 @@ class MiaoStore(private val context: Context) {
                 cost = o.optDouble("cost", 0.0),
                 currency = o.optString("currency", "CNY").ifBlank { "CNY" },
                 durationMs = o.optLong("durationMs", 0L),
+                cachedTokens = o.optInt("cachedTokens", 0),
             )
         }.sortedBy { it.ts }
     }

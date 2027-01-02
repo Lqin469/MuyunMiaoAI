@@ -300,4 +300,33 @@ class ExecListBuilderTest {
         assertEquals(0, footerAll.hidden)
         assertEquals(n, itemsAll.count { it is ExecItem.Message && it.message.role == "tool" })
     }
+
+
+    @Test fun mixed_assistant_reasoning_is_merged_into_chains_and_promoted_content_has_no_reasoning() {
+        // v0.5.3：中间正文段各自带 reasoning 时，旧实现每条都渲染一行「思考 X 秒」造成刷屏；
+        // 现在思考并入统一思考链（步骤内），正文段不带 reasoning，降低列表长度与重复思考行。
+        val msgs = listOf(
+            msg(1, "user", "继续开发"),
+            ChatMessage(id = 2, role = "assistant", content = "先检查一下项目结构与入口。", reasoning = "第一段思考：先看目录"),
+            msg(3, "tool", "ok", toolCallId = "c1"),
+            ChatMessage(id = 4, role = "assistant", content = "现在修改主界面布局与逻辑。", reasoning = "第二段思考：定位布局文件"),
+            msg(5, "tool", "ok", toolCallId = "c2"),
+            ChatMessage(id = 6, role = "assistant", content = "全部完成，已通过单元测试验证。", reasoning = "第三段思考：汇总结果"),
+        )
+        var exec = execWithTurn("turn-2", running = false)
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ToggleTurn("turn-2"))
+        val items = ExecListBuilder.build(msgs, exec)
+        val promoted = items.filterIsInstance<ExecItem.Message>().filter { it.part == MessagePart.INTERMEDIATE }
+        assertEquals(2, promoted.size)
+        assertTrue("中间正文段不应再带 reasoning", promoted.all { it.message.reasoning.isBlank() })
+        val chains = items.filterIsInstance<ExecItem.Message>().filter { it.part == MessagePart.REASONING_ONLY }
+        // 2..6 的思考应被合并（正文段作为分段边界，但仍合并进链）→ 至多 1 条链
+        assertTrue("思考应被聚合而不是每条正文各一行", chains.size <= 1)
+        assertTrue(chains.firstOrNull()?.message?.reasoning?.contains("第一段思考") == true)
+        assertTrue(chains.firstOrNull()?.message?.reasoning?.contains("第二段思考") == true)
+        // 最终结果仍带正文并作为结果渲染
+        val result = items.filterIsInstance<ExecItem.Message>().first { it.message.id == 6L }
+        assertTrue(result.part == MessagePart.FULL || result.part == MessagePart.CONTENT_ONLY)
+        assertTrue(result.message.content.contains("全部完成"))
+    }
 }

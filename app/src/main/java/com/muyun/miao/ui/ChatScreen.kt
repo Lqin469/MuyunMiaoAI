@@ -3753,15 +3753,29 @@ private fun DeliveredFilesCard(
             .border(1.dp, palette.hairline, shape)
             .padding(horizontal = 10.dp, vertical = 7.dp),
     ) {
+        // v0.5.3（产出文件卡片布局重排）：交付物按「安装包优先 + 其余文件紧凑列表」分层展示，
+        // 标题右侧汇总总大小、路径过长从中间省略（…/末两级）、类型与大小归一行为一行，整体更整洁易读。
+        val totalSizeText = remember(files, root) {
+            val total = files.sumOf { rel -> root?.let { r -> runCatching { File(r, rel).length() }.getOrNull() } ?: 0L }
+            if (total > 0L) "共 ${DevWorkspace.sizeLabel(total)}" else ""
+        }
+        val allApk = files.isNotEmpty() && files.all { it.endsWith(".apk", ignoreCase = true) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = MiaoIcons.Layers,
-                contentDescription = null,
-                tint = palette.textSub,
-                modifier = Modifier.size(14.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiaoIcons.Layers,
+                    contentDescription = null,
+                    tint = palette.primary,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
             Spacer(Modifier.width(6.dp))
-            val allApk = files.isNotEmpty() && files.all { it.endsWith(".apk", ignoreCase = true) }
             Text(
                 text = when {
                     allApk && files.size == 1 -> "已交付可安装 APK"
@@ -3772,10 +3786,25 @@ private fun DeliveredFilesCard(
                 color = palette.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            if (totalSizeText.isNotBlank()) {
+                Text(text = totalSizeText, color = palette.textFaint, fontSize = 10.sp, maxLines = 1)
+            }
         }
-        Spacer(Modifier.height(4.dp))
-        shown.forEach { rel ->
+        Spacer(Modifier.height(5.dp))
+
+        fun shortPath(rel: String): String {
+            val segs = rel.split('/')
+            return if (segs.size <= 2) rel else "…/" + segs.takeLast(2).joinToString("/")
+        }
+
+        // 1) 安装包优先：单独突出为主产物行（更大徽标 + 主色「安装」按钮）
+        val apkRows = shown.filter { it.endsWith(".apk", ignoreCase = true) }
+        val otherRows = shown.filterNot { it.endsWith(".apk", ignoreCase = true) }
+        apkRows.forEach { rel ->
             val name = rel.substringAfterLast('/')
             val sizeText = remember(rel, root) {
                 val len = root?.let { r -> runCatching { File(r, rel).length() }.getOrNull() } ?: 0L
@@ -3784,75 +3813,125 @@ private fun DeliveredFilesCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // v0.1.63：修复点击预览被后置 combinedClickable 的空 onClick 吞掉——单击直接预览，长按仍弹出分享/打开菜单
+                    .padding(bottom = 4.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.primary.copy(alpha = 0.06f))
                     .pressableLong(
                         onClick = {
                             val target = root?.let { r -> File(r, rel) }
-                            // v0.1.82：APK 交付行点击直接唤起系统安装器；其他文件打开预览
-                            if (name.endsWith(".apk", ignoreCase = true) && target != null && target.isFile) {
+                            if (target != null && target.isFile) {
                                 installDeliveredFile(context, target) { issue -> localIssue = issue }
                             } else {
                                 onOpenFile(rel)
                             }
                         },
                         onLongClick = { actionTarget = rel },
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(12.dp),
                         scaleDown = 0.985f,
                     )
-                    .padding(vertical = 3.dp, horizontal = 1.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DevFileBadge(name = name, size = 26)
+                DevFileBadge(name = name, size = 30)
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = name,
                         color = palette.text,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (sizeText.isNotBlank()) "$rel · $sizeText" else rel,
+                        text = listOf("Android 安装包", sizeText).filter { it.isNotBlank() }.joinToString(" · "),
                         color = palette.textSub,
                         fontSize = 10.sp,
-                        lineHeight = 14.sp,
+                        lineHeight = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                if (name.endsWith(".apk", ignoreCase = true)) {
-                    // v0.1.89：APK 直接呈现为可点击安装按钮（不做额外检测步骤，点按即安装）
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(palette.primary)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "安装",
-                            color = Color.White,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(palette.primary)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(text = "安装", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // 2) 其余产出文件：紧凑单行列表（徽标 + 名称 + 类型/大小/短路径 + 预览）
+        if (otherRows.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.text.copy(alpha = 0.03f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) {
+                otherRows.forEach { rel ->
+                    val name = rel.substringAfterLast('/')
+                    val sizeText = remember(rel, root) {
+                        val len = root?.let { r -> runCatching { File(r, rel).length() }.getOrNull() } ?: 0L
+                        if (len > 0L) DevWorkspace.sizeLabel(len) else ""
                     }
-                } else {
-                    Text(
-                        text = "预览 ›",
-                        color = palette.primary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    val kindLabel = when (name.substringAfterLast('.', "").lowercase()) {
+                        "html", "htm" -> "网页"
+                        "md", "txt", "doc", "docx", "pdf" -> "文档"
+                        "png", "jpg", "jpeg", "webp", "gif", "svg" -> "图片"
+                        "json", "csv", "xlsx", "xls" -> "数据"
+                        "java", "kt", "py", "js", "ts", "sh", "c", "cpp" -> "源码"
+                        "zip", "tar", "gz" -> "压缩包"
+                        else -> "文件"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressableLong(
+                                onClick = { onOpenFile(rel) },
+                                onLongClick = { actionTarget = rel },
+                                shape = RoundedCornerShape(9.dp),
+                                scaleDown = 0.985f,
+                            )
+                            .padding(vertical = 3.dp, horizontal = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DevFileBadge(name = name, size = 22)
+                        Spacer(Modifier.width(7.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = name,
+                                color = palette.text,
+                                fontSize = 12.sp,
+                                lineHeight = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = listOf(kindLabel, sizeText, shortPath(rel)).filter { it.isNotBlank() }.joinToString(" · "),
+                                color = palette.textFaint,
+                                fontSize = 9.5.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(text = "预览 ›", color = palette.primary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
         }
         if (collapsible) {
             Spacer(Modifier.height(2.dp))
             Text(
-                text = if (expanded) "收起" else "全部 ${files.size} 个文件 ⌄",
+                text = if (expanded) "收起" else "展开全部 ${files.size} 个文件 ⌄",
                 color = palette.primary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,

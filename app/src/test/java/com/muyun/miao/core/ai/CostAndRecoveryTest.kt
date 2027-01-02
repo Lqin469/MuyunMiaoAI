@@ -76,4 +76,36 @@ class CostAndRecoveryTest {
         assertFalse(StreamRecovery.isRetryable("maximum context length exceeded"))
         assertFalse(StreamRecovery.isContextOverflow("网络连接重置"))
     }
+
+
+    @Test fun deepseekCostUsesCacheHitPriceAndOffPeakDiscount() {
+        // v0.5.3：修复「14 元用了 7 元却显示今日已耗 28」—— 旧计价忽略缓存命中价（命中价仅为未命中的 1/50）
+        // 且未套用 DeepSeek 空闲时段半价，导致高缓存命中场景 4~6 倍高估。
+        val tz = ZoneId.of("Asia/Shanghai")
+        val offPeak = java.time.LocalDate.of(2027, 1, 2).atTime(8, 30).atZone(tz).toInstant().toEpochMilli()  // 周六 08:30 空闲
+        val peak = java.time.LocalDate.of(2027, 1, 4).atTime(10, 0).atZone(tz).toInstant().toEpochMilli()     // 周一 10:00 高峰
+        assertFalse(CostEstimator.isPeakTime(offPeak, tz))
+        assertTrue(CostEstimator.isPeakTime(peak, tz))
+
+        // deepseek-flash 高峰：缓存命中 0.04 / 未命中 2 / 输出 8（元/百万 tokens）
+        val (offCost, offCur) = CostEstimator.estimate(
+            "deepseek-flash", 1_000_000, 100_000, cachedTokens = 930_000, atMillis = offPeak,
+        )
+        assertEquals("CNY", offCur)
+        // 空闲：(70k×2 + 930k×0.04 + 100k×8) / 1e6 × 0.5 = 0.4886
+        assertEquals(0.4886, offCost, 0.0001)
+        val (peakCost, _) = CostEstimator.estimate(
+            "deepseek-flash", 1_000_000, 100_000, cachedTokens = 930_000, atMillis = peak,
+        )
+        assertEquals(0.9772, peakCost, 0.0001)
+        // 修复前口径（全部输入按 2 元 + 输出 8 元）为 2.80，空闲时段高估约 5.7 倍
+        val oldStyle = (1_000_000 * 2.0 + 100_000 * 8.0) / 1_000_000.0
+        assertTrue("修复后应显著低于旧口径：$offCost vs $oldStyle", offCost < oldStyle / 4)
+        // 缓存 token 超过输入时被钳制为全命中
+        val (clamped, _) = CostEstimator.estimate("deepseek-flash", 1000, 0, cachedTokens = 5000, atMillis = peak)
+        assertEquals(1000 * 0.04 / 1_000_000.0, clamped, 1e-9)
+        // 其他模型不受 DeepSeek 分时影响
+        val (claude1, _) = CostEstimator.estimate("claude-sonnet", 100_000, 10_000, cachedTokens = 0, atMillis = offPeak)
+        assertEquals((100_000 * 3.0 + 10_000 * 15.0) / 1_000_000.0, claude1, 1e-9)
+    }
 }

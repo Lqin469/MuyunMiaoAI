@@ -160,8 +160,9 @@ object ExecListBuilder {
                     continue
                 }
                 if (m.id in promotedIds) {
-                    // 重要正文段由外层常显；同时作为思考链分段边界
-                    closeChain()
+                    // v0.5.3（思考刷屏修复）：中间正文段常带各自 reasoning，旧实现直接跳过导致每条正文都各自
+                    // 渲染一行「思考 X 秒」。现在把其思考并入统一的思考链（步骤内），正文段本身不再带思考。
+                    mergeReasoning(m)
                     continue
                 }
                 if (m.role == "tool") {
@@ -203,7 +204,9 @@ object ExecListBuilder {
                     if (reasoningOnly) {
                         mergeReasoning(m)
                     } else {
-                        items += ExecItem.Message(m)
+                        // v0.5.3：带正文且带思考的助手消息，思考抽入思考链，正文项去掉 reasoning 避免再渲染一条思考行
+                        if (m.reasoning.isNotBlank()) mergeReasoning(m)
+                        items += ExecItem.Message(if (m.reasoning.isNotBlank()) m.copy(reasoning = "") else m)
                         // 正文段后不再把后续思考并回上一段（保持阅读顺序）
                         closeChain()
                     }
@@ -292,7 +295,13 @@ object ExecListBuilder {
                     // v0.4.9：重要正文段始终可见（不随步骤折叠隐藏）
                     // v0.5.0：用 INTERMEDIATE 标记为中间正文段——不显示时间/语音播报（仅最终输出才有）
                     for (c in chunk) {
-                        if (c.id in promoted) out += ExecItem.Message(c, MessagePart.INTERMEDIATE)
+                        // v0.5.3：思考已在步骤内并入思考链，正文段只渲染正文（避免每条中间正文都多一行「思考 X 秒」）
+                        if (c.id in promoted) {
+                            out += ExecItem.Message(
+                                if (c.reasoning.isNotBlank()) c.copy(reasoning = "") else c,
+                                MessagePart.INTERMEDIATE,
+                            )
+                        }
                     }
                     if (result != null) {
                         // 结果摘要等最终答复始终在步骤之外常显

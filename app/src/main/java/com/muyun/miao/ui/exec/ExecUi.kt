@@ -27,6 +27,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +67,19 @@ fun TurnCollapseHeader(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
-    val secs = "%.1f".format(summary.durationMs / 1000.0)
+    // v0.5.3（修复截图「正在执行 88 步 · 用时 0.0 秒」）：运行中 endedAt 为空 → durationMs 恒为 0；
+    // 现按当前时间实时计时（每秒刷新），结束后仍显示固定总耗时。
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(summary.status, summary.startedAt) {
+        if (summary.status == TurnStatus.RUNNING) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+    }
+    val elapsedMs = if (summary.status == TurnStatus.RUNNING) (nowMs - summary.startedAt).coerceAtLeast(0L) else summary.durationMs
+    val secs = "%.1f".format(elapsedMs / 1000.0)
     val filesCount = summary.changedFiles.size
     val label = buildString {
         append(if (summary.status == TurnStatus.RUNNING) "正在执行 " else "已执行 ")
