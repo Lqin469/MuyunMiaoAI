@@ -232,4 +232,47 @@ class ToolFailureDiagnosisTest {
         assertTrue(fbOdd.contains("错误分类：TOOL_RUNTIME_EXCEPTION"))
         assertFalse(fbOdd.contains("未归类失败"))
     }
+
+    @Test fun mcp_connection_failures_are_attributed_with_actionable_guidance() {
+        // 日志样本 1：明文 HTTP 被系统网络策略拦截
+        val rawClear = "「lan-mcp」已注册但连接失败：CLEARTEXT communication to 192.168.1.11 not permitted by network security policy\n" +
+            "连接失败排查：1) 确认 MCP 服务已启动并监听本机端口"
+        val d1 = ToolFailureDiagnosis.diagnose("mcp_register", rawClear)!!
+        assertEquals("MCP 连接失败（明文 HTTP 被系统拦截）", d1.category)
+        assertEquals(ToolFailureDiagnosis.CLASS_RUNTIME, d1.errorClass)
+        assertEquals(ToolFailureDiagnosis.ORIGIN_EXTERNAL, d1.origin)
+        assertTrue(d1.reason.contains("明文"))
+        assertTrue(d1.suggestion.contains("测试连接"))
+        assertTrue("关键上下文应指向 MCP 连接失败行而不是首行说明", d1.keyContext.contains("CLEARTEXT"))
+        assertFalse("不得再把根因写成已注册到应用的说明行", d1.reason.contains("已注册到应用"))
+        assertStrictBlock(d1)
+
+        // 日志样本 2：https 访问纯 HTTP 服务导致 TLS 协议错配
+        val rawTls = "「lan-mcp-https」已注册但连接失败：Unable to parse TLS packet header\n连接失败排查：1) ..."
+        val d2 = ToolFailureDiagnosis.diagnose("mcp_register", rawTls)!!
+        assertEquals("MCP 连接失败（TLS 与协议不匹配）", d2.category)
+        assertTrue(d2.suggestion.contains("http://"))
+        assertTrue(d2.keyContext.contains("TLS"))
+
+        // 日志样本 3：HTTP 401 需要令牌（不能被误判成 AI API Key 鉴权失败）
+        val raw401 = "「local-8765」已注册但连接失败：HTTP 401：服务器需要鉴权，请在「设置 → MCP 服务」填写访问令牌（Token），或在请求头配置 Authorization: Bearer <token>"
+        val d3 = ToolFailureDiagnosis.diagnose("mcp_register", raw401)!!
+        assertEquals("MCP 鉴权失败（HTTP 401）", d3.category)
+        assertTrue(d3.suggestion.contains("Token") || d3.suggestion.contains("令牌"))
+        assertStrictBlock(d3)
+    }
+
+    @Test fun device_shell_disabled_and_deliver_validation_get_clear_guidance() {
+        val d1 = ToolFailureDiagnosis.diagnose("device_shell", "[DEVICE_SHELL_DISABLED] device_shell 独立开关未开启（设置 → 设备连接）")!!
+        assertEquals("设备控制权限未开启", d1.category)
+        assertTrue(d1.suggestion.contains("device_shell"))
+        val d2 = ToolFailureDiagnosis.diagnose(
+            "deliver",
+            "交付校验未通过：用户要文档成品：交付清单必须包含完整文档文件（.md/.txt/.docx 等）。请先产出并校验成品，再重新调用 deliver。",
+        )!!
+        assertEquals("交付校验未通过", d2.category)
+        assertTrue(d2.suggestion.contains("成品"))
+        assertStrictBlock(d1)
+        assertStrictBlock(d2)
+    }
 }

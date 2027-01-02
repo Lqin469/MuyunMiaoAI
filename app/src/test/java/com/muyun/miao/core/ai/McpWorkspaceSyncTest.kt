@@ -100,4 +100,78 @@ class McpWorkspaceSyncTest {
         // 全新服务不重复
         assertEquals(null, McpWorkspaceSync.findDuplicate(existing, McpImportEntry("new", "http://127.0.0.1:6666/mcp")))
     }
+
+    @Test fun parses_token_aliases_and_merges_token_into_existing_server() {
+        val json = """
+            {
+              "mcpServers": {
+                "a": { "url": "http://127.0.0.1:9001/mcp", "token": "t-a" },
+                "b": { "url": "http://127.0.0.1:9002/mcp", "headers": { "Authorization": "Bearer raw" }, "accessToken": "t-b" },
+                "c": { "transport": { "type": "streamable-http", "url": "http://127.0.0.1:9003/mcp", "bearerToken": "t-c" } }
+              }
+            }
+        """.trimIndent()
+        val list = McpWorkspaceSync.parseConfig(json)
+        assertEquals("t-a", list.first { it.name == "a" }.token)
+        assertEquals("t-b", list.first { it.name == "b" }.token)
+        assertEquals("t-c", list.first { it.name == "c" }.token)
+
+        // 已存在服务 token 为空时由新条目补齐；已有 token 不被覆盖
+        var id = 1L
+        val existing = listOf(
+            McpServer(id = 1L, name = "lan", url = "http://192.168.1.11:9945/mcp", token = ""),
+            McpServer(id = 2L, name = "keep", url = "http://127.0.0.1:9946/mcp", token = "old"),
+        )
+        val entries = listOf(
+            McpImportEntry("lan", "http://192.168.1.11:9945/mcp", token = "new-token"),
+            McpImportEntry("keep", "http://127.0.0.1:9946/mcp", token = "overwrite"),
+            McpImportEntry("fresh", "http://127.0.0.1:9947/mcp", token = "t-fresh"),
+        )
+        val (merged, added) = McpWorkspaceSync.merge(existing, entries) { id++ }
+        assertEquals(listOf("fresh"), added.map { it.name })
+        assertEquals("new-token", merged.first { it.name == "lan" }.token)
+        assertEquals("old", merged.first { it.name == "keep" }.token)
+        assertEquals("t-fresh", added.single().token)
+    }
+
+    @Test fun remove_from_config_handles_object_array_single_and_name_map() {
+        val obj = """{"mcpServers":{"lan":{"url":"http://192.168.1.11:9945/mcp"},"keep":{"url":"http://127.0.0.1:8788/mcp"}}}"""
+        val afterObj = McpWorkspaceSync.removeFromConfig(obj, "http://192.168.1.11:9945/mcp", "lan")!!
+        assertFalse(afterObj.contains("192.168.1.11"))
+        assertTrue(afterObj.contains("127.0.0.1:8788"))
+
+        val arr = """[{"name":"a","url":"http://127.0.0.1:1/mcp"},{"name":"lan","url":"http://192.168.1.11:9945/mcp/"}]"""
+        val afterArr = McpWorkspaceSync.removeFromConfig(arr, "http://192.168.1.11:9945/mcp", "lan")!!
+        assertFalse(afterArr.contains("192.168.1.11"))
+        assertTrue(afterArr.contains("127.0.0.1:1"))
+
+        // 顶层 { 名称: { url } } 映射，按名称匹配
+        val nameMap = """{"lan-mcp":{"url":"http://192.168.1.11:9945/mcp"},"other":{"url":"http://127.0.0.1:2/mcp"}}"""
+        val afterMap = McpWorkspaceSync.removeFromConfig(nameMap, "", "lan-mcp")!!
+        assertFalse(afterMap.contains("lan-mcp"))
+        assertTrue(afterMap.contains("other"))
+
+        // 单服务根对象 → 清空为 {}
+        assertEquals("{}", McpWorkspaceSync.removeFromConfig("""{"name":"x","url":"http://127.0.0.1:3/mcp"}""", "http://127.0.0.1:3/mcp", "x"))
+        // 不匹配返回 null（不修改文件）
+        assertEquals(null, McpWorkspaceSync.removeFromConfig(obj, "http://127.0.0.1:9999/mcp", "nope"))
+    }
+
+    @Test fun remove_from_workspace_deletes_ai_added_mcp_and_keeps_others() {
+        val root = tempDir("remove")
+        val proj = File(root, "projects/lan-proxy").apply { mkdirs() }
+        val cfg = File(proj, "mcp.json")
+        cfg.writeText(
+            """{"mcpServers":{"lan-mcp":{"url":"http://192.168.1.11:9945/mcp"},"keep":{"url":"http://127.0.0.1:8788/mcp"}}}""",
+        )
+        val changed = McpWorkspaceSync.removeFromWorkspace(root, "http://192.168.1.11:9945/mcp", "lan-mcp")
+        assertEquals(1, changed)
+        val text = cfg.readText()
+        assertFalse("删除后工作区配置不应再含 lan-mcp", text.contains("192.168.1.11"))
+        assertTrue("其它 MCP 配置需保留", text.contains("127.0.0.1:8788"))
+        // 再删一次不匹配 → 0，不破坏文件
+        assertEquals(0, McpWorkspaceSync.removeFromWorkspace(root, "http://192.168.1.11:9945/mcp", "lan-mcp"))
+        // scan 再同步不会复活已删除的服务
+        assertTrue(McpWorkspaceSync.scan(root).none { it.name == "lan-mcp" })
+    }
 }

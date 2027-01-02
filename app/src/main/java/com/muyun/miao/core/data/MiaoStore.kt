@@ -787,6 +787,7 @@ class MiaoStore(private val context: Context) {
                     .put("name", s.name)
                     .put("url", s.url)
                     .put("headers", s.headers)
+                    .put("token", s.token)
                     .put("scope", s.scope)
                     .put("enabled", s.enabled)
                     .put("tools", tools)
@@ -1258,6 +1259,7 @@ class MiaoStore(private val context: Context) {
                 name = o.optString("name"),
                 url = o.optString("url"),
                 headers = o.optString("headers"),
+                token = o.optString("token"),
                 scope = if (o.optString("scope") == "project") "project" else "global",
                 enabled = o.optBoolean("enabled", true),
                 tools = tools,

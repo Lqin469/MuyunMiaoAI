@@ -12,6 +12,8 @@ data class McpImportEntry(
     val headers: String = "",
     val scope: String = "global",
     val source: String = "",
+    /** v0.6.6：访问令牌（可选；连接时作为 Authorization: Bearer 发送）。 */
+    val token: String = "",
 )
 
 /**
@@ -60,7 +62,8 @@ object McpWorkspaceSync {
                 .ifBlank { "MCP 服务" }
                 .take(32)
             val headers = formatHeaders(o.opt("headers"))
-            out += McpImportEntry(name = name, url = url, headers = headers, scope = scope, source = source)
+            val token = tokenOf(o)
+            out += McpImportEntry(name = name, url = url, headers = headers, scope = scope, source = source, token = token)
         }
 
         val root = runCatching { JSONObject(raw) }.getOrNull()
@@ -99,6 +102,34 @@ object McpWorkspaceSync {
         return out.distinctBy { normalizeUrl(it.url) + "|" + it.scope }
     }
 
+    /** v0.6.6：从配置对象 / transport 中读取访问令牌（token / accessToken / bearerToken / apiKey 等写法）。 */
+    private fun tokenOf(o: JSONObject): String {
+        val keys = listOf("token", "accessToken", "access_token", "bearerToken", "bearer_token", "apiKey", "api_key")
+        keys.forEach { k ->
+            val v = o.optString(k).trim()
+            if (v.isNotEmpty()) return v
+        }
+        val t = o.optJSONObject("transport") ?: return ""
+        keys.forEach { k ->
+            val v = t.optString(k).trim()
+            if (v.isNotEmpty()) return v
+        }
+        return ""
+    }
+
+    private fun urlOf(o: JSONObject): String {
+        var url = o.optString("url").trim()
+            .ifBlank { o.optString("endpoint").trim() }
+            .ifBlank { o.optString("serverUrl").trim() }
+            .ifBlank { o.optString("server_url").trim() }
+        if (url.isBlank()) {
+            o.optJSONObject("transport")?.let { t ->
+                url = t.optString("url").trim().ifBlank { t.optString("endpoint").trim() }
+            }
+        }
+        return url
+    }
+
     /** headers 支持 JSON 对象 / JSON 数组 [{name,value}] / 文本行 "Key: Value"。 */
     private fun formatHeaders(value: Any?): String = when (value) {
         is JSONObject -> {
@@ -125,27 +156,32 @@ object McpWorkspaceSync {
      * - `projects/<slug>/` 下的 mcp.json 等 → 项目服务（scope=project），名称缺省用 slug。
      */
     fun scan(root: File): List<McpImportEntry> {
-        if (!root.isDirectory) return emptyList()
         val out = ArrayList<McpImportEntry>()
-        fun slugOf(dir: File): String {
-            val rel = runCatching { dir.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }.getOrDefault("")
-            val m = Regex("""(?:^|/)projects/([^/]+)""").find(rel)
-            return m?.groupValues?.getOrNull(1).orEmpty()
+        for (f in configFiles(root)) {
+            val slug = slugOf(root, f.parentFile ?: root)
+            val scope = if (slug.isNotEmpty()) "project" else "global"
+            val fallback = slug.ifBlank { "MCP 服务" }
+            val entries = runCatching { parseConfig(f.readText(), fallback, scope, f.absolutePath) }
+                .getOrDefault(emptyList())
+            out += entries
         }
+        return out.distinctBy { normalizeUrl(it.url) }
+    }
+
+    private fun slugOf(root: File, dir: File): String {
+        val rel = runCatching { dir.canonicalFile.relativeTo(root.canonicalFile).path.replace('\\', '/') }.getOrDefault("")
+        val m = Regex("""(?:^|/)projects/([^/]+)""").find(rel)
+        return m?.groupValues?.getOrNull(1).orEmpty()
+    }
+
+    /** 工作区里所有 MCP 配置文件（与 scan 相同的目录范围/深度限制）。 */
+    private fun configFiles(root: File): List<File> {
+        if (!root.isDirectory) return emptyList()
+        val out = ArrayList<File>()
         fun visit(dir: File, depth: Int) {
             val children = runCatching { dir.listFiles() }.getOrNull() ?: return
             for (f in children) {
-                if (f.isFile && f.name.lowercase() in CONFIG_FILE_NAMES) {
-                    val slug = slugOf(f.parentFile ?: dir)
-                    val scope = if (slug.isNotEmpty()) "project" else "global"
-                    val fallback = slug.ifBlank { "MCP 服务" }
-                    val entries = runCatching { parseConfig(f.readText(), fallback, scope, f.absolutePath) }
-                        .getOrDefault(emptyList())
-                    if (entries.isNotEmpty()) {
-                        // 根下的全局配置同名合并：用文件名/目录名兜底
-                        out += entries
-                    }
-                }
+                if (f.isFile && f.name.lowercase() in CONFIG_FILE_NAMES) out += f
             }
             if (depth >= 3) return
             for (d in children) {
@@ -159,7 +195,7 @@ object McpWorkspaceSync {
             }
         }
         visit(root, 0)
-        return out.distinctBy { normalizeUrl(it.url) }
+        return out
     }
 
     /**
@@ -199,8 +235,12 @@ object McpWorkspaceSync {
                 val idx = list.indexOfFirst { it.id == dup.id }
                 if (idx >= 0) {
                     val hit = list[idx]
-                    if (hit.headers.isBlank() && e.headers.isNotBlank()) {
-                        list[idx] = hit.copy(headers = e.headers.trim(), updatedAt = System.currentTimeMillis())
+                    if ((hit.headers.isBlank() && e.headers.isNotBlank()) || (hit.token.isBlank() && e.token.isNotBlank())) {
+                        list[idx] = hit.copy(
+                            headers = if (hit.headers.isBlank() && e.headers.isNotBlank()) e.headers.trim() else hit.headers,
+                            token = if (hit.token.isBlank() && e.token.isNotBlank()) e.token.trim() else hit.token,
+                            updatedAt = System.currentTimeMillis(),
+                        )
                     }
                 }
                 continue
@@ -218,6 +258,7 @@ object McpWorkspaceSync {
                 name = name,
                 url = e.url.trim(),
                 headers = e.headers.trim(),
+                token = e.token.trim(),
                 scope = if (e.scope == "project") "project" else "global",
                 enabled = true,
                 updatedAt = System.currentTimeMillis(),
@@ -226,5 +267,94 @@ object McpWorkspaceSync {
             added += srv
         }
         return list to added
+    }
+
+    // ---------------- v0.6.6：删除 MCP 时同步清理工作区 mcp.json（避免同步又复活「删不掉」） ----------------
+
+    private fun matchesTarget(entryUrl: String, entryName: String, targetUrl: String, targetName: String): Boolean {
+        if (targetUrl.isNotBlank() && entryUrl.isNotBlank() && normalizeUrl(entryUrl) == normalizeUrl(targetUrl)) return true
+        if (targetName.isNotBlank() && entryName.isNotBlank() && entryName.trim().equals(targetName.trim(), ignoreCase = true)) return true
+        return false
+    }
+
+    private val CONTAINER_KEYS = listOf("mcpServers", "servers", "mcp")
+
+    /**
+     * 从一段 mcp.json 文本中删除与 (url 或 name) 匹配的 MCP 条目；无匹配返回 null。
+     * 支持 mcpServers/servers/mcp（对象或数组）、顶层数组、单服务对象、顶层 { 名称: { url } } 映射。
+     */
+    fun removeFromConfig(text: String, url: String, name: String = ""): String? {
+        val raw = text.trim()
+        if (raw.isEmpty()) return null
+        val removed = IntArray(1)
+        val root = runCatching { JSONObject(raw) }.getOrNull()
+        if (root != null) {
+            for (key in CONTAINER_KEYS) {
+                val obj = root.optJSONObject(key)
+                if (obj != null) {
+                    val toRemove = obj.keys().asSequence().filter { k ->
+                        val o = obj.optJSONObject(k) ?: return@filter false
+                        matchesTarget(urlOf(o), o.optString("name").ifBlank { k }, url, name)
+                    }.toList()
+                    toRemove.forEach { obj.remove(it); removed[0]++ }
+                    if (obj.length() == 0) root.remove(key)
+                }
+                val arr = root.optJSONArray(key)
+                if (arr != null) {
+                    val kept = JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i)
+                        if (o != null && matchesTarget(urlOf(o), o.optString("name"), url, name)) {
+                            removed[0]++
+                        } else {
+                            kept.put(arr.get(i))
+                        }
+                    }
+                    if (kept.length() == 0) root.remove(key) else root.put(key, kept)
+                }
+            }
+            if (removed[0] == 0 && CONTAINER_KEYS.none { root.has(it) }) {
+                // 单服务对象
+                val rootUrl = urlOf(root)
+                if (rootUrl.isNotBlank() && matchesTarget(rootUrl, root.optString("name"), url, name)) {
+                    return "{}"
+                }
+                // 顶层映射 { "服务名": { "url": ... } }
+                val keys = root.keys().asSequence().filter { k ->
+                    val o = root.optJSONObject(k) ?: return@filter false
+                    val u = urlOf(o)
+                    u.isNotBlank() && matchesTarget(u, o.optString("name").ifBlank { k }, url, name)
+                }.toList()
+                keys.forEach { root.remove(it); removed[0]++ }
+            }
+            return if (removed[0] > 0) root.toString(2) else null
+        }
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i)
+            if (o != null && matchesTarget(urlOf(o), o.optString("name"), url, name)) {
+                removed[0]++
+            } else {
+                kept.put(arr.get(i))
+            }
+        }
+        return if (removed[0] > 0) kept.toString(2) else null
+    }
+
+    /**
+     * 清理工作区所有 mcp.json 中与目标 MCP 匹配的条目（删除 MCP 时调用，防止下次同步重新导入）。
+     * @return 被修改的文件数量
+     */
+    fun removeFromWorkspace(root: File, url: String, name: String = ""): Int {
+        if (url.isBlank() && name.isBlank()) return 0
+        var changed = 0
+        for (f in configFiles(root)) {
+            val before = runCatching { f.readText() }.getOrNull() ?: continue
+            val after = runCatching { removeFromConfig(before, url, name) }.getOrNull() ?: continue
+            val ok = runCatching { f.writeText(after) }.isSuccess
+            if (ok) changed++
+        }
+        return changed
     }
 }

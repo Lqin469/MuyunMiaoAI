@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import com.muyun.miao.core.ui.AlertDialog
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import com.muyun.miao.core.ui.MiaoSwitch
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.PrimaryButton
 import com.muyun.miao.core.ui.pressable
+import com.muyun.miao.core.ui.pressableLong
 
 /** MCP 服务器列表页。 */
 @Composable
@@ -71,6 +73,21 @@ fun SettingsMcpScreen(
     val connected = customServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
     val globalServers = customServers.filter { it.scope != "project" }
     val projectServers = customServers.filter { it.scope == "project" }
+    // v0.6.6：长按卡片进入多选删除模式（含 AI 自动添加的 MCP，可批量删除）
+    var selecting by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    val currentIds = remember(customServers) { customServers.map { it.id }.toSet() }
+    LaunchedEffect(currentIds) {
+        if (selecting) {
+            val kept = selectedIds.intersect(currentIds)
+            if (kept != selectedIds) selectedIds = kept
+            if (currentIds.isEmpty()) {
+                selecting = false
+                selectedIds = emptySet()
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -87,9 +104,15 @@ fun SettingsMcpScreen(
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "MCP 服务", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "全局 ${globalServers.size} · 项目 ${projectServers.size} · 已连接 $connected",
+                    text = if (selecting) "已选择 ${selectedIds.size} 项" else "MCP 服务",
+                    color = palette.text,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (selecting) "点击卡片勾选 · 可长按进入多选 · 支持批量删除"
+                    else "全局 ${globalServers.size} · 项目 ${projectServers.size} · 已连接 $connected · 长按可多选删除",
                     color = palette.textSub,
                     fontSize = 12.sp,
                 )
@@ -115,6 +138,30 @@ fun SettingsMcpScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+        if (selecting && customServers.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val allSelected = selectedIds.size == customServers.size
+                PillChip(
+                    text = if (allSelected) "取消全选" else "全选",
+                    selected = false,
+                    onClick = { selectedIds = if (allSelected) emptySet() else currentIds },
+                )
+                PillChip(
+                    text = "删除 (${selectedIds.size})",
+                    selected = selectedIds.isNotEmpty(),
+                    onClick = { if (selectedIds.isNotEmpty()) confirmBatchDelete = true },
+                )
+                PillChip(
+                    text = "取消",
+                    selected = false,
+                    onClick = {
+                        selecting = false
+                        selectedIds = emptySet()
+                    },
+                )
+            }
+        }
         Spacer(Modifier.height(14.dp))
 
         if (customServers.isEmpty()) {
@@ -132,7 +179,16 @@ fun SettingsMcpScreen(
                             globalServers.forEach { server ->
                                 McpServerCard(
                                     server = server,
+                                    selecting = selecting,
+                                    selected = server.id in selectedIds,
                                     onOpen = { onEdit(server.id) },
+                                    onLongPress = {
+                                        selecting = true
+                                        selectedIds = selectedIds + server.id
+                                    },
+                                    onToggleSelect = {
+                                        selectedIds = if (server.id in selectedIds) selectedIds - server.id else selectedIds + server.id
+                                    },
                                     onToggle = { vm.toggleMcpServer(server.id, it) },
                                     onTest = { vm.testMcpServer(server.id) },
                                 )
@@ -147,7 +203,16 @@ fun SettingsMcpScreen(
                             projectServers.forEach { server ->
                                 McpServerCard(
                                     server = server,
+                                    selecting = selecting,
+                                    selected = server.id in selectedIds,
                                     onOpen = { onEdit(server.id) },
+                                    onLongPress = {
+                                        selecting = true
+                                        selectedIds = selectedIds + server.id
+                                    },
+                                    onToggleSelect = {
+                                        selectedIds = if (server.id in selectedIds) selectedIds - server.id else selectedIds + server.id
+                                    },
                                     onToggle = { vm.toggleMcpServer(server.id, it) },
                                     onTest = { vm.testMcpServer(server.id) },
                                 )
@@ -167,6 +232,38 @@ fun SettingsMcpScreen(
         )
         Spacer(Modifier.height(24.dp))
     }
+
+    if (confirmBatchDelete) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { confirmBatchDelete = false },
+            containerColor = palette.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("批量删除 MCP 服务器", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "确定删除选中的 $count 个 MCP 服务器吗？其工具将不再出现在对话中，AI 自动添加的配置也会从工作区 mcp.json 中移除，避免再次出现。",
+                    color = palette.textSub,
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteMcpServers(selectedIds)
+                    confirmBatchDelete = false
+                    selecting = false
+                    selectedIds = emptySet()
+                }) {
+                    Text("删除", color = palette.danger, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatchDelete = false }) {
+                    Text("取消", color = palette.textSub)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -175,6 +272,10 @@ private fun McpServerCard(
     onOpen: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onTest: () -> Unit,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onLongPress: () -> Unit = {},
+    onToggleSelect: () -> Unit = {},
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
@@ -198,7 +299,12 @@ private fun McpServerCard(
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .pressable(onClick = onOpen, shape = shape, scaleDown = 0.985f),
+            .pressableLong(
+                onClick = { if (selecting) onToggleSelect() else onOpen() },
+                onLongClick = onLongPress,
+                shape = shape,
+                scaleDown = 0.985f,
+            ),
         shape = shape,
         elevation = 4.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
@@ -208,15 +314,30 @@ private fun McpServerCard(
                 modifier = Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(palette.primary.copy(alpha = 0.10f)),
+                    .background(
+                        when {
+                            selecting && selected -> palette.primary
+                            selecting -> palette.text.copy(alpha = 0.06f)
+                            else -> palette.primary.copy(alpha = 0.10f)
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = MiaoIcons.Layers,
-                    contentDescription = null,
-                    tint = if (server.enabled) palette.primary else palette.textFaint,
-                    modifier = Modifier.size(18.dp),
-                )
+                if (selecting) {
+                    Icon(
+                        imageVector = if (selected) Icons.Rounded.Check else MiaoIcons.CircleOutline,
+                        contentDescription = if (selected) "已选中" else "未选中",
+                        tint = if (selected) palette.onPrimary else palette.textFaint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = MiaoIcons.Layers,
+                        contentDescription = null,
+                        tint = if (server.enabled) palette.primary else palette.textFaint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             Spacer(Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -247,6 +368,22 @@ private fun McpServerCard(
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                    if (server.token.isNotBlank()) {
+                        Spacer(Modifier.width(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.success.copy(alpha = 0.12f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "已配令牌",
+                                color = palette.success,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -258,7 +395,9 @@ private fun McpServerCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            MiaoSwitch(checked = server.enabled, onCheckedChange = onToggle)
+            if (!selecting) {
+                MiaoSwitch(checked = server.enabled, onCheckedChange = onToggle)
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,12 +420,14 @@ private fun McpServerCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(8.dp))
-            PillChip(
-                text = if (testing) "连接中…" else "测试连接",
-                selected = false,
-                onClick = { if (!testing) onTest() },
-            )
+            if (!selecting) {
+                Spacer(Modifier.width(8.dp))
+                PillChip(
+                    text = if (testing) "连接中…" else "测试连接",
+                    selected = false,
+                    onClick = { if (!testing) onTest() },
+                )
+            }
         }
         if (server.tools.isNotEmpty()) {
             Spacer(Modifier.height(6.dp))
@@ -319,16 +460,18 @@ fun SettingsMcpEditScreen(
     var name by remember(serverId) { mutableStateOf(draft?.get("name") ?: existing?.name.orEmpty()) }
     var url by remember(serverId) { mutableStateOf(draft?.get("url") ?: existing?.url.orEmpty()) }
     var headers by remember(serverId) { mutableStateOf(draft?.get("headers") ?: existing?.headers.orEmpty()) }
+    var token by remember(serverId) { mutableStateOf(draft?.get("token") ?: existing?.token.orEmpty()) }
     var scope by remember(serverId) { mutableStateOf(draft?.get("scope") ?: (existing?.scope ?: "global")) }
     var enabled by remember(serverId) { mutableStateOf(draft?.get("enabled")?.toBooleanStrictOrNull() ?: (existing?.enabled ?: true)) }
     var confirmDelete by remember { mutableStateOf(false) }
-    LaunchedEffect(name, url, headers, scope, enabled) {
+    LaunchedEffect(name, url, headers, token, scope, enabled) {
         vm.saveFormDraft(
             draftKey,
             mapOf(
                 "name" to name,
                 "url" to url,
                 "headers" to headers,
+                "token" to token,
                 "scope" to scope,
                 "enabled" to enabled.toString(),
             ),
@@ -407,6 +550,27 @@ fun SettingsMcpEditScreen(
                 shape = RoundedCornerShape(14.dp),
             )
             Spacer(Modifier.height(12.dp))
+            Text("访问令牌（可选）", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            MiaoInput(
+                value = token,
+                onValueChange = { if (it.length <= 512) token = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = "留空不使用；自动作为 Authorization: Bearer <令牌> 发送",
+                singleLine = true,
+                minHeight = 46.dp,
+                shape = RoundedCornerShape(14.dp),
+            )
+            if (token.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "请求头已显式填写 Authorization 时，以请求头为准；令牌仅保存在本机应用设置中。",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
             Text("服务作用域", color = palette.textSub, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -466,6 +630,7 @@ fun SettingsMcpEditScreen(
                         name = name,
                         url = url,
                         headers = headers,
+                        token = token.trim(),
                         scope = scope,
                         enabled = enabled,
                         tools = existing?.tools.orEmpty(),

@@ -263,6 +263,77 @@ object ToolFailureDiagnosis {
             )
         }
 
+        // 6.5) MCP 注册/连接/鉴权失败（v0.6.6）：优先于通用网络与 401 规则，避免误判成「AI API Key 问题」
+        if (low.contains("已注册但连接失败") || low.contains("连接失败排查") ||
+            (low.contains("mcp") && (low.contains("http 401") || low.contains("cleartext") || low.contains("tls")))
+        ) {
+            val failLine = text.lineSequence().map { it.trim() }.firstOrNull {
+                it.contains("已注册但连接失败") || it.contains("连接失败：") || it.contains("HTTP 401")
+            }.orEmpty().take(240)
+            val ev = failLine.ifBlank { evidenceOf { it.contains("失败") || it.contains("401") } }
+            val (category, reason, suggestion) = when {
+                low.contains("cleartext") -> Triple(
+                    "MCP 连接失败（明文 HTTP 被系统拦截）",
+                    "MCP 地址是明文 http://，但被 Android 网络策略禁止明文流量（CLEARTEXT ... not permitted by network security policy），请求在发出前即被拦截。",
+                    "安装 v0.6.6 及以上版本（已允许局域网明文 MCP）；确认地址以 http:// 开头且手机能访问该 IP:端口；保存后在「设置 → MCP 服务」点「测试连接」验证。",
+                )
+                low.contains("tls") || low.contains("ssl") || low.contains("handshake") -> Triple(
+                    "MCP 连接失败（TLS 与协议不匹配）",
+                    "MCP 地址写的是 https://，但目标端口实际是纯 HTTP 服务（TLS 握手失败：Unable to parse TLS packet header）。",
+                    "在「设置 → MCP 服务」把该服务地址的 https:// 改为 http://（如 http://192.168.1.11:9945/mcp）；局域网地址新版会自动尝试 http 回退，公网地址不会降级。",
+                )
+                low.contains("401") || low.contains("鉴权") || low.contains("unauthorized") -> Triple(
+                    "MCP 鉴权失败（HTTP 401）",
+                    "MCP 服务要求鉴权，但当前没有携带有效的 Authorization 令牌（或令牌错误/已过期）。",
+                    "在「设置 → MCP 服务」编辑该服务填写访问令牌（Token，自动作为 Authorization: Bearer 发送）或请求头 Authorization: Bearer <令牌>，保存后点「测试连接」；AI 重新注册时传 token 参数。",
+                )
+                low.contains("无法连接") || low.contains("连接超时") || low.contains("refused") ||
+                    low.contains("timeout") || low.contains("connect") -> Triple(
+                    "MCP 连接失败（服务不可达）",
+                    "无法连接到 MCP 服务地址（服务未启动、IP/端口不对、手机与电脑不在同一局域网或被防火墙拦截）。",
+                    "确认 MCP 服务已启动并监听 0.0.0.0（而非仅 127.0.0.1）且端口可达；手机与电脑处于同一局域网；用 http:// 地址并在设置页点「测试连接」验证后再重试。",
+                )
+                else -> Triple(
+                    "MCP 连接失败",
+                    "MCP 服务注册/连接失败：${ev.take(160).ifBlank { "未知原因" }}。",
+                    "核对地址是否为 Streamable HTTP 端点（通常以 /mcp 结尾）、是否需要令牌；在「设置 → MCP 服务」点「测试连接」查看具体报错。",
+                )
+            }
+            return build(
+                category = category,
+                reason = reason,
+                suggestion = suggestion,
+                evidence = ev,
+                errorClass = CLASS_RUNTIME,
+                origin = ORIGIN_EXTERNAL,
+                keyContext = ev,
+            )
+        }
+
+        // 6.6) 设备控制独立开关未开启（device_shell）
+        if (low.contains("[device_shell_disabled]") || low.contains("device_shell 独立开关未开启")) {
+            return build(
+                category = "设备控制权限未开启",
+                reason = "调用了 device_shell，但「设置 → 设备连接」里的 device_shell（root/Shizuku）独立开关处于关闭状态，工具被硬闸门直接拒绝。",
+                suggestion = "不要继续重复调用 device_shell；改用 env_call/env_list 等沙盒内工具完成任务，或提示用户到「设置 → 设备连接」开启 device_shell 开关后再试。",
+                evidence = evidenceOf { it.contains("device_shell", ignoreCase = true) },
+                errorClass = CLASS_RUNTIME,
+                origin = ORIGIN_EXTERNAL,
+            )
+        }
+
+        // 6.7) 交付校验未通过（deliver）
+        if (low.contains("交付校验未通过")) {
+            return build(
+                category = "交付校验未通过",
+                reason = "deliver 的交付清单没有包含用户要求的成品类型（例如用户要文档成品，但清单里没有 .md/.txt/.docx 等完整文档文件），或成品尚未真正生成。",
+                suggestion = "先在工作区生成并确认成品文件存在（用户要文档就产出完整文档文件，要 APK 就构建 APK），再把成品文件路径放入 deliver 的交付清单重新交付；不要重复提交同一清单。",
+                evidence = evidenceOf { it.contains("交付校验未通过") || it.contains("交付清单") },
+                errorClass = CLASS_RUNTIME,
+                origin = ORIGIN_EXTERNAL,
+            )
+        }
+
         // 7) 网络 / 连接失败
         if (low.contains("connection refused") || low.contains("connectexception") || low.contains("failed to connect") ||
             low.contains("unknownhost") || low.contains("unable to resolve host") || low.contains("network is unreachable") ||

@@ -620,6 +620,13 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 任何终止路径（停止 / 新建或切换会话 / 删除 / 重启恢复）都会兜底入账一次，避免未入账。
      */
     private val steerCarryByConv = ConcurrentHashMap<Long, com.muyun.miao.core.ai.SteerCarry>()
+
+    /**
+     * v0.6.6：已删除的 MCP（归一化 URL / 小写名称）墓碑集合。
+     * 删除时立即写入，避免「工作区 mcp.json 尚未清理完就被 syncMcpFromWorkspace 重新导入」的竞态；
+     * 用户/AI 明确重新添加相同 MCP 时移除对应墓碑。
+     */
+    private val deletedMcpKeys = ConcurrentHashMap.newKeySet<String>()
     /** v0.6.3（Bug B10）：每轮来源污点（网页/外部附件/屏幕 → 执行闸门 trust）。 */
     private val trustTaint = TrustTaintTracker()
     /** 最近一次非图片主题的配色 id（关闭背景图取色/移除背景图时回退）。 */
@@ -2153,7 +2160,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     fun syncMcpFromWorkspace(silent: Boolean = true): Int {
         val app = getApplication<Application>()
         val root = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull() ?: return 0
-        val entries = runCatching { McpWorkspaceSync.scan(root) }.getOrDefault(emptyList())
+        val scanned = runCatching { McpWorkspaceSync.scan(root) }.getOrDefault(emptyList())
+        val entries = scanned.filterNot { e -> mcpDeleted(e.url, e.name) }
         if (entries.isEmpty()) {
             if (!silent) toast("工作区里没有找到可导入的 mcp.json")
             return 0
@@ -2184,6 +2192,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val rawUrl = args.optString("url").ifBlank { args.optString("endpoint") }.trim()
         val rawPath = args.optString("path").ifBlank { args.optString("config") }.ifBlank { args.optString("file") }.trim()
         val rawHeaders = args.optString("headers").trim()
+        val rawToken = args.optString("token").trim()
+            .ifBlank { args.optString("accessToken").trim() }
+            .ifBlank { args.optString("apiKey").trim() }
         val scopeArg = if (args.optString("scope").trim().equals("project", true)) "project" else "global"
         val nameArg = args.optString("name").trim()
         val entries = ArrayList<McpImportEntry>()
@@ -2218,6 +2229,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             entries += McpImportEntry(
                 name = nameArg.ifBlank { rawUrl.trimEnd('/').substringAfterLast('/').ifBlank { "MCP 服务" } },
                 url = rawUrl, headers = rawHeaders, scope = scopeArg, source = "mcp_register",
+                token = rawToken,
             )
         }
         if (entries.isEmpty()) {
@@ -2227,6 +2239,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         val before = _ui.value.mcpServers
+        // v0.6.6：明确重新注册时解除该 MCP 的删除墓碑（允许再次添加）
+        entries.forEach { e -> clearMcpDeleted(e.url, e.name) }
         // v0.6.0：AI 自动添加前检测是否已存在相同 MCP（同 URL 或同名）→ 不重复添加
         val duplicates = entries.mapNotNull { e -> McpWorkspaceSync.findDuplicate(before, e) }.distinctBy { it.id }
         val (merged, added) = McpWorkspaceSync.merge(before, entries) { nextId() }
@@ -2269,13 +2283,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             }
             append(reports.joinToString("\n"))
             if (!anyOk) {
-                append("\n连接失败排查：1) 确认 MCP 服务已启动并监听本机端口（127.0.0.1 指手机本机）；2) 确认地址是 Streamable HTTP 端点（通常以 /mcp 结尾）；3) 需要鉴权时在 headers 填「Key: Value」逐行；4) 可在设置页点该服务手动「测试连接」。")
+                append("\n连接失败排查：1) 确认 MCP 服务已启动并监听本机端口或手机可访问的局域网地址（127.0.0.1 指手机本机）；2) 确认地址是 Streamable HTTP 端点（通常以 /mcp 结尾），纯 HTTP 服务请用 http://（不要写 https://）；3) 需要鉴权时传 token 参数（作为 Authorization: Bearer 发送）或 headers 填「Authorization: Bearer <令牌>」；4) 可在设置页点该服务手动「测试连接」。服务已保留在「设置 → MCP 服务」，可在设置页修改地址/令牌后点「测试连接」，或长按卡片批量删除。")
             } else {
                 append("\n其工具已加载进可用工具列表（名称形如 mcp__服务器__工具），可直接调用。")
             }
         }
+        // v0.6.6 修复：重复注册时若连接测试仍失败，必须按失败返回（旧逻辑 added 为空且 duplicates 非空会误报成功）
         return DevToolResult(
-            ok = anyOk || (added.isEmpty() && duplicates.isNotEmpty()),
+            ok = anyOk,
             tool = "mcp_register",
             title = "注册 MCP 服务",
             detail = added.ifEmpty { duplicates }.joinToString("、") { it.name }.take(80),
@@ -2317,10 +2332,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             name = name,
             url = url,
             headers = server.headers.trim(),
+            token = server.token.trim(),
             scope = if (server.scope == "project") "project" else "global",
             lastStatus = if (existed) server.lastStatus else "",
             updatedAt = System.currentTimeMillis(),
         )
+        clearMcpDeleted(saved.url, saved.name)
         val list = if (existed) st.mcpServers.map { if (it.id == id) saved else it } else st.mcpServers + saved
         _ui.update { it.copy(mcpServers = list) }
         persistMcpServers()
@@ -2330,10 +2347,56 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteMcpServer(id: Long) {
-        val updated = _ui.value.mcpServers.filterNot { it.id == id }
-        _ui.update { it.copy(mcpServers = updated) }
+        deleteMcpServers(setOf(id))
+    }
+
+    /**
+     * v0.6.6：删除单个或多个 MCP 服务器（长按多选复用）。
+     * 同时做三件事，确保「AI 自主添加的 MCP 能真正删掉、不再复活」：
+     * 1) 立即从列表移除并落盘，写内存墓碑（阻止并发 sync 马上重新导入）；
+     * 2) 异步清理工作区 mcp.json 中对应条目（同步来源已删除，重启/重进设置页不会再导入）；
+     * 3) 清空 MCP 会话缓存（避免已删除服务仍复用旧连接）。
+     */
+    fun deleteMcpServers(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val all = _ui.value.mcpServers
+        val targets = all.filter { it.id in ids && it.builtin.isBlank() }
+        if (targets.isEmpty()) return
+        val targetIds = targets.map { it.id }.toSet()
+        targets.forEach { srv ->
+            mcpDeletedKey(srv.url)?.let { deletedMcpKeys.add(it) }
+            deletedMcpKeys.add(mcpNameKey(srv.name))
+        }
+        _ui.update { it.copy(mcpServers = it.mcpServers.filterNot { s -> s.id in targetIds }) }
         persistMcpServers()
-        toast("MCP 服务器已删除")
+        runCatching { McpService.invalidateAll() }
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val root = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull()
+            if (root != null) {
+                targets.forEach { srv ->
+                    runCatching { McpWorkspaceSync.removeFromWorkspace(root, srv.url, srv.name) }
+                }
+            }
+        }
+        toast(if (targets.size == 1) "MCP 服务器已删除" else "已删除 ${targets.size} 个 MCP 服务器")
+    }
+
+    private fun mcpDeletedKey(url: String): String? =
+        McpWorkspaceSync.normalizeUrl(url).takeIf { it.isNotBlank() }?.let { "url:$it" }
+
+    private fun mcpNameKey(name: String): String =
+        "name:" + name.trim().lowercase()
+
+    private fun mcpDeleted(url: String, name: String): Boolean {
+        val u = mcpDeletedKey(url)?.let { it in deletedMcpKeys } ?: false
+        val n = name.isNotBlank() && mcpNameKey(name) in deletedMcpKeys
+        return u || n
+    }
+
+    private fun clearMcpDeleted(url: String, name: String) {
+        mcpDeletedKey(url)?.let { deletedMcpKeys.remove(it) }
+        if (name.isNotBlank()) deletedMcpKeys.remove(mcpNameKey(name))
     }
 
     fun toggleMcpServer(id: Long, enabled: Boolean) {
@@ -4442,7 +4505,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 大文件/长文档先 write_file 写骨架，再 append_file 分批（每批≤300 行），写完 read_file 校验；不要把整份源码贴正文。")
         sb.append("\n- 交付形态：用户要 APP/应用→必须交付可安装 .apk；要网页→完整 .html；要文档/报告→完整 .md/.txt/.docx 等文件。交付校验未通过前不得输出「已完成/任务完成」。")
         sb.append("\n- 交付功能（内置，强制）：任务完成时必须调用 deliver 工具声明最终交付物——files=[成品路径]（要 APP 必须是 .apk，不要列源码/说明文件）、kind=apk/web/doc/code、summary=1-3 句交付说明；系统据此生成交付卡片并校验形态。只在正文罗列文件名或贴文件内容不算交付；deliver 返回校验失败时按提示补齐成品（如先 apk_build）再调用 deliver。")
-        sb.append("\n- MCP 接入（强制）：用户要求配对/接入/连接 MCP 服务（包括本机 http://127.0.0.1:xxxx/mcp 桥接服务）时，必须调用 mcp_register 工具把服务器注册到应用设置（name + url，或 path 指向工作区 mcp.json）；调用后「设置 → MCP 服务」立即可见并自动加载其工具。只写 mcp.json、脚本或技能不算完成配对。")
+        sb.append("\n- MCP 接入（强制）：用户要求配对/接入/连接 MCP 服务（包括本机 http://127.0.0.1:xxxx/mcp 或局域网 http://192.168.x.x:端口/mcp 桥接服务）时，必须调用 mcp_register 工具把服务器注册到应用设置（name + url，或 path 指向工作区 mcp.json；需要鉴权时传 token 或 headers 的 Authorization: Bearer）；调用后「设置 → MCP 服务」立即可见并自动加载其工具。纯 HTTP 服务不要写 https://；只写 mcp.json、脚本或技能不算完成配对。")
         sb.append("\n- 环境：Alpine PRoot 用 env_call（lite 默认就绪，支持 sh/awk/sed/grep/管道）；android 构建需 aapt2/zipalign 可执行，ARM 不匹配时系统会自动修复 build-tools。")
         sb.append("\n- 数据：工作区 /storage/emulated/0/Mychangwu（容器 /root/workspace）；统一数据 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("。")
         sb.append("\n- 工作区结构：projects/<slug>/ 为项目根（标准骨架：AGENTS.md、开发文档/、测试调试/、参考/、.handoff/）；散文件按类型入 应用/代码/文档/图片/数据/其他；日志与说明写项目内 开发文档/；根目录有 目录说明.md。")

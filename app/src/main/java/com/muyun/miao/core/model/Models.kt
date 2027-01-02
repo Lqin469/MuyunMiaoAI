@@ -409,6 +409,8 @@ data class McpServer(
     val url: String = "",
     /** 自定义请求头，每行 "Key: Value"。 */
     val headers: String = "",
+    /** v0.6.6：访问令牌（可选）。非空且 headers 未显式配置 Authorization 时，作为 `Authorization: Bearer <token>` 发送。 */
+    val token: String = "",
     /** 作用域：global（全局服务）/ project（项目服务），参考 Aiqyll McpScope。 */
     val scope: String = "global",
     val enabled: Boolean = true,
