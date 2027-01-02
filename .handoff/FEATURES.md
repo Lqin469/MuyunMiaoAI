@@ -1184,3 +1184,13 @@
 | 失败自检诊断（可反馈） | core.ai / ui | done | `ToolFailureDiagnosis` 诊断块；界面展示 + 复制附带诊断；`ToolFailureDiagnosisTest` 4 条 |
 | 产出文件按需求过滤与改名 | core.dev / ui | done（未真机） | `OutputDemand`；「产出文件」；项目→类型分组；隐藏提示；`OutputDemandTest` 3 条 |
 
+## v0.5.6 批量修复 B4/B6/B7/B12/B30（2027-01-02）
+
+| 修复 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| B4 增量摘要锚点位置 | core.ai | done | `ContextWindowPolicyTest.summaryCache_incremental_uses_position_anchor_for_non_monotonic_ids` |
+| B6 真实路径按动作复评 + 删除只读保护 | core.device | done | `DevicePathGate.realPathOrDeny(action)`；`DeviceLinkAndExecTest.real_path_or_deny_rechecks_with_actual_action` |
+| B7 历史快照 + 尾部增量窗口 | core.ai / ViewModel | done | `TurnRequestWindow` + `messageInTurn`；`TurnRequestWindowTest` 3 条 |
+| B12 仅验证码语境掩码 6 位数字 | core.device | done | `ContentTrust.maskSecrets`；`mask_secrets_only_masks_six_digits_in_otp_context` |
+| B30 回复增量/快照状态机 | core.ai / ViewModel | done | `StreamingReplyAccumulator`；`StreamingReplyAccumulatorTest` 4 条 |
+
