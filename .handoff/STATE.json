@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "a11c620",
-    "dirty": true,
+    "commit": "5fa0e3c",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.0：修复 B47–B53（输入框防遮挡 / 无障碍安全跳转 / AI 自检四类归因+归属+严格六字段 / 同工具同参数失败2次拦截+失败上限终止摘要 / UI 执行状态同步兜底 / MCP 全入口去重 / 出错默认折叠）+ 新增外观玻璃液态模式；单测 330/330；未真机",
