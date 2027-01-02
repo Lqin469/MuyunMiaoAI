@@ -51,6 +51,17 @@ class CostAndRecoveryTest {
         assertTrue(StreamRecovery.isRetryable("code 14040 连接中断"))
     }
 
+    @Test fun retryStatusCodesMatchAtWordBoundaryOnly() {
+        // v0.5.2（B28）：重试侧数字码（429/500/502/503/504）同样词边界匹配
+        assertTrue(StreamRecovery.isRetryable("HTTP 500 Internal Server Error"))
+        assertTrue(StreamRecovery.isRetryable("rate limited 429"))
+        assertTrue(StreamRecovery.isRetryable("HTTP 502 Bad Gateway"))
+        assertFalse("15000 含 500 片段不应误判可重试", StreamRecovery.isRetryable("processed 15000 items"))
+        assertFalse("14290 含 429 片段不应误判可重试", StreamRecovery.isRetryable("row 14290 skipped"))
+        // 非数字码且无关键词 → 不可重试（如实呈现错误）
+        assertFalse(StreamRecovery.isRetryable("completely unknown error"))
+    }
+
     @Test fun backoffGrowsExponentiallyAndCaps() {
         assertEquals(400L, StreamRecovery.backoffMs(1))
         assertEquals(800L, StreamRecovery.backoffMs(2))

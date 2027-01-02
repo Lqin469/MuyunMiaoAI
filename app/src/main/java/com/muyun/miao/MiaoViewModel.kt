@@ -6641,6 +6641,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     cmdText,
                     listOf(ws, java.io.File(ws, "projects")),
                     seenExecutableHashes,
+                    // v0.5.2（B27）：容器路径 /root/workspace/... 先映射回宿主工作区根再探测，否则闸门漏报
+                    containerWorkspaceHost = ws,
                 )
             } else null
         }.getOrNull()

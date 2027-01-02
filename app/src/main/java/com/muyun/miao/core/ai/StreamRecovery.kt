@@ -20,10 +20,12 @@ object StreamRecovery {
     private val fatalCodeRegex = Regex("(?<![0-9])(400|401|402|403|404)(?![0-9])")
     private val retryKeys = listOf(
         "网络", "超时", "连接", "中断", "断网", "流式传输中断", "未收到结束标记", "服务端错误",
-        "5xx", "500", "502", "503", "504", "429", "请求过于频繁", "空响应", "没有返回内容",
+        "5xx", "请求过于频繁", "空响应", "没有返回内容",
         "dns", "解析失败", "重置", "reconnect", "timeout", "socket", "eof", "connection",
-        "重置", "不可用", "暂时无法",
+        "不可用", "暂时无法",
     )
+    /** v0.5.2（B28）：重试侧数字状态码同样词边界匹配，避免 "15000" 含 "500" 被误判可重试。 */
+    private val retryCodeRegex = Regex("(?<![0-9])(429|500|502|503|504)(?![0-9])")
 
     fun isFatal(message: String): Boolean {
         val m = message.trim().lowercase()
@@ -38,7 +40,7 @@ object StreamRecovery {
         // 上下文超限不做原样重试（会同样失败），交给上层做激进压缩后重发
         if (isContextOverflow(m)) return false
         if (isFatal(m)) return false
-        return retryKeys.any { m.contains(it) }
+        return retryKeys.any { m.contains(it) } || retryCodeRegex.containsMatchIn(m)
     }
 
     private val overflowKeys = listOf(

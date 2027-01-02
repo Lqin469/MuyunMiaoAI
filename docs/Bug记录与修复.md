@@ -14,9 +14,9 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 6 | B4,B6,B7,B9,B11,B12 |
+| 待修复 | 8 | B4,B6,B7,B9,B11,B12,B30,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 19 | B1,B2,B3,B5,B8,B13–B26 |
+| 已修复 | 22 | B1,B2,B3,B5,B8,B13–B29 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -196,11 +196,48 @@
 
 ---
 
+## 八、执行闸门正确性与错误分类收尾（2027-01-02 第三方检查发现）
+
+> 溯源：B27–B31 由 2027-01-02 08:30 对 v0.4.8–v0.5.1 改动的第三方独立检查发现（M1–M5）。
+
+### B27 · ExecutableTrust 容器路径漏报 NEW_BINARY_ASK【中 · 安全，已修复 v0.5.2】
+- **位置**：`MiaoViewModel.kt` B10 接线处（`firstNewExecutable` 调用）、`core/ai/ExecutableTrust.kt`。
+- **根因**：闸门提取用的是 `SandboxPathMap` 改写**前**的原始命令。模型按系统提示用容器路径（`sh /root/workspace/x.sh`）引用脚本时，宿主上不存在 `/root/workspace`，`File.isFile` 为 false → 哈希被跳过 → `NEW_BINARY_ASK` 静默漏报。
+- **修复**：`firstNewExecutable` 增加 `containerWorkspaceHost` 参数——token 命中 `/root/workspace[...]` 前缀时映射回宿主工作区根再探测；调用侧传入 `moduleWorkspace()`。注意映射后路径为 Windows 盘符开头，分支判定不能再用 `startsWith("/")`。
+- **验证**：`ExecutableTrustTest.container_workspace_paths_map_to_host_root`（映射命中 + 不映射旧行为对照）；`compileDebugKotlin`/全量单测通过。
+
+### B28 · 重试侧数字状态码仍为子串匹配（B1 修复不完整）【低 · 稳定性，已修复 v0.5.2】
+- **位置**：`core/ai/StreamRecovery.kt` `retryKeys`。
+- **根因**：v0.4.8 只给 fatal 侧（400/401/402/403/404）加了词边界，`retryKeys` 里裸 `"500"/"502"/"503"/"504"/"429"` 仍是子串匹配——"processed 15000 items" 含 "500" 被误判可重试，无意义重试后耗尽。
+- **修复**：数字码移出 `retryKeys`，新增 `retryCodeRegex = (?<![0-9])(429|500|502|503|504)(?![0-9])`；顺带清理重复的「重置」词条。`summarize` 里的 `contains("429")` 仅用于文案映射，保留。
+- **验证**：`CostAndRecoveryTest.retryStatusCodesMatchAtWordBoundaryOnly`（500/429/502 命中 + 15000/14290 不误判 + 未知错误如实不可重试）。
+
+### B29 · ExecutableTrust 每次调用重复全量哈希【低 · 性能，已修复 v0.5.2】
+- **位置**：`core/ai/ExecutableTrust.kt`。
+- **根因**：`seen` 全命中时每个 shell 调用仍对最多 6 个被引用文件全量 SHA-256，大 jar 拖慢每次工具调用。
+- **修复**：`cachedSha256`——`path → (lastModified, length) → sha` 内存指纹缓存（ConcurrentHashMap），文件未变直接复用，内容变化自动失效；`clearCacheForTest` 供测试隔离。
+- **验证**：`ExecutableTrustTest.hash_cache_invalidates_when_file_changes`（内容变化后哈希必须更新 + 未变走缓存结果一致）。
+
+### B30 · B8 快照边缘：收缩后再增长时悬浮窗 delta 丢失【低 · 显示，待修复】
+- **位置**：`MiaoViewModel.kt` flushStreamUi（B8 修复处）。
+- **现象**：流式文本收缩（快照置位）后若从收缩基线继续增长，delta 追加进 `pendingReply`，但 flush 时快照优先发送并清空 `pendingReply`，该 delta 丢失——悬浮窗短暂停留旧文本，下一次追加自愈。仅悬浮窗显示层，消息本体不受影响。
+- **建议修法**：`added.isNotEmpty()` 且快照未 flush 时改为更新 `pendingReplySnapshot = visible`（最新全量文本），不追加 delta。
+
+### B31 · B19 边缘：插话打断若为末轮，该轮 token 永不入账【低 · 计费，待修复】
+- **位置**：`MiaoViewModel.kt` 记账分支（B19 修复处）。
+- **现象**：插话轮不单独记账、交由下一条消息合并；若插话打断后用户不再发送，该轮已消耗 token 永不进入 usageRecords——成本统计偏小。属有意取舍的边缘，建议后续在会话终止（App 退后台超时/停止生成）时兜底入账一次。
+
 ---
 
 ## 修复记录（追加区，最新在上）
 
 > 格式：`### <日期> · B<n> · <一句话结论>`：改了什么文件、怎么验证的、遗留什么。
+
+### 2027-01-02 · v0.5.2 · B27/B28/B29（第三方检查 M1–M3）
+- 改动：`core/ai/ExecutableTrust.kt`（容器路径映射 + 指纹哈希缓存）、`MiaoViewModel.kt`（接线传 `containerWorkspaceHost`）、`core/ai/StreamRecovery.kt`（重试数字码词边界正则）；测试 +3（ExecutableTrustTest 2 条、CostAndRecoveryTest 1 条）。
+- 选型（技术参考）：哈希缓存采用「path → (lastModified, size) → sha」指纹失效模式（业界 content-hash cache 惯例，mtime+size 变化即重算，无需额外索引）；状态码匹配沿用 B1 已确立的零宽断言词边界方案。
+- 验证：单测 284/284、`compileDebugKotlin` 通过、架构 197 文件/957 引用/0 违规；未真机。
+- 遗留：B30（悬浮窗快照边缘）/B31（末轮插话 token 入账）待修复；B10 trust 污点传播仍缺；B11 白名单待裁决。
 
 ### 2027-01-02 · v0.4.7 · 用户反馈 4 项（B13/B14/B15/B16）
 - 改动：`core/data/MiaoStore.kt`、`MiaoViewModel.kt`、新增 `core/ai/ProviderConfigSync.kt`、`core/ai/exec/ExecStateHydrator.kt`；测试 `ExecStateHydratorTest`、`ProviderConfigSyncTest`。

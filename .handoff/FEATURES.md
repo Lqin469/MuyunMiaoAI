@@ -1145,3 +1145,11 @@
 | 布局紧凑 + 状态条阶段化 | ui / core.ai.exec | done（未真机） | `ExecUi` 收紧、`GROUP_PREVIEW_LIMIT=6`、`StreamingStatusPill(execState)` 阶段/已用时/最近动作 |
 | Mychangwu 目录规范整理 | core.dev | done | `ensureWorkspaceLayout`/`ensureProjectSkeleton`/`resolveSandboxProjectDir`；`WorkspaceLayoutTest` 2 条 |
 
+
+## v0.5.2 执行闸门容器路径映射、重试码词边界、哈希缓存（B27/B28/B29，2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 执行闸门容器路径映射（B27） | core.ai, ViewModel | done（未真机） | `ExecutableTrust.firstNewExecutable(containerWorkspaceHost)` 把 `/root/workspace/...` 映射回宿主工作区根；`ExecutableTrustTest.container_workspace_paths_map_to_host_root` |
+| 重试状态码词边界（B28） | core.ai | done | `StreamRecovery.retryCodeRegex`（429/500/502/503/504）；`CostAndRecoveryTest.retryStatusCodesMatchAtWordBoundaryOnly` |
+| 文件哈希指纹缓存（B29） | core.ai | done | `cachedSha256`（path→mtime+size→sha）；`ExecutableTrustTest.hash_cache_invalidates_when_file_changes` |
