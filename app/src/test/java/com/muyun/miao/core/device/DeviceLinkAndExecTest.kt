@@ -258,4 +258,37 @@ class DeviceLinkAndExecTest {
         st = ExecutionUiReducer.reduce(st, ExecutionEvent.ToggleReasoning("m1"))
         assertTrue(st.isReasoningExpanded("m1"))
     }
+
+
+    @Test fun real_path_or_deny_rechecks_with_actual_action() {
+        // v0.5.6（Bug B6）：真实路径复评必须按原动作（写/删/执行），不能一律按 READ 放行
+        val gate = DevicePathGate { workspace }
+        val file = File.createTempFile("muyun_gate", ".txt").apply { deleteOnExit(); writeText("x") }
+        val dir = file.parentFile!!.canonicalFile
+        val grant = FolderGrant("g1", dir.path, dir.path, DeviceLinkMode.READ_ONLY, createdAt = 1L)
+        val ctx = DeviceLinkContext(DeviceLinkMode.READ_WRITE, true, workspace, listOf(grant), "builtin:read_file", false)
+        assertTrue(gate.realPathOrDeny(file, ctx) is PathDecision.Allow)
+        assertTrue(gate.realPathOrDeny(file, ctx, DeviceAction.READ) is PathDecision.Allow)
+        val edit = gate.realPathOrDeny(file, ctx, DeviceAction.EDIT)
+        assertTrue("只读授权单下写操作应被拒绝：$edit", edit is PathDecision.Deny)
+        val del = gate.realPathOrDeny(file, ctx, DeviceAction.DELETE)
+        assertTrue("只读授权单下删除操作应被拒绝：$del", del is PathDecision.Deny)
+        // 计划模式：真实路径复评按 EDIT 拒绝、按 READ 放行
+        val planCtx = DeviceLinkContext(DeviceLinkMode.OFF, false, dir.path, emptyList(), "builtin", true)
+        assertTrue(gate.realPathOrDeny(file, planCtx, DeviceAction.READ) is PathDecision.Allow)
+        val planEdit = gate.realPathOrDeny(file, planCtx, DeviceAction.EDIT)
+        assertTrue(planEdit is PathDecision.Deny && planEdit.code == "PLAN_MODE_REJECTED")
+    }
+
+    @Test fun mask_secrets_only_masks_six_digits_in_otp_context() {
+        // v0.5.6（Bug B12）：普通 6 位数字（价格/版本号）不再被误掩码；验证码语境仍掩码
+        val normal = SensitiveActionDetector.maskSecrets("价格 123456 元，版本号 202601")
+        assertTrue(normal.contains("123456"))
+        val otp = SensitiveActionDetector.maskSecrets("短信验证码 123456")
+        assertFalse(otp.contains("123456"))
+        assertTrue(otp.contains("******"))
+        assertFalse(SensitiveActionDetector.maskSecrets("OTP: 654321").contains("654321"))
+        // 密码语境保持原有掩码行为
+        assertFalse(SensitiveActionDetector.maskSecrets("密码: 999888").contains("999888"))
+    }
 }

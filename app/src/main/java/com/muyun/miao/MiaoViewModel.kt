@@ -99,6 +99,9 @@ import com.muyun.miao.core.ai.NativeToolCatalog
 import com.muyun.miao.core.ai.NativeToolResults
 import com.muyun.miao.core.ai.TaskDeliveryPolicy
 import com.muyun.miao.core.ai.TurnContinuationPolicy
+import com.muyun.miao.core.ai.TurnRequestWindow
+import com.muyun.miao.core.ai.StreamingReplyAccumulator
+import com.muyun.miao.core.ai.ReplyFlush
 import com.muyun.miao.core.ai.ensureUrlScheme
 import com.muyun.miao.core.ai.normalizeBaseUrl
 import com.muyun.miao.core.ai.normalizeModelId
@@ -4921,9 +4924,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             var contextRetryPending = false
             // 悬浮窗流式文本合流（Aiqyll OverlayPolicy：120ms 窗口，避免逐 token 重组悬浮窗）
             val pendingThink = StringBuilder()
-            val pendingReply = StringBuilder()
-            // v0.5.0（Bug B8）：流式内容收缩时待推送的全量文本快照（非空时覆盖悬浮窗回复而不是追加）
-            var pendingReplySnapshot: String? = null
+            // v0.5.6（Bug B30）：回复增量/快照统一由 StreamingReplyAccumulator 跟踪，
+            // 收缩后再增长时更新快照为最新全文，不再丢 delta（原 pendingReplySnapshot + pendingReply 双缓冲会清掉后续增量）
+            val replyAcc = StreamingReplyAccumulator()
             var lastOverlayFlushMs = 0L
             fun flushOverlay(force: Boolean = false) {
                 val nowMs = System.currentTimeMillis()
@@ -4933,26 +4936,44 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         overlayFeed.onThinking(pendingThink.toString())
                         pendingThink.setLength(0)
                     }
-                    val snap = pendingReplySnapshot
-                    if (snap != null) {
-                        overlayFeed.onReplySnapshot(snap)
-                        pendingReplySnapshot = null
-                        pendingReply.setLength(0)
-                    } else if (pendingReply.isNotEmpty()) {
-                        overlayFeed.onReply(pendingReply.toString())
-                        pendingReply.setLength(0)
+                    when (val out = replyAcc.takePending()) {
+                        is ReplyFlush.Snapshot -> overlayFeed.onReplySnapshot(out.text)
+                        is ReplyFlush.Delta -> overlayFeed.onReply(out.text)
+                        null -> Unit
                     }
                 }
                 lastOverlayFlushMs = nowMs
             }
             var liveStage = "thinking"
+            // v0.5.6（Bug B7）：轮次开始快照历史消息前缀，工具步内只处理本轮尾部增量，
+            // 不再每步对整段会话（可能数万条消息）做 filter 全量扫描。
+            val historySnapshot: List<ChatMessage> = run {
+                val initial = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+                val cut = initial.indexOfFirst { it.id == aiId }.let { idx -> if (idx >= 0) idx else initial.size }
+                initial.subList(0, cut).toList()
+            }
+            /** 在本轮尾部按 id 取消息（从末尾倒序，最多扫到历史快照边界，避免全量扫描）。 */
+            fun messageInTurn(id: Long): ChatMessage? {
+                val list = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+                for (i in list.indices.reversed()) {
+                    val m = list[i]
+                    if (m.id == id) return m
+                    if (i <= historySnapshot.size) break
+                }
+                return null
+            }
             try {
                 while (true) {
                     // v0.1.99：移除 600 秒墙钟强制截断与 12 步工具调用上限（参考 Aiqyll StatefulAgentWorkflow / dsh-Go Agent 循环）：
                     // 本轮持续运行到模型交付完成或用户主动停止；上下文增长由 ContextWindowPolicy 控制。
-                    val msgs = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+                    val convMsgsNow = _ui.value.conversations.firstOrNull { it.id == convId }?.messages.orEmpty()
+                    val excludedNow = buildSet {
+                        add(currentAiId)
+                        addAll(skippedTurnIds)
+                    }
+                    val requestMsgs = TurnRequestWindow.build(historySnapshot, convMsgsNow, excludedNow)
                     val (baseTurns, contextUsage) = buildTurns(
-                        messages = msgs.filter { it.id != currentAiId && it.id !in skippedTurnIds },
+                        messages = requestMsgs,
                         dynamicContext = knowledgeContext,
                         config = activeRequestCfg,
                         systemChars = system.length,
@@ -5003,23 +5024,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                         var newContent: String? = null
                         if (visible != lastPushedContent) {
-                            val added = when {
-                                visible.startsWith(lastPushedContent) -> visible.substring(lastPushedContent.length)
-                                lastPushedContent.startsWith(visible) -> {
-                                    // v0.5.0（Bug B8）：内容收缩（清洗掉被剥离的片段）→ 记录快照覆盖悬浮窗，旧实现静默不回退
-                                    if (visible.length < lastPushedContent.length) {
-                                        pendingReplySnapshot = visible
-                                        pendingReply.setLength(0)
-                                    }
-                                    ""
-                                }
-                                else -> {
-                                    pendingReplySnapshot = null
-                                    visible
-                                }
-                            }
+                            replyAcc.onVisible(visible)
                             lastPushedContent = visible
-                            if (added.isNotEmpty()) pendingReply.append(added)
                             newContent = visible
                         }
                         var reasoningDelta: String? = null
@@ -5143,8 +5149,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     roundDoneReason = chunk.reason
                                 }
                                 is ChatChunk.Failure -> {
-                                    val curMsg = _ui.value.conversations.firstOrNull { it.id == convId }
-                                        ?.messages?.firstOrNull { it.id == currentAiId }
+                                    val curMsg = messageInTurn(currentAiId)
                                     // v0.4.1：上下文超限（长对话最常见「未完整生成」根因）→ 激进压缩历史后自动重发，
                                     // 不标失败、不弹错误，最多重试 2 次
                                     if (StreamRecovery.isContextOverflow(chunk.message) &&
@@ -5507,10 +5512,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 val initialDetail = devCallDetailOf(devCall.args)
                                 // v0.1.87：记录真实调用输入（write_file 为待写入内容），展开工具行可查看实际内容与 AI 思考链
                                 val callInput = toolCallInputPreview(canonTool, devCall.args)
-                                val roundReasoning = _ui.value.conversations
-                                    .firstOrNull { it.id == convId }
-                                    ?.messages?.firstOrNull { it.id == currentAiId }
-                                    ?.reasoning.orEmpty()
+                                val roundReasoning = messageInTurn(currentAiId)?.reasoning.orEmpty()
                                 val stepPrefix = prefix.trimEnd().removeSuffix("·").trim()
                                 val detailNow = listOf(stepPrefix.trimEnd().removeSuffix("·").trim(), initialDetail).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "执行中" }
                                 publishLive(
@@ -6165,8 +6167,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     if (!localMode) {
                         // v0.1.38：未结算的在途轮次（用户停止 / 插话打断）按已生成字符估算，避免余额已扣却显示本轮无消耗
                         if (!roundSettled && requestAttempted && !turnFailed) {
-                            val cur = _ui.value.conversations.firstOrNull { it.id == convId }
-                                ?.messages?.firstOrNull { it.id == currentAiId }
+                            val cur = messageInTurn(currentAiId)
                             val inEst = CostEstimator.estimateTokens(inflightInputChars)
                             val outEst = CostEstimator.estimateTokens((cur?.content?.length ?: 0) + (cur?.reasoning?.length ?: 0))
                             if (inEst > 0 || outEst > 0) {
@@ -6255,8 +6256,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     val steerCut = cancelledRun && steerAbortConvIds.contains(convId)
                     // v0.1.50：完成判定必须以「最终输出已完整生成并持久化/返回」为准；
                     // v0.1.57：还必须通过交付校验（文件完整 + 所需成品真实交付），之后才允许标记任务完成。
-                    val finalBody = _ui.value.conversations.firstOrNull { it.id == convId }
-                        ?.messages?.firstOrNull { it.id == currentAiId }?.content.orEmpty()
+                    val finalBody = messageInTurn(currentAiId)?.content.orEmpty()
                     val devTurn = devRounds > 0 || rounds > 0 || turnFiles.isNotEmpty()
                     // v0.4.8（修复「要 APK 却只交付 Java/说明文件」）：交付判定前先补扫本轮新生成的 .apk ——
                     // 不再要求 turnApkBuilt 标记先命中（gradle 输出、脚本打包等都可能没被旧标记捕获）；

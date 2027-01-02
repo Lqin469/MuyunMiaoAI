@@ -104,7 +104,16 @@ class DevicePathGate(
                     memorable = !isModule,
                 )
             }
-            DeviceAction.DELETE -> PathDecision.Ask(DeviceLinkCodes.DELETE_CONFIRM, "删除手机文件/目录：$normalized", memorable = false)
+            DeviceAction.DELETE -> {
+                // v0.5.6（Bug B6）：只读授权单同样禁止删除（之前仅写操作校验，删除会落成待确认）
+                if (grant != null && grant.mode == DeviceLinkMode.READ_ONLY) {
+                    return PathDecision.Deny(DeviceLinkCodes.PATH_ESCAPE_GRANT, "授权单为只读，禁止删除")
+                }
+                if (ctx.linkMode == DeviceLinkMode.READ_ONLY && grant == null) {
+                    return PathDecision.Deny(DeviceLinkCodes.DEVICE_LINK_DISABLED, "共享存储为只读模式，禁止删除")
+                }
+                PathDecision.Ask(DeviceLinkCodes.DELETE_CONFIRM, "删除手机文件/目录：$normalized", memorable = false)
+            }
             DeviceAction.EXECUTE -> PathDecision.Ask(DeviceLinkCodes.EXEC_CONFIRM, "执行外部内容：$normalized", memorable = false)
             DeviceAction.CONTROL -> PathDecision.Ask(DeviceLinkCodes.CONTROL_CONFIRM, "控制设备操作", memorable = false)
         }
@@ -151,10 +160,14 @@ class DevicePathGate(
             ?.first
     }
 
-    /** 解析符号链接后的真实路径，越出授权根/拒绝区时 DENY。 */
-    fun realPathOrDeny(file: File, ctx: DeviceLinkContext): PathDecision {
+    /**
+     * 解析符号链接后的真实路径，越出授权根/拒绝区时 DENY。
+     * v0.5.6（Bug B6）：按真实动作复评（默认 READ 兼容旧调用方），写/删/执行不再借 READ 口径绕过
+     * 「计划模式 / 只读授权单 / 只读共享存储」等限制。
+     */
+    fun realPathOrDeny(file: File, ctx: DeviceLinkContext, action: DeviceAction = DeviceAction.READ): PathDecision {
         val real = runCatching { file.canonicalFile.path }.getOrNull()
             ?: return PathDecision.Deny(DeviceLinkCodes.PATH_ESCAPE, "无法解析真实路径")
-        return evaluate(real, DeviceAction.READ, ctx)
+        return evaluate(real, action, ctx)
     }
 }

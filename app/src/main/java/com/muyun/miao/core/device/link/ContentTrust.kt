@@ -100,10 +100,20 @@ object SensitiveActionDetector {
         return hit?.let { SensitiveHit(it) }
     }
 
-    /** 读屏/OCR 文本中疑似密码串统一掩码，避免进入上下文。 */
-    fun maskSecrets(text: String): String =
-        text.replace(Regex("""(?i)(password|passwd|pwd|密码|支付密码)\s*[:=：]?\s*\S+"""), "$1=***")
-            .replace(Regex("""\b\d{6}\b"""), "******")
+    /**
+     * 读屏/OCR 文本中疑似密码串统一掩码，避免进入上下文。
+     * v0.5.6（Bug B12）：6 位数字仅在验证码/OTP 语境下掩码，普通价格/版本号等不再误伤。
+     */
+    private val OTP_CONTEXT = Regex("""(?i)(验证码|校验码|动态码|短信码|短信验证码|\botp\b|one[- ]?time|verification\s*code|verify\s*code|auth\s*code|isPasswordField)""")
+
+    fun maskSecrets(text: String): String {
+        val masked = text.replace(Regex("""(?i)(password|passwd|pwd|密码|支付密码)\s*[:=：]?\s*\S+"""), "$1=***")
+        return if (OTP_CONTEXT.containsMatchIn(masked)) {
+            masked.replace(Regex("""\b\d{6}\b"""), "******")
+        } else {
+            masked
+        }
+    }
 }
 
 /** 12 §3.2：后台任务通道 handback 策略（无特权 L1）。 */

@@ -215,4 +215,43 @@ class ContextWindowPolicyTest {
         val total = clipped.content.length + clipped.reasoning.length + maxOf(clipped.toolOutput.length, clipped.toolModelResult.length, clipped.toolResultJson.length)
         assertTrue("裁剪后 total=$total 仍超出预算范围", total <= 2_200)
     }
+
+
+    @Test fun summaryCache_incremental_uses_position_anchor_for_non_monotonic_ids() {
+        // v0.5.6（Bug B4）：会话恢复后消息 id 可能不严格单调；增量摘要按锚点位置取后续消息，
+        // 旧实现 `id > boundaryId` 会漏掉 id 更小的新消息。
+        fun round(uid: Long, tag: String): List<ChatMessage> = listOf(
+            user(uid, "第 $tag 轮目标：开发 A$tag"),
+            ChatMessage(id = uid + 1, role = "tool", content = "原始输出 x", toolName = "read_file", files = listOf("应用/A$tag.kt")),
+            assistant(uid + 2, "第 $tag 轮说明，已生成 应用/A$tag.kt"),
+        )
+        val r1 = round(100, "1")
+        val r2 = round(200, "2")
+        // 第 3 轮 id（50..52）小于前两轮的边界 id（202），模拟恢复/合并后的非单调 id
+        val r3 = round(50, "3")
+        val r4 = round(300, "4")
+        val r5 = round(400, "5")
+        val r6 = round(500, "6")
+        val r7 = round(600, "7")
+        val r8 = round(700, "8")
+        val cache = ContextWindowPolicy.SummaryCache()
+        val cfg = AiConfig(contextTokens = 2_000, maxTokens = 512)
+        val p1 = ContextWindowPolicy.plan(r1 + r2 + r3 + r4 + r5 + r6, systemChars = 2500, config = cfg, summaryCache = cache)
+        assertTrue(p1.compressed)
+        assertTrue(p1.summary.contains("应用/A1.kt"))
+        assertFalse(p1.summary.contains("应用/A3.kt"))
+        assertEquals(202L, cache.boundaryId)
+        // 增加两轮后旧消息扩展到第 1..4 轮：增量必须包含非单调 id 的第 3 轮
+        val p2 = ContextWindowPolicy.plan(r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8, systemChars = 2500, config = cfg, summaryCache = cache)
+        assertTrue(p2.compressed)
+        assertTrue("缓存应保留前缀 A1", p2.summary.contains("应用/A1.kt"))
+        assertTrue("增量应包含非单调 id 的 A3（不能按 id 大小比较漏摘）", p2.summary.contains("应用/A3.kt"))
+        assertTrue(p2.summary.contains("应用/A4.kt"))
+        // 锚点丢失（历史被重写）→ 回退全量重摘，仍能拿到新历史
+        val rewritten = round(900, "9") + round(901, "10") + r5 + r6 + r7 + r8
+        val p3 = ContextWindowPolicy.plan(rewritten, systemChars = 2500, config = cfg, summaryCache = cache)
+        assertTrue(p3.compressed)
+        assertTrue(p3.summary.contains("应用/A9.kt"))
+        assertTrue(p3.summary.contains("应用/A10.kt"))
+    }
 }

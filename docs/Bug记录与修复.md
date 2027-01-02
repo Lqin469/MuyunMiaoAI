@@ -14,9 +14,9 @@
 
 | 状态 | 数量 | 编号 |
 |---|---|---|
-| 待修复 | 8 | B4,B6,B7,B9,B11,B12,B30,B31 |
+| 待修复 | 3 | B9,B11,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 35 | B1,B2,B3,B5,B8,B13–B29,B32–B44 |
+| 已修复 | 40 | B1,B2,B3,B4,B5,B6,B7,B8,B12,B13–B29,B30,B32–B44 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -76,18 +76,18 @@
 ### B4 · SummaryCache 依赖消息 id 单调【低 · 上下文摘要】
 - **位置**：`ContextWindowPolicy.kt:169`（`it.id > cache.boundaryId`）。若会话恢复后 id 不严格单调，增量摘要漏摘/重摘。
 - **修复方案**：核实 `nextId()` 恢复场景取值；改用「锚点索引位置」+ 全量重摘兜底（已有）+ 单测覆盖乱序 id。
-- **状态**：待修复（先核实 id 生成） ｜ **修复记录**：—
+- **状态**：已修复（v0.5.6，按锚点位置取增量 + 锚点丢失回退全量重摘；`ContextWindowPolicyTest.summaryCache_incremental_uses_position_anchor_for_non_monotonic_ids`） ｜ **修复记录**：见修复记录区
 
 ### B6 · DevicePathGate.realPathOrDeny 仅按 READ 复评【低 · 安全】
 - **位置**：`core/device/link/DevicePathGate.kt:155-159`。写/删操作真实路径检查不校验授权单只读标记，安全性取决于调用方是否组合两个决策。
 - **修复方案**：`realPathOrDeny` 增加 `action` 参数按原动作复评；核查全部调用方传入真实动作。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.5.6，`realPathOrDeny(file, ctx, action = READ)` 按动作复评，DELETE 分支补齐只读授权单/只读共享存储拒绝；`DeviceLinkAndExecTest.real_path_or_deny_rechecks_with_actual_action`） ｜ **修复记录**：见修复记录区
 
 ### B7 · 主循环每步全量扫描会话消息【低 · 性能】
 - **位置**：`MiaoViewModel.kt:4745`。`while(true)` 每步工具调用执行 `conversations.firstOrNull{}?.messages` 全量扫描，大会话 O(n)。
 - **修复方案**：轮次开始缓存消息列表引用，工具步内用增量更新（工具消息已由 `updateMessage` 维护）；或改从独立消息源读取。
 - **技术参考**：流式列表增量更新参考 CSDN《Android 流式 AI 对话列表 SSE/Chunked 处理》（DiffUtil + 增量节点，只重算末段）。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.5.6，新增 `TurnRequestWindow`：轮次开始快照历史前缀，每步只过滤本轮尾部增量 + `messageInTurn` 从尾部倒序取消息；`TurnRequestWindowTest` 3 条） ｜ **修复记录**：见修复记录区
 
 ### B8 · 流式内容收缩时 pendingReply 不回退【低 · 悬浮窗】
 - **位置**：`MiaoViewModel.kt:4807`（flushStreamUi）。内容收缩时 `pendingReply` 不回退，悬浮窗可能收到随后被丢弃的文本（旧实现同样存在）。
@@ -97,7 +97,7 @@
 ### B12 · maskSecrets 误掩码任意 6 位数字【低 · 可读性】
 - **位置**：`core/device/link/ContentTrust.kt:104-106`。`\b\d{6}\b` 把价格/版本号等正常 6 位数字掩码。
 - **修复方案**：仅在上下文含「验证码/OTP/code」关键词或 isPasswordField 时掩码 6 位数字；普通文本不掩。
-- **状态**：待修复 ｜ **修复记录**：—
+- **状态**：已修复（v0.5.6，仅 OTP/验证码语境掩码 6 位数字；`DeviceLinkAndExecTest.mask_secrets_only_masks_six_digits_in_otp_context`） ｜ **修复记录**：见修复记录区
 
 ## 三、文档与代码卫生
 
@@ -218,10 +218,11 @@
 - **修复**：`cachedSha256`——`path → (lastModified, length) → sha` 内存指纹缓存（ConcurrentHashMap），文件未变直接复用，内容变化自动失效；`clearCacheForTest` 供测试隔离。
 - **验证**：`ExecutableTrustTest.hash_cache_invalidates_when_file_changes`（内容变化后哈希必须更新 + 未变走缓存结果一致）。
 
-### B30 · B8 快照边缘：收缩后再增长时悬浮窗 delta 丢失【低 · 显示，待修复】
+### B30 · B8 快照边缘：收缩后再增长时悬浮窗 delta 丢失【低 · 显示，已修复 v0.5.6】
 - **位置**：`MiaoViewModel.kt` flushStreamUi（B8 修复处）。
 - **现象**：流式文本收缩（快照置位）后若从收缩基线继续增长，delta 追加进 `pendingReply`，但 flush 时快照优先发送并清空 `pendingReply`，该 delta 丢失——悬浮窗短暂停留旧文本，下一次追加自愈。仅悬浮窗显示层，消息本体不受影响。
 - **建议修法**：`added.isNotEmpty()` 且快照未 flush 时改为更新 `pendingReplySnapshot = visible`（最新全量文本），不追加 delta。
+- **状态**：已修复（v0.5.6，新增 `StreamingReplyAccumulator` 统一跟踪增量/快照：快照未 flush 时再增长直接更新快照为最新全文，非前缀改写也走全文快照；`StreamingReplyAccumulatorTest` 4 条） ｜ **修复记录**：见修复记录区
 
 ### B31 · B19 边缘：插话打断若为末轮，该轮 token 永不入账【低 · 计费，待修复】
 - **位置**：`MiaoViewModel.kt` 记账分支（B19 修复处）。
@@ -314,6 +315,30 @@
 
 ---
 
+## 十一、v0.5.6 批量修复 5 个待修复 Bug（B4/B6/B7/B12/B30）
+
+### B4 · 增量摘要依赖 id 单调 → 改按锚点位置
+- **修复**：`ContextWindowPolicy.summarizeOld` 用 `indexOfLast { it.id == boundaryId }` 定位锚点，取其后（按列表位置）全部消息作为增量，不再比较 id 大小；锚点丢失（历史裁剪/重写）回退全量重摘。会话恢复/合并后 id 乱序（新消息 id 更小）也能正确并入摘要。
+- **验证**：`ContextWindowPolicyTest.summaryCache_incremental_uses_position_anchor_for_non_monotonic_ids`（第 3 轮 id 50..52 小于边界 202，增量摘要仍包含 A3.kt；锚点丢失回退全量）。
+
+### B6 · `DevicePathGate.realPathOrDeny` 按原动作复评 + 删除只读保护
+- **修复**：`realPathOrDeny(file, ctx, action = DeviceAction.READ)` 新增动作参数并按动作调用 `evaluate`；`DELETE` 分支补齐只读授权单 / 只读共享存储拒绝（与写操作一致）；旧调用方默认 READ 兼容。
+- **验证**：`DeviceLinkAndExecTest.real_path_or_deny_rechecks_with_actual_action`（只读授权单下 EDIT/DELETE 被拒，READ 放行；计划模式 EDIT 拒绝、READ 放行）。
+
+### B7 · 主循环每步全量扫描会话消息 → 历史快照 + 尾部增量
+- **修复**：新增 `TurnRequestWindow.build(history, current, excludedIds)`：轮次开始快照历史前缀（O(1) 边界校验，历史被裁剪/重写回退全量过滤），每步只过滤本轮尾部并拼接，不再对整段会话反复 filter；`MiaoViewModel` 主循环顶部替换为窗口构建，`roundReasoning`/失败/收尾读取改用 `messageInTurn()` 从尾部倒序查找，避免 `firstOrNull` 扫数万条。
+- **验证**：`TurnRequestWindowTest` 3 条（5000 条历史 + 尾部排除结果与全量过滤一致、空尾复用历史、历史被裁剪回退）。
+
+### B12 · `maskSecrets` 误掩码 6 位数字
+- **修复**：仅当上下文包含验证码/OTP 语境关键词（验证码、校验码、动态码、短信码、otp、one-time、verification code、verify code、auth code、isPasswordField）时才把 6 位数字替换为 `******`；价格/版本号等普通 6 位数字保留原样，密码语境行为不变。
+- **验证**：`DeviceLinkAndExecTest.mask_secrets_only_masks_six_digits_in_otp_context`。
+
+### B30 · 收缩后再增长时悬浮窗 delta 丢失
+- **修复**：新增 `core/ai/StreamingReplyAccumulator.kt`（增量/快照统一状态机）：收缩或非前缀改写 → 全文快照覆盖；快照未 flush 时再次增长 → 直接更新快照为最新全文（不再把 delta 放进缓冲区后被清空）；`MiaoViewModel.flushOverlay` 按 `ReplyFlush.Snapshot/Delta` 分发。
+- **验证**：`StreamingReplyAccumulatorTest` 4 条（增量累计、收缩后增长快照含最新全文、非前缀改写快照不重复、快照优先于 delta）。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -366,3 +391,8 @@
 - 改动：新增 `core/ai/McpWorkspaceSync.kt`、`core/ai/ToolFailureDiagnosis.kt`、`core/dev/OutputDemand.kt`；`DevSandbox.tools`/`BuiltinToolSchemas`/`ToolRegistry` 注册 `mcp_register`（35 内置工具）；`MiaoViewModel`（syncMcpFromWorkspace、registerMcpFromArgs、启动/回合末/设置页同步、失败诊断注入、MCP toolCallId、提示词）；`SettingsMcpScreen`（导入按钮 + 进入页同步）；`ExecListBuilder`（ERROR_VISIBLE、失败项常显、思考实时起点）；`ExecUi`（失败轮头标红）；`ChatScreen`（工具行标红、自检展示与复制、计时修复）；`WorkspaceScreen`/`MainActivity`/`AllFeaturesScreen`（改名产出文件、需求过滤、隐藏提示）。
 - 验证：单测 305/305（+13：McpWorkspaceSyncTest 4、ToolFailureDiagnosisTest 4、OutputDemandTest 3、ExecListBuilderTest 2；更新 ModuleHarnessTest/ExecStateHydratorTest 断言）；`assembleDebug` 通过；架构检查 201 文件 / 970 引用 / 0 违规；APK 108,445,821 字节 sha256 `9c0300c34486dbe9d79d9afc403a49d9dffa93417984a4c8a9495aaffe6e1f02`；未真机（无 adb 设备）。
 - 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做；MCP 工作区 auto-import 与 mcp_register 交互需真机验证（本机 127.0.0.1 桥接服务需在手机端运行）。
+
+### 2027-01-02 · v0.5.6 · B4/B6/B7/B12/B30（批量修复 5 个待修复 Bug）
+- 改动：`ContextWindowPolicy.kt`（B4 锚点位置增量摘要）、`DevicePathGate.kt`（B6 动作复评 + DELETE 只读保护）、`ContentTrust.kt`（B12 OTP 语境才掩码）、新增 `core/ai/TurnRequestWindow.kt` + `MiaoViewModel.kt`（B7 历史快照 + 尾部增量 + messageInTurn）、新增 `core/ai/StreamingReplyAccumulator.kt` + `MiaoViewModel.kt`（B30 回复快照/增量统一状态机）。
+- 验证：单测 315/315（+10：ContextWindowPolicyTest 1、DeviceLinkAndExecTest 2、TurnRequestWindowTest 3、StreamingReplyAccumulatorTest 4）；`assembleDebug` 通过；架构检查 203 文件 / 974 引用 / 0 违规；APK 108,447,621 字节 sha256 `e27cbd694206b10c6bfdddbe94525b4ee5e2e4d373edb30e9116dd3b874fd99f`；未真机（无 adb 设备）。
+- 遗留：待修复 Bug 剩 B9（文档/测试警告）、B11（命令白名单需裁决）、B31（插话末轮 token 兜底入账）；B10 动态 trust 污点待做。

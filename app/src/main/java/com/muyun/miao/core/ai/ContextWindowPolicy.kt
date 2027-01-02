@@ -165,9 +165,12 @@ object ContextWindowPolicy {
         if (cache != null && cache.boundaryId > 0L) {
             val lastId = messages.last().id
             if (lastId == cache.boundaryId) return renderSummary(cache.data)
-            val anchorPresent = messages.any { it.id == cache.boundaryId }
-            val delta = messages.filter { it.id > cache.boundaryId }
-            if (anchorPresent && delta.isNotEmpty()) {
+            // v0.5.6（Bug B4）：增量摘要改为按「锚点消息在列表中的位置」取其后增量，不再用 id 大小比较——
+            // 会话恢复/合并后消息 id 可能不严格单调（新消息 id 更小），旧 `it.id > boundaryId` 会漏摘增量。
+            // 锚点消息已不在列表（历史被裁剪/重写）时回退全量重摘并重置缓存。
+            val anchorIdx = messages.indexOfLast { it.id == cache.boundaryId }
+            if (anchorIdx >= 0 && anchorIdx < messages.size - 1) {
+                val delta = messages.subList(anchorIdx + 1, messages.size)
                 val merged = mergeSummary(cache.data, extractSummary(delta))
                 cache.data = merged
                 cache.boundaryId = lastId
