@@ -59,6 +59,9 @@ import com.muyun.miao.core.dev.DevCategories
 import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevStorageAccess
 import com.muyun.miao.core.dev.DevWorkspace
+import com.muyun.miao.core.dev.FileTypeGroup
+import com.muyun.miao.core.dev.ProjectFileGroup
+import com.muyun.miao.core.dev.WorkspaceGrouping
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
 import com.muyun.miao.core.ui.MiaoColors
@@ -95,7 +98,8 @@ fun WorkspaceScreen(
     var root by remember { mutableStateOf(DevWorkspace.publicRoot()) }
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    var category by remember { mutableStateOf("all") }
+    // v0.5.4：由「分类」改为「文件类型」筛选；列表按项目分组、组内按类型分组展示
+    var typeFilter by remember { mutableStateOf(WorkspaceGrouping.FILTER_ALL) }
     var previewPath by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<DevFile?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -125,12 +129,9 @@ fun WorkspaceScreen(
         loading = false
     }
 
-    val filtered = remember(files, category) {
-        if (category == "all") files else files.filter { it.category == category }
-    }
-    val countOf = remember(files) {
-        DevCategories.associate { cat -> cat.key to files.count { it.category == cat.key } }
-    }
+    val typeCounts = remember(files) { WorkspaceGrouping.typeCounts(files) }
+    val sections = remember(files, typeFilter) { WorkspaceGrouping.group(files, typeFilter) }
+    val shownCount = remember(sections) { sections.sumOf { it.files.size } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -263,7 +264,7 @@ fun WorkspaceScreen(
             }
         }
 
-        // 分类筛选胶囊
+        // 文件类型筛选胶囊（APK / 网页 / 文档 / 图片 / 数据 / 源码 / 压缩包 / 其他）
         item {
             Row(
                 modifier = Modifier
@@ -274,15 +275,18 @@ fun WorkspaceScreen(
             ) {
                 PillChip(
                     text = "全部 ${files.size}",
-                    selected = category == "all",
-                    onClick = { category = "all" },
+                    selected = typeFilter == WorkspaceGrouping.FILTER_ALL,
+                    onClick = { typeFilter = WorkspaceGrouping.FILTER_ALL },
                 )
-                DevCategories.forEach { cat ->
-                    PillChip(
-                        text = "${cat.label} ${countOf[cat.key] ?: 0}",
-                        selected = category == cat.key,
-                        onClick = { category = cat.key },
-                    )
+                WorkspaceGrouping.TYPE_ORDER.forEach { (key, shortLabel) ->
+                    val count = typeCounts[key] ?: 0
+                    if (count > 0) {
+                        PillChip(
+                            text = "$shortLabel $count",
+                            selected = typeFilter == key,
+                            onClick = { typeFilter = key },
+                        )
+                    }
                 }
             }
         }
@@ -291,21 +295,21 @@ fun WorkspaceScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (category == "all") "产物文件" else DevCategories.firstOrNull { it.key == category }?.label ?: "产物文件",
+                    text = if (typeFilter == WorkspaceGrouping.FILTER_ALL) "产出文件" else WorkspaceGrouping.typeLabel(typeFilter),
                     color = palette.text,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (loading) "读取中…" else "${filtered.size} 个 · 点击预览",
+                    text = if (loading) "读取中…" else "${shownCount} 个 · 按项目与类型分组",
                     color = palette.textFaint,
                     fontSize = 11.sp,
                 )
             }
         }
 
-        if (!loading && filtered.isEmpty()) {
+        if (!loading && sections.isEmpty()) {
             item {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -314,7 +318,7 @@ fun WorkspaceScreen(
                     contentPadding = PaddingValues(14.dp),
                 ) {
                     Text(
-                        text = if (category == "all") "还没有产物" else "这个分类里还没有产物",
+                        text = if (typeFilter == WorkspaceGrouping.FILTER_ALL) "还没有产物" else "这个类型里还没有产物",
                         color = palette.text,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -329,12 +333,19 @@ fun WorkspaceScreen(
                 }
             }
         } else {
-            items(filtered, key = { it.filePath }) { item ->
-                DevFileRow(
-                    item = item,
-                    onClick = { previewPath = item.relPath },
-                    onDelete = { deleteTarget = item },
-                )
+            // v0.5.4：按项目分组 → 组内再按类型分组（APK 与 APK 在一起、HTML 与 HTML 在一起），不再全部混排
+            sections.forEach { section ->
+                item(key = "proj:${section.key}") { ProjectGroupHeader(section) }
+                section.typeGroups.forEach { tg ->
+                    item(key = "type:${section.key}:${tg.key}") { FileTypeGroupHeader(tg) }
+                    items(tg.files, key = { it.filePath }) { item ->
+                        DevFileRow(
+                            item = item,
+                            onClick = { previewPath = item.relPath },
+                            onDelete = { deleteTarget = item },
+                        )
+                    }
+                }
             }
         }
     }
@@ -381,6 +392,70 @@ fun WorkspaceScreen(
                     Text("取消", color = palette.textSub)
                 }
             },
+        )
+    }
+}
+
+/** v0.5.4：项目分组头（项目名 + 路径 + 文件数/占用）。 */
+@Composable
+private fun ProjectGroupHeader(group: ProjectFileGroup) {
+    val palette = MiaoColors.current
+    val isOther = group.key == "other"
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, start = 2.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (isOther) palette.textFaint else palette.primary),
+        )
+        Spacer(Modifier.width(6.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.title,
+                color = palette.text,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOf(group.subtitle, "${group.files.size} 个文件", DevWorkspace.sizeLabel(group.files.sumOf { it.size }))
+                    .filter { it.isNotBlank() }.joinToString(" · "),
+                color = palette.textFaint,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** v0.5.4：类型分组头（APK 安装包 / 网页 HTML / 文档 …）。 */
+@Composable
+private fun FileTypeGroupHeader(group: FileTypeGroup) {
+    val palette = MiaoColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp, start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = group.label,
+            color = palette.primary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "${group.files.size} 个",
+            color = palette.textFaint,
+            fontSize = 10.sp,
         )
     }
 }

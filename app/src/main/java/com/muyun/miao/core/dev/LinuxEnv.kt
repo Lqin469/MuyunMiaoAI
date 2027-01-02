@@ -154,8 +154,8 @@ object LinuxEnv {
                 val aapt2 = resolve("root/android/sdk/build-tools/36.0.0/aapt2")
                 val expected = expectedElfMachine()
                 val aapt2Ok = aapt2?.isFile == true && (expected == null || elfMachine(aapt2) == expected)
-                exists("root/android/sdk/platform-tools/adb") &&
-                    dir("root/android/sdk/platforms/android-36") &&
+                // v0.5.4：手机容器不再安装 platform-tools/adb（无法自连调试），不再以 adb 作为就绪条件
+                dir("root/android/sdk/platforms/android-36") &&
                     dir("root/android/sdk/platforms/android-35") &&
                     dir("root/android/sdk/platforms/android-34") &&
                     dir("root/android/sdk/build-tools/36.0.0") &&

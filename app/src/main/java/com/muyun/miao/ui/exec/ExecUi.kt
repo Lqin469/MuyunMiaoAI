@@ -59,6 +59,30 @@ import com.muyun.miao.core.ui.MiaoColors
  * 仅借用 13-Qyaill 交互模式（整轮折叠、N 次工具调用分组、差异卡），Compose 实现为本项目独立编写。
  */
 
+/**
+ * v0.5.4：平滑计时器（0.1 秒粒度）。
+ * 旧的计时按 1 秒跳变；现每 100ms 刷新一次返回值，配合 "%.1f 秒" 格式实现 0.1 秒级连续跳动。
+ * 仅在 running=true 且 startedAtMs>0 时启动计时协程，结束后停表。
+ */
+@Composable
+fun rememberSmoothElapsed(startedAtMs: Long?, running: Boolean, intervalMs: Long = 100L): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs, running) {
+        if (!running || startedAtMs == null || startedAtMs <= 0L) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(intervalMs)
+        }
+    }
+    if (startedAtMs == null || startedAtMs <= 0L) return 0L
+    val ref = if (running) now else System.currentTimeMillis()
+    return (ref - startedAtMs).coerceAtLeast(0L)
+}
+
+/** v0.5.4：把毫秒格式化为「总耗时 12.3 秒 / 2.1 分钟」（与语音播报同行的展示格式）。 */
+fun formatElapsedLabel(ms: Long): String =
+    if (ms >= 60_000L) "%.1f 分钟".format(ms / 60_000.0) else "%.1f 秒".format(ms / 1000.0)
+
 @Composable
 fun TurnCollapseHeader(
     summary: TurnSummary,
@@ -68,17 +92,9 @@ fun TurnCollapseHeader(
 ) {
     val palette = MiaoColors.current
     // v0.5.3（修复截图「正在执行 88 步 · 用时 0.0 秒」）：运行中 endedAt 为空 → durationMs 恒为 0；
-    // 现按当前时间实时计时（每秒刷新），结束后仍显示固定总耗时。
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(summary.status, summary.startedAt) {
-        if (summary.status == TurnStatus.RUNNING) {
-            while (true) {
-                nowMs = System.currentTimeMillis()
-                delay(1000L)
-            }
-        }
-    }
-    val elapsedMs = if (summary.status == TurnStatus.RUNNING) (nowMs - summary.startedAt).coerceAtLeast(0L) else summary.durationMs
+    // v0.5.4：改为 0.1 秒粒度平滑计时（每 100ms 刷新，不再 1 秒一跳）。
+    val liveMs = rememberSmoothElapsed(summary.startedAt, summary.status == TurnStatus.RUNNING)
+    val elapsedMs = if (summary.status == TurnStatus.RUNNING) liveMs else summary.durationMs
     val secs = "%.1f".format(elapsedMs / 1000.0)
     val filesCount = summary.changedFiles.size
     val label = buildString {

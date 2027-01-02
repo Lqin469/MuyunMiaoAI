@@ -5426,12 +5426,14 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                         if (liveTail.length > 900) liveTail.delete(0, liveTail.length - 900)
                                     }
                                 }
-                                // 计时/进度协程：长时间环境安装或命令执行时持续刷新工具行（进度条/字节/阶段/已用时），不再让界面看似卡死
+                                // 进度协程：长时间环境安装/命令执行时刷新工具行（进度条/字节/阶段/实时输出尾巴）。
+                                // v0.5.4：已用时改由界面每秒 10 次（0.1 秒粒度）平滑计时（DevToolMessage），
+                                // 这里不再写入「已用时 Xs」文本，也降低状态刷新频率，避免 1 秒一跳与无谓重组。
                                 val progressJob = launch {
                                     var ticks = 0
                                     try {
                                         while (true) {
-                                            delay(500L)
+                                            delay(100L)
                                             ticks++
                                             val envP = if (canonTool.startsWith("env_")) DevEnvironment.progress.value else null
                                             if (envP != null && envP.active) {
@@ -5456,16 +5458,17 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                                         toolOutput = out,
                                                     )
                                                 }
-                                            } else if (ticks % 2 == 0) {
-                                                val secs = ticks / 2
+                                            } else if (ticks % 5 == 0) {
+                                                // 每 0.5 秒仅在有新输出时刷新尾巴；无输出保持「正在执行…」，耗时由界面平滑计时显示
                                                 val tail = synchronized(liveTail) { liveTail.toString() }
-                                                val head = "正在执行…（已用时 ${secs}s）"
-                                                val out = if (tail.isBlank()) head else "$head\n$tail"
-                                                updateMessage(toolMsgId) {
-                                                    it.copy(
-                                                        content = "$prefix${initialDetail.ifBlank { "执行中" }}\n$out",
-                                                        toolOutput = out,
-                                                    )
+                                                if (tail.isNotBlank()) {
+                                                    val out = "正在执行…\n$tail"
+                                                    updateMessage(toolMsgId) {
+                                                        it.copy(
+                                                            content = "$prefix${initialDetail.ifBlank { "执行中" }}\n$out",
+                                                            toolOutput = out,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

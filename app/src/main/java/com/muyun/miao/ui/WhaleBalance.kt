@@ -924,6 +924,8 @@ private data class BalanceUiModel(
     val officialTotalLabel: String,
     /** v0.4.0：本次会话消耗（扩展面板展示）。 */
     val sessionSpentLabel: String,
+    /** v0.5.4：思考框内余额胶囊默认展示「本次消耗」（本次会话累计消耗金额）。 */
+    val sessionShortLabel: String,
     val turnLabel: String?,
     val cacheLabel: String,
     val modelLabel: String,
@@ -995,6 +997,7 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
     val todaySpentLabel = CostEstimator.formatCost(todayCost, "CNY")
     val officialTotalLabel = CostEstimator.formatCost(balance?.totalSpent ?: totalSpentCost, balance?.currency ?: totalSpentCurrency)
     val sessionSpentLabel = CostEstimator.formatCost(sessionCost, sessionCurrency)
+    val sessionShortLabel = "本次消耗 $sessionSpentLabel"
     val turnCost = state.lastTurnCost?.takeIf { it.conversationId == state.currentConversationId && !local }
     val cacheRate = state.cacheHitRateByConv[state.currentConversationId] ?: state.cacheHitRate
     val capsuleText = when {
@@ -1025,6 +1028,7 @@ private fun balanceUiModel(state: MiaoUiState, palette: com.muyun.miao.core.ui.M
         todaySpentLabel = todaySpentLabel,
         officialTotalLabel = officialTotalLabel,
         sessionSpentLabel = sessionSpentLabel,
+        sessionShortLabel = sessionShortLabel,
         turnLabel = turnCost?.let { "本轮 -${CostEstimator.formatCost(it.cost, it.currency)}" },
         cacheLabel = cacheRate?.let { "${(it * 100f).roundToInt().coerceIn(0, 100)}%" } ?: "—",
         modelLabel = state.config.model.takeIf { it.isNotBlank() } ?: "未配置",
@@ -1457,7 +1461,7 @@ fun BalanceMorphCard(
  * v0.3.08：思考框右侧的轻量余额胶囊。
  * - 沿用原余额胶囊样式（状态点 + 余额文案），整体淡化（低透明度 + 细描边 + 无阴影）；
  * - 入场随思考框一起淡入（不再单独做水滴弹跳）；
- * - 点击仅在「剩余余额（胶囊原文案）」与「今日累计消耗」之间切换，再点恢复剩余余额；
+ * - v0.5.4（用户要求）：默认显示「本次消耗 ¥x」（本次会话累计消耗），点击切换到「官网剩余余额」，再点切回；
  * - 不打开详情面板（详情面板由非运行态的余额胶囊展开）。
  */
 @Composable
@@ -1468,8 +1472,9 @@ fun DropletBalanceButton(
 ) {
     val palette = MiaoColors.current
     val m = balanceUiModel(state, palette)
-    var showSpent by remember { mutableStateOf(false) }
-    LaunchedEffect(state.currentConversationId) { showSpent = false }
+    // false = 默认「本次消耗」；true = 官网剩余余额（点击切换）
+    var showRemaining by remember { mutableStateOf(false) }
+    LaunchedEffect(state.currentConversationId) { showRemaining = false }
     // v0.3.11：恢复淡胶囊入场动画（透明度 + 缩放 460ms），但用 Animatable 在 graphicsLayer 读取，避免逐帧重组
     val appear = remember { Animatable(0f) }
     LaunchedEffect(Unit) { appear.animateTo(1f, tween(460, easing = MiaoMotion.Standard)) }
@@ -1485,11 +1490,17 @@ fun DropletBalanceButton(
         hasBalance -> m.capsuleText
         else -> "—"
     }
-    val display = if (canToggle && showSpent) m.spentText else remainingText
+    // 默认展示本次会话消耗；不可切换（本地/未配置/预览）时保持原状态文案
+    val display = when {
+        preview -> remainingText
+        !m.configured || m.local -> remainingText
+        canToggle && !showRemaining -> m.sessionShortLabel
+        else -> remainingText
+    }
     val accent = when {
         m.local -> palette.success
+        canToggle && !showRemaining -> palette.warning
         m.lowBalance || m.hasError -> palette.danger
-        showSpent -> palette.warning
         else -> palette.primary
     }
     val shape = RoundedCornerShape(999.dp)
@@ -1507,11 +1518,11 @@ fun DropletBalanceButton(
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.55f))
             .border(1.dp, accent.copy(alpha = 0.22f), shape)
-            .clickable(enabled = canToggle) { showSpent = !showSpent }
+            .clickable(enabled = canToggle) { showRemaining = !showRemaining }
             .semantics {
                 contentDescription = if (canToggle) {
-                    if (showSpent) "余额胶囊：当前显示今日累计消耗 ${m.spentText.removePrefix("今日已耗 ")}，点击恢复官网剩余余额"
-                    else "余额胶囊：当前显示官网剩余余额 ${m.capsuleText}，点击查看今日累计消耗"
+                    if (showRemaining) "余额胶囊：当前显示官网剩余余额 ${m.capsuleText}，点击切回本次消耗"
+                    else "余额胶囊：当前显示${m.sessionShortLabel}，点击查看官网剩余余额"
                 } else "余额胶囊：$display"
             }
             .padding(horizontal = 9.dp, vertical = 4.dp),

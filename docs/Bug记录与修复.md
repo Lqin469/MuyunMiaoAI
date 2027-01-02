@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 8 | B4,B6,B7,B9,B11,B12,B30,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 25 | B1,B2,B3,B5,B8,B13–B29,B32–B34 |
+| 已修复 | 30 | B1,B2,B3,B5,B8,B13–B29,B32–B39 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -254,6 +254,34 @@
 
 ---
 
+## 九、v0.5.4 思考框余额、耗时/模型行合并、0.1 秒平滑计时、产出文件分组、内置环境手机适配（2027-01-02 已修复）
+
+### B35 · 思考框余额显示「今日已耗」而非本次会话消耗【低 · 展示，已修复 v0.5.4】
+- **位置**：`ui/WhaleBalance.kt`（`BalanceUiModel` / `DropletBalanceButton`）。
+- **修复**：`BalanceUiModel` 新增 `sessionShortLabel = "本次消耗 ¥x"`（来自会话 `totalCost`）；思考框右侧余额胶囊**默认显示「本次消耗 ¥x」**，点击切换到「官网剩余余额」，再点切回；语义描述同步更新。
+
+### B36 · 总耗时与模型标签未与语音播报同一行【低 · 展示，已修复 v0.5.4】
+- **位置**：`ChatScreen.kt`（`MessageBubble` 尾行 / `ExecItem.ResultFooter`）、`ui/exec/ExecUi.kt`。
+- **修复**：`ResultFooter` 仅作数据载体（渲染列表过滤掉，不再单起一行）；结果消息的语音播报行内依次展示 ▶、时间、「总耗时 X 秒/分钟」、模型标签、复制按钮（点击复制正文）；`formatElapsedLabel` 抽到 `ExecUi.kt` 复用。
+
+### B37 · 思考/工具/状态耗时 1 秒一跳，不平滑【低 · 动效，已修复 v0.5.4】
+- **位置**：`ui/exec/ExecUi.kt`、`ChatScreen.kt`、`MiaoViewModel.kt`（工具进度协程）。
+- **根因**：状态条 1s ticker、轮次头 1s 计时、工具输出文本由 VM 每 1s 改写成「已用时 Ns」（且思考进行中不显示耗时）。
+- **修复**：新增 `rememberSmoothElapsed`（100ms 刷新）；轮次头 / 状态条（`已用时 mm:ss.d`）/ 工具行标题（`正在调用工具 · 3.4 秒`）/ 工具详情「AI 当前调用」/ 思考进行中标题（`思考 3.4 秒`）全部 0.1 秒粒度平滑计时；VM 工具进度协程不再写「已用时」文本，只在有实时输出时 0.5s 刷新尾巴，减少状态写与重组。
+
+### B38 · 产出文件页文件全部混排，未按项目与类型分组【中 · 展示，已修复 v0.5.4】
+- **位置**：新增 `core/dev/WorkspaceGrouping.kt`；`ui/WorkspaceScreen.kt`。
+- **修复**：筛选胶囊由旧「应用/代码/文档…」分类改为文件类型（全部 / APK / 网页 / 文档 / 图片 / 数据 / 源码 / 压缩包 / 其他，带计数）；列表**先按项目分组**（`projects/<slug>`，散文件归「工作区散文件」排最后），**项目内再按类型分组**（APK 安装包、网页 HTML、文档…），组内按修改时间倒序；项目头展示路径/文件数/占用，类型头展示类型与数量。
+- **验证**：`WorkspaceGroupingTest` 3 条（项目+类型分组与排序、类型筛选与计数、扩展名归类）。
+
+### B39 · 内置环境未适配手机端调用【中 · 环境适配，已修复 v0.5.4】
+- **位置**：`core/dev/DevEnvironment.kt`、`core/dev/LinuxEnv.kt`。
+- **问题**：① 镜像测速写死 `alpine/v3.21/main/x86_64/APKINDEX.tar.gz`，arm64 手机未按架构探测；② `compile`（kotlinc）/ `reverse`（apktool、jadx）从 GitHub 直连下载无镜像回退，手机网络常失败；③ `android` 环境要求/安装 `platform-tools`（adb）：手机容器里 adb 无法连接设备，属不适配项；kotlinc 未限制 JVM 堆，手机内存易被杀。
+- **修复**：① `alpineArch()` 按设备 ABI 选 `aarch64`/`x86_64`，镜像测速按实际架构探测（失败回退另一架构）；② kotlinc / apktool / jadx 下载加 `gh-proxy.com` 镜像回退（保留断点续传）；③ 移除 adb：`android` 环境不再安装 `platform-tools`、不再要求/列出 adb、移除 `adb→android` 别名与失败推断、`LinuxEnv` 就绪判定不再检查 adb；④ kotlinc/kotlin 包装脚本默认 `JAVA_OPTS=-Xmx512m` 适配手机内存。
+- **验证**：`EnvMobileAdaptTest` 2 条（adb 别名已移除、gradle/sdkmanager/jadx/python/javac 仍正确映射；android 环境不再含 adb / platform-tools）；全量单测 305? 见下（292 条）。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -296,3 +324,8 @@
 - 技术参考：DeepSeek 官方「模型 & 价格」与「Thinking Mode」文档（2027-01-02 核实，以官方最新为准）；运行日志.txt（两处 reasoning_content 400）。
 - 验证：单测 287/287（+3：计费口径、reasoning 回传、思考聚合）；`assembleDebug` 通过；架构检查 197 文件 / 957 引用 / 0 违规；APK 108,386,937 字节 sha256 `819ba5b89bbaaae33bad35f2d15cab46c8dc8f78d415d5889ed9f736553aef7b`；未真机（无设备）。
 - 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做；老 usage 记录（无 cachedTokens）无法回溯修正。
+
+### 2027-01-02 · v0.5.4 · B35–B39 + 思考框余额/耗时同行/0.1 秒平滑计时/产出文件分组/内置环境手机适配
+- 改动：`ui/WhaleBalance.kt`（sessionShortLabel + 胶囊默认本次消耗）、`ui/ChatScreen.kt`（尾行合并总耗时/模型/复制、思考/工具平滑计时、StreamingStatusPill 100ms 与十分位）、`ui/exec/ExecUi.kt`（rememberSmoothElapsed/formatElapsedLabel、轮次头 0.1s）、`MiaoViewModel.kt`（工具进度协程去秒跳文本）、新增 `core/dev/WorkspaceGrouping.kt` + `ui/WorkspaceScreen.kt`（按项目/类型分组 + 类型筛选）、`core/dev/DevEnvironment.kt` + `LinuxEnv.kt`（入口环境手机适配、去 adb）。
+- 验证：单测 292/292（+5：WorkspaceGroupingTest 3、EnvMobileAdaptTest 2）；`assembleDebug` 通过；架构检查 198 文件 / 962 引用 / 0 违规；APK 108,408,477 字节 sha256 `96b0c0bbef445e27ea2802eb8d42e37a9e6baad8608eedc0aea2af8c2b55201f`；未真机（无设备）。
+- 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做。

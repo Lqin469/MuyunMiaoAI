@@ -1164,3 +1164,13 @@
 | 思考聚合收敛 + 运行中实时用时 | core.ai.exec / ui | done | `ExecListBuilder` 合并；`ExecUi` 计时；测试 +1 |
 | 只读逆向分析工具并行 | ViewModel | done | `parallelSafeTools` 扩展 |
 
+## v0.5.4 思考框余额、耗时同行与平滑计时、产出文件分组、内置环境手机适配（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| 思考框余额=本次会话消耗 | ui | done（未真机） | `DropletBalanceButton` 默认 `sessionShortLabel`，点击切剩余余额 |
+| 总耗时/模型并入语音行 | ui | done（未真机） | `MessageBubble` 尾行合并；`ResultFooter` 列表过滤 |
+| 0.1 秒平滑计时 | ui / ViewModel | done（未真机） | `rememberSmoothElapsed`；状态条 `mm:ss.d`；进度协程去秒跳 |
+| 产出文件按项目+类型分组 | core.dev / ui | done | `WorkspaceGrouping`；`WorkspaceGroupingTest` 3 条 |
+| 内置环境手机适配 | core.dev | done | ABI 镜像探测、gh-proxy 回退、去 adb、kotlinc -Xmx512m；`EnvMobileAdaptTest` 2 条 |
+

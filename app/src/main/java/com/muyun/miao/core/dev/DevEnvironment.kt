@@ -236,9 +236,20 @@ fi
     @Volatile private var mirrorCacheBase = ""
     private const val MIRROR_CACHE_MS = 15 * 60_000L
 
-    private fun probeMirror(base: String): Long? = runCatching {
+    /** v0.5.4（手机端适配）：Alpine 仓库索引架构随手机 CPU 选择（arm64 手机用 aarch64，不再写死 x86_64）。 */
+    private fun alpineArch(): String = when {
+        Build.SUPPORTED_ABIS.any { it.contains("arm64", true) || it.contains("aarch64", true) } -> "aarch64"
+        else -> "x86_64"
+    }
+
+    private fun probeMirror(base: String): Long? {
+        val primary = alpineArch()
+        return probeMirrorArch(base, primary) ?: probeMirrorArch(base, if (primary == "aarch64") "x86_64" else "aarch64")
+    }
+
+    private fun probeMirrorArch(base: String, arch: String): Long? = runCatching {
         val t0 = System.nanoTime()
-        val conn = (URL("$base/alpine/v3.21/main/x86_64/APKINDEX.tar.gz").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("$base/alpine/v3.21/main/$arch/APKINDEX.tar.gz").openConnection() as HttpURLConnection).apply {
             connectTimeout = 1800
             readTimeout = 2600
             instanceFollowRedirects = true
@@ -408,11 +419,14 @@ echo "== 安装 Kotlin 编译器 kotlinc 2.0.21 =="
 if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
   echo "下载 Kotlin 编译器（断点续传，已下载内容保留）…"
   mkdir -p /opt/kotlinc
-  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip || true
+  KURL="https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip"
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/kotlin.zip "§KURL" \
+    || curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/kotlin.zip "https://gh-proxy.com/§KURL" || true
   if ! unzip -tq /tmp/kotlin.zip >/dev/null 2>&1; then
     echo "Kotlin 压缩包不完整，重新下载…"
     rm -f /tmp/kotlin.zip
-    curl -fL --retry 3 --connect-timeout 20 -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip || true
+    curl -fL --retry 3 --connect-timeout 20 -o /tmp/kotlin.zip "§KURL" \
+      || curl -fL --retry 3 --connect-timeout 20 -o /tmp/kotlin.zip "https://gh-proxy.com/§KURL" || true
   fi
   if unzip -tq /tmp/kotlin.zip >/dev/null 2>&1; then
     unzip -q -o /tmp/kotlin.zip -d /opt/kotlinc
@@ -421,8 +435,9 @@ if [ ! -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
   fi
 fi
 if [ -x /opt/kotlinc/kotlinc/bin/kotlinc ]; then
-  printf '#!/bin/sh\nexec /opt/kotlinc/kotlinc/bin/kotlinc "§@"\n' > /usr/local/bin/kotlinc
-  printf '#!/bin/sh\nexec /opt/kotlinc/kotlinc/bin/kotlin "§@"\n' > /usr/local/bin/kotlin
+  # 手机内存有限：默认限制 Kotlin 编译器堆上限（不设时 JVM 可能按物理内存吃满导致被系统杀）
+  printf '#!/bin/sh\nexport JAVA_OPTS="§{JAVA_OPTS:--Xmx512m}"\nexec /opt/kotlinc/kotlinc/bin/kotlinc "§@"\n' > /usr/local/bin/kotlinc
+  printf '#!/bin/sh\nexport JAVA_OPTS="§{JAVA_OPTS:--Xmx512m}"\nexec /opt/kotlinc/kotlinc/bin/kotlin "§@"\n' > /usr/local/bin/kotlin
   chmod +x /usr/local/bin/kotlinc /usr/local/bin/kotlin
 else
   echo "Kotlin 编译器下载或解压失败"; exit 1
@@ -449,7 +464,9 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ${apkInstallScript("bash openjdk17-jre-headless python3 curl unzip")}
 if [ ! -x /usr/local/bin/apktool ] || ! unzip -tq /opt/apktool.jar >/dev/null 2>&1; then
   echo "== 下载 apktool 2.11.1（断点续传，已下载内容保留） =="
-  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /opt/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar || true
+  APKTOOL_URL="https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar"
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /opt/apktool.jar "§APKTOOL_URL" \
+    || curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /opt/apktool.jar "https://gh-proxy.com/§APKTOOL_URL" || true
 fi
 if [ -s /opt/apktool.jar ] && unzip -tq /opt/apktool.jar >/dev/null 2>&1; then
   printf '#!/bin/sh\nexec java -jar /opt/apktool.jar "§@"\n' > /usr/local/bin/apktool
@@ -460,7 +477,9 @@ else
 fi
 if [ ! -x /opt/jadx/bin/jadx ]; then
   echo "== 下载 jadx 1.5.1（断点续传，已下载内容保留） =="
-  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip || true
+  JADX_URL="https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip"
+  curl -fL -C - --retry 5 --retry-delay 2 --connect-timeout 20 -o /tmp/jadx.zip "§JADX_URL" \
+    || curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/jadx.zip "https://gh-proxy.com/§JADX_URL" || true
   if unzip -tq /tmp/jadx.zip >/dev/null 2>&1; then
     rm -rf /opt/jadx && mkdir -p /opt/jadx
     unzip -q -o /tmp/jadx.zip -d /opt/jadx
@@ -486,9 +505,9 @@ java -version 2>&1 | head -n 1
         BuiltinEnv(
             key = "android",
             name = "Android 应用开发环境",
-            subtitle = "OpenJDK 17 · Android SDK 36/35/34 · build-tools · Gradle · adb",
-            desc = "在 Alpine Linux 容器内安装 OpenJDK 17（JDK，含 javac）、Android commandline-tools，安装 platform-tools、platforms;android-36/35/34 与 build-tools 36/35/34 的 jar/脚本；arm64 手机自动用 ARM 版静态 build-tools/platform-tools（aapt2/zipalign/aapt/aidl/adb，参考 Aiqyll 的 android-sdk.sh 方案）替换无法在手机执行的 x86_64 工具，并写入 android.aapt2FromMavenOverride 让 Gradle 构建可用；同时安装 Gradle 8.11.1。体积较大，首次安装需要较长时间。",
-            tools = listOf("OpenJDK 17 JDK（java / javac）", "Android cmdline-tools（sdkmanager）", "platform-tools（adb）", "platforms;android-36 / 35 / 34", "build-tools;36.0.0 / 35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
+            subtitle = "OpenJDK 17 · Android SDK 36/35/34 · build-tools · Gradle",
+            desc = "在 Alpine Linux 容器内安装 OpenJDK 17（JDK，含 javac）、Android commandline-tools，安装 platforms;android-36/35/34 与 build-tools 36/35/34 的 jar/脚本；arm64 手机自动用 ARM 版静态 build-tools（aapt2/zipalign/aapt/aidl，参考 Aiqyll 的 android-sdk.sh 方案）替换无法在手机执行的 x86_64 工具，并写入 android.aapt2FromMavenOverride 让 Gradle 构建可用；同时安装 Gradle 8.11.1。体积较大，首次安装需要较长时间。",
+            tools = listOf("OpenJDK 17 JDK（java / javac）", "Android cmdline-tools（sdkmanager）", "platforms;android-36 / 35 / 34", "build-tools;36.0.0 / 35.0.0 / 34.0.0（aapt2 / d8 / zipalign / apksigner）", "Gradle 8.11.1（容器内 gradle 命令）"),
             installCommand = sh(
                 """set -e
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -515,8 +534,8 @@ export ANDROID_HOME="§SDK" ANDROID_SDK_ROOT="§SDK"
 JAVA_BIN="§(command -v java)"
 JAVA_REAL="§(readlink -f "§JAVA_BIN")"
 export JAVA_HOME="§(dirname "§(dirname "§JAVA_REAL")")"
-export PATH="§JAVA_HOME/bin:§SDK/cmdline-tools/latest/bin:§SDK/platform-tools:§PATH"
-echo "== sdkmanager 安装 platform-tools / platforms 36·35·34 / build-tools 36·35·34（腾讯云镜像优先，失败回退官方源） =="
+export PATH="§JAVA_HOME/bin:§SDK/cmdline-tools/latest/bin:§PATH"
+echo "== sdkmanager 安装 platforms 36·35·34 / build-tools 36·35·34（腾讯云镜像优先，失败回退官方源） =="
 (yes || true) | sdkmanager --sdk_root="§SDK" --licenses >/dev/null 2>&1 || true
 sdk_install() {
   for i in 1 2 3; do
@@ -528,15 +547,15 @@ sdk_install() {
   return 0
 }
 sdk_install "platforms;android-36" "platforms;android-35" "platforms;android-34"
-sdk_install "platform-tools" "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
+sdk_install "build-tools;36.0.0" "build-tools;35.0.0" "build-tools;34.0.0"
 if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
-  echo "== arm64：安装 ARM 版 build-tools / platform-tools（替换 x86_64 导致 Exec format error 的 aapt2/zipalign/aapt/aidl/adb） =="
+  echo "== arm64：安装 ARM 版 build-tools（替换 x86_64 导致 Exec format error 的 aapt2/zipalign/aapt/aidl） =="
   ARM_DIR=/opt/android-arm-tools
   mkdir -p "§ARM_DIR"
   ARM_TAG=""
   ARM_BIN=""
   for tag in 36.0.0 35.0.2 34.0.3; do
-    if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1 && [ -x "§ARM_DIR/§tag/adb" ]; then ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break; fi
+    if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break; fi
     echo "== 下载 ARM Android SDK 工具包 §tag（静态编译，断点续传） =="
     ARM_URL="https://github.com/lzhiyong/android-sdk-tools/releases/download/§tag/android-sdk-tools-static-aarch64.zip"
     if ! curl -fL -C - --retry 4 --retry-delay 2 --connect-timeout 20 -o /tmp/armtools.zip "§ARM_URL"; then
@@ -558,8 +577,6 @@ if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
           chmod +x "§ARM_DIR/§tag/§bn" 2>/dev/null || true
         done
       fi
-      ARM_ADB="§(find /tmp/armtools -type f -name adb 2>/dev/null | head -n 1)"
-      if [ -n "§ARM_ADB" ]; then cp -f "§ARM_ADB" "§ARM_DIR/§tag/adb"; chmod +x "§ARM_DIR/§tag/adb"; fi
       if [ -x "§ARM_DIR/§tag/aapt2" ] && "§ARM_DIR/§tag/aapt2" version >/dev/null 2>&1; then
         ARM_TAG="§tag"; ARM_BIN="§ARM_DIR/§tag"; break
       fi
@@ -584,17 +601,6 @@ if [ "§(uname -m)" = "aarch64" ] || [ "§(uname -m)" = "arm64" ]; then
         esac
       done
     done
-    if [ -d /tmp/armtools/platform-tools ]; then
-      mkdir -p "§SDK/platform-tools"
-      for f in /tmp/armtools/platform-tools/*; do
-        [ -f "§f" ] || continue
-        bn="§(basename "§f")"
-        cp -f "§f" "§SDK/platform-tools/§bn" 2>/dev/null && chmod +x "§SDK/platform-tools/§bn" 2>/dev/null || true
-      done
-    elif [ -x "§ARM_BIN/adb" ]; then
-      mkdir -p "§SDK/platform-tools"
-      cp -f "§ARM_BIN/adb" "§SDK/platform-tools/adb" && chmod +x "§SDK/platform-tools/adb"
-    fi
     rm -rf /tmp/armtools
   else
     echo "ARM 版 build-tools 安装失败：arm64 设备无法执行 x86_64 版 aapt2/zipalign，请检查网络后重试 env_install env=android（/tmp/armtools.zip 可续传）"
@@ -625,7 +631,6 @@ if [ ! -f "§SDK/platforms/android-36/android.jar" ]; then
   echo "Android platforms 未安装完整（缺少 platforms/android-36/android.jar）：请检查网络后重试 env_install env=android（已下载内容保留可续传）"
   exit 1
 fi
-test -x "§SDK/platform-tools/adb"
 test -d "§SDK/platforms/android-36"
 test -d "§SDK/platforms/android-35"
 test -d "§SDK/platforms/android-34"
@@ -641,14 +646,14 @@ command -v gradle >/dev/null 2>&1
 command -v javac >/dev/null 2>&1
 echo "--- 安装结果 ---"
 ls "§SDK"
-command -v sdkmanager adb gradle javac || true
+command -v sdkmanager gradle javac || true
 gradle --version 2>/dev/null | head -n 3 || true
 java -version 2>&1 | head -n 1
 """,
             ),
-            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager adb gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
-            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/root/android/sdk/platform-tools:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ", // 末尾换行由 joinPrelude 统一补齐
-            verifyCommand = "test -x /root/android/sdk/platform-tools/adb && test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && test -x /root/android/sdk/build-tools/36.0.0/aapt2 && /root/android/sdk/build-tools/36.0.0/aapt2 version >/dev/null 2>&1 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
+            defaultCommand = "echo ANDROID_HOME=/root/android/sdk; ls /root/android/sdk; command -v sdkmanager gradle javac java; gradle --version 2>/dev/null | head -n 3; java -version 2>&1 | head -n 1",
+            prelude = "export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \$(command -v java)))); export PATH=\"\$JAVA_HOME/bin:/root/android/sdk/cmdline-tools/latest/bin:/opt/gradle/bin:\$PATH\"; export GRADLE_OPTS=\"-Xmx1024m -Dorg.gradle.daemon=false\"; ${gradleAccelerateStep().replace('§', '$')} ", // 末尾换行由 joinPrelude 统一补齐
+            verifyCommand = "test -d /root/android/sdk/platforms/android-36 && test -d /root/android/sdk/platforms/android-35 && test -d /root/android/sdk/platforms/android-34 && test -d /root/android/sdk/build-tools/36.0.0 && test -d /root/android/sdk/build-tools/35.0.0 && test -d /root/android/sdk/build-tools/34.0.0 && test -x /root/android/sdk/build-tools/36.0.0/aapt2 && /root/android/sdk/build-tools/36.0.0/aapt2 version >/dev/null 2>&1 && command -v gradle >/dev/null 2>&1 && command -v javac >/dev/null 2>&1",
             approxSize = "约 1–1.6 GB（首次安装较慢，可重复执行 env_install 续装）",
         ),
     )
@@ -1641,7 +1646,7 @@ echo "ARM_BUILD_TOOLS_READY"
         "python" to "quick", "python3" to "quick", "py" to "quick", "pip" to "quick", "pip3" to "quick",
         "pytest" to "quick", "node" to "quick", "nodejs" to "quick", "npm" to "quick", "npx" to "quick", "git" to "quick",
         "java" to "compile", "javac" to "compile", "jar" to "compile", "kotlin" to "compile", "kotlinc" to "compile",
-        "gradle" to "android", "gradlew" to "android", "adb" to "android", "sdkmanager" to "android",
+        "gradle" to "android", "gradlew" to "android", "sdkmanager" to "android",
         "jadx" to "reverse", "jadx-gui" to "reverse", "apktool" to "reverse",
     )
 
@@ -1689,7 +1694,7 @@ echo "ARM_BUILD_TOOLS_READY"
         if (Regex("""\b(java|javac|kotlinc|kotlin|jar)\b""").containsMatchIn(low) ||
             path.endsWith(".java") || path.endsWith(".kt") || path.endsWith(".kts")
         ) out += "compile"
-        if (Regex("""\b(gradle|gradlew|adb|sdkmanager|android)\b""").containsMatchIn(low) ||
+        if (Regex("""\b(gradle|gradlew|sdkmanager|android)\b""").containsMatchIn(low) ||
             low.contains("assembleDebug".lowercase())
         ) out += "android"
         if (Regex("""\b(jadx|apktool)\b""").containsMatchIn(low) || path.endsWith(".apk")) out += "reverse"
@@ -1736,7 +1741,7 @@ echo "ARM_BUILD_TOOLS_READY"
             appendLine("# 用法：env_call name=$cleanName command=\"<基础 sh 命令或工作区脚本；lite 兼容 sh/awk/sed/grep/cat/ls/cp/mv/mkdir/rm>\"")
             // v0.1.79：按目标环境补齐基础 PATH/HOME 变量，避免兜底脚本不带 prelude 时 jadx/gradle/javac 找不到
             when (slug) {
-                "android" -> appendLine("export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/opt/gradle/bin:/root/android/sdk/platform-tools:/root/android/sdk/cmdline-tools/latest/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
+                "android" -> appendLine("export ANDROID_HOME=/root/android/sdk ANDROID_SDK_ROOT=/root/android/sdk; export PATH=\"/opt/gradle/bin:/root/android/sdk/cmdline-tools/latest/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
                 "reverse" -> appendLine("export PATH=\"/opt/jadx/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")
                 "compile" -> appendLine("IF_JAVA=\$(command -v java); [ -n \"\$IF_JAVA\" ] && export JAVA_HOME=\$(dirname \$(dirname \$(readlink -f \"\$IF_JAVA\"))) && export PATH=\"\$JAVA_HOME/bin:\$PATH\"")
                 "quick" -> appendLine("export PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH\"")

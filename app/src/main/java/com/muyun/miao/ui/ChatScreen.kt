@@ -122,6 +122,8 @@ import com.muyun.miao.ui.exec.AutoBudgetPromptCard
 import com.muyun.miao.ui.exec.DiffCard
 import com.muyun.miao.ui.exec.ToolCallGroupHeader
 import com.muyun.miao.ui.exec.ResultFooterRow
+import com.muyun.miao.ui.exec.formatElapsedLabel
+import com.muyun.miao.ui.exec.rememberSmoothElapsed
 import com.muyun.miao.ui.exec.TurnCollapseHeader
 import com.muyun.miao.ui.exec.TransientStatusRow
 import androidx.compose.runtime.derivedStateOf
@@ -828,7 +830,13 @@ fun ChatScreen(
     val execItems = remember(displayMessages, execState.turns, execState.groups, execState.tools, execState.overrides) {
         ExecListBuilder.build(displayMessages, execState)
     }
-    val bottomAnchorIndex = execItems.size
+    // v0.5.4：总耗时/模型/复制不再单起一行，改挂到结果消息的语音播报同一行展示
+    val resultFooterByMsgId = remember(execItems) {
+        execItems.filterIsInstance<ExecItem.ResultFooter>().associateBy { it.messageId }
+    }
+    // v0.5.4：ResultFooter 仅作数据载体（已并入结果消息的语音播报行），列表渲染时过滤掉避免空项占位
+    val visibleExecItems = remember(execItems) { execItems.filterNot { it is ExecItem.ResultFooter } }
+    val bottomAnchorIndex = visibleExecItems.size
 
     // —— 贴底跟随（v0.1.25，移植 Aiqyll AIChatPanel 的锚点式逐帧校准） ——
     // 旧实现每个 token 触发一次 scrollToItem：思考/正文成块到达时整段一跳一跳（视频里的「思考抽搐」）。
@@ -982,7 +990,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(
-                    items = execItems,
+                    items = visibleExecItems,
                     key = { it.key },
                     // v0.4.8：按条目类型复用槽位（折叠头/分组头/消息/页脚），滚动与流式更新时减少无效组合
                     contentType = { it.key.substringBefore(':') },
@@ -1025,11 +1033,8 @@ fun ChatScreen(
                             onToggleAll = { vm.toggleExecGroupAll(item.groupId) },
                             onCollapse = { vm.toggleExecGroup(item.groupId) },
                         )
-                        is ExecItem.ResultFooter -> ResultFooterRow(
-                            durationMs = item.durationMs,
-                            content = item.content,
-                            modelLabel = state.lastRouteLabel.takeIf { it.isNotBlank() },
-                        )
+                        // v0.5.4：ResultFooter 仅作数据载体；总耗时/模型/复制并入下方结果消息的语音播报行
+                        is ExecItem.ResultFooter -> Unit
                         is ExecItem.Message -> {
                             val message = item.message
                             MessageBubble(
@@ -1060,6 +1065,10 @@ fun ChatScreen(
                                 toolExpanded = execState.overrides.tools[message.toolCallId.ifBlank { "c${message.id}" }] ?: false,
                                 onToggleToolExpand = { vm.toggleExecTool(message.toolCallId.ifBlank { "c${message.id}" }) },
                                 animateTransitions = convStreaming,
+                                // v0.5.4：总耗时/模型与语音播报同行；思考进行中传起始时间用于 0.1 秒平滑计时
+                                reasoningStartedAtMs = if (message.pending) execState.reasonings["msg-${message.id}"]?.startedAt else null,
+                                resultDurationMs = resultFooterByMsgId[message.id]?.durationMs,
+                                resultModelLabel = state.lastRouteLabel.takeIf { it.isNotBlank() && resultFooterByMsgId.containsKey(message.id) },
                             )
                         }
                     }
@@ -2860,9 +2869,17 @@ private fun MessageBubble(
     onToggleToolExpand: () -> Unit = {},
     /** v0.3.08：仅执行中播放展开/插入动画；非执行态（历史查看）直接静态呈现。 */
     animateTransitions: Boolean = false,
+    /** v0.5.4：思考进行中起始时间（0.1 秒平滑计时）。 */
+    reasoningStartedAtMs: Long? = null,
+    /** v0.5.4：结果总耗时/模型标签（与语音播报同一行展示）。 */
+    resultDurationMs: Long? = null,
+    resultModelLabel: String? = null,
 ) {
     val palette = MiaoColors.current
     val context = LocalContext.current
+    val metaClipboard = LocalClipboardManager.current
+    val metaScope = rememberCoroutineScope()
+    var metaCopied by remember(message.id) { mutableStateOf(false) }
     // v0.1.94：语音播报状态（播放中显示停止图标，点击立即停止）
     val playingVoiceKey by MiaoVoice.playingKey.collectAsState()
     val voiceKey = "msg-${message.id}"
@@ -2980,6 +2997,7 @@ private fun MessageBubble(
                         onSwitchModel = onSwitchModel,
                         animateTransitions = animateTransitions,
                         reasoningElapsedMs = reasoningElapsedMs,
+                        reasoningStartedAtMs = reasoningStartedAtMs,
                         reasoningExpanded = reasoningExpanded,
                         onToggleReasoning = onToggleReasoning,
                         message = message,
@@ -3084,6 +3102,52 @@ private fun MessageBubble(
                             fontSize = 9.5.sp,
                             modifier = timeModifier,
                         )
+                        // v0.5.4（用户要求）：总耗时与模型标签放在语音播报同一行，复制按钮同行紧随
+                        resultDurationMs?.let { dur ->
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "总耗时 ${formatElapsedLabel(dur)}",
+                                color = palette.textFaint,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        if (!resultModelLabel.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = resultModelLabel,
+                                color = palette.textFaint,
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        if (resultDurationMs != null && message.content.isNotBlank()) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = if (metaCopied) "已复制" else "复制",
+                                color = if (metaCopied) palette.success else palette.textSub,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .combinedClickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            metaClipboard.setText(AnnotatedString(message.content))
+                                            metaCopied = true
+                                            metaScope.launch {
+                                                delay(1500L)
+                                                metaCopied = false
+                                            }
+                                        },
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    .background(palette.text.copy(alpha = 0.05f), RoundedCornerShape(999.dp)),
+                            )
+                        }
                     }
                 }
                 }
@@ -3186,6 +3250,10 @@ private fun DevToolMessage(
         // v0.5.1：折叠态报错摘要收紧为 3 行 / 220 字，避免多条失败卡堆满屏幕（展开可看完整报错原因）
         source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n").take(220)
     } else ""
+    // v0.5.4：工具执行中按 0.1 秒平滑计时（起始时间取执行状态 startedAt，缺省用消息时间戳）
+    val runningTool = message.pending && !message.error
+    val toolLiveMs = rememberSmoothElapsed(toolState?.startedAt?.takeIf { it > 0L } ?: message.ts, runningTool)
+    val toolElapsedLabel = "%.1f".format(toolLiveMs / 1000.0) + " 秒"
     val rowShape = RoundedCornerShape(14.dp)
     // v0.4.8（动效优化）：去掉外层 animateContentSize（展开由内部 AnimatedVisibility 单次动画负责），
     // 消除双层布局动画叠加与流式进度刷新时的持续重排。
@@ -3225,7 +3293,7 @@ private fun DevToolMessage(
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = rowTitle,
+                    text = if (runningTool) "$rowTitle · $toolElapsedLabel" else rowTitle,
                     color = if (message.error) palette.danger else palette.text,
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
@@ -3417,7 +3485,7 @@ private fun DevToolMessage(
                             body = buildString {
                                 append(tool.ifBlank { message.toolName.ifBlank { "工具" } })
                                 if (detail.isNotBlank()) append(" · ").append(detail)
-                                append("\n状态：执行中，等待返回结果…")
+                                append("\n状态：执行中，已用时 ").append(toolElapsedLabel).append("…")
                             },
                             accent = palette.primary,
                         )
@@ -4276,6 +4344,7 @@ private fun AssistantCard(
     selectionActive: Boolean = false,
     onExitSelection: () -> Unit = {},
     reasoningElapsedMs: Long? = null,
+    reasoningStartedAtMs: Long? = null,
     reasoningExpanded: Boolean? = null,
     onToggleReasoning: () -> Unit = {},
     /** v0.3.08：仅执行中播放展开/高度过渡动画；非执行态直接静态呈现。 */
@@ -4336,6 +4405,7 @@ private fun AssistantCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp)),
                 elapsedMs = reasoningElapsedMs,
+                liveStartedAtMs = reasoningStartedAtMs,
                 expandedOverride = reasoningExpanded,
                 onToggleExpanded = onToggleReasoning,
                 animateTransitions = animateTransitions,
@@ -4658,6 +4728,8 @@ private fun ReasoningStrip(
     onToggleExpanded: (() -> Unit)? = null,
     /** v0.3.08：仅执行中播放展开动画；非执行态直接静态呈现。 */
     animateTransitions: Boolean = false,
+    /** v0.5.4：思考进行中起始时间（0.1 秒平滑计时）。 */
+    liveStartedAtMs: Long? = null,
 ) {
     val palette = MiaoColors.current
     // v0.1.90：思考过程支持点击展开/收起；展开后始终展示完整思考链（进行中也可展开看全文），不再只停留在三行摘要
@@ -4686,11 +4758,13 @@ private fun ReasoningStrip(
         userToggled = true
         if (onToggleExpanded != null) onToggleExpanded() else expandedLocal = !expandedLocal
     }
-    // v0.3.02（EX-06）：完成后显示「思考 X.X 秒」（由轮内首/末推理增量时间戳计算）
-    val elapsedLabel = elapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }
+    // v0.5.4：思考进行中 0.1 秒平滑计时（不再 1 秒一跳）；完成后仍显示固定总耗时
+    val liveElapsedMs = if (active && liveStartedAtMs != null) rememberSmoothElapsed(liveStartedAtMs, true) else 0L
+    val shownElapsedMs = if (active && liveStartedAtMs != null) liveElapsedMs else elapsedMs
+    val elapsedLabel = shownElapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }
     val label = when {
-        active && expanded -> "思考中 · 完整思考链"
-        active -> "思考中"
+        active && expanded -> (elapsedLabel?.let { "$it · 完整思考链" } ?: "思考中 · 完整思考链")
+        active -> (elapsedLabel ?: "思考中")
         expanded -> (elapsedLabel?.let { "$it · 完整思考链" } ?: "思考 · 完整思考链")
         else -> (elapsedLabel?.let { "$it · $snippet" } ?: ("思考 · " + snippet + if (snippet.length >= 30) "…" else ""))
     }
@@ -5039,13 +5113,14 @@ private fun StreamingStatusPill(
     val palette = MiaoColors.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
+        // v0.5.4：100ms 刷新一次 → 计时按 0.1 秒平滑跳动（原 1 秒一跳）
         while (true) {
-            delay(1000L)
+            delay(100L)
             now = System.currentTimeMillis()
         }
     }
     val started = if (preview) now - 12_000L else (state.taskStartedAt.takeIf { it > 0L } ?: now)
-    val secs = ((now - started) / 1000L).coerceAtLeast(0L)
+    val elapsedTenths = ((now - started) / 100L).coerceAtLeast(0L)
     val latest = state.currentConversation?.messages?.lastOrNull()
     // v0.5.1（持续有进度感）：阶段按执行状态细分，避免长时间只有「思考中」看起来像卡住
     val runningTool = if (preview) null else execState?.tools?.values?.lastOrNull { it.status == ToolCallStatus.RUNNING }
@@ -5122,7 +5197,7 @@ private fun StreamingStatusPill(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "已用时 %02d:%02d".format(secs / 60, secs % 60),
+                    text = "已用时 %02d:%04.1f".format(elapsedTenths / 600, (elapsedTenths % 600) / 10.0),
                     color = palette.textSub,
                     fontSize = 10.sp,
                     lineHeight = 13.sp,
