@@ -7,14 +7,22 @@ import java.io.File
 /**
  * v0.3.13：架构分层依赖守卫测试。
  * 与 scripts/check_architecture.py 保持同一套规则，防止后续改动重新引入反向依赖。
+ * v0.6.1：srcRoot 查找改为显式非空遍历，消除可空类型警告。
  */
 class ArchitectureDependencyTest {
     private val srcRoot: File by lazy {
-        val start = File(System.getProperty("user.dir")).absoluteFile
-        val project = generateSequence(start) { it.parentFile }
-            .firstOrNull { File(it, "settings.gradle.kts").exists() }
-            ?: start
-        File(project, "app/src/main/java/com/muyun/miao")
+        val start = File(System.getProperty("user.dir") ?: ".").absoluteFile
+        var cur: File? = start
+        var project: File? = null
+        while (cur != null) {
+            val dir: File = cur
+            if (File(dir, "settings.gradle.kts").exists()) {
+                project = dir
+                break
+            }
+            cur = dir.parentFile
+        }
+        File(project ?: start, "app/src/main/java/com/muyun/miao")
     }
 
     private val allowFileImports = mapOf(
@@ -32,7 +40,8 @@ class ArchitectureDependencyTest {
         val out = ArrayList<Ref>()
         srcRoot.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.forEach { file ->
             val rel = file.relativeTo(srcRoot).invariantSeparatorsPath
-            val pkg = file.parentFile.relativeTo(srcRoot).invariantSeparatorsPath.replace('/', '.').ifBlank { "<root>" }
+            val parentDir = file.parentFile ?: srcRoot
+            val pkg = parentDir.relativeTo(srcRoot).invariantSeparatorsPath.replace('/', '.').ifBlank { "<root>" }
             file.readLines().forEach { line ->
                 val m = Regex("^import\\s+(com\\.muyun\\.miao\\.[A-Za-z0-9_.]+)").find(line.trim()) ?: return@forEach
                 val fq = m.groupValues[1]

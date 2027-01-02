@@ -1216,3 +1216,6 @@
 | B53 出错默认折叠思考/工具过程 | core.ai.exec | done | `ExecutionUiState.isTurnExpanded`：RUNNING 且无失败才默认展开；失败工具/报错助手仍常显；`ExecListBuilderTest` 更新 + 新增 |
 | 玻璃液态模式（外观主题） | core.ui / data / ViewModel / ui / settings | done（未真机） | `Theme.kt` `liquidOf`、`LiquidGlass.kt`、`Components.kt` 共享控件、ChatScreen 输入区/发送键/状态胶囊、`MiaoStore.glass_liquid`、`setGlassLiquid`、外观页开关、悬浮窗同步；`AgentStateSyncTest` 主题解析断言 |
 
+| 台账瘦身规则 + 清理已修复条目 | docs / handoff | done | `docs/Bug记录与修复.md` 只留 B10/B11/B31 + 待真机复验 10 项；`docs/待开发功能清单.md` 只留 P0/P1/P2；规则写入 AGENTS/.handoff/CONVENTIONS/记忆 |
+| B9 测试可空编译警告清除 | test | done | `ArchitectureDependencyTest.srcRoot` 显式可空遍历；B9 从台账删除 |
+| React + WebGL2 Liquid Glass 组件与验证页 | web / ui | done（桌面无头 Chrome 验证） | `web/liquid-glass/`：GLSL SDF 折射/色散/菲涅尔/凸透镜/smin Metaball；三层防字糊；spring 0.42 Tabs；单文件 `dist-single/index.html`；`npm test` 4 单测+静态检查；无头 Chrome 0 报错 |

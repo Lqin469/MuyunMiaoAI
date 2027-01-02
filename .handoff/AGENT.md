@@ -36,7 +36,7 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 | 文件 | 什么时候读 |
 |---|---|
 | [CONVENTIONS.md](CONVENTIONS.md) | 每次动手前，尤其末尾「禁止事项」 |
-| `../docs/Bug记录与修复.md` | 每次动手前：领取 1–3 项 Bug 修复（复杂只做 1 项） |
+| `../docs/Bug记录与修复.md` | 每次动手前：只含待修复/待复验 Bug；修复验证后删除条目 |
 | `../docs/待开发功能清单.md` | 每次动手前：领取功能开发并先搜最新技术 |
 | [MAP.md](MAP.md) | 不知道改哪个文件时 |
 | [DECISIONS.md](DECISIONS.md) | 想推翻既有设计前 |
@@ -52,6 +52,7 @@ JAVA_HOME="C:/Users/admin/.jdks/jbr-17.0.14" \
 
 1. 更新 `STATE.json`：git、now、next、blockers、health、updated_by
 2. 更新 `STATE.md`：这轮做了什么、为什么、怎么验证的
+3. **文档瘦身**：`docs/Bug记录与修复.md` 删除已修复且验证通过的条目、`docs/待开发功能清单.md` 删除已完成条目（没把握/未真机验证的保留并标复验方式）
 3. 更新 `FEATURES.md`：状态迁移带证据路径
 4. 更新 `docs/开发日志.md`、`docs/功能日志.md`、`docs/开发过程恢复.md`
 5. `git commit`

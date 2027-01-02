@@ -1,0 +1,498 @@
+/* ============================================================
+   Liquid Glass 验证页样式
+   规则：除 .css-frost-card（对照组）外，任何地方都不使用 backdrop-filter。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, 0.78);
+  --hairline: rgba(255, 255, 255, 0.26);
+  --scrim: rgba(5, 7, 12, 0.86);
+  --accent: #ffe95a;
+  --cyan: #9be7ff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: #05060a;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Segoe UI',
+    'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow-x: hidden;
+}
+
+/* ---------- Layer 1：底层背景画布（固定，铺满视口） ---------- */
+.scene-bg {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.page {
+  position: relative;
+  z-index: 1;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 36px 22px 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+
+/* ---------- 头部 ---------- */
+.hero {
+  padding: 18px 20px 20px;
+  border-radius: 22px;
+  background: var(--scrim);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.kicker {
+  font: 700 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+}
+
+.hero h1 {
+  margin: 10px 0 8px;
+  font-size: clamp(34px, 6vw, 58px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  font-weight: 800;
+}
+
+.hero h1 span {
+  color: var(--cyan);
+}
+
+.hero p {
+  margin: 0;
+  max-width: 800px;
+  font-size: 15px;
+  line-height: 1.65;
+  color: #f2f4f8;
+}
+
+.hero p b {
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.hero-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.hero-tags span {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--hairline);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 区块标题 ---------- */
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section-head {
+  background: var(--scrim);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 12px 16px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.section-head p {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #eef1f6;
+  max-width: 840px;
+}
+
+/* ---------- 同屏对照 ---------- */
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.compare-label {
+  align-self: flex-start;
+  font: 700 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--accent);
+  background: rgba(5, 7, 12, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 5px 10px;
+  border-radius: 8px;
+  letter-spacing: 0.01em;
+}
+
+.stage {
+  position: relative;
+  height: 210px;
+}
+
+/* ⚠️ 对照组专用：普通 CSS 毛玻璃（仅用于上半屏对比，严禁用于液态玻璃组件） */
+.css-frost-card {
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  padding: 26px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+/* ---------- Liquid Glass 三层结构（仅 WebGL2 折射，无 CSS 背景滤镜） ---------- */
+.lg-surface {
+  position: relative;
+  isolation: isolate;
+}
+
+.lg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.lg-content {
+  position: relative;
+  z-index: 2;
+}
+
+.lg-unsupported {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+  font-size: 12px;
+  border-radius: inherit;
+  background: rgba(120, 20, 20, 0.75);
+  border: 1px solid rgba(255, 120, 120, 0.65);
+}
+
+.demo-card {
+  position: absolute;
+  inset: 0;
+  padding: 26px 32px;
+}
+
+.demo-card .lg-content {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+
+.demo-card h3,
+.css-frost-card h3 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 1), 0 0 12px rgba(0, 0, 0, 0.95), 0 0 28px rgba(0, 0, 0, 0.85);
+}
+
+.demo-card p,
+.css-frost-card p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.6;
+  max-width: 700px;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 1), 0 0 10px rgba(0, 0, 0, 0.95), 0 0 22px rgba(0, 0, 0, 0.85);
+}
+
+/* 实验组正文加一层极窄的局部暗底，保证彩条之上的可读性（不覆盖整卡中心，玻璃仍清透可见） */
+.demo-card p,
+.css-frost-card p {
+  align-self: flex-start;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(5, 7, 12, 0.5);
+}
+
+.pill-badge {
+  align-self: flex-start;
+  font: 700 11px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.01em;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: rgba(5, 7, 12, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+  text-shadow: none;
+}
+
+/* ---------- 液态 Tabs ---------- */
+.stage-tabs,
+.stage-meta {
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 0;
+}
+
+.tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgba(5, 7, 12, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  max-width: 100%;
+}
+
+.tabs-lens {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  height: calc(100% - 12px);
+  z-index: 1;
+  pointer-events: none;
+  will-change: transform, width;
+  transform-origin: center center;
+}
+
+.tabs-lens-glass {
+  width: 100%;
+  height: 100%;
+}
+
+.tab-btn {
+  position: relative;
+  z-index: 2;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 13px 24px;
+  border-radius: 999px;
+  font: 700 15px/1 -apple-system, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Microsoft YaHei',
+    sans-serif;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  white-space: nowrap;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85), 0 1px 2px rgba(0, 0, 0, 0.95);
+  transition: color 0.2s ease;
+}
+
+.tab-btn[aria-selected='true'] {
+  color: #fff;
+}
+
+.tab-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---------- Metaball 按钮 ---------- */
+.meta-btn {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  flex: 0 0 auto;
+}
+
+.meta-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 34px;
+}
+
+.meta-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.meta-icon {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.55));
+}
+
+.meta-icon svg {
+  display: block;
+}
+
+.meta-label {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  font: 800 16px/1 -apple-system, 'SF Pro Text', 'PingFang SC', 'Segoe UI', 'Microsoft YaHei',
+    sans-serif;
+  letter-spacing: 0.02em;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.82), 0 1px 2px rgba(0, 0, 0, 0.96);
+}
+
+.stage-caption {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f4f6fa;
+  background: rgba(5, 7, 12, 0.68);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+/* ---------- 架构说明与参数 ---------- */
+.layers {
+  margin: 0;
+  padding: 14px 18px 14px 38px;
+  border-radius: 18px;
+  background: var(--scrim);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #f2f4f8;
+}
+
+.layers b {
+  color: var(--accent);
+}
+
+.specs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.specs > div {
+  background: var(--scrim);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font: 700 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.specs span {
+  color: var(--cyan);
+  font-weight: 600;
+}
+
+.specs b {
+  color: #fff;
+}
+
+.foot {
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.88);
+  text-align: center;
+  padding: 10px 8px 0;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.95);
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 20px 14px 56px;
+    gap: 20px;
+  }
+
+  .stage {
+    height: 220px;
+  }
+
+  .css-frost-card,
+  .demo-card {
+    padding: 20px 18px;
+  }
+
+  .demo-card h3,
+  .css-frost-card h3 {
+    font-size: 21px;
+  }
+
+  .demo-card p,
+  .css-frost-card p {
+    font-size: 13px;
+  }
+
+  .tab-btn {
+    padding: 12px 16px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 370px) {
+  .tabs {
+    transform: scale(0.92);
+    transform-origin: center;
+  }
+}

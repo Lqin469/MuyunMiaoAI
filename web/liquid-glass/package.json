@@ -1,0 +1,24 @@
+{
+  "name": "muyun-liquid-glass",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "React + WebGL2 Apple-style Liquid Glass component (SDF refraction, chromatic dispersion, Fresnel, spring tabs, metaball button) with a high-contrast comparison page",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5178",
+    "build": "tsc --noEmit && vite build && node scripts/inline.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 5178",
+    "test": "node --experimental-strip-types tests/spring.test.ts && node scripts/check-static.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
