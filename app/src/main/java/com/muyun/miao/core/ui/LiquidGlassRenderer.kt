@@ -18,6 +18,16 @@ import androidx.compose.ui.graphics.toArgb
 import kotlin.math.min
 
 /**
+ * clear 玻璃中心色调透明度（纯函数，可单测）：
+ * fill alpha ≤ 0.70（卡片/胶囊/常规输入框，含深色玻璃 0.70）→ 0（完全清透，背景 1:1）；
+ * 越不透明的表面（聊天输入区 0.86/0.94、弹窗底板 1.0）按比例保留薄雾，上限 0.26 保证文字可读。
+ */
+internal fun liquidCenterAlpha(fillAlpha: Float): Float {
+    if (fillAlpha <= 0.70f) return 0f
+    return (((fillAlpha - 0.70f) / 0.30f) * 0.26f).coerceIn(0f, 0.26f)
+}
+
+/**
  * v0.6.3：玻璃液态表面渲染器（API 33+ 真实采样折射，低版本/失败自动回退矢量材质）。
  *
  * 折射逻辑（与 web/liquid-glass 的 WebGL2 参考实现同构）：
@@ -44,6 +54,8 @@ class LiquidGlassRenderer {
         radiusPx: Float,
         palette: MiaoPalette,
         fill: Color,
+        lensZoom: Float = 1f,
+        centerAlphaOverride: Float = -1f,
     ): Boolean {
         if (Build.VERSION.SDK_INT < 33 || failed) return false
         val env = LiquidGlassEnv.bitmap ?: return false
@@ -64,8 +76,13 @@ class LiquidGlassRenderer {
         val minDim = min(w, h)
         val bevel = min(26f * density, minDim * 0.46f).coerceAtLeast(6f * density)
         val refraction = min(28f * density, minDim * 0.62f).coerceAtLeast(6f * density)
-        // 中心清透：只保留很薄的色调（不再是 v0.6.2 的半透明白雾）；输入框/按钮等 fill 越不透明中心略厚一点保证可读
-        val centerAlpha = (fill.alpha * 0.42f).coerceIn(0.10f, 0.58f)
+        // v0.6.4：clear 材质 —— 卡片/胶囊/常规输入框（fill alpha ≤ 0.70）中心完全清透（alpha=0，背景 1:1 透出）；
+        // 仅聊天输入区（0.86/0.94）与弹窗底板（1.0）保留薄雾保证文字可读；弹窗可显式指定（centerAlphaOverride）
+        val centerAlpha = if (centerAlphaOverride >= 0f) {
+            centerAlphaOverride.coerceIn(0f, 1f)
+        } else {
+            liquidCenterAlpha(fill.alpha)
+        }
         val argb = fill.toArgb()
         val tr = ((argb shr 16) and 0xFF) / 255f
         val tg = ((argb shr 8) and 0xFF) / 255f
@@ -84,6 +101,7 @@ class LiquidGlassRenderer {
             sh.setFloatUniform("uCenterAlpha", centerAlpha)
             sh.setFloatUniform("uTint", tr, tg, tb, 1f)
             sh.setFloatUniform("uDark", if (palette.isDark) 1f else 0f)
+            sh.setFloatUniform("uZoom", lensZoom)
         } catch (t: Throwable) {
             Log.w(TAG, "AGSL uniform update failed, fallback to vector glass", t)
             failed = true
@@ -145,6 +163,7 @@ uniform float uDispersion;
 uniform float uCenterAlpha;
 uniform float4 uTint;
 uniform float uDark;
+uniform float uZoom;
 
 float sdRoundBox(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + r;
@@ -178,13 +197,28 @@ half4 main(float2 fragCoord) {
     float bend = pow(1.0 - t, 1.35);
     float2 inward = -n;
 
-    // 边缘折射带：越靠边越显示被偏移采样的环境色；中心保持清透只留薄色调
+    // 边缘折射带：越靠边越显示被偏移采样的环境色；clear 中心 alpha=0 时直接透出真实背景（1:1）
     float edge = smoothstep(0.02, 0.62, bend);
     float3 col = uTint.rgb;
     float alpha = uCenterAlpha;
-    if (edge > 0.002) {
+    float2 win = max(uWindow, float2(1.0, 1.0));
+    float2 screenCenter = uOrigin + uSize * 0.5;
+    if (uZoom > 1.001) {
+        // 凸透镜（液态 Tabs 选中块）：以中心为轴放大 + 桶形畸变，内部显示放大后的环境色（不透明）
+        float r2 = dot(p, p) / max(uHalf.x * uHalf.x, 1.0);
+        float2 lensP = p / uZoom * (1.0 + 0.10 * r2);
+        float2 dLens = inward * (uRefraction * bend * 0.30);
+        float2 baseUv = (screenCenter + lensP + dLens) / win * uBgSize;
+        float2 disp = dLens / win * uBgSize;
+        half4 bgR = uBg.eval(baseUv + disp * uDispersion);
+        half4 bgG = uBg.eval(baseUv);
+        half4 bgB = uBg.eval(baseUv - disp * uDispersion);
+        float3 bg = float3(float(bgR.r), float(bgG.g), float(bgB.b));
+        // 镜片中心轻微增透提亮（避免发灰），边缘仍由折射色主导
+        col = mix(bg, float3(1.0, 1.0, 1.0), 0.04 + 0.10 * pow(1.0 - t, 2.5));
+        alpha = mix(0.92, 0.98, edge);
+    } else if (edge > 0.002) {
         // 窗口坐标 → 环境位图坐标；沿法线向内偏移采样（中心 bend=0 不偏移）
-        float2 win = max(uWindow, float2(1.0, 1.0));
         float2 screenPx = uOrigin + fragCoord;
         float2 baseUv = screenPx / win * uBgSize;
         float2 disp = inward * (uRefraction * bend) / win * uBgSize;
@@ -196,9 +230,9 @@ half4 main(float2 fragCoord) {
         alpha = mix(uCenterAlpha, 0.96, edge);
     }
 
-    // 左上斜向镜面光泽
+    // 左上斜向镜面光泽：只作用于边缘区域（t < 0.6），确保 clear 中心保持完全清透
     float diag = clamp(1.0 - (p.x + p.y + uHalf.x + uHalf.y) / max(uSize.x + uSize.y, 1.0), 0.0, 1.0);
-    float sheen = pow(diag, 2.2) * mix(0.20, 0.14, uDark);
+    float sheen = pow(diag, 2.2) * mix(0.20, 0.14, uDark) * smoothstep(0.60, 0.0, t);
     col = mix(col, float3(1.0, 1.0, 1.0), sheen);
     alpha = max(alpha, sheen * 0.85);
 

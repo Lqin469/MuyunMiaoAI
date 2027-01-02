@@ -264,6 +264,17 @@ fun PrimaryButton(
     icon: ImageVector? = null,
 ) {
     val palette = MiaoColors.current
+    // v0.6.4：玻璃液态模式 + 带图标主按钮 → Metaball 液态按钮（图标水滴与按钮本体 smooth-min 融合，按下/聚焦时拉丝吸入）
+    if (palette.glassLiquid && icon != null) {
+        LiquidMetaballButton(
+            text = text,
+            icon = icon,
+            onClick = onClick,
+            modifier = modifier,
+            enabled = enabled,
+        )
+        return
+    }
     val shape = RoundedCornerShape(20.dp)
     val background = if (enabled) {
         liquidPrimaryBrush(palette)

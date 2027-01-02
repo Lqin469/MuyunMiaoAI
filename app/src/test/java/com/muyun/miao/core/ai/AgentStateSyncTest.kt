@@ -155,6 +155,21 @@ class AgentStateSyncTest {
         assertEquals(MiaoPalettes.jade.primary, MiaoPalettes.swatchColor(MiaoPalettes.jade))
     }
 
+    @Test fun liquid_glass_clear_center_alpha_and_tab_tokens_match_reference_demo() {
+        // clear 材质：卡片 / 胶囊 / 常规输入框中心完全清透（alpha=0，背景 1:1 可读）
+        assertEquals(0f, com.muyun.miao.core.ui.liquidCenterAlpha(0.44f), 1e-6f)
+        assertEquals(0f, com.muyun.miao.core.ui.liquidCenterAlpha(0.60f), 1e-6f)
+        // 聊天输入区（0.86/0.94）与弹窗底板（1.0）保留极薄色调，保证文字可读且不发闷
+        val composer = com.muyun.miao.core.ui.liquidCenterAlpha(0.94f)
+        assertTrue("输入区应保留可读薄雾", composer in 0.15f..0.26f)
+        val dialog = com.muyun.miao.core.ui.liquidCenterAlpha(1.0f)
+        assertTrue("弹窗底板薄雾上限 0.26", dialog <= 0.26f && dialog >= composer)
+        // 液态 Tabs：凸透镜 uZoom 固定 1.38、spring 0.42
+        assertEquals(1.38f, com.muyun.miao.core.ui.LiquidTabsTokens.LENS_ZOOM, 1e-6f)
+        assertEquals(0.42f, com.muyun.miao.core.ui.LiquidTabsTokens.SPRING_DAMPING, 1e-6f)
+        assertEquals(420f, com.muyun.miao.core.ui.LiquidTabsTokens.SPRING_STIFFNESS, 1e-6f)
+    }
+
     @Test fun accessibility_settings_targets_fall_back_in_correct_order() {
         val targets = AccessibilitySettingsNavigator.targets("com.muyun.miao")
         assertEquals(

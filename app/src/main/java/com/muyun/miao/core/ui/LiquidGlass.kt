@@ -45,6 +45,9 @@ fun Modifier.glassSurface(
     palette: MiaoPalette,
     fill: Color = palette.glassSoft,
     borderColor: Color = palette.hairline,
+    lensZoom: Float = 1f,
+    /** 中心薄雾透明度覆盖（-1 = 按 fill.alpha 自动；弹窗/遮罩类用较高值保证文字可读） */
+    centerAlpha: Float = -1f,
 ): Modifier {
     if (!palette.glassLiquid) {
         return this
@@ -75,7 +78,7 @@ fun Modifier.glassSurface(
             }
             onDrawBehind {
                 // AGSL 真实折射（仅圆角形状）；不可用/失败时走矢量回退，保证任何设备都不花屏
-                val agslDrawn = rounded && renderer.draw(this, path, size, radiusPx, palette, fill)
+                val agslDrawn = rounded && renderer.draw(this, path, size, radiusPx, palette, fill, lensZoom, centerAlpha)
                 if (!agslDrawn) {
                     drawLiquidGlassSurface(path, size, palette, fill, borderColor)
                 }

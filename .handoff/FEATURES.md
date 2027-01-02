@@ -1224,3 +1224,4 @@
 | B10 动态 trust 污点 | core.device.link / ViewModel | done（单测覆盖） | `TrustTaintTracker`：网页/附件/未知脚本 → trust → UNTRUSTED_EXEC_ASK；`TrustTaintAndPolicyTest` |
 | B11 命令白名单裁决 | core.module | done（单测覆盖） | `CommandPolicyEngine`：rm/bash/sh/java 移除白名单 ASK、$VAR 计入替换、相对通配 rm DENY |
 | B31 插话 token 兜底入账 | core.ai / data / ViewModel | done（单测覆盖编解码） | `SteerCarryCodec` + `MiaoStore.steer_carry` + `flushSteerCarry`（停止/新轮/新建/切换/删除/重启恢复）；`TrustTaintAndPolicyTest` |
+| 液态玻璃对齐参考页 v0.6.4（clear 中心 / 液态 Tabs / Metaball / 全弹窗玻璃化） | core.ui / activity / chat / dialogs | done（模拟器 API34 截图，真机未验） | `LiquidGlassRenderer` uZoom/clear centerAlpha；`LiquidTabs.kt`（uZoom1.38 spring0.42）；`LiquidMetaballButton.kt`（smin 拉丝）；`MiaoAlertDialog.kt`（替换 20 文件 35 处 AlertDialog）；`PrimaryButton`/ModeSwitch/CloudLocalSwitch/InlineMeteredEnvPrompt 接入；截图 `.verify_android/40–49` |

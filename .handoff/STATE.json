@@ -1,40 +1,38 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T13:56:10+08:00",
+  "updated_at": "2027-01-02T16:18:28+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "9e96520",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.6.3：玻璃液态模式接入 AGSL 真实折射（API33+ 采样环境光场位图 + RGB 色散 + 菲涅尔、中心清透；API<33 矢量回退）+ B10 动态 trust 污点 + B11 白名单裁决 + B31 插话未入账兜底；单测 335/335；模拟器 API34 截图验证；真机未验证",
+  "phase": "v0.6.4：对齐参考页 web/liquid-glass —— clear 材质中心完全清透（alpha=0）+ 边缘折射/色散/菲涅尔；液态 Tabs（uZoom 1.38 + spring 0.42）接入常规/AI；Metaball 按钮（smin 水滴拉丝，带 icon 主按钮启用）；全部 AlertDialog 玻璃化（35 处）；单测 336/336；模拟器 API34 截图验证；真机未验证",
   "now": {
-    "task": "玻璃液态真实折射与通透感修复 + 遗留 Bug B10/B11/B31 修复",
-    "started_at": "2027-01-02T13:32:00+08:00",
+    "task": "对齐参考页液态玻璃视觉效果（clear 玻璃 / 液态 Tabs / Metaball / 全部弹窗玻璃化）",
+    "started_at": "2027-01-02T16:04:00+08:00",
     "files_touched": [
+      "core/ui/LiquidGlassRenderer.kt",
       "core/ui/LiquidGlass.kt",
-      "core/ui/LiquidGlassEnv.kt（新增）",
-      "core/ui/LiquidGlassRenderer.kt（新增）",
+      "core/ui/LiquidTabs.kt（新增）",
+      "core/ui/LiquidMetaballButton.kt（新增）",
+      "core/ui/MiaoAlertDialog.kt（新增）",
       "core/ui/Components.kt",
       "ui/ChatScreen.kt",
-      "core/device/link/TrustTaint.kt（新增）",
-      "core/module/CommandPolicyEngine.kt",
-      "core/ai/SteerCarryCodec.kt（新增）",
-      "core/data/MiaoStore.kt",
-      "MiaoViewModel.kt",
-      "app/src/test/java/com/muyun/miao/core/device/TrustTaintAndPolicyTest.kt（新增）",
-      "docs/Bug记录与修复.md、docs/待开发功能清单.md、docs/发布说明.md 等",
+      "MainActivity.kt",
+      "20 个文件的 AlertDialog 导入切换",
+      "app/src/test/java/com/muyun/miao/core/ai/AgentStateSyncTest.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.6.3/versionCode 142；单测 335/335；架构 209 文件/980 引用/0 违规；APK 108,535,889 字节 sha256 37288a9e6f17806b7e1b8fdb3841c7dbbd8a2d1449dfc4fdbc2305851be24bdd；归档 e开发产物/测试版/a沐云杪AI-v0.6.3-20270102测试版.apk；模拟器 qyra34 API34：AGSL 渲染正常（无 LiquidGlass 回退日志）、logcat 0 FATAL、截图 .verify_android/21–25、31"
+    "note": "0.6.4/versionCode 143；单测 336/336；架构 212 文件/1003 引用/0 违规；APK 109,798,522 字节 sha256 4c292544d1aaea7b7c3302825f26d5b91bbe6e6e1d05f95f6e17deb9184c977c；归档 e开发产物/测试版/a沐云杪AI-v0.6.4-20270102测试版.apk；模拟器 qyra34 API34 截图 40–49，logcat 无 LiquidGlass 回退/0 FATAL"
   },
   "next": [
-    "真机复验 v0.6.3：玻璃液态模式在真机 GPU 的折射观感/流畅度（API33+ AGSL；API<33 回退矢量）、纯白预设、聊天输入区可读性",
+    "真机复验 v0.6.4：clear 玻璃中心通透/边缘折射观感、液态 Tabs 切换弹性、Metaball 按钮按下融合、玻璃弹窗可读性、真机 GPU 流畅度",
     "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53）",
-    "如希望放行 rm/bash/sh 白名单可按新裁决调整 B11 策略",
-    "P0-1 真机验证 23 项清单；P1-1 WorkManager 兜底等未完成项"
+    "P0-1 真机验证 23 项清单；P1-1 WorkManager 兜底等未完成项",
+    "如需要：为按钮较多的弹窗把玻璃弹窗按钮区改为 FlowRow 自动换行"
   ],
   "blockers": [
     {
@@ -46,9 +44,9 @@
   "health": {
     "install": "已在本机 API34 模拟器（qyra34）安装运行；真机未验证",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（Android 335/335；Web 弹簧 4/4 + 静态规范检查通过）",
-    "run": "模拟器走查通过（AGSL 折射页面 + 聊天页 + 浅/深/纯白；logcat 0 FATAL）；真机未验证",
-    "last_checked": "2027-01-02T13:56:10+08:00"
+    "test": "ok（Android 336/336；Web 弹簧 4/4 + 静态规范检查通过）",
+    "run": "模拟器走查通过（clear 玻璃 / 液态 Tabs 切换 / 玻璃弹窗 / Metaball 按下融合；logcat 0 FATAL）；真机未验证",
+    "last_checked": "2027-01-02T16:18:28+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -62,12 +60,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.6.3",
-    "tag": "v0.6.3",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.3",
-    "asset": "MuyunMiaoAI-v0.6.3-test.apk",
-    "size": 108535889,
-    "sha256": "37288a9e6f17806b7e1b8fdb3841c7dbbd8a2d1449dfc4fdbc2305851be24bdd"
+    "version": "0.6.4",
+    "tag": "v0.6.4",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.4",
+    "asset": "MuyunMiaoAI-v0.6.4-test.apk",
+    "size": 109798522,
+    "sha256": "4c292544d1aaea7b7c3302825f26d5b91bbe6e6e1d05f95f6e17deb9184c977c"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
@@ -76,6 +74,7 @@
     "D20": "玻璃液态模式作为所有主题共用的外观开关（非独立配色预设），通过 MiaoPalette.glassLiquid + LiquidGlass 修饰符统一适配并保持文字高对比",
     "D21": "2027-01-02 用户要求：Bug 台账与待开发清单只保留未解决/未完成项，修复完成并验证后删除条目；没有十足把握/未真机验证的保留在「待真机复验（可能复现）」区；编号只增不复用（下一号 B54）",
     "D22": "2027-01-02 用户裁决：只要实现苹果级玻璃液态模式，实现方式不限，硬性要求流畅不卡顿、不影响功能；纯白预设必须保持白色（色环显示纯白、液态模式背景 #FFFFFF）",
-    "D23": "v0.6.3：玻璃液态改用 Android 13+ AGSL RuntimeShader 真实采样环境光场位图做 SDF 曲率折射/色散/菲涅尔（API<33 回退矢量材质），零新依赖、零逐帧动画；B11 按安全推荐口径落地：rm/bash/sh/java 移出默认白名单走 ASK、$VAR 计入替换、相对通配 rm 判灾难删除（如需放行再裁决）"
+    "D23": "v0.6.3：玻璃液态改用 Android 13+ AGSL RuntimeShader 真实采样环境光场位图做 SDF 曲率折射/色散/菲涅尔（API<33 回退矢量材质），零新依赖、零逐帧动画；B11 按安全推荐口径落地：rm/bash/sh/java 移出默认白名单走 ASK、$VAR 计入替换、相对通配 rm 判灾难删除",
+    "D24": "v0.6.4：对齐参考页 web/liquid-glass —— clear 材质中心 alpha=0（卡片/胶囊/常规输入框）；液态 Tabs 固定 uZoom 1.38 + spring 0.42；Metaball 按钮用于带 icon 的 PrimaryButton；全部 AlertDialog 通过同名 MiaoAlertDialog 玻璃化（非液态原样委托 Material3）；弹窗与输入区等文字密集表面保留薄雾保证可读"
   }
 }

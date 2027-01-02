@@ -91,7 +91,7 @@ import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.AlertDialog
+import com.muyun.miao.core.ui.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -152,6 +152,7 @@ import com.muyun.miao.core.model.ToastMsg
 import com.muyun.miao.core.ui.EmptyHint
 import com.muyun.miao.core.ui.GlassCard
 import com.muyun.miao.core.ui.GlassIconButton
+import com.muyun.miao.core.ui.LiquidSegmentedTabs
 import com.muyun.miao.core.ui.LocalWallpaper
 import com.muyun.miao.core.ui.MiaoBackground
 import com.muyun.miao.core.ui.MiaoColors
@@ -160,6 +161,8 @@ import com.muyun.miao.core.ui.MiaoInput
 import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.MiaoTheme
 import com.muyun.miao.core.ui.PillChip
+import com.muyun.miao.core.ui.SolidSegmentedTabs
+import com.muyun.miao.core.ui.glassSurface
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.pressableLong
 import com.muyun.miao.core.ui.primaryBrush
@@ -1527,81 +1530,25 @@ private fun ModeSwitch(
     onSelect: (Screen) -> Unit,
 ) {
     val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    // v0.1.93（修复长时间不点击后「常规/AI」变成长时间标题栏）：不再把分段文字替换成 AI·x.xh 时长，
-    // 始终固定显示「常规 | AI」两个切换按钮；会话运行信息由输入框上方「思考中」状态框展示。
-    Row(
-        modifier = Modifier
-            .height(42.dp)
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.16f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
-            )
-            .clip(shape)
-            .background(palette.glass)
-            .border(1.dp, palette.hairline, shape)
-            .tourAnchor("topbar.mode")
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ModeSegment(
-            text = "常规",
-            selected = !isAi,
-            onClick = { onSelect(Screen.Home) },
+    val items = listOf("常规", "AI")
+    val selected = if (isAi) 1 else 0
+    val onPick: (Int) -> Unit = { index -> onSelect(if (index == 0) Screen.Home else Screen.Chat) }
+    val anchor = Modifier.tourAnchor("topbar.mode")
+    // v0.6.4：玻璃液态模式 → 液态 Tabs（选中块为 uZoom=1.38 凸透镜 + spring 0.42 回弹，文字在顶层不参与折射）；
+    // 普通模式保持原三元渐变选中块样式。
+    if (palette.glassLiquid) {
+        LiquidSegmentedTabs(
+            items = items,
+            selectedIndex = selected,
+            onSelect = onPick,
+            modifier = anchor,
         )
-        Spacer(Modifier.width(2.dp))
-        ModeSegment(
-            text = "AI",
-            selected = isAi,
-            onClick = { onSelect(Screen.Chat) },
-        )
-    }
-}
-
-@Composable
-private fun ModeSegment(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = MiaoColors.current
-    val shape = RoundedCornerShape(999.dp)
-    val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else palette.textSub,
-        animationSpec = tween(MiaoMotion.QUICK_MS),
-        label = "modeFg",
-    )
-    Box(
-        modifier = Modifier
-            .height(34.dp)
-            .pressable(onClick = onClick, shape = shape, scaleDown = 0.94f)
-            .then(
-                if (selected) {
-                    Modifier
-                        .shadow(
-                            elevation = 5.dp,
-                            shape = shape,
-                            clip = false,
-                            ambientColor = palette.primary.copy(alpha = 0.35f),
-                            spotColor = palette.primary.copy(alpha = 0.25f),
-                        )
-                        .background(palette.primaryBrush(), shape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = fg,
-            fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
+    } else {
+        SolidSegmentedTabs(
+            items = items,
+            selectedIndex = selected,
+            onSelect = onPick,
+            modifier = anchor,
         )
     }
 }
@@ -1634,6 +1581,19 @@ private fun CloudLocalSwitch(
         currentStreaming && cacheRate != null -> "缓存命中率 ${(cacheRate * 100f).roundToInt().coerceIn(0, 100)}%"
         else -> "云端"
     }
+    // v0.6.4：玻璃液态模式下云端/本地胶囊同样走 AGSL clear 玻璃（中心清透、边缘折射色散）
+    val surfaceModifier = if (palette.glassLiquid) {
+        Modifier.glassSurface(
+            shape = shape,
+            palette = palette,
+            fill = palette.glassSoft,
+            borderColor = palette.hairline,
+        )
+    } else {
+        Modifier
+            .background(palette.glass)
+            .border(1.dp, palette.hairline, shape)
+    }
     Row(
         modifier = Modifier
             .height(42.dp)
@@ -1651,8 +1611,7 @@ private fun CloudLocalSwitch(
                 spotColor = palette.primary.copy(alpha = 0.10f),
             )
             .clip(shape)
-            .background(palette.glass)
-            .border(1.dp, palette.hairline, shape)
+            .then(surfaceModifier)
             .tourAnchor("topbar.engine")
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

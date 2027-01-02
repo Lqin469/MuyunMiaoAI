@@ -96,7 +96,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.AlertDialog
+import com.muyun.miao.core.ui.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -6218,8 +6218,21 @@ private fun InlineMeteredEnvPrompt(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(palette.surface.copy(alpha = 0.98f))
-            .border(1.dp, palette.primary.copy(alpha = 0.25f), shape)
+            .then(
+                if (palette.glassLiquid) {
+                    Modifier.glassSurface(
+                        shape = shape,
+                        palette = palette,
+                        fill = palette.surface,
+                        borderColor = palette.primary.copy(alpha = 0.25f),
+                        centerAlpha = 0.80f,
+                    )
+                } else {
+                    Modifier
+                        .background(palette.surface.copy(alpha = 0.98f))
+                        .border(1.dp, palette.primary.copy(alpha = 0.25f), shape)
+                },
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
