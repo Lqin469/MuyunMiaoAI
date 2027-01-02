@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "a0ccdbf",
-    "dirty": true,
+    "commit": "659b31c",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.6：修复 MCP 一直失败（允许局域网明文 HTTP、https→http 私网回退、token→Bearer、401 指引、mcp_register 重复注册失败误报成功）+ 修复 AI 添加的 MCP 删不掉（清理工作区 mcp.json + 墓碑 + 清会话）+ 设置页长按多选批量删除 + MCP 令牌功能（设置页/AI/配置/持久化）+ 工具失败诊断（MCP/device_shell/交付校验）；单测 344/344；真机未验证",
