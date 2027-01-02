@@ -1,41 +1,31 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T17:00:30+08:00",
+  "updated_at": "2027-01-02T17:49:22+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "659b31c",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.6.6：修复 MCP 一直失败（允许局域网明文 HTTP、https→http 私网回退、token→Bearer、401 指引、mcp_register 重复注册失败误报成功）+ 修复 AI 添加的 MCP 删不掉（清理工作区 mcp.json + 墓碑 + 清会话）+ 设置页长按多选批量删除 + MCP 令牌功能（设置页/AI/配置/持久化）+ 工具失败诊断（MCP/device_shell/交付校验）；单测 344/344；真机未验证",
+  "phase": "v0.6.7：修复前台发消息 0.1~0.2 秒立即中断（轮次收尾竞态）——TurnGuard 轮次归属守卫、ensureTurnUiStopped 按 turnGen/aiMsgId 收口、finishAssistant 过期合并、steer 串行排队、幽灵 streaming/pending 自愈；单测 346/346；真机未验证",
   "now": {
-    "task": "MCP 连接/令牌/删除多选 + 工具调用失败修复",
-    "started_at": "2027-01-02T16:52:00+08:00",
+    "task": "修复发送消息 0.2 秒内立即中断",
+    "started_at": "2027-01-02T17:34:00+08:00",
     "files_touched": [
-      "app/src/main/res/xml/network_security_config.xml",
-      "core/model/Models.kt",
-      "core/data/MiaoStore.kt",
-      "core/ai/McpService.kt",
-      "core/ai/McpWorkspaceSync.kt",
-      "core/ai/ToolFailureDiagnosis.kt",
-      "core/dev/BuiltinToolSchemas.kt",
-      "core/dev/DevSandbox.kt",
+      "core/ai/TurnGuard.kt（新增）",
       "MiaoViewModel.kt",
-      "ui/settings/SettingsMcpScreen.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/McpWorkspaceSyncTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/ToolFailureDiagnosisTest.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/McpConnectionPolicyTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/ai/TurnGuardTest.kt（新增）",
       "app/build.gradle.kts"
     ],
-    "note": "0.6.6/versionCode 145；单测 344/344；架构 212 文件/1006 引用/0 违规；APK 108,588,729 字节 sha256 2b29d668cd4b16f4506daf9962c6148901b782d516ecbd4b485458e1efeec46b；归档 e开发产物/测试版/a沐云杪AI-v0.6.6-20270102测试版.apk；未真机"
+    "note": "0.6.7/versionCode 146；单测 346/346；架构 213 文件/1007 引用/0 违规；APK 108,597,061 字节 sha256 877e9a44713f09e96d69d2a9df65d993eeee7e1f5afc29ae5761c2d968d3b0db；归档 a沐云杪AI-v0.6.7-20270102测试版.apk；未真机"
   },
   "next": [
-    "真机复验 B56：局域网 http://192.168.1.11:9945/mcp 注册与调用、https 同端口自动回退、401 服务在设置页或 mcp_register 填 token 后连接成功",
-    "真机复验 B57：长按 MCP 卡片多选/全选/批量删除，重进设置页/重启不再复活；其余 MCP 配置保留",
-    "真机复验 v0.6.5 无色透明玻璃观感与流畅度",
-    "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53、B56、B57）"
+    "真机复验 B58：前台连续发消息（含旧回合执行中插话、排队续发、自动执行暂停后点「继续」）不再 0.1~0.2 秒中断；若复现取运行日志 Chat 记录（stopGeneration / 旧轮次收尾已过期 / 清理幽灵 streaming 残留）",
+    "真机复验 B56/B57（MCP 局域网连接/令牌/长按多选删除）",
+    "真机复验 v0.6.5 无色玻璃观感",
+    "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53、B56、B57、B58）"
   ],
   "blockers": [
     {
@@ -47,9 +37,9 @@
   "health": {
     "install": "已在本机 API34 模拟器（qyra34）安装运行；真机未验证",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（Android 344/344；Web 弹簧 4/4 + 静态规范检查通过）",
-    "run": "未完成 v0.6.6 模拟器 UI 走查（模拟器进程中途退出）；单测/编译/架构通过；真机未验证",
-    "last_checked": "2027-01-02T17:00:30+08:00"
+    "test": "ok（Android 346/346；Web 弹簧 4/4 + 静态规范检查通过）",
+    "run": "单测/编译/架构通过；v0.6.7 未做模拟器/真机走查（模拟器进程中途退出）",
+    "last_checked": "2027-01-02T17:49:22+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -63,12 +53,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.6.6",
-    "tag": "v0.6.6",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.6",
-    "asset": "MuyunMiaoAI-v0.6.6-test.apk",
-    "size": 108588729,
-    "sha256": "2b29d668cd4b16f4506daf9962c6148901b782d516ecbd4b485458e1efeec46b"
+    "version": "0.6.7",
+    "tag": "v0.6.7",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.7",
+    "asset": "MuyunMiaoAI-v0.6.7-test.apk",
+    "size": 108597061,
+    "sha256": "877e9a44713f09e96d69d2a9df65d993eeee7e1f5afc29ae5761c2d968d3b0db"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
@@ -80,6 +70,7 @@
     "D23": "v0.6.3：玻璃液态改用 Android 13+ AGSL RuntimeShader 真实采样环境光场位图做 SDF 曲率折射/色散/菲涅尔（API<33 回退矢量材质），零新依赖、零逐帧动画；B11 按安全推荐口径落地：rm/bash/sh/java 移出默认白名单走 ASK、$VAR 计入替换、相对通配 rm 判灾难删除",
     "D24": "v0.6.4：对齐参考页 web/liquid-glass —— clear 材质中心 alpha=0（卡片/胶囊/常规输入框）；液态 Tabs 固定 uZoom 1.38 + spring 0.42；Metaball 按钮用于带 icon 的 PrimaryButton；全部 AlertDialog 通过同名 MiaoAlertDialog 玻璃化（非液态原样委托 Material3）；弹窗与输入区等文字密集表面保留薄雾保证可读",
     "D25": "v0.6.5（用户要求）：玻璃液态必须「透明透明、不要有颜色」——背景改中性灰阶（纯白仍纯白）、玻璃表面与着色器全中性无色（无主题染色/无青粉彩边）、主按钮与开关等改无色透明玻璃（主色字/白字）；顺带修复 B54/B55",
-    "D26": "v0.6.6：为支持局域网 MCP（http://192.168.x.x:端口/mcp）在 network_security_config 允许明文；MCP 地址 https 访问纯 HTTP 时仅私网/回环/.local 自动降级 http 重试（公网不降级）；MCP 令牌保存在本机设置并作为 Authorization: Bearer 发送（headers 显式 Authorization 优先）；删除 MCP 时同步清理工作区 mcp.json + 墓碑防止同步复活"
+    "D26": "v0.6.6：为支持局域网 MCP（http://192.168.x.x:端口/mcp）在 network_security_config 允许明文；MCP 地址 https 访问纯 HTTP 时仅私网/回环/.local 自动降级 http 重试（公网不降级）；MCP 令牌保存在本机设置并作为 Authorization: Bearer 发送（headers 显式 Authorization 优先）；删除 MCP 时同步清理工作区 mcp.json + 墓碑防止同步复活",
+    "D27": "v0.6.7：会话轮次收尾必须按轮次代际（activeTurnGen/TurnGuard）归属收口：旧轮次只落地自己那条 pending 消息，不得清 streaming、不得批量改写 pending、不得关闭新轮次的执行轮或暂停 AutoRun；插话打断串行化（等待中后续消息改排队）"
   }
 }

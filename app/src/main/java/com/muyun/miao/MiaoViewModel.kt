@@ -65,6 +65,7 @@ import com.muyun.miao.core.ai.DeliveryManifest
 import com.muyun.miao.core.ai.McpImportEntry
 import com.muyun.miao.core.ai.McpWorkspaceSync
 import com.muyun.miao.core.ai.FailureDiagnosis
+import com.muyun.miao.core.ai.TurnGuard
 import com.muyun.miao.core.ai.ToolFailureDiagnosis
 import com.muyun.miao.core.ai.LoopAction
 import com.muyun.miao.core.ai.LoopBudgets
@@ -1400,6 +1401,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     private fun resumeAutoRunInternal(run: RunState, prompt: String?) {
         if (prompt.isNullOrBlank()) return
         if (_ui.value.isStreamingConversation(run.conversationId)) return
+        if (steerAbortConvIds.contains(run.conversationId)) return
         if (_ui.value.conversations.none { it.id == run.conversationId }) return
         sendMessage(
             raw = run.spec.requirement,
@@ -4644,7 +4646,27 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             ?: stNow.currentConversationId
         if (targetExisting != 0L && stNow.isStreamingConversation(targetExisting) && !steer) {
             val targetConv = targetExisting
-            if (queue) {
+            // v0.6.7：幽灵 streaming 自愈 —— 标记显示该会话正在执行，但既没有活动任务、也不在插话等待中：
+            // 直接清理该会话的 streaming 残留并按普通新消息发送，避免误走「插话/排队」路径后出现假中断。
+            val liveJob = chatJobs[targetConv]
+            val aborting = steerAbortConvIds.contains(targetConv)
+            if (liveJob?.isActive != true && !aborting) {
+                runCatching { FileLogger.i("Chat", "清理幽灵 streaming 残留 conv=$targetConv 后按新消息发送") }
+                activeTurnGen.remove(targetConv)
+                turnPhases.remove(targetConv)
+                _ui.update { st ->
+                    val remaining = st.streamingConversationIds - targetConv
+                    st.copy(
+                        streaming = remaining.isNotEmpty(),
+                        streamingConversationIds = remaining,
+                        streamingConversationId = remaining.lastOrNull() ?: 0L,
+                        taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
+                    )
+                }
+            } else {
+            // v0.6.7：若该会话已有一次「插话打断」正在等待旧任务收尾，后续消息一律排队，
+            // 避免同时启动两个 steer 轮次（互相因代际失配抛 CancellationException → 新消息 0.1s 被标成已中断）
+            if (queue || aborting) {
                 // 排队：等该会话当前任务完成后自动读取（不影响其他并发会话）
                 val echoId = nextId()
                 _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv)) }
@@ -4674,7 +4696,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             return
+            }
         }
+        // v0.6.7：新轮次开始前自愈历史遗留的 pending 幽灵占位（不属于任何运行中会话）——
+        // 旧版本并发/取消竞态可能留下永远 pending 的助手占位，后续任何收尾都容易把它们或新消息误判成「已中断」。
+        runCatching { sanitizeStalePendingMessages() }
         val state = _ui.value
         val cfg = state.config
         val now = System.currentTimeMillis()
@@ -4961,12 +4987,23 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.1.59：同时持有 WiFi 高性能锁并把唤醒锁延长到 6 小时，长时间后台任务不断网
         val streamWakeLock = KeepAliveHelper.acquireStreamWakeLock(getApplication())
         val streamWifiLock = KeepAliveHelper.acquireStreamWifiLock(getApplication())
+        // v0.6.7：在启动协程前同步登记本轮代际号（会话归属权）。
+        // 这样旧轮次的迟到收口（finally / invokeOnCompletion / 外层异常处理）能识别出「会话已由新轮次接管」，
+        // 直接跳过对 streaming / pending / AutoRun 的清理，不再误杀刚发出的新消息。
+        val turnGen = turnGenSeq.incrementAndGet()
+        activeTurnGen[convId] = turnGen
+        // v0.6.7：记录本轮当前占位的助手消息 id（自动续跑会切换 currentAiId），供收尾只落地本轮自己的消息
+        val turnAiMsgId = java.util.concurrent.atomic.AtomicLong(aiId)
         // v0.6.0：外层异常兜底 —— 即使异常发生在主循环 try 之前的准备阶段，也要捕获、落错误消息并同步 UI 状态，绝不让任务静默消失或 UI 停在运行中
         val outerExceptionHandler = CoroutineExceptionHandler { _, e ->
             if (e is CancellationException) return@CoroutineExceptionHandler
+            if (TurnGuard.isStale(activeTurnGen[convId], turnGen)) return@CoroutineExceptionHandler
             FileLogger.e("Chat", "会话任务外层异常：${e.message ?: e::class.java.simpleName}", e)
             runCatching {
-                val pendingId = _ui.value.conversations.firstOrNull { it.id == convId }
+                val pendingId = turnAiMsgId.get().takeIf { pid ->
+                    _ui.value.conversations.firstOrNull { it.id == convId }
+                        ?.messages?.any { it.id == pid && it.role == "assistant" && it.pending } == true
+                } ?: _ui.value.conversations.firstOrNull { it.id == convId }
                     ?.messages?.lastOrNull { it.role == "assistant" && it.pending }?.id
                 if (pendingId != null) {
                     updateMessage(pendingId) { msg ->
@@ -4978,14 +5015,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                ensureTurnUiStopped(convId, "turn-$aiId", failed = true, cancelled = false)
+                ensureTurnUiStopped(convId, "turn-$aiId", failed = true, cancelled = false, turnGen = turnGen, aiMsgId = turnAiMsgId.get())
                 runCatching { MiaoServices.overlayFeed.onTaskFinished(false) }
             }
         }
         val job = viewModelScope.launch(context = outerExceptionHandler, start = CoroutineStart.LAZY) {
-            // v0.4.1：本轮代际号，用于拒绝上一轮的过期回调（并发/重试/取消后迟到的流与工具回调）
-            val turnGen = turnGenSeq.incrementAndGet()
-            activeTurnGen[convId] = turnGen
+            // v0.4.1：本轮代际号（已在启动前登记），用于拒绝上一轮的过期回调（并发/重试/取消后迟到的流与工具回调）
             val phaseMachine = TurnPhaseMachine()
             phaseMachine.on(TurnEvent.Start)
             turnPhases[convId] = phaseMachine
@@ -5398,7 +5433,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         skippedTurnIds += currentAiId
                         autoNudge = "（系统续写 $truncationContinues/${AgentLoopPolicy.MAX_TRUNCATION_CONTINUES}）上一条回复因单次输出长度上限被截断（原因 $whyRaw）。\n" +
                             "请从中断处直接继续完成任务：写长文件/长报告时先用 write_file 写章节骨架，再用 append_file 分批追加（每批约 ≤300 行），不要重复已写内容；需要工具就输出工具调用块；全部完成并落盘后再给简短总结。"
-                        currentAiId = nextId()
+                        currentAiId = nextId().also { turnAiMsgId.set(it) }
                         appendMessage(
                             convId,
                             ChatMessage(
@@ -5518,7 +5553,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                             autoNudge = outcome.prompt
                                             skippedTurnIds += currentAiId
                                             updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
-                                            currentAiId = nextId()
+                                            currentAiId = nextId().also { turnAiMsgId.set(it) }
                                             appendMessage(
                                                 convId,
                                                 ChatMessage(id = currentAiId, role = "assistant", content = "", ts = System.currentTimeMillis() + 1, pending = true),
@@ -6080,7 +6115,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     }
                                 }
                             }
-                            currentAiId = nextId()
+                            currentAiId = nextId().also { turnAiMsgId.set(it) }
                             appendMessage(
                                 convId,
                                 ChatMessage(
@@ -6172,7 +6207,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             liveCompleted++
                             publishLive("$liveCompleted/$liveTotal", if (outcome.isError) "外部 MCP 调用失败" else "外部 MCP 调用完成", step = liveCompleted, total = liveTotal, phase = if (outcome.isError) "MCP 失败" else "MCP 完成", detail = call.tool)
-                            currentAiId = nextId()
+                            currentAiId = nextId().also { turnAiMsgId.set(it) }
                             appendMessage(
                                 convId,
                                 ChatMessage(
@@ -6215,7 +6250,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 error = true,
                             ),
                         )
-                        currentAiId = nextId()
+                        currentAiId = nextId().also { turnAiMsgId.set(it) }
                         appendMessage(
                             convId,
                             ChatMessage(
@@ -6253,7 +6288,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 error = false,
                             ),
                         )
-                        currentAiId = nextId()
+                        currentAiId = nextId().also { turnAiMsgId.set(it) }
                         appendMessage(
                             convId,
                             ChatMessage(
@@ -6375,7 +6410,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         // 只说不做的助手文本保留在界面，但不再喂回模型上下文，避免它照着复读
                         skippedTurnIds += currentAiId
                         updateMessage(currentAiId) { it.copy(content = DevSandbox.stripCalls(rawFinal), pending = false) }
-                        currentAiId = nextId()
+                        currentAiId = nextId().also { turnAiMsgId.set(it) }
                         appendMessage(
                             convId,
                             ChatMessage(
@@ -6655,7 +6690,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     // v0.5.7：取消轮按「中断」收尾（不再走 outputComplete=false 的「本轮回复未完整生成」红色报错路径）
-                    val persisted = finishAssistant(currentAiId, interrupted = cancelledRun, outputComplete = willComplete)
+                    val persisted = finishAssistant(currentAiId, interrupted = cancelledRun, outputComplete = willComplete, turnGen = turnGen)
                     val completionOk = willComplete && persisted
                     runCatching {
                         when {
@@ -6678,18 +6713,22 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         _ui.update { it.copy(pendingQueueCount = queuedCount()) }
                     }
                     // v0.2.01：清理本会话执行态（释放后同会话可立即发起新任务）
+                    // v0.6.7：只有本轮仍拥有该会话（或会话无主）时才清理 streaming / chatJobs，避免旧轮次收尾误清新轮次
+                    val ownsConversation = TurnGuard.canCleanupConversationState(activeTurnGen[convId], turnGen)
                     if (activeTurnGen[convId] == turnGen) {
                         activeTurnGen.remove(convId)
                         turnPhases.remove(convId)
                     }
-                    chatJobs.remove(convId)
-                    _ui.update { st ->
-                        val remaining = st.streamingConversationIds - convId
-                        st.copy(
-                            streaming = remaining.isNotEmpty(),
-                            streamingConversationIds = remaining,
-                            streamingConversationId = remaining.lastOrNull() ?: 0L,
-                        )
+                    if (ownsConversation) {
+                        chatJobs.remove(convId)
+                        _ui.update { st ->
+                            val remaining = st.streamingConversationIds - convId
+                            st.copy(
+                                streaming = remaining.isNotEmpty(),
+                                streamingConversationIds = remaining,
+                                streamingConversationId = remaining.lastOrNull() ?: 0L,
+                            )
+                        }
                     }
                 }
                 } catch (e: CancellationException) {
@@ -6705,6 +6744,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             turnId = execTurnId,
                             failed = turnFailed || outputIncomplete,
                             cancelled = cancelledRun,
+                            turnGen = turnGen,
+                            aiMsgId = turnAiMsgId.get(),
                         )
                     }
                 }
@@ -6729,6 +6770,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.6.0：协程完成兜底 —— 任何异常/取消导致任务结束但内部 finally 未完成收口时，再次确保 UI/执行状态同步
         job.invokeOnCompletion { cause ->
             if (cause != null) {
+                // v0.6.7：旧轮次迟到完成回调若发现会话已被新轮次接管，绝不能清理 streaming/pending/AutoRun
+                if (TurnGuard.isStale(activeTurnGen[convId], turnGen)) return@invokeOnCompletion
                 FileLogger.w("Chat", "会话任务异常结束：${cause.message ?: cause::class.java.simpleName}")
                 runCatching {
                     ensureTurnUiStopped(
@@ -6736,6 +6779,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         turnId = "turn-$aiId",
                         failed = cause !is CancellationException,
                         cancelled = cause is CancellationException,
+                        turnGen = turnGen,
+                        aiMsgId = turnAiMsgId.get(),
                     )
                 }
             }
@@ -7693,7 +7738,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * - 先写入 DataStore 成功后再更新界面状态，返回值表示是否真正持久化成功；
      * - 未完整生成时保留已生成内容并标记 error/说明，不伪造完成结论。
      */
-    private suspend fun finishAssistant(aiId: Long, interrupted: Boolean = false, outputComplete: Boolean = true): Boolean {
+    private suspend fun finishAssistant(
+        aiId: Long,
+        interrupted: Boolean = false,
+        outputComplete: Boolean = true,
+        turnGen: Long? = null,
+    ): Boolean {
         val now = System.currentTimeMillis()
         var found = false
         val updated = _ui.value.conversations.map { c ->
@@ -7704,7 +7754,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         if (m.id == aiId && m.pending) {
                             val fallback = when {
                                 // v0.5.7：中断保留已落盘内容（含停止生成写入的说明），不再补「未完整生成」错误文案
-                                interrupted -> m.content
+                                // v0.6.7：空白中断占位补明确文案，避免出现空白助手气泡
+                                interrupted -> m.content.ifBlank { "（本轮执行已中断，可点「重试」或「继续」）" }
                                 m.content.isNotBlank() -> m.content
                                 outputComplete -> when {
                                     // v0.1.45：交付文件不等于任务完成，不再伪造「已完成，共交付 N 个文件」
@@ -7729,28 +7780,57 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             } else c
         }
         val currentId = _ui.value.currentConversationId
+        // v0.6.7：若该会话已被更新的轮次接管，只落地本轮自己这条消息，不清 streaming、不覆盖新轮次的消息
+        val finishingConvId = _ui.value.conversations.firstOrNull { c -> c.messages.any { it.id == aiId } }?.id
+        val staleOwner = finishingConvId != null && TurnGuard.isStale(activeTurnGen[finishingConvId], turnGen)
+        val latestConvs = _ui.value.conversations
+        val persistConvs = if (!staleOwner) {
+            updated
+        } else {
+            latestConvs.map { curC ->
+                val finMsg = updated.firstOrNull { it.id == curC.id }?.messages?.firstOrNull { it.id == aiId }
+                if (finMsg == null) curC else curC.copy(
+                    messages = curC.messages.map { if (it.id == aiId) finMsg else it },
+                    updatedAt = now,
+                )
+            }
+        }
         val saved = if (found) {
-            runCatching { store.saveConversations(updated, currentId) }.isSuccess
+            runCatching { store.saveConversations(persistConvs, currentId) }.isSuccess
         } else true
         // v0.5.7（修复「AI 还在执行任务，页面却显示中断/空闲」）：只移除本会话的流式标记，
         // 不把全局 streaming 无条件清零，其他仍在执行的会话不会被这一轮收尾误伤。
-        val finishingConvId = _ui.value.conversations.firstOrNull { c -> c.messages.any { it.id == aiId } }?.id
         _ui.update { st ->
-            val remaining = if (finishingConvId != null) st.streamingConversationIds - finishingConvId else st.streamingConversationIds
+            val mergedConvs = if (!staleOwner) {
+                updated
+            } else {
+                st.conversations.map { curC ->
+                    val finMsg = updated.firstOrNull { it.id == curC.id }?.messages?.firstOrNull { it.id == aiId }
+                    if (finMsg == null) curC else curC.copy(
+                        messages = curC.messages.map { if (it.id == aiId) finMsg else it },
+                        updatedAt = now,
+                    )
+                }
+            }
+            val remaining = if (!staleOwner && finishingConvId != null) {
+                st.streamingConversationIds - finishingConvId
+            } else {
+                st.streamingConversationIds
+            }
             val started = st.taskStartedAt
             st.copy(
-                conversations = updated,
+                conversations = mergedConvs,
                 streaming = remaining.isNotEmpty(),
                 streamingConversationIds = remaining,
                 streamingConversationId = remaining.lastOrNull() ?: 0L,
-                lastTaskDurationMs = if (remaining.isEmpty() && started > 0L) (now - started).coerceAtLeast(0L) else st.lastTaskDurationMs,
-                taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
+                lastTaskDurationMs = if (!staleOwner && remaining.isEmpty() && started > 0L) (now - started).coerceAtLeast(0L) else st.lastTaskDurationMs,
+                taskStartedAt = if (!staleOwner && remaining.isEmpty()) 0L else st.taskStartedAt,
             )
         }
         if (!saved) {
             runCatching { toast("回复已生成但保存失败，本轮不判定完成；请检查存储空间后重试") }
         }
-        runCatching { MiaoLiveActivity.stop(getApplication()) }
+        if (!staleOwner) runCatching { MiaoLiveActivity.stop(getApplication()) }
         // v0.4.4：记录技能/插件调用审计（成功落盘才记；技能名来自本轮助手消息）
         if (found && saved) {
             val pair = updated.firstNotNullOfOrNull { c ->
@@ -7899,19 +7979,85 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      * 任何退出路径调用都应保证：执行中轮次收口（TurnFinished，不能再显示「正在执行」）、streaming 清理、
      * padding 助手消息落地、AutoRun 不停留在幽灵 EXECUTING；幂等，可安全重复调用。
      */
-    private fun ensureTurnUiStopped(convId: Long, turnId: String, failed: Boolean, cancelled: Boolean) {
+    private fun ensureTurnUiStopped(
+        convId: Long,
+        turnId: String,
+        failed: Boolean,
+        cancelled: Boolean,
+        /** 轮次代际号（v0.6.7）：过期代际的收口只落地本轮自己的消息/执行轮，不清理会话级状态。 */
+        turnGen: Long? = null,
+        /** 本轮当前占位的助手消息 id；传 null（如 stopGeneration）时才回退到最后一条 pending 助手。 */
+        aiMsgId: Long? = null,
+    ) {
         val now = System.currentTimeMillis()
         runCatching {
             val ids = LinkedHashSet<String>()
             if (turnId.isNotBlank()) ids += turnId
-            execTurnConv.forEach { (tid, cid) -> if (cid == convId) ids += tid }
+            // 仅在未指定具体轮次时才扫描该会话全部执行轮，避免旧轮次误关新轮次的 Turn
+            if (turnGen == null && turnId.isBlank()) {
+                execTurnConv.forEach { (tid, cid) -> if (cid == convId) ids += tid }
+            }
             ids.forEach { tid ->
                 if (_execState.value.turns[tid]?.status == TurnStatus.RUNNING) {
                     emitExec(ExecutionEvent.TurnFinished(tid, now, failed = failed && !cancelled, cancelled = cancelled))
                 }
             }
         }
-        // 清理 streaming 标记（即使 finishAssistant 未执行或中途抛异常）
+        val stale = TurnGuard.isStale(activeTurnGen[convId], turnGen)
+
+        /** 只落地指定消息（或最后一条）的 pending 助手/工具占位；不触碰其它消息。 */
+        fun finalizePending(targetId: Long?): Boolean {
+            var changed = false
+            val convs = _ui.value.conversations.map { c ->
+                if (c.id != convId) c else {
+                    val pendingAssistantId = targetId?.takeIf { id ->
+                        c.messages.any { it.id == id && it.role == "assistant" && it.pending }
+                    } ?: if (targetId == null) {
+                        c.messages.lastOrNull { it.role == "assistant" && it.pending }?.id
+                    } else null
+                    val hasAnyPending = targetId == null && c.messages.any { it.pending }
+                    if (pendingAssistantId == null && !hasAnyPending) c else {
+                        val msgs = c.messages.map { m ->
+                            when {
+                                m.id == pendingAssistantId && m.pending -> {
+                                    changed = true
+                                    m.copy(
+                                        pending = false,
+                                        error = true,
+                                        content = m.content.ifBlank { "（本轮执行已中断，可点「重试」或「继续」）" },
+                                    )
+                                }
+                                // stopGeneration（targetId == null）同样收口本轮遗留的 pending 工具行
+                                hasAnyPending && m.pending && m.role == "tool" -> {
+                                    changed = true
+                                    m.copy(
+                                        pending = false,
+                                        error = true,
+                                        toolOutput = (m.toolOutput.ifBlank { m.content }).trimEnd() +
+                                            "\n（本轮执行已中断，工具结果可能不完整）",
+                                    )
+                                }
+                                else -> m
+                            }
+                        }
+                        if (changed) c.copy(messages = msgs, updatedAt = now) else c
+                    }
+                }
+            }
+            if (changed) {
+                _ui.update { it.copy(conversations = convs) }
+                persistConversations()
+            }
+            return changed
+        }
+
+        // 过期轮次：只把自己那条 pending 占位落地为「已中断」，绝不清理 streaming / 新轮次的 pending / AutoRun
+        if (stale) {
+            runCatching { FileLogger.i("Chat", "旧轮次收尾已过期，跳过会话级清理 conv=$convId oldGen=$turnGen currentGen=${activeTurnGen[convId]} aiMsg=$aiMsgId") }
+            if (aiMsgId != null) finalizePending(aiMsgId)
+            return
+        }
+        // 清理 streaming 标记（仅当当前会话无主或仍属于本代际；stale 已在上面返回）
         _ui.update { st ->
             if (convId in st.streamingConversationIds || st.streamingConversationId == convId) {
                 val remaining = st.streamingConversationIds - convId
@@ -7923,32 +8069,9 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else st
         }
-        // 仍处于 pending 的助手占位消息必须落地为中断/失败态，不能一直显示「生成中」
-        var pendingChanged = false
-        val convs = _ui.value.conversations.map { c ->
-            if (c.id != convId) c else {
-                var localChanged = false
-                val msgs = c.messages.map { m ->
-                    if (m.role == "assistant" && m.pending) {
-                        localChanged = true
-                        m.copy(
-                            pending = false,
-                            error = true,
-                            content = m.content.ifBlank { "（本轮执行已中断，可点「重试」或「继续」）" },
-                        )
-                    } else m
-                }
-                if (localChanged) {
-                    pendingChanged = true
-                    c.copy(messages = msgs, updatedAt = now)
-                } else c
-            }
-        }
-        if (pendingChanged) {
-            _ui.update { it.copy(conversations = convs) }
-            persistConversations()
-        }
-        // AutoRun 不允许停在幽灵 EXECUTING（cancel → 用户暂停；异常失败 → FAILED）
+        // 落地本轮 pending 占位（指定 aiMsgId 时只动它，不误伤其它消息）
+        finalizePending(aiMsgId)
+        // AutoRun 不允许停在幽灵 EXECUTING（cancel → 用户暂停；异常失败 → FAILED）；stale 的旧轮次已在上面跳过
         val run = autoRuns[convId]
         if (run != null && run.status == RunStatus.EXECUTING) {
             val next = if (cancelled) {
@@ -7967,6 +8090,41 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** v0.6.7：把不属于任何运行中会话的遗留 pending 助手/工具占位落地为「已中断」，避免幽灵占位污染后续轮次。 */
+    private fun sanitizeStalePendingMessages() {
+        val active = _ui.value.streamingConversationIds + chatJobs.keys
+        val now = System.currentTimeMillis()
+        var changed = false
+        val convs = _ui.value.conversations.map { c ->
+            if (c.id in active || c.messages.none { it.pending }) c else {
+                changed = true
+                c.copy(
+                    messages = c.messages.map { m ->
+                        when {
+                            m.pending && m.role == "assistant" -> m.copy(
+                                pending = false,
+                                error = true,
+                                content = m.content.ifBlank { "（本轮执行已中断，可点「重试」或「继续」）" },
+                            )
+                            m.pending && m.role == "tool" -> m.copy(
+                                pending = false,
+                                error = true,
+                                toolOutput = (m.toolOutput.ifBlank { m.content }).trimEnd() +
+                                    "\n（本轮执行已中断，工具结果可能不完整）",
+                            )
+                            else -> m
+                        }
+                    },
+                    updatedAt = now,
+                )
+            }
+        }
+        if (changed) {
+            _ui.update { it.copy(conversations = convs) }
+            persistConversations()
+        }
+    }
+
     /**
      * 停止生成（v0.2.01：按会话停止）。
      * - 默认只停止当前会话的任务，其他并发会话继续执行；
@@ -7974,6 +8132,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun stopGeneration(convId: Long = _ui.value.currentConversationId) {
         val stBefore = _ui.value
+        runCatching { FileLogger.i("Chat", "stopGeneration 请求 conv=$convId jobs=${chatJobs.keys.toList()} streaming=${stBefore.streamingConversationIds.toList()}") }
         val targets: List<Long> = if (convId == 0L) {
             (chatJobs.keys + stBefore.streamingConversationIds).distinct()
         } else {
