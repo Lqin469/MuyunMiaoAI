@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "6182e8d",
-    "dirty": true,
+    "commit": "a0ccdbf",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.5：玻璃液态改为无色透明 clear 玻璃（中性背景灰阶 + 中性白/深灰玻璃、去除青粉彩边与主色染色、主按钮/开关/Metaball/输入区/弹窗全部无色化、中性黑投影）；修复 B54（环境位图在壁纸/关玻璃时过期与常驻）与 B55（工作区文件误判外部附件污点）；单测 337/337；模拟器 API34 截图验证；真机未验证",
