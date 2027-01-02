@@ -183,17 +183,23 @@ fun SettingsAppearanceScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     row.forEach { (preset, isCustom) ->
+                        val isWhitePreset = !isCustom && preset.id == "white"
+                        val swatchColor = if (isCustom) {
+                            Color(state.customThemeColors.primary.toInt())
+                        } else {
+                            // v0.6.2：纯白预设色环显示纯白本身（旧实现取主色，与晨雾同为蓝色，看着“纯白不是白”）
+                            MiaoPalettes.swatchColor(
+                                MiaoPalettes.resolve(preset.id, state.customThemeColor, palette.isDark, customColors = state.customThemeColors),
+                            )
+                        }
                         SwatchItem(
                             label = if (isCustom) "自定义" else preset.name,
-                            color = if (isCustom) {
-                                Color(state.customThemeColors.primary.toInt())
-                            } else {
-                                MiaoPalettes.resolve(preset.id, state.customThemeColor, palette.isDark, customColors = state.customThemeColors).primary
-                            },
+                            color = swatchColor,
+                            ringColor = if (isWhitePreset) palette.primary else swatchColor,
                             selected = if (isCustom) state.themeId == "custom" else state.themeId == preset.id,
                             customWheel = isCustom,
                             holeColor = palette.surface,
-                            edgeColor = palette.text.copy(alpha = 0.10f),
+                            edgeColor = if (isWhitePreset) palette.text.copy(alpha = 0.24f) else palette.text.copy(alpha = 0.10f),
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 if (isCustom) {
@@ -787,6 +793,7 @@ private fun SwatchItem(
     edgeColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    ringColor: Color = color,
 ) {
     val palette = MiaoColors.current
     Column(
@@ -800,7 +807,7 @@ private fun SwatchItem(
             val r = 15.dp.toPx()
             if (selected) {
                 drawCircle(
-                    color = color,
+                    color = ringColor,
                     radius = r + 6.dp.toPx(),
                     center = c,
                     style = Stroke(width = 2.dp.toPx()),

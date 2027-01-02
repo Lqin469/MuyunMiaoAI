@@ -235,20 +235,33 @@ object MiaoPalettes {
     }
 
     /**
-     * v0.6.0：玻璃液态模式变体 —— 保留原明暗/主色语义，增强背景流动感并降低表面不透明度，
-     * 让控件呈现半透明玻璃质感；文字仍使用原高对比语义色，保证可读性。
+     * v0.6.2：玻璃液态模式变体 —— 保留原明暗/主色语义，增强背景流体色场并降低表面不透明度，
+     * 让控件呈现通透玻璃质感；文字仍使用原高对比语义色，保证可读性。
+     * 纯白预设例外：始终保留纯白底色（不向主色/强调色染色），否则「纯白」会变成淡蓝。
      */
     fun liquidOf(base: MiaoPalette): MiaoPalette {
+        if (base.id == "white") {
+            return base.copy(
+                glass = Color(0xE6FFFFFF),
+                glassSoft = Color(0xB8FFFFFF),
+                hairline = if (base.isDark) Color(0x45FFFFFF) else Color(0x2A0B152D),
+                glassLiquid = true,
+            )
+        }
         val dark = base.isDark
         return base.copy(
-            bgTop = lerp(base.bgTop, base.primary, if (dark) 0.16f else 0.10f),
-            bgBottom = lerp(base.bgBottom, base.accent, if (dark) 0.20f else 0.18f),
-            glass = base.glass.copy(alpha = if (dark) 0.74f else 0.66f),
-            glassSoft = base.glassSoft.copy(alpha = if (dark) 0.58f else 0.50f),
+            bgTop = lerp(base.bgTop, base.primary, if (dark) 0.22f else 0.14f),
+            bgBottom = lerp(base.bgBottom, base.accent, if (dark) 0.28f else 0.26f),
+            glass = base.glass.copy(alpha = if (dark) 0.70f else 0.60f),
+            glassSoft = base.glassSoft.copy(alpha = if (dark) 0.52f else 0.44f),
             hairline = if (dark) Color(0x45FFFFFF) else Color(0x38FFFFFF),
             glassLiquid = true,
         )
     }
+
+    /** 配色预设色环展示色：纯白预设展示纯白本身，其余预设展示主色。 */
+    fun swatchColor(preset: MiaoPalette): Color =
+        if (preset.id == "white") Color.White else preset.primary
 
     /** 解析主题：custom 自定义配色 / image 图片主题；其余按预设（可附加深色变体与玻璃液态模式）。 */
     fun resolve(

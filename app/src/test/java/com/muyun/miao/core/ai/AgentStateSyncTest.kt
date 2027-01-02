@@ -11,6 +11,7 @@ import com.muyun.miao.core.ai.exec.TurnStatus
 import com.muyun.miao.core.model.ChatMessage
 import com.muyun.miao.core.ui.MiaoPalettes
 import com.muyun.miao.core.util.AccessibilitySettingsNavigator
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -129,6 +130,29 @@ class AgentStateSyncTest {
         }
         // 关闭开关恢复原主题
         assertEquals(normal, MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false, glassLiquid = false))
+    }
+
+    @Test fun white_preset_stays_pure_white_and_swatch_is_white() {
+        val whiteNormal = MiaoPalettes.resolve("white", 0xFF4F6BEDL, dark = false)
+        assertEquals(Color(0xFFFFFFFF), whiteNormal.bgTop)
+        assertEquals(Color(0xFFFFFFFF), whiteNormal.bgBottom)
+        assertEquals(MiaoPalettes.mist.primary, whiteNormal.primary)
+
+        // v0.6.2：纯白 + 玻璃液态模式仍必须是纯白底，不能被主色/强调色染成淡蓝
+        val whiteLiquid = MiaoPalettes.resolve("white", 0xFF4F6BEDL, dark = false, glassLiquid = true)
+        assertTrue(whiteLiquid.glassLiquid)
+        assertEquals("纯白 + 液态背景顶必须保持 #FFFFFF", Color(0xFFFFFFFF), whiteLiquid.bgTop)
+        assertEquals("纯白 + 液态背景底必须保持 #FFFFFF", Color(0xFFFFFFFF), whiteLiquid.bgBottom)
+        assertEquals("纯白预设主色不应被改写", whiteNormal.primary, whiteLiquid.primary)
+
+        // 非纯白预设的液态模式仍会强化流体背景色（确保上面的例外只作用于纯白）
+        val mistLiquid = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false, glassLiquid = true)
+        assertTrue(mistLiquid.bgTop != MiaoPalettes.mist.bgTop || mistLiquid.bgBottom != MiaoPalettes.mist.bgBottom)
+
+        // 色环展示：纯白预设显示纯白本身，其余显示主色
+        assertEquals(Color.White, MiaoPalettes.swatchColor(MiaoPalettes.white))
+        assertEquals(MiaoPalettes.mist.primary, MiaoPalettes.swatchColor(MiaoPalettes.mist))
+        assertEquals(MiaoPalettes.jade.primary, MiaoPalettes.swatchColor(MiaoPalettes.jade))
     }
 
     @Test fun accessibility_settings_targets_fall_back_in_correct_order() {

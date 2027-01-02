@@ -1219,3 +1219,4 @@
 | 台账瘦身规则 + 清理已修复条目 | docs / handoff | done | `docs/Bug记录与修复.md` 只留 B10/B11/B31 + 待真机复验 10 项；`docs/待开发功能清单.md` 只留 P0/P1/P2；规则写入 AGENTS/.handoff/CONVENTIONS/记忆 |
 | B9 测试可空编译警告清除 | test | done | `ArchitectureDependencyTest.srcRoot` 显式可空遍历；B9 从台账删除 |
 | React + WebGL2 Liquid Glass 组件与验证页 | web / ui | done（桌面无头 Chrome 验证） | `web/liquid-glass/`：GLSL SDF 折射/色散/菲涅尔/凸透镜/smin Metaball；三层防字糊；spring 0.42 Tabs；单文件 `dist-single/index.html`；`npm test` 4 单测+静态检查；无头 Chrome 0 报错 |
+| 苹果风格玻璃液态材质（原生 Compose） | core.ui / theme / settings / ChatScreen | done（模拟器 API34 走查，真机未验） | `LiquidGlass.kt`：`glassSurface` 分层（主体渐变 + 斜向高光 + bevel + RGB 色散 + 菲涅尔 + 发丝线）、`glassAccent` 主色控件；`MiaoBackground` 流体色场；`Theme.liquidOf` 纯白特判；`MiaoPalettes.swatchColor` + 外观页纯白色环；单测 331/331；`.verify_android/` 截图 |

@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -137,68 +138,71 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
         }
         return
     }
+    // 纯白预设（含玻璃液态模式）始终保持纯白底：不染色、不叠光晕，避免“纯白变淡蓝”
+    val white = palette.id == "white"
+    val dark = palette.isDark
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                if (palette.id == "white") androidx.compose.ui.graphics.SolidColor(palette.bgTop)
+                if (white) SolidColor(palette.bgTop)
                 else Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom)),
             ),
     ) {
-        // 纯白外观：不绘制光晕，保持纯白底；玻璃液态模式例外（需要流动光斑承托半透明玻璃控件）
-        if (palette.glassLiquid || palette.id != "white") Canvas(modifier = Modifier.fillMaxSize()) {
-            val topCenter = Offset(size.width * 0.12f, size.height * 0.08f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.primary.copy(alpha = 0.14f), Color.Transparent),
-                    center = topCenter,
-                    radius = size.width * 0.72f,
-                ),
-                radius = size.width * 0.72f,
-                center = topCenter,
-            )
-            val bottomCenter = Offset(size.width * 0.95f, size.height * 0.78f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(palette.accent.copy(alpha = 0.16f), Color.Transparent),
-                    center = bottomCenter,
-                    radius = size.width * 0.66f,
-                ),
-                radius = size.width * 0.66f,
-                center = bottomCenter,
-            )
+        if (!white) Canvas(modifier = Modifier.fillMaxSize()) {
+            fun drawGlow(center: Offset, radius: Float, color: Color) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(color, Color.Transparent),
+                        center = center,
+                        radius = radius,
+                    ),
+                    radius = radius,
+                    center = center,
+                )
+            }
             if (palette.glassLiquid) {
-                // v0.6.0 玻璃液态：追加两团主色/强调色折射光斑 + 一条斜向高光带（静态绘制，零重组/零实时模糊开销）
-                val liquidTop = Offset(size.width * 0.80f, size.height * 0.16f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.accent.copy(alpha = 0.22f), Color.Transparent),
-                        center = liquidTop,
-                        radius = size.width * 0.52f,
-                    ),
-                    radius = size.width * 0.52f,
-                    center = liquidTop,
-                )
-                val liquidMid = Offset(size.width * 0.22f, size.height * 0.74f)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.primary.copy(alpha = 0.18f), Color.Transparent),
-                        center = liquidMid,
-                        radius = size.width * 0.58f,
-                    ),
-                    radius = size.width * 0.58f,
-                    center = liquidMid,
-                )
+                // v0.6.2 玻璃液态：多层流体色场（主色 / 强调色大光斑 + 斜向光带），
+                // 静态渐变一次性填充，无逐帧动画 / 无实时模糊，滚动与切页零额外开销。
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.Transparent,
-                            Color.White.copy(alpha = if (palette.isDark) 0.07f else 0.16f),
-                            Color.Transparent,
+                            palette.bgTop,
+                            lerp(palette.bgTop, palette.accent, 0.30f),
+                            palette.bgBottom,
                         ),
-                        start = Offset(0f, size.height * 0.20f),
-                        end = Offset(size.width, size.height * 0.46f),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height),
                     ),
+                )
+                // v0.6.2：3 团大色斑（性能收敛：相比逐层叠加更少全屏填充，每帧只重放已缓存显示列表）
+                drawGlow(
+                    center = Offset(size.width * 0.14f, size.height * 0.12f),
+                    radius = size.width * 0.84f,
+                    color = palette.primary.copy(alpha = if (dark) 0.46f else 0.32f),
+                )
+                drawGlow(
+                    center = Offset(size.width * 0.94f, size.height * 0.20f),
+                    radius = size.width * 0.74f,
+                    color = palette.accent.copy(alpha = if (dark) 0.40f else 0.38f),
+                )
+                drawGlow(
+                    center = Offset(size.width * 0.12f, size.height * 0.86f),
+                    radius = size.width * 0.80f,
+                    color = lerp(palette.accent, palette.primaryDeep, 0.45f)
+                        .copy(alpha = if (dark) 0.40f else 0.30f),
+                )
+            } else {
+                // 原版：两团低透明度光晕（与旧实现逐像素一致）
+                drawGlow(
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.72f,
+                    color = palette.primary.copy(alpha = 0.14f),
+                )
+                drawGlow(
+                    center = Offset(size.width * 0.95f, size.height * 0.78f),
+                    radius = size.width * 0.66f,
+                    color = palette.accent.copy(alpha = 0.16f),
                 )
             }
         }
@@ -259,10 +263,8 @@ fun PrimaryButton(
             .height(52.dp)
             .pressable(onClick = onClick, shape = shape, enabled = enabled, scaleDown = 0.97f)
             .background(background, shape)
-            .then(
-                if (palette.glassLiquid && enabled) Modifier.border(1.dp, liquidStrokeBrush(palette), shape)
-                else Modifier,
-            ),
+            // v0.6.2：主按钮液态玻璃覆盖层（顶部镜面高光 / 内壁亮边 / RGB 色散细边）；非液态模式原样返回
+            .glassAccent(shape, palette, enabled),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -577,10 +579,8 @@ fun MiaoSwitch(
             .size(width = 40.dp, height = 24.dp)
             .clip(RoundedCornerShape(999.dp))
             .background(track)
-            .then(
-                if (palette.glassLiquid) Modifier.border(1.dp, liquidStrokeBrush(palette), RoundedCornerShape(999.dp))
-                else Modifier,
-            )
+            // v0.6.2：液态玻璃轨道高光（镜面顶光 + 内壁亮边 + 色散细边）
+            .glassAccent(RoundedCornerShape(999.dp), palette, checked)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

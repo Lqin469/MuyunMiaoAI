@@ -229,6 +229,7 @@ import com.muyun.miao.core.ui.MiaoMotion
 import com.muyun.miao.core.ui.PillChip
 import com.muyun.miao.core.ui.pressable
 import com.muyun.miao.core.ui.pressableLong
+import com.muyun.miao.core.ui.glassAccent
 import com.muyun.miao.core.ui.glassSurface
 import com.muyun.miao.core.ui.liquidStrokeBrush
 import com.muyun.miao.core.ui.primaryBrush
@@ -6944,7 +6945,7 @@ private fun SendButton(
                     Modifier
                         .clip(CircleShape)
                         .background(Brush.verticalGradient(listOf(top, buttonColor, bottom)), CircleShape)
-                        .border(1.dp, liquidStrokeBrush(palette), CircleShape)
+                        .glassAccent(CircleShape, palette)
                 } else {
                     Modifier
                         .clip(CircleShape)

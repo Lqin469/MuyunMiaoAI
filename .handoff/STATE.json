@@ -1,40 +1,39 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T12:07:47+08:00",
+  "updated_at": "2027-01-02T13:19:19+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "f3df627",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.6.1：台账瘦身规则落地（Bug 台账只留待修复 B10/B11/B31 + 待真机复验 10 项；待开发清单只留 P0/P1/P2）+ B9 测试警告清零 + React/WebGL2 Liquid Glass 组件与高反差同屏验证页（web/liquid-glass，单文件 dist-single/index.html）；单测 330/330；Android 未真机",
+  "phase": "v0.6.2：玻璃液态模式升级为苹果风格原生 Compose 材质（drawWithCache 分层矢量：主体渐变 + 斜向高光 + bevel 内壁 + RGB 色散 + 菲涅尔亮线 + glassAccent；背景流体色场）；修复纯白预设（色环白点 + 主色选中环、液态模式纯白底保持 #FFFFFF）；模拟器 API34 走查通过；单测 331/331；真机未验证",
   "now": {
-    "task": "文档台账瘦身规则 + React + WebGL2 液态玻璃组件（4 条硬规范）",
-    "started_at": "2027-01-02T12:00:00+08:00",
+    "task": "苹果风格玻璃液态材质升级 + 纯白预设修复",
+    "started_at": "2027-01-02T13:02:00+08:00",
     "files_touched": [
-      "docs/Bug记录与修复.md",
-      "docs/待开发功能清单.md",
-      "AGENTS.md",
-      ".handoff/AGENT.md",
-      ".handoff/CONVENTIONS.md",
-      ".workbuddy/memory/MEMORY.md",
-      "app/src/test/java/com/muyun/miao/ArchitectureDependencyTest.kt",
-      "web/liquid-glass/（React 19 + Vite + TS + WebGL2 组件与验证页）",
-      "app/build.gradle.kts"
+      "app/src/main/java/com/muyun/miao/core/ui/LiquidGlass.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Components.kt",
+      "app/src/main/java/com/muyun/miao/core/ui/Theme.kt",
+      "app/src/main/java/com/muyun/miao/ui/settings/SettingsAppearanceScreen.kt",
+      "app/src/main/java/com/muyun/miao/ui/ChatScreen.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/AgentStateSyncTest.kt",
+      "app/build.gradle.kts",
+      ".gitignore"
     ],
-    "note": "0.6.1/versionCode 140；Android 单测 330/330；架构 205 文件/978 引用/0 违规；APK 108,510,109 字节 sha256 b6a1e93393fe0e2a0b147e49a3b35b05f4e411d4f702496a7d39eb81891527de；归档 e开发产物/测试版/a沐云杪AI-v0.6.1-20270102测试版.apk；Web 端 npm test/tsc/vite 通过 + 无头 Chrome 实测 0 报错"
+    "note": "0.6.2/versionCode 141；单测 331/331；架构 205 文件/979 引用/0 违规；APK 108,517,785 字节 sha256 7038b5b83e670fc8562ad27bec9acec6fc17624b33b2db966b068aad492e615e；归档 e开发产物/测试版/a沐云杪AI-v0.6.2-20270102测试版.apk；模拟器 qyra34 API34 走查（浅/深/纯白/开关前后/聊天页）logcat 0 FATAL；截图 .verify_android/（已 gitignore）"
   },
   "next": [
-    "真机复验 v0.6.0/v0.6.1（清单见 docs/Bug记录与修复.md 待真机复验区）",
+    "真机复验 v0.6.2：玻璃液态模式在真机 GPU 上的流畅度与观感（浅/深/纯白、各配色预设）、纯白色环与纯白背景",
+    "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53）",
     "剩余待修复：B10（执行闸门 trust 污点）、B11（命令白名单待用户裁决）、B31（插话末轮 token 兜底入账）",
-    "确认液态玻璃 WebGL2 组件是否接入 Android 应用（P2-6：WebView 覆层 / 仅作视觉参考）",
     "P0-1 真机验证 23 项清单；P1-1 WorkManager 兜底等未完成项"
   ],
   "blockers": [
     {
-      "issue": "Android 未真机验证（无连接设备）；真实云端供应商/模型/余额无真实测试 Key；本地引擎未接入",
+      "issue": "Android 真机未验证（仅 API34 模拟器软件渲染走查）；真实云端供应商/模型/余额无真实测试 Key；本地引擎未接入",
       "since": "2026-12-15",
       "owner": "user"
     },
@@ -45,37 +44,37 @@
     }
   ],
   "health": {
-    "install": "未验证（未连接设备）",
+    "install": "已在本机 API34 模拟器（qyra34）安装运行；真机未验证",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（Android 330/330；Web 弹簧 4/4 + 静态规范检查通过）",
-    "run": "Android 未验证；Web 验证页无头 Chrome 实测通过",
-    "last_checked": "2027-01-02T12:07:47+08:00"
+    "test": "ok（Android 331/331；Web 弹簧 4/4 + 静态规范检查通过）",
+    "run": "模拟器走查通过（外观页浅/深/纯白、玻璃开/关、聊天输入区；logcat 0 FATAL）；真机未验证",
+    "last_checked": "2027-01-02T13:19:19+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
-    "dev": "无（Android 应用）；Web 验证页：cd web/liquid-glass && npm run dev",
+    "dev": "无（Android 应用）；Web 对照验证页：cd web/liquid-glass && npm run dev",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.gradle/wrapper/dists/gradle-8.14-all/8mguqc37c200i71ledpgw8n5m/gradle-8.14/bin/gradle :app:assembleDebug --offline",
     "test": "Android：离线 :app:testDebugUnitTest --offline；Web：cd web/liquid-glass && npm test && npm run build"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
     "插件导入后是否需要同时导入目录内附带脚本/参考文件并支持调用（当前仅解析 SKILL.md/CLAUDE.md 正文）？",
-    "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？",
-    "液态玻璃 WebGL2 组件如何接入 Android 应用：WebView 覆层实时折射 / 仅作为设计参考重写 Compose 近似实现？"
+    "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.6.1",
-    "tag": "v0.6.1",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.1",
-    "asset": "MuyunMiaoAI-v0.6.1-test.apk",
-    "size": 108510109,
-    "sha256": "b6a1e93393fe0e2a0b147e49a3b35b05f4e411d4f702496a7d39eb81891527de"
+    "version": "0.6.2",
+    "tag": "v0.6.2",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.2",
+    "asset": "MuyunMiaoAI-v0.6.2-test.apk",
+    "size": 108517785,
+    "sha256": "7038b5b83e670fc8562ad27bec9acec6fc17624b33b2db966b068aad492e615e"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
     "D19": "已裁决 2026-12-28：与 Aiqyll/dsh-Go 同款，不设任务级硬预算（MAX_SEGMENTS_PER_RUN=0、MAX_TASK_WALL_MS=0 不限）",
     "D14L2": "已裁决 2026-12-28：L2 真虚拟屏后期再做，当前维持 L1",
     "D20": "玻璃液态模式作为所有主题共用的外观开关（非独立配色预设），通过 MiaoPalette.glassLiquid + LiquidGlass 修饰符统一适配并保持文字高对比",
-    "D21": "2027-01-02 用户要求：Bug 台账与待开发清单只保留未解决/未完成项，修复完成并验证后删除条目；没有十足把握/未真机验证的保留在「待真机复验（可能复现）」区；编号只增不复用（下一号 B54）"
+    "D21": "2027-01-02 用户要求：Bug 台账与待开发清单只保留未解决/未完成项，修复完成并验证后删除条目；没有十足把握/未真机验证的保留在「待真机复验（可能复现）」区；编号只增不复用（下一号 B54）",
+    "D22": "2027-01-02 用户裁决：只要实现苹果级玻璃液态模式，实现方式不限，硬性要求流畅不卡顿、不影响功能 → 应用内采用纯原生 Compose drawWithCache 矢量材质（不接入 WebGL2/WebView，零新依赖）；web/liquid-glass 保留为视觉对照验证页；纯白预设必须保持白色（色环显示纯白、液态模式背景 #FFFFFF）"
   }
 }
