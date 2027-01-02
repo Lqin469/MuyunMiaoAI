@@ -5,8 +5,8 @@
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
-    "commit": "5fa0e3c",
-    "dirty": true,
+    "commit": "f3df627",
+    "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
   "phase": "v0.6.1：台账瘦身规则落地（Bug 台账只留待修复 B10/B11/B31 + 待真机复验 10 项；待开发清单只留 P0/P1/P2）+ B9 测试警告清零 + React/WebGL2 Liquid Glass 组件与高反差同屏验证页（web/liquid-glass，单文件 dist-single/index.html）；单测 330/330；Android 未真机",
