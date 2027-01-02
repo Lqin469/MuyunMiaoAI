@@ -61,6 +61,9 @@ import com.muyun.miao.core.ai.AgentLoopRunner
 import com.muyun.miao.core.ai.BatchItem
 import com.muyun.miao.core.ai.BatchResult
 import com.muyun.miao.core.ai.DeliveryManifest
+import com.muyun.miao.core.ai.McpImportEntry
+import com.muyun.miao.core.ai.McpWorkspaceSync
+import com.muyun.miao.core.ai.ToolFailureDiagnosis
 import com.muyun.miao.core.ai.LoopAction
 import com.muyun.miao.core.ai.LoopBudgets
 import com.muyun.miao.core.ai.LoopState
@@ -799,6 +802,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 MiaoThemeState.customColors.value = base.customThemeColors
             }
             if (base.config.isConfigured) refreshBalance()
+            // v0.5.5：启动后把工作区里已有的 mcp.json 同步进「设置 → MCP 服务」（AI 曾配对但只写了文件）
+            viewModelScope.launch {
+                delay(900L)
+                runCatching { syncMcpFromWorkspace(true) }
+            }
         }
         // 任务运行状态（Aiqyll TaskRuntimeState）+ 任务开始时兜底拉起防烧屏服务（即使之前被系统回收）
         // v0.1.65：任务期间同时拉起前台保活服务（后台挂起不中断），结束后延迟确认停止（避免插话切换瞬间停服）
@@ -2102,6 +2110,136 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         val updated = _ui.value.mcpServers.map { if (it.id == id) transform(it) else it }
         _ui.update { it.copy(mcpServers = updated) }
         persistMcpServers()
+    }
+
+    /**
+     * v0.5.5（修复「让 AI 配对 MCP 后设置里没有显示」）：
+     * 把工作区（Mychangwu 根与 projects/<slug>）里的 mcp.json 等配置同步进「设置 → MCP 服务」。
+     * AI 配对时往往只写了 mcp.json / 桥接脚本，设置页只读内存列表看不到；启动、回合结束、进入 MCP 设置页都会自动调用。
+     * @return 本次新增的服务数量
+     */
+    fun syncMcpFromWorkspace(silent: Boolean = true): Int {
+        val app = getApplication<Application>()
+        val root = runCatching { DevWorkspace.resolveRoot(app).first }.getOrNull() ?: return 0
+        val entries = runCatching { McpWorkspaceSync.scan(root) }.getOrDefault(emptyList())
+        if (entries.isEmpty()) {
+            if (!silent) toast("工作区里没有找到可导入的 mcp.json")
+            return 0
+        }
+        val (merged, added) = McpWorkspaceSync.merge(_ui.value.mcpServers, entries) { nextId() }
+        val changed = merged != _ui.value.mcpServers
+        if (!changed) {
+            if (!silent) toast("工作区 MCP 配置均已导入")
+            return 0
+        }
+        _ui.update { it.copy(mcpServers = merged) }
+        persistMcpServers()
+        if (added.isNotEmpty()) {
+            runCatching { toast("已从工作区导入 ${added.size} 个 MCP 服务") }
+            added.forEach { srv -> runCatching { testMcpServer(srv.id) } }
+        }
+        return added.size
+    }
+
+    /**
+     * v0.5.5：内置工具 mcp_register —— AI 配对 MCP 后注册到应用设置（立即可见 + 自动连接拉取工具）。
+     * 支持 url 直接注册，或 path 指向工作区里的 mcp.json（解析 mcpServers 对象 / 单服务 / 数组）。
+     */
+    private suspend fun registerMcpFromArgs(args: org.json.JSONObject): DevToolResult {
+        val app = getApplication<Application>()
+        val root = runCatching { DevWorkspace.resolveRoot(app).first }
+            .getOrElse { java.io.File(app.filesDir, DevWorkspace.ROOT_NAME) }
+        val rawUrl = args.optString("url").ifBlank { args.optString("endpoint") }.trim()
+        val rawPath = args.optString("path").ifBlank { args.optString("config") }.ifBlank { args.optString("file") }.trim()
+        val rawHeaders = args.optString("headers").trim()
+        val scopeArg = if (args.optString("scope").trim().equals("project", true)) "project" else "global"
+        val nameArg = args.optString("name").trim()
+        val entries = ArrayList<McpImportEntry>()
+        if (rawPath.isNotBlank()) {
+            val clean = rawPath.replace('\\', '/').removePrefix("./").trimStart('/')
+            val candidates = ArrayList<java.io.File>()
+            candidates += java.io.File(root, clean)
+            candidates += java.io.File(root, clean.removePrefix(DevWorkspace.ROOT_NAME + "/"))
+            runCatching {
+                root.listFiles()?.firstOrNull { it.name.equals(clean.substringAfterLast('/'), true) && it.isFile }
+            }.getOrNull()?.let { candidates += it }
+            val file = candidates.firstOrNull { it.isFile }
+                ?: return DevToolResult(
+                    false, "mcp_register", "注册 MCP 服务", rawPath,
+                    "找不到 MCP 配置文件：$rawPath（请传工作区相对路径，如 projects/xie-mcp-bridge/mcp.json；也可直接用 url 参数注册）",
+                )
+            val parsed = runCatching {
+                McpWorkspaceSync.parseConfig(file.readText(), nameArg.ifBlank { file.parentFile?.name ?: "MCP 服务" }, scopeArg, file.absolutePath)
+            }.getOrDefault(emptyList())
+            if (parsed.isEmpty()) {
+                return DevToolResult(
+                    false, "mcp_register", "注册 MCP 服务", rawPath,
+                    "配置文件里没有找到可用的 http/https MCP 地址（${file.name}）。本应用只支持 Streamable HTTP MCP；请确认配置含 url 字段（如 http://127.0.0.1:8788/mcp）。",
+                )
+            }
+            entries += parsed
+        }
+        if (rawUrl.isNotBlank()) {
+            if (!rawUrl.startsWith("http://", true) && !rawUrl.startsWith("https://", true)) {
+                return DevToolResult(false, "mcp_register", "注册 MCP 服务", rawUrl, "url 必须是 http:// 或 https:// 开头的 Streamable HTTP 地址（如 http://127.0.0.1:8788/mcp）")
+            }
+            entries += McpImportEntry(
+                name = nameArg.ifBlank { rawUrl.trimEnd('/').substringAfterLast('/').ifBlank { "MCP 服务" } },
+                url = rawUrl, headers = rawHeaders, scope = scopeArg, source = "mcp_register",
+            )
+        }
+        if (entries.isEmpty()) {
+            return DevToolResult(
+                false, "mcp_register", "注册 MCP 服务", "",
+                "需要 url（http/https 的 Streamable HTTP 地址）或 path（工作区里的 mcp.json）。注册后服务会出现在「设置 → MCP 服务」并加载其工具。",
+            )
+        }
+        val (merged, added) = McpWorkspaceSync.merge(_ui.value.mcpServers, entries) { nextId() }
+        _ui.update { it.copy(mcpServers = merged) }
+        persistMcpServers()
+        val targets = if (added.isNotEmpty()) added else merged.filter { s ->
+            s.builtin.isBlank() && entries.any { McpWorkspaceSync.normalizeUrl(it.url) == McpWorkspaceSync.normalizeUrl(s.url) }
+        }
+        val reports = ArrayList<String>()
+        var anyOk = false
+        for (srv in targets) {
+            val res = runCatching { McpService.listTools(srv) }.getOrNull()
+            val tools = res?.getOrNull()
+            if (tools != null) {
+                anyOk = true
+                updateMcpServer(srv.id) { cur ->
+                    val previous = cur.tools.associateBy { it.name }
+                    val mergedTools = tools.map { t -> t.copy(enabled = previous[t.name]?.enabled ?: true) }
+                    cur.copy(
+                        tools = mergedTools,
+                        lastStatus = "已连接 · ${mergedTools.size} 个工具",
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                }
+                val names = tools.take(8).joinToString("、") { it.name }
+                reports += "「${srv.name}」连接成功：${tools.size} 个工具" + if (names.isNotBlank()) "（$names${if (tools.size > 8) " 等" else ""}）" else ""
+            } else {
+                val err = res?.exceptionOrNull()?.message ?: "未知错误"
+                updateMcpServer(srv.id) { cur -> cur.copy(tools = emptyList(), lastStatus = "连接失败：$err") }
+                reports += "「${srv.name}」已注册但连接失败：$err"
+            }
+        }
+        val output = buildString {
+            append("已注册到应用「设置 → MCP 服务」：").append(entries.size).append(" 个服务（用户可在设置页看到并管理）。\n")
+            append(reports.joinToString("\n"))
+            if (!anyOk) {
+                append("\n连接失败排查：1) 确认 MCP 服务已启动并监听本机端口（127.0.0.1 指手机本机）；2) 确认地址是 Streamable HTTP 端点（通常以 /mcp 结尾）；3) 需要鉴权时在 headers 填「Key: Value」逐行；4) 可在设置页点该服务手动「测试连接」。")
+            } else {
+                append("\n其工具已加载进可用工具列表（名称形如 mcp__服务器__工具），可直接调用。")
+            }
+        }
+        return DevToolResult(
+            ok = anyOk,
+            tool = "mcp_register",
+            title = "注册 MCP 服务",
+            detail = entries.joinToString("、") { it.name }.take(80),
+            output = output,
+        )
     }
 
     fun saveMcpServer(server: McpServer, autoTest: Boolean = true): Boolean {
@@ -4246,6 +4384,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         sb.append("\n- 大文件/长文档先 write_file 写骨架，再 append_file 分批（每批≤300 行），写完 read_file 校验；不要把整份源码贴正文。")
         sb.append("\n- 交付形态：用户要 APP/应用→必须交付可安装 .apk；要网页→完整 .html；要文档/报告→完整 .md/.txt/.docx 等文件。交付校验未通过前不得输出「已完成/任务完成」。")
         sb.append("\n- 交付功能（内置，强制）：任务完成时必须调用 deliver 工具声明最终交付物——files=[成品路径]（要 APP 必须是 .apk，不要列源码/说明文件）、kind=apk/web/doc/code、summary=1-3 句交付说明；系统据此生成交付卡片并校验形态。只在正文罗列文件名或贴文件内容不算交付；deliver 返回校验失败时按提示补齐成品（如先 apk_build）再调用 deliver。")
+        sb.append("\n- MCP 接入（强制）：用户要求配对/接入/连接 MCP 服务（包括本机 http://127.0.0.1:xxxx/mcp 桥接服务）时，必须调用 mcp_register 工具把服务器注册到应用设置（name + url，或 path 指向工作区 mcp.json）；调用后「设置 → MCP 服务」立即可见并自动加载其工具。只写 mcp.json、脚本或技能不算完成配对。")
         sb.append("\n- 环境：Alpine PRoot 用 env_call（lite 默认就绪，支持 sh/awk/sed/grep/管道）；android 构建需 aapt2/zipalign 可执行，ARM 不匹配时系统会自动修复 build-tools。")
         sb.append("\n- 数据：工作区 /storage/emulated/0/Mychangwu（容器 /root/workspace）；统一数据 ").append(DataWorkspace.rootNear(DevWorkspace.publicRoot()).absolutePath).append("。")
         sb.append("\n- 工作区结构：projects/<slug>/ 为项目根（标准骨架：AGENTS.md、开发文档/、测试调试/、参考/、.handoff/）；散文件按类型入 应用/代码/文档/图片/数据/其他；日志与说明写项目内 开发文档/；根目录有 目录说明.md。")
@@ -5517,6 +5656,12 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     if (extraNotes.isNotBlank()) {
                                         result = result.copy(output = result.output.trimEnd() + "\n\n" + extraNotes)
                                     }
+                                    // v0.5.5：AI 自检失败原因（结构化：类别/原因/建议/依据），模型据此自愈，也随报错日志一起复制反馈
+                                    if (!result.output.contains("【AI 自检 · 失败原因】")) {
+                                        runCatching { ToolFailureDiagnosis.diagnose(canonTool, result.output) }.getOrNull()?.let { d ->
+                                            result = result.copy(output = result.output.trimEnd() + "\n\n" + d.block())
+                                        }
+                                    }
                                     lastToolFailure = "${result.title.ifBlank { canonTool }}：${result.output.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().take(100)}"
                                 } else if (result.ok) {
                                     lastToolFailure = null
@@ -5718,6 +5863,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                             }
                             val toolLabel = "外部 MCP · ${server.name}/${call.tool}"
                             val toolMsgId = nextId()
+                            val mcpCallId = "mcp-$toolMsgId"
                             appendMessage(
                                 convId,
                                 ChatMessage(
@@ -5727,6 +5873,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                     ts = System.currentTimeMillis(),
                                     // v0.4.7：pending 标记让结束时触发立即落盘（闪退后状态可还原为中断而非消失）
                                     pending = true,
+                                    // v0.5.5：与执行状态 callId 一致，工具行能取到 startedAt 计时与展开态
+                                    toolCallId = mcpCallId,
                                 ),
                             )
                             flushOverlay(force = true)
@@ -6745,6 +6893,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 toolName == "skill_install" -> installSkillOrToolFromArgs(args)
                 // v0.5.0：内置交付功能 —— AI 主动声明最终交付物，系统校验形态并生成交付卡片
                 toolName == "deliver" -> deliverArtifacts(args, convId)
+                // v0.5.5：AI 配对 MCP 后注册到应用设置（立即可见 + 拉取工具）
+                toolName == "mcp_register" -> registerMcpFromArgs(args)
                 else -> {
                     // v0.1.96：绑定新项目目录（local / sandbox）后，工具层只认 projectDir + projectType，不再走旧分类/项目名逻辑
                     val convNow = _ui.value.conversations.firstOrNull { it.id == convId }
@@ -7225,6 +7375,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        // v0.5.5：回合结束后同步工作区新写的 mcp.json（AI 配对 MCP 写文件后设置页立即可见）
+        runCatching { syncMcpFromWorkspace(true) }
         maybeNotifyTask(aiId, completed = outputComplete && saved)
         return saved
     }

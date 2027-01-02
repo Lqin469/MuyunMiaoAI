@@ -16,7 +16,7 @@
 |---|---|---|
 | 待修复 | 8 | B4,B6,B7,B9,B11,B12,B30,B31 |
 | 部分修复 | 1 | B10（v0.4.9 已接线 sensitiveHit/newBinarySha256；动态 trust 污点待实现） |
-| 已修复 | 30 | B1,B2,B3,B5,B8,B13–B29,B32–B39 |
+| 已修复 | 35 | B1,B2,B3,B5,B8,B13–B29,B32–B44 |
 | 不修复/待裁决 | 0 | — |
 
 ---
@@ -282,6 +282,38 @@
 
 ---
 
+## 十、v0.5.5 MCP 设置显示、失败标红与常显、自检诊断、计时不动、产出文件按需求过滤（2027-01-02 已修复）
+
+### B40 · 让 AI 配对 MCP 后设置 → MCP 服务没有显示【中 · 集成，已修复 v0.5.5】
+- **现象**：AI 通过桥接脚本/技能完成 `http://127.0.0.1:8788/mcp` 的配对并写出 `mcp.json`，但「设置 → MCP 服务」列表为空（界面只读内存里的 `mcpServers`）。
+- **根因**：AI 配对只写工作区文件（mcp.json/脚本/技能），没有写入应用设置；应用也没有把工作区 mcp.json 导入的设置列表的通道，也没有给 AI 提供注册 MCP 的内置工具。
+- **修复**：
+  1. 新增内置工具 `mcp_register`（35 个内置工具，追加在末尾）——支持 `url` 直接注册或 `path` 指向工作区 mcp.json，自动连接 `tools/list` 拉取工具并把 `McpServer` 写入「设置 → MCP 服务」；别名含 mcp_add/mcp_connect/mcp_pair 等；系统提示词强制「配对 MCP 必须调用 mcp_register，仅写 mcp.json/脚本不算配对」。
+  2. 新增 `core/ai/McpWorkspaceSync.kt`：解析 `mcpServers` 对象 / 单服务 / 数组 / transport 嵌套等 mcp.json 写法（仅收 http/https Streamable HTTP），扫描工作区根与 `projects/<slug>`，按 URL 去重合并（补 headers、重名自动加后缀）。
+  3. 自动同步：应用启动、回合结束、进入 MCP 设置页均自动调用 `syncMcpFromWorkspace(true)`；设置页新增「从工作区导入 mcp.json」按钮；进入页面即刷新。
+- **验证**：`McpWorkspaceSyncTest` 4 条（mcpServers 对象+headers/跳过 stdio、单服务/数组/transport 嵌套、扫描 global/project、合并去重补 headers 重名后缀）；`ModuleHarnessTest` 工具数 34→35 更新。
+
+### B41 · 调用失败的工具与报错会话被归纳进思考过程，折叠后找不到【中 · 展示，已修复 v0.5.5】
+- **根因**：`ExecListBuilder` 把失败工具归入工具组、随整轮折叠隐藏；中间报错助手消息被当普通过程项折叠。用户只看到折叠头「失败 3 次」，点开步骤也难定位具体报错。
+- **修复**：失败工具（`error=true`）不进入分组、不受整轮折叠影响，始终直接渲染并整行标红（浅红底 + 红边框 + 红色标题/图标）；报错助手消息新增 `MessagePart.ERROR_VISIBLE`（不显示时间/语音/交付，标红展示 + 错误复制/重试操作）始终常显；轮次折叠头有失败时标红并显示「失败 N 次」。`CheatSheet`：`buildAlwaysVisible` 折叠态按原顺序保留失败项。
+- **验证**：`ExecListBuilderTest.failed_tool_and_error_assistant_stay_visible_when_turn_collapsed`、`ExecStateHydratorTest` 断言已更新。
+
+### B42 · 思考与工具调用计时不跳动（停在 0.0 秒）【中 · 动效，已修复 v0.5.5】
+- **根因**：① `ReasoningStrip` 的 `active = thinkingActive = canTyping && ...`，而思考中的进程条目是 `MessagePart.REASONING_ONLY` → `showResultPart=false` → `canTyping=false` → `active` 恒 false，0.1 秒计时协程从未启动，且显示静态 `elapsedMs=0`（「思考 0.0 秒」）；② 合并思考链沿用首条消息的 `pending=false` 且消息 id 非当前流式消息，界面查 `reasonings["msg-id"]` 拿不到起始时间；③ 工具行只认 `message.pending` 且 MCP 工具消息缺 `toolCallId`（与执行状态 callId 不一致）导致取不到执行状态。
+- **修复**：`thinkingActive` 改为只取决于 `!isIntermediate && !isErrorNotice && message.pending && displayContent.isBlank()`；合并思考链记录 `pending = prev.pending || source.pending` 与 `reasoningStartedAtMs`（取 `exec.reasonings` 起始时间，缺省消息 ts）；`MessageBubble` 优先传条目自带起始时间并兜底 `message.ts`；`ReasoningStrip` 进行中无起始时间显示「思考中」不显示 0.0 秒；工具运行态兼容 `toolState.status == RUNNING`，完成后显示实际耗时；MCP 工具消息补 `toolCallId = "mcp-$toolMsgId"` 与执行状态一致。
+- **验证**：`ExecListBuilderTest.pending_reasoning_chain_carries_live_start_time_for_smooth_timer`；`compileDebugKotlin` / 全量单测通过。
+
+### B43 · 产出文件页命名与混排、未按需求隐藏非交付文件【中 · 展示，已修复 v0.5.5】
+- **现象**：入口/页面仍叫「开发沙盒 / 产出的文件」；用户要 APK，页面却把 Java 源码、README 等过程文件一起列出。
+- **修复**：页面标题/入口统一改名「产出文件」；新增 `core/dev/OutputDemand.kt`——从会话最后一条用户消息推断需求形态（APK / 网页 HTML / 文档 / 图片 / 数据 / 源码），按会话绑定的沙盒项目 slug 归属；产出文件页对每个项目只保留需求对应类型文件（要 APK 只显示 APK），隐藏数量提示「已按需求只显示目标成品（隐藏 N 个…）」；仍未改变「先项目 → 再类型」分组与类型筛选。
+- **验证**：`OutputDemandTest` 3 条（需求识别 9 种文案、最新会话 slug 映射、按需求过滤与隐藏计数）；无映射的散文件不误隐藏。
+
+### B44 · 工具/请求失败无原因诊断，不便于 AI 自愈与用户反馈【低 · 可诊断性，已修复 v0.5.5】
+- **修复**：新增 `core/ai/ToolFailureDiagnosis.kt`（类别/原因/建议/依据）覆盖路径不存在、CPU 架构不匹配、权限不足、缺少命令依赖、网络/连接、API 鉴权/余额/限流/参数/服务端、编译构建、内存不足、超时取消、参数 JSON 及兜底未归类；工具失败时把诊断块追加到工具输出（模型与日志都能看到，已有块不重复追加）；界面失败工具折叠态/展开态与报错助手会话均展示「AI 自检 · 类别：原因 + 建议」，`ErrorLogCopyPill` 复制内容自动附自检块（按钮文案「复制报错与 AI 自检 · 可反馈」）。
+- **验证**：`ToolFailureDiagnosisTest` 4 条（路径缺失证据、11 种失败模式分类、已有块复用与反馈文本不重复、空输出与兜底）。
+
+---
+
 ---
 
 ## 修复记录（追加区，最新在上）
@@ -329,3 +361,8 @@
 - 改动：`ui/WhaleBalance.kt`（sessionShortLabel + 胶囊默认本次消耗）、`ui/ChatScreen.kt`（尾行合并总耗时/模型/复制、思考/工具平滑计时、StreamingStatusPill 100ms 与十分位）、`ui/exec/ExecUi.kt`（rememberSmoothElapsed/formatElapsedLabel、轮次头 0.1s）、`MiaoViewModel.kt`（工具进度协程去秒跳文本）、新增 `core/dev/WorkspaceGrouping.kt` + `ui/WorkspaceScreen.kt`（按项目/类型分组 + 类型筛选）、`core/dev/DevEnvironment.kt` + `LinuxEnv.kt`（入口环境手机适配、去 adb）。
 - 验证：单测 292/292（+5：WorkspaceGroupingTest 3、EnvMobileAdaptTest 2）；`assembleDebug` 通过；架构检查 198 文件 / 962 引用 / 0 违规；APK 108,408,477 字节 sha256 `96b0c0bbef445e27ea2802eb8d42e37a9e6baad8608eedc0aea2af8c2b55201f`；未真机（无设备）。
 - 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做。
+
+### 2027-01-02 · v0.5.5 · B40–B44（MCP 注册与工作区同步 / 失败标红常显 / 自检诊断 / 计时修复 / 产出文件按需求过滤）
+- 改动：新增 `core/ai/McpWorkspaceSync.kt`、`core/ai/ToolFailureDiagnosis.kt`、`core/dev/OutputDemand.kt`；`DevSandbox.tools`/`BuiltinToolSchemas`/`ToolRegistry` 注册 `mcp_register`（35 内置工具）；`MiaoViewModel`（syncMcpFromWorkspace、registerMcpFromArgs、启动/回合末/设置页同步、失败诊断注入、MCP toolCallId、提示词）；`SettingsMcpScreen`（导入按钮 + 进入页同步）；`ExecListBuilder`（ERROR_VISIBLE、失败项常显、思考实时起点）；`ExecUi`（失败轮头标红）；`ChatScreen`（工具行标红、自检展示与复制、计时修复）；`WorkspaceScreen`/`MainActivity`/`AllFeaturesScreen`（改名产出文件、需求过滤、隐藏提示）。
+- 验证：单测 305/305（+13：McpWorkspaceSyncTest 4、ToolFailureDiagnosisTest 4、OutputDemandTest 3、ExecListBuilderTest 2；更新 ModuleHarnessTest/ExecStateHydratorTest 断言）；`assembleDebug` 通过；架构检查 201 文件 / 970 引用 / 0 违规；APK 108,445,821 字节 sha256 `9c0300c34486dbe9d79d9afc403a49d9dffa93417984a4c8a9495aaffe6e1f02`；未真机（无 adb 设备）。
+- 遗留：B4/B6/B7/B9/B11/B12/B30/B31 待修复；B10 trust 污点待做；MCP 工作区 auto-import 与 mcp_register 交互需真机验证（本机 127.0.0.1 桥接服务需在手机端运行）。

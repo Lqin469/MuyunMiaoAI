@@ -1909,7 +1909,7 @@ private fun DrawerPanel(
                         moreOpen = false
                         onNavigate(Screen.Todos)
                     }
-                    MenuRow(icon = MiaoIcons.Grid, title = "开发沙盒，Mychangwu 产物") {
+                    MenuRow(icon = MiaoIcons.Grid, title = "产出文件，Mychangwu 目录") {
                         moreOpen = false
                         onNavigate(Screen.Workspace)
                     }
@@ -1999,7 +1999,7 @@ private fun DrawerPanel(
                     onClick = { onNavigate(Screen.Todos) },
                 )
                 SoftChip(
-                    text = "开发沙盒",
+                    text = "产出文件",
                     icon = MiaoIcons.Grid,
                     bg = palette.accent.copy(alpha = 0.14f),
                     fg = palette.primaryDeep,

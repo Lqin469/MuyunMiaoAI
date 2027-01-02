@@ -120,7 +120,7 @@ fun AllFeaturesScreen(
                     tint = Color(0xFF0F766E), onClick = { onOpen(Screen.Terminal) },
                 ),
                 FeatureCell(
-                    key = "output", icon = MiaoIcons.Folder, title = "产出的文件", subtitle = "Mychangwu 产物浏览、预览、删除",
+                    key = "output", icon = MiaoIcons.Folder, title = "产出文件", subtitle = "Mychangwu 产出文件按项目/类型浏览、预览、删除",
                     keywords = "文件 产物 workspace 沙盒 预览 应用 代码",
                     tint = Color(0xFF7C5CE6), onClick = { onOpen(Screen.Workspace) },
                 ),

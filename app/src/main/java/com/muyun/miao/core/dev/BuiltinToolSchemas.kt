@@ -45,6 +45,7 @@ object BuiltinToolSchemas {
         "dex_search" to "在 DEX 类名与字符串中搜索关键字。",
         "skill_install" to "安装 Skills/插件/模块工具包：path 指向聊天附件（已自动保存到工作区 附件/）或工作区里的 .zip/.md/目录，或直接传 content 文本；装好后自动启用。",
         "deliver" to "交付成品（内置交付功能）：调用并列出最终交付文件 files（要 APP 必须 .apk、网页 .html、文档最终文档）+ summary 交付说明 + kind 形态；系统据此生成交付卡片。",
+        "mcp_register" to "注册 MCP 服务到应用设置：传 url 或工作区 mcp.json 的 path（headers 每行 Key: Value）；自动连接拉取工具，立即出现在「设置 → MCP 服务」。",
     )
 
     private class SchemaBuilder {
@@ -209,6 +210,13 @@ object BuiltinToolSchemas {
                 b.arr("files", "交付文件路径列表（工作区相对路径、项目相对路径或 /storage/emulated/0/Mychangwu/... 均可）；只列最终成品", req = true)
                 b.str("summary", "交付说明：产物是什么、如何安装/打开、已知限制（1-3 句）")
                 b.str("kind", "成果形态：auto/apk/web/doc/code", enum = listOf("auto", "apk", "web", "doc", "code"))
+            }
+            "mcp_register" -> {
+                b.str("name", "服务器名称（如 xie-mcp）")
+                b.str("url", "Streamable HTTP 地址（http:// 或 https:// 开头，如 http://127.0.0.1:8788/mcp）；与 path 二选一")
+                b.str("path", "工作区里的 mcp.json 路径（如 projects/xie-mcp-bridge/mcp.json）；与 url 二选一")
+                b.str("headers", "自定义请求头，每行 Key: Value（可选）")
+                b.str("scope", "作用域 global/project（默认 global）", enum = listOf("global", "project"))
             }
             else -> Unit
         }

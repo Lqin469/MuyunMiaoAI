@@ -65,6 +65,8 @@ fun SettingsMcpScreen(
     onEdit: (Long) -> Unit,
 ) {
     val palette = MiaoColors.current
+    // v0.5.5：进入 MCP 设置页时把工作区里的 mcp.json 同步进来（AI 配对后写文件也能立即显示）
+    LaunchedEffect(Unit) { runCatching { vm.syncMcpFromWorkspace(true) } }
     val customServers = state.mcpServers.filter { it.builtin.isBlank() }
     val connected = customServers.count { it.enabled && it.tools.isNotEmpty() && it.lastStatus.startsWith("已连接") }
     val globalServers = customServers.filter { it.scope != "project" }
@@ -98,13 +100,28 @@ fun SettingsMcpScreen(
                 onClick = onAdd,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillChip(
+                text = "从工作区导入 mcp.json",
+                selected = false,
+                onClick = { runCatching { vm.syncMcpFromWorkspace(false) } },
+            )
+            Text(
+                text = "AI 配对 MCP 后（调用 mcp_register 或写入 mcp.json）会自动出现在这里",
+                color = palette.textFaint,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
 
         if (customServers.isEmpty()) {
             EmptyHint(
                 icon = MiaoIcons.Layers,
                 title = "还没有自定义 MCP 服务器",
-                description = "点右上角 ＋ 添加远程 MCP 服务；内置的逆向与系统控制能力请在「设置 → 设备控制与权限」管理",
+                description = "点右上角 ＋ 添加，或点上方「从工作区导入 mcp.json」；让 AI 配对 MCP 时它会调用 mcp_register 自动注册到这里。内置的逆向与系统控制能力请在「设置 → 设备控制与权限」管理",
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {

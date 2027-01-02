@@ -1174,3 +1174,13 @@
 | 产出文件按项目+类型分组 | core.dev / ui | done | `WorkspaceGrouping`；`WorkspaceGroupingTest` 3 条 |
 | 内置环境手机适配 | core.dev | done | ABI 镜像探测、gh-proxy 回退、去 adb、kotlinc -Xmx512m；`EnvMobileAdaptTest` 2 条 |
 
+## v0.5.5 MCP 设置可见、失败标红常显、自检诊断、计时修复、产出文件需求过滤（2027-01-02）
+
+| 功能 | 模块 | 状态 | 证据 |
+|---|---|---|---|
+| MCP 配对后设置可见 | core.ai / ViewModel / settings | done（未真机） | `McpWorkspaceSync`；内置工具 `mcp_register`（35 个）；启动/回合末/设置页自动同步 + 导入按钮；`McpWorkspaceSyncTest` 4 条 |
+| 失败工具/报错会话标红常显 | core.ai.exec / ui | done（未真机） | `MessagePart.ERROR_VISIBLE`；失败工具不归组、折叠态常显；轮次头失败标红；测试 2 条 |
+| 思考/工具计时平滑跳动修复 | ui / core.ai.exec | done（未真机） | `thinkingActive` 修复；合并链 `reasoningStartedAtMs`；工具 RUNNING 兜底与完成耗时；测试 1 条 |
+| 失败自检诊断（可反馈） | core.ai / ui | done | `ToolFailureDiagnosis` 诊断块；界面展示 + 复制附带诊断；`ToolFailureDiagnosisTest` 4 条 |
+| 产出文件按需求过滤与改名 | core.dev / ui | done（未真机） | `OutputDemand`；「产出文件」；项目→类型分组；隐藏提示；`OutputDemandTest` 3 条 |
+

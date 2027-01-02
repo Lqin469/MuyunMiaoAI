@@ -45,8 +45,10 @@ class ExecStateHydratorTest {
         // 还原后 ExecListBuilder 能正常折叠收纳（不再是平铺退化的逐条渲染）
         val collapsed = ExecListBuilder.build(messages, state)
         assertTrue(collapsed.any { it is ExecItem.TurnHeader && it.turnId == turnId })
-        // 历史轮默认收起时只显示折叠头与结果，不展开子工具行
-        assertTrue(collapsed.none { it is ExecItem.Message && it.message.role == "tool" })
+        // 历史轮默认收起时只显示折叠头与结果，不展开普通子工具行；
+        // v0.5.5：失败的工具有 error 标记 → 始终可见（不藏进折叠过程），但仍在分组内计失败数
+        assertTrue(collapsed.none { it is ExecItem.Message && it.message.role == "tool" && !it.message.error })
+        assertTrue(collapsed.any { it is ExecItem.Message && it.message.id == 4L && it.message.error })
         // 手动展开整轮后出现工具分组头；再展开分组才显示各工具行
         val expandedState = state.copy(overrides = state.overrides.copy(turns = mapOf(turnId to true)))
         val expanded = ExecListBuilder.build(messages, expandedState)

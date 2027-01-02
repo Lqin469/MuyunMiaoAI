@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ExecListBuilderTest {
@@ -328,5 +329,57 @@ class ExecListBuilderTest {
         val result = items.filterIsInstance<ExecItem.Message>().first { it.message.id == 6L }
         assertTrue(result.part == MessagePart.FULL || result.part == MessagePart.CONTENT_ONLY)
         assertTrue(result.message.content.contains("全部完成"))
+    }
+
+
+    @Test fun failed_tool_and_error_assistant_stay_visible_when_turn_collapsed() {
+        // v0.5.5：调用失败的工具与报错助手消息不再被归纳进折叠的思考过程，始终可见（界面标红）
+        val msgs = listOf(
+            msg(1, "user", "跑一下构建"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "先构建"),
+            msg(3, "tool", "ok", toolCallId = "c1"),
+            ChatMessage(id = 4, role = "tool", content = "工具调用失败\nNo such file", toolCallId = "c2", error = true, toolName = "run"),
+            ChatMessage(id = 5, role = "assistant", content = "编译失败：找不到文件", error = true),
+            msg(6, "tool", "ok", toolCallId = "c3"),
+            ChatMessage(id = 7, role = "assistant", content = "已修复并通过"),
+        )
+        val exec = execWithTurn("turn-2", running = false)
+        val items = ExecListBuilder.build(msgs, exec)
+        val header = items.filterIsInstance<ExecItem.TurnHeader>().single()
+        assertFalse("历史轮默认折叠", header.expanded)
+        val visible = items.filterIsInstance<ExecItem.Message>()
+        // 失败的 tool 行直接出现（未藏进分组）
+        val failedTool = visible.firstOrNull { it.message.id == 4L }
+        assertNotNull("失败工具必须始终可见", failedTool)
+        assertEquals(MessagePart.FULL, failedTool!!.part)
+        // 报错的助手消息以 ERROR_VISIBLE 常显（标红、不算思考过程）
+        val errMsg = visible.firstOrNull { it.message.id == 5L }
+        assertNotNull("报错助手消息必须始终可见", errMsg)
+        assertEquals(MessagePart.ERROR_VISIBLE, errMsg!!.part)
+        assertTrue(errMsg.message.reasoning.isBlank())
+        // 正常工具/思考仍折叠隐藏
+        assertTrue(visible.none { it.message.id == 2L || it.message.id == 3L || it.message.id == 6L })
+        // 最终结果照常显示
+        assertTrue(visible.any { it.message.id == 7L })
+        // 失败计数在轮次摘要里
+        assertEquals(1, header.summary.failedCallCount)
+    }
+
+    @Test fun pending_reasoning_chain_carries_live_start_time_for_smooth_timer() {
+        // v0.5.5：思考进行中合并链仍能拿到实时起始时间（修复思考时间不动）
+        val start = 5000L
+        val msgs = listOf(
+            msg(1, "user", "继续"),
+            ChatMessage(id = 2, role = "assistant", content = "", reasoning = "第一段思考"),
+            ChatMessage(id = 3, role = "assistant", content = "", reasoning = "正在继续思考", pending = true, ts = start),
+        )
+        var exec = ExecutionUiState()
+        exec = ExecutionUiReducer.reduce(exec, ExecutionEvent.ReasoningStarted("msg-3", start))
+        val items = ExecListBuilder.build(msgs, exec)
+        val chain = items.filterIsInstance<ExecItem.Message>().first { it.part == MessagePart.REASONING_ONLY }
+        assertTrue("合并链应保持进行中状态", chain.message.pending)
+        assertEquals(start, chain.reasoningStartedAtMs)
+        assertTrue(chain.message.reasoning.contains("第一段思考"))
+        assertTrue(chain.message.reasoning.contains("正在继续思考"))
     }
 }

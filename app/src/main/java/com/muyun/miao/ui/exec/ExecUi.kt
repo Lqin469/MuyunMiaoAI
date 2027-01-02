@@ -97,11 +97,14 @@ fun TurnCollapseHeader(
     val elapsedMs = if (summary.status == TurnStatus.RUNNING) liveMs else summary.durationMs
     val secs = "%.1f".format(elapsedMs / 1000.0)
     val filesCount = summary.changedFiles.size
+    // v0.5.5：本轮有失败（失败工具/报错）时折叠头整体标红，一眼能看出哪一轮出过问题
+    val hasFailure = summary.failedCallCount > 0 || summary.status == TurnStatus.FAILED
     val label = buildString {
         append(if (summary.status == TurnStatus.RUNNING) "正在执行 " else "已执行 ")
         append(summary.toolCallCount).append(" 步 · 用时 ").append(secs).append(" 秒")
         if (filesCount > 0) append(" · 修改 ").append(filesCount).append(" 个文件")
         if (summary.failedCallCount > 0) append(" · 失败 ").append(summary.failedCallCount).append(" 次")
+        else if (summary.status == TurnStatus.FAILED) append(" · 失败")
     }
     val chevron by animateFloatAsState(
         targetValue = if (expanded) 90f else 0f,
@@ -121,7 +124,7 @@ fun TurnCollapseHeader(
     ) {
         Text(
             text = label,
-            color = palette.textSub,
+            color = if (hasFailure) palette.danger else palette.textSub,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

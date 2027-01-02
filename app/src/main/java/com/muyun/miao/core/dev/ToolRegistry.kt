@@ -49,6 +49,7 @@ object ToolRegistry {
         "js_run" to "运行 JavaScript",
         "skill_install" to "安装 Skills / 工具包",
         "deliver" to "交付成品",
+        "mcp_register" to "注册 MCP 服务",
     )
 
     /** 兼容模型常见别名 → 规范工具名。 */
@@ -110,6 +111,10 @@ object ToolRegistry {
         "install_tool" to "skill_install", "tool_install" to "skill_install", "install_module" to "skill_install",
         "module_install" to "skill_install", "skill_installer" to "skill_install",
         "安装技能" to "skill_install", "安装插件" to "skill_install", "安装技能包" to "skill_install", "安装工具包" to "skill_install",
+        // v0.5.5：MCP 注册/配对别名 → mcp_register
+        "mcp_add" to "mcp_register", "add_mcp" to "mcp_register", "mcp_connect" to "mcp_register",
+        "mcp_pair" to "mcp_register", "mcp_import" to "mcp_register", "register_mcp" to "mcp_register",
+        "mcp安装" to "mcp_register", "注册mcp" to "mcp_register", "配对mcp" to "mcp_register",
     )
 
     /** 懒加载避免与 DevSandbox.tools 初始化形成环。 */
@@ -152,6 +157,8 @@ object ToolRegistry {
         "axml_dump" to "axml_dump(path) 解析二进制 AndroidManifest.xml",
         "dex_info" to "dex_info(path)；dex_strings(path, query?)、dex_search(path, query?)",
         "skill_install" to "skill_install(path=\"附件/xxx.zip\" 或 content?/name?) 安装 Skills/插件/模块工具包（附件已保存到工作区，直接传路径即可，勿读取压缩包内容）",
+        "deliver" to "deliver(files=[成品路径], kind=apk|web|doc|code|auto, summary?) 交付成品清单（要 APP 必须 .apk）",
+        "mcp_register" to "mcp_register(name?, url?|path?, headers?, scope?) 配对/接入 MCP 后注册到应用设置（设置 → MCP 服务立即可见并加载工具）",
     )
 
     /** 稳定基础工具（固定在系统提示前缀中，跨轮次不变，便于命中 Prompt Cache）。 */
@@ -186,6 +193,10 @@ object ToolRegistry {
         if (Regex("(文件|搜索|扫描|索引)").containsMatchIn(t)) picked += "phone_files"
         if (Regex("(网页|网址|http|搜索|查资料|浏览器|最新|资料)").containsMatchIn(t)) {
             picked += listOf("browse", "subagent")
+        }
+        // v0.5.5：MCP 配对/接入/注册相关请求带上 mcp_register（以及交付工具）
+        if (Regex("(mcp|配对|接入|服务器|server|工具列表|tools/list)", RegexOption.IGNORE_CASE).containsMatchIn(t)) {
+            picked += listOf("mcp_register", "deliver")
         }
         picked.removeAll(coreToolNames.toSet())
         return picked.mapNotNull { name -> toolDocs[name]?.let { "- $it" } }.joinToString("\n")
@@ -226,7 +237,7 @@ object ToolRegistry {
         return buildString {
             append("未知工具「").append(q).append("」：本次调用未执行。")
             if (s != null) append("是否想用「").append(s).append("」？")
-            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_build / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search / skill_install。")
+            append("可用工具（直接用 DEV_CALL 调用）：write_file / append_file / edit_file / read_file / list_files / search_files / make_dir / run / preview / delete_file / browse / subagent / env_list / env_check / env_install / env_call / env_remove / data_list / system_info / app_send_message / device_ui / device_shell / js_run / apk_build / apk_info / apk_analyze / apk_verify / axml_dump / dex_info / dex_strings / dex_search / skill_install / deliver / mcp_register。")
         }
     }
 

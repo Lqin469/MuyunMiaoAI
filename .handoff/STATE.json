@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T09:45:00+08:00",
+  "updated_at": "2027-01-02T10:15:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
@@ -9,25 +9,31 @@
     "dirty": false,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.5.4：思考框余额=本次消耗、总耗时/模型并入语音行、0.1 秒平滑计时、产出文件按项目+类型分组、内置环境手机适配；单测 292/292；未真机",
+  "phase": "v0.5.5：MCP 配对后设置可见、失败标红常显、失败自检诊断、思考/工具计时修复、产出文件按需求过滤；单测 305/305；未真机",
   "now": {
-    "task": "思考框余额 / 耗时同行 / 0.1 秒平滑计时 / 产出文件分组 / 内置环境手机适配",
-    "started_at": "2027-01-02T09:12:00+08:00",
+    "task": "MCP 设置显示 / 失败标红常显 / 自检诊断 / 计时修复 / 产出文件按需求过滤",
+    "started_at": "2027-01-02T09:42:00+08:00",
     "files_touched": [
-      "ui/WhaleBalance.kt",
-      "ui/ChatScreen.kt",
+      "core/ai/McpWorkspaceSync.kt",
+      "core/ai/ToolFailureDiagnosis.kt",
+      "core/dev/OutputDemand.kt",
+      "core/ai/exec/ExecListBuilder.kt",
       "ui/exec/ExecUi.kt",
-      "MiaoViewModel.kt",
-      "core/dev/WorkspaceGrouping.kt",
+      "ui/ChatScreen.kt",
       "ui/WorkspaceScreen.kt",
-      "core/dev/DevEnvironment.kt",
-      "core/dev/LinuxEnv.kt",
+      "ui/settings/SettingsMcpScreen.kt",
+      "core/dev/DevSandbox.kt",
+      "core/dev/BuiltinToolSchemas.kt",
+      "core/dev/ToolRegistry.kt",
+      "MiaoViewModel.kt",
+      "MainActivity.kt",
+      "ui/AllFeaturesScreen.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.5.4/versionCode 135；单测 292/292；架构 198 文件/962 引用/0 违规；APK 108,408,477 字节 sha256 96b0c0bbef445e27ea2802eb8d42e37a9e6baad8608eedc0aea2af8c2b55201f；归档 a沐云杪AI-v0.5.4-20270102测试版.apk；未真机（无 adb 设备）"
+    "note": "0.5.5/versionCode 136；单测 305/305；架构 201 文件/970 引用/0 违规；APK 108,445,821 字节 sha256 9c0300c34486dbe9d79d9afc403a49d9dffa93417984a4c8a9495aaffe6e1f02；归档 a沐云杪AI-v0.5.5-20270102测试版.apk；未真机（无 adb 设备）"
   },
   "next": [
-    "真机复验 v0.5.4：思考框余额=本次消耗、耗时行并入语音行、0.1 秒平滑计时、产出文件分组、android 环境新装不再要 adb",
+    "真机复验 v0.5.5：AI 配对 MCP 后设置页出现并可连接、失败工具/报错会话标红常显、思考/工具计时平滑、产出文件只显示需求类型",
     "继续 B4/B6/B7/B9/B11/B12/B30/B31 与 B10 trust 污点",
     "若再闪退：运行日志页复制 miao.log CRASH 段"
   ],
@@ -41,15 +47,15 @@
   "health": {
     "install": "未验证（未连接设备）",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（292/292 通过）",
+    "test": "ok（305/305 通过）",
     "run": "未验证",
-    "last_checked": "2027-01-02T09:45:00+08:00"
+    "last_checked": "2027-01-02T10:15:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
     "dev": "无（Android 应用）",
     "build": "JAVA_HOME=C:/Users/admin/.jdks/jbr-17.0.14 C:/Users/admin/.workbuddy/binaries/gradle/gradle-8.13/bin/gradle :app:assembleDebug --offline -Pandroid.overridePathCheck=true",
-    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（292/292 通过）"
+    "test": "离线 :app:testDebugUnitTest --offline -Pandroid.overridePathCheck=true（305/305 通过）"
   },
   "open_questions": [
     "MCP 工具调用当前用提示词标记块（ReAct）而非三家协议 function calling，是否需要升级原生工具调用？",
@@ -57,12 +63,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.5.4",
-    "tag": "v0.5.4",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.4",
-    "asset": "MuyunMiaoAI-v0.5.4-test.apk",
-    "size": 108408477,
-    "sha256": "96b0c0bbef445e27ea2802eb8d42e37a9e6baad8608eedc0aea2af8c2b55201f"
+    "version": "0.5.5",
+    "tag": "v0.5.5",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.5.5",
+    "asset": "MuyunMiaoAI-v0.5.5-test.apk",
+    "size": 108445821,
+    "sha256": "9c0300c34486dbe9d79d9afc403a49d9dffa93417984a4c8a9495aaffe6e1f02"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）",

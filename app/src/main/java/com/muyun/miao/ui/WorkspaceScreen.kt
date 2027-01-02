@@ -60,6 +60,7 @@ import com.muyun.miao.core.dev.DevFile
 import com.muyun.miao.core.dev.DevStorageAccess
 import com.muyun.miao.core.dev.DevWorkspace
 import com.muyun.miao.core.dev.FileTypeGroup
+import com.muyun.miao.core.dev.OutputDemand
 import com.muyun.miao.core.dev.ProjectFileGroup
 import com.muyun.miao.core.dev.WorkspaceGrouping
 import com.muyun.miao.core.ui.GlassCard
@@ -99,6 +100,7 @@ fun WorkspaceScreen(
     var files by remember { mutableStateOf<List<DevFile>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     // v0.5.4：由「分类」改为「文件类型」筛选；列表按项目分组、组内按类型分组展示
+    // v0.5.5：按用户需求过滤（要 APK 只展示 APK，不混入 Java/说明等非交付文件）
     var typeFilter by remember { mutableStateOf(WorkspaceGrouping.FILTER_ALL) }
     var previewPath by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<DevFile?>(null) }
@@ -129,8 +131,12 @@ fun WorkspaceScreen(
         loading = false
     }
 
-    val typeCounts = remember(files) { WorkspaceGrouping.typeCounts(files) }
-    val sections = remember(files, typeFilter) { WorkspaceGrouping.group(files, typeFilter) }
+    // v0.5.5：按会话绑定的项目需求筛选产出文件（项目 slug → 需求类型）
+    val wantedByProject = remember(state.conversations) { OutputDemand.wantedKindByProject(state.conversations) }
+    val demandFiles = remember(files, wantedByProject) { OutputDemand.filterForDemand(files, wantedByProject) }
+    val hiddenByDemand = remember(files, demandFiles) { (files.size - demandFiles.size).coerceAtLeast(0) }
+    val typeCounts = remember(demandFiles) { WorkspaceGrouping.typeCounts(demandFiles) }
+    val sections = remember(demandFiles, typeFilter) { WorkspaceGrouping.group(demandFiles, typeFilter) }
     val shownCount = remember(sections) { sections.sumOf { it.files.size } }
 
     LazyColumn(
@@ -140,8 +146,8 @@ fun WorkspaceScreen(
     ) {
         item {
             ScreenTitle(
-                title = "开发沙盒",
-                subtitle = "AI 开发产物 · 点击直接预览",
+                title = "产出文件",
+                subtitle = "AI 产出文件 · 点击直接预览",
                 onBack = onBack,
                 modifier = Modifier.tourAnchor("workspace.header"),
                 trailing = {
@@ -218,7 +224,9 @@ fun WorkspaceScreen(
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = if (loading) "读取中…" else "${files.size} 个产物 · $sizeText · ${root.absolutePath}",
+                            text = if (loading) "读取中…" else "${demandFiles.size} 个产出文件" +
+                                (if (hiddenByDemand > 0) "（已隐藏 $hiddenByDemand 个非交付文件）" else "") +
+                                " · $sizeText · ${root.absolutePath}",
                             color = palette.textFaint,
                             fontSize = 10.5.sp,
                             maxLines = 1,
@@ -230,7 +238,7 @@ fun WorkspaceScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "未授权：产物暂存应用目录，授权后写入公共 Mychangwu。",
+                            text = "未授权：产出文件暂存应用目录，授权后写入公共 Mychangwu。",
                             color = palette.textSub,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
@@ -274,7 +282,7 @@ fun WorkspaceScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PillChip(
-                    text = "全部 ${files.size}",
+                    text = "全部 ${demandFiles.size}",
                     selected = typeFilter == WorkspaceGrouping.FILTER_ALL,
                     onClick = { typeFilter = WorkspaceGrouping.FILTER_ALL },
                 )
@@ -302,9 +310,22 @@ fun WorkspaceScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (loading) "读取中…" else "${shownCount} 个 · 按项目与类型分组",
+                    text = if (loading) "读取中…" else "${shownCount} 个 · 按项目 → 类型分组",
                     color = palette.textFaint,
                     fontSize = 11.sp,
+                )
+            }
+        }
+
+        // v0.5.5：需求筛选提示（用户要 APK 就只显示 APK，其它过程文件不混排）
+        if (!loading && hiddenByDemand > 0) {
+            item {
+                Text(
+                    text = "已按需求只显示目标成品（隐藏 $hiddenByDemand 个源码/说明等非交付文件）",
+                    color = palette.textFaint,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
             }
         }
@@ -318,14 +339,14 @@ fun WorkspaceScreen(
                     contentPadding = PaddingValues(14.dp),
                 ) {
                     Text(
-                        text = if (typeFilter == WorkspaceGrouping.FILTER_ALL) "还没有产物" else "这个类型里还没有产物",
+                        text = if (typeFilter == WorkspaceGrouping.FILTER_ALL) "还没有产出文件" else "这个类型里还没有产出文件",
                         color = palette.text,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "在 AI 对话里描述开发需求，产物会自动归类保存在这里。",
+                        text = "在 AI 对话里描述开发需求，产出文件会自动按项目和类型归类保存在这里。",
                         color = palette.textSub,
                         fontSize = 11.5.sp,
                         lineHeight = 17.sp,
@@ -365,7 +386,7 @@ fun WorkspaceScreen(
             onDismissRequest = { deleteTarget = null },
             containerColor = palette.surface,
             shape = RoundedCornerShape(24.dp),
-            title = { Text("删除产物", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("删除产出文件", color = palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     text = "确定删除「${target.name}」（${target.relPath}）吗？删除后文件将从 Mychangwu 移除且不可恢复。",

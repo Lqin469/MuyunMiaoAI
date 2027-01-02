@@ -111,6 +111,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import com.muyun.miao.core.ai.ApprovalMemory
 import com.muyun.miao.core.ai.autorun.RunStatus
+import com.muyun.miao.core.ai.FailureDiagnosis
+import com.muyun.miao.core.ai.ToolFailureDiagnosis
 import com.muyun.miao.core.ai.exec.ExecItem
 import com.muyun.miao.core.ai.exec.ExecListBuilder
 import com.muyun.miao.core.ai.exec.ExecutionUiState
@@ -1066,7 +1068,9 @@ fun ChatScreen(
                                 onToggleToolExpand = { vm.toggleExecTool(message.toolCallId.ifBlank { "c${message.id}" }) },
                                 animateTransitions = convStreaming,
                                 // v0.5.4：总耗时/模型与语音播报同行；思考进行中传起始时间用于 0.1 秒平滑计时
-                                reasoningStartedAtMs = if (message.pending) execState.reasonings["msg-${message.id}"]?.startedAt else null,
+                                // v0.5.5：合并思考链优先用条目自带的实时起始时间（取 pending 段的 startedAt，缺省用消息时间戳）
+                                reasoningStartedAtMs = item.reasoningStartedAtMs
+                                    ?: if (message.pending) (execState.reasonings["msg-${message.id}"]?.startedAt ?: message.ts) else null,
                                 resultDurationMs = resultFooterByMsgId[message.id]?.durationMs,
                                 resultModelLabel = state.lastRouteLabel.takeIf { it.isNotBlank() && resultFooterByMsgId.containsKey(message.id) },
                             )
@@ -3024,7 +3028,7 @@ private fun MessageBubble(
                 // v0.3.05：思考链/工具调用等纯执行中间消息（正文为空）不显示时间，减少干扰与占位
                 // v0.5.0：轮中间的「重要正文段」（INTERMEDIATE）不是最终输出，不显示时间与语音播报
                 val showTimeMeta = isUser || (message.content.isNotBlank() &&
-                    part != MessagePart.REASONING_ONLY && part != MessagePart.INTERMEDIATE)
+                    part != MessagePart.REASONING_ONLY && part != MessagePart.INTERMEDIATE && part != MessagePart.ERROR_VISIBLE)
                 if (showTimeMeta) {
                 Spacer(Modifier.height(3.dp))
                 val timeText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
@@ -3250,10 +3254,19 @@ private fun DevToolMessage(
         // v0.5.1：折叠态报错摘要收紧为 3 行 / 220 字，避免多条失败卡堆满屏幕（展开可看完整报错原因）
         source.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString("\n").take(220)
     } else ""
+    // v0.5.5：失败自检诊断（类别/原因/建议/依据），折叠态与展开态都展示，并随复制反馈
+    val failureDiagnosis = remember(message.id, output, message.error) {
+        if (message.error) ToolFailureDiagnosis.diagnose(tool, output) else null
+    }
     // v0.5.4：工具执行中按 0.1 秒平滑计时（起始时间取执行状态 startedAt，缺省用消息时间戳）
-    val runningTool = message.pending && !message.error
-    val toolLiveMs = rememberSmoothElapsed(toolState?.startedAt?.takeIf { it > 0L } ?: message.ts, runningTool)
+    // v0.5.5：运行判定兼容 toolState 为 RUNNING（message.pending 被清洗/恢复时也能继续计时）；完成后显示实际耗时
+    val runningTool = !message.error && (message.pending || toolState?.status == ToolCallStatus.RUNNING)
+    val toolStartMs = toolState?.startedAt?.takeIf { it > 0L } ?: message.ts.takeIf { it > 0L } ?: 0L
+    val toolLiveMs = rememberSmoothElapsed(toolStartMs, runningTool)
     val toolElapsedLabel = "%.1f".format(toolLiveMs / 1000.0) + " 秒"
+    val doneToolMs = if (!runningTool && !message.error) {
+        toolState?.let { st -> st.endedAt?.let { e -> (e - st.startedAt).coerceAtLeast(0L) } } ?: 0L
+    } else 0L
     val rowShape = RoundedCornerShape(14.dp)
     // v0.4.8（动效优化）：去掉外层 animateContentSize（展开由内部 AnimatedVisibility 单次动画负责），
     // 消除双层布局动画叠加与流式进度刷新时的持续重排。
@@ -3265,8 +3278,16 @@ private fun DevToolMessage(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    // v0.5.5：调用失败的工具整行标红（浅红底 + 红边框），在折叠的轮次/列表里一眼可见
+                    if (message.error) Modifier
+                        .clip(rowShape)
+                        .background(palette.danger.copy(alpha = 0.07f))
+                        .border(1.dp, palette.danger.copy(alpha = 0.28f), rowShape)
+                    else Modifier,
+                )
                 .pressable(onClick = onToggleExpand, shape = rowShape, scaleDown = 0.985f)
-                .padding(horizontal = 2.dp, vertical = 2.dp),
+                .padding(horizontal = if (message.error) 6.dp else 2.dp, vertical = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -3293,7 +3314,11 @@ private fun DevToolMessage(
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (runningTool) "$rowTitle · $toolElapsedLabel" else rowTitle,
+                    text = when {
+                        runningTool -> "$rowTitle · $toolElapsedLabel"
+                        doneToolMs > 0L -> "$rowTitle · ${"%.1f".format(doneToolMs / 1000.0)} 秒"
+                        else -> rowTitle
+                    },
                     color = if (message.error) palette.danger else palette.text,
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
@@ -3362,10 +3387,22 @@ private fun DevToolMessage(
                         maxLines = 6,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    failureDiagnosis?.let { d ->
+                        Text(
+                            text = "AI 自检 · ${d.oneLine()}",
+                            color = palette.danger,
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ErrorLogCopyPill(
                             id = message.id,
                             logText = message.toolOutput.ifBlank { message.content },
+                            diagnosis = failureDiagnosis,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
@@ -3463,10 +3500,24 @@ private fun DevToolMessage(
                             accent = palette.danger,
                             mono = true,
                         )
+                        failureDiagnosis?.let { d ->
+                            ToolDetailBlock(
+                                title = "AI 自检 · 原因与修复建议",
+                                body = buildString {
+                                    append("类别：").append(d.category)
+                                    append("\n原因：").append(d.reason)
+                                    append("\n建议：").append(d.suggestion)
+                                    if (d.evidence.isNotBlank()) append("\n依据：").append(d.evidence)
+                                },
+                                accent = palette.textSub,
+                                mono = false,
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ErrorLogCopyPill(
                                 id = message.id,
                                 logText = message.toolOutput.ifBlank { message.content },
+                                diagnosis = failureDiagnosis,
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -3739,10 +3790,13 @@ private fun ErrorLogCopyPill(
     id: Long,
     logText: String,
     modifier: Modifier = Modifier,
+    /** v0.5.5：AI 自检诊断；复制时附在报错日志后，用户可直接粘贴反馈。 */
+    diagnosis: FailureDiagnosis? = null,
 ) {
     val palette = MiaoColors.current
     val clipboard = LocalClipboardManager.current
     var copied by remember(id) { mutableStateOf(false) }
+    val diag = remember(diagnosis, logText) { diagnosis ?: ToolFailureDiagnosis.diagnose("", logText) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1800)
@@ -3754,7 +3808,9 @@ private fun ErrorLogCopyPill(
             .pressable(
                 onClick = {
                     // v0.1.65：只复制错误信息，不再把整段正文/超长日志复制进剪贴板
-                    val text = extractErrorOnly(logText).ifBlank { "（无错误日志）" }
+                    // v0.5.5：附带 AI 自检诊断（类别/原因/建议），方便直接粘贴反馈排查
+                    val base = extractErrorOnly(logText).ifBlank { "（无错误日志）" }
+                    val text = if (diag != null && !base.contains("【AI 自检")) base + "\n\n" + diag.block() else base
                     clipboard.setText(AnnotatedString(text))
                     copied = true
                 },
@@ -3774,7 +3830,11 @@ private fun ErrorLogCopyPill(
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = if (copied) "已复制报错日志 ✓" else "报错日志详情 · 点击复制",
+            text = when {
+                copied -> "已复制报错与自检 ✓"
+                diag != null -> "复制报错与 AI 自检 · 可反馈"
+                else -> "报错日志详情 · 点击复制"
+            },
             color = palette.danger,
             fontSize = 11.sp,
             lineHeight = 15.sp,
@@ -4233,20 +4293,20 @@ private fun ToolResultBubble(message: ChatMessage, modifier: Modifier = Modifier
                 modifier = Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(palette.primary.copy(alpha = 0.10f)),
+                    .background((if (message.error) palette.danger else palette.primary).copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = MiaoIcons.Grid,
                     contentDescription = null,
-                    tint = palette.primary,
+                    tint = if (message.error) palette.danger else palette.primary,
                     modifier = Modifier.size(11.dp),
                 )
             }
             Spacer(Modifier.width(8.dp))
             Text(
                 text = header,
-                color = palette.text,
+                color = if (message.error) palette.danger else palette.text,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -4357,26 +4417,34 @@ private fun AssistantCard(
     val showResultPart = part != MessagePart.REASONING_ONLY
     // v0.5.0：中间正文段只渲染正文（不显示交付文件、报错操作、输入中占位）
     val isIntermediate = part == MessagePart.INTERMEDIATE
-    val hasSkill = showProcessPart && !isIntermediate && message.skillName.isNotBlank()
-    val hasReasoning = showReasoning && showProcessPart && !isIntermediate && message.reasoning.isNotBlank()
+    // v0.5.5：报错消息条目（失败助手消息常显且标红，无时间/语音/交付）
+    val isErrorNotice = part == MessagePart.ERROR_VISIBLE
+    val hasSkill = showProcessPart && !isIntermediate && !isErrorNotice && message.skillName.isNotBlank()
+    val hasReasoning = showReasoning && showProcessPart && !isIntermediate && !isErrorNotice && message.reasoning.isNotBlank()
     // v0.1.91：显示层同样清洗开头「朋友」称呼前缀（流式阶段只隐藏不完整前缀，最终内容落盘也已清洗）
     val displayContent = remember(message.content, message.pending) {
         ReplyTextSanitizer.stripLeadingFriendPrefix(message.content, streaming = message.pending)
     }
     val hasContent = showResultPart && displayContent.isNotBlank()
-    val hasFiles = showResultPart && !isIntermediate && message.files.isNotEmpty()
+    val hasFiles = showResultPart && !isIntermediate && !isErrorNotice && message.files.isNotEmpty()
     // v0.1.65：出错回复拆分正文与报错段，只有报错段显示红色
     val (bodyText, errorText) = remember(displayContent, message.error) {
         if (!message.error) displayContent to "" else splitAssistantError(displayContent)
     }
     val showError = showResultPart && !isIntermediate && message.error
-    val canTyping = showResultPart && !isIntermediate && message.pending
+    val canTyping = showResultPart && !isIntermediate && !isErrorNotice && message.pending
+    // v0.5.5：失败自检诊断（AI 自检原因，界面直接展示，反馈时随复制一起带走）
+    val chatDiagnosis = remember(message.id, errorText, bodyText, message.error) {
+        if (message.error) ToolFailureDiagnosis.diagnose("chat", errorText.ifBlank { bodyText }) else null
+    }
 
     // 完全没有可显示内容的中间占位消息：不渲染空卡片
     if (!hasContent && !hasSkill && !hasReasoning && !hasFiles && !canTyping && !showError) return
 
     // 思考是否仍在流式进行（还没开始输出正文）
-    val thinkingActive = canTyping && displayContent.isBlank()
+    // v0.5.5（修复思考时间不动）：REASONING_ONLY 进程条目的 showResultPart=false → 旧 canTyping 恒 false，
+    // 导致 active=false、思考计时不启动（永远停在 0.0 秒）。改为只取决于消息是否仍 pending 且尚无正文。
+    val thinkingActive = !isIntermediate && !isErrorNotice && message.pending && displayContent.isBlank()
 
     // 已有思考内容在流式展示时，不再额外显示「思考中，正在准备回复…」占位行（避免重复占高）
     val showTyping = canTyping && bodyText.isBlank() && !hasReasoning
@@ -4472,6 +4540,17 @@ private fun AssistantCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            // v0.5.5：AI 自检诊断行（红色会话里直接给出原因与建议，用户反馈可一键复制）
+            if (chatDiagnosis != null && errorText.isNotBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "AI 自检 · ${chatDiagnosis.oneLine()}\n建议：${chatDiagnosis.suggestion}",
+                    color = palette.danger.copy(alpha = 0.85f),
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             }
         }
         if (showError && !message.pending) {
@@ -4479,6 +4558,7 @@ private fun AssistantCard(
             ErrorLogCopyPill(
                 id = message.id,
                 logText = errorText.ifBlank { bodyText },
+                diagnosis = chatDiagnosis,
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
@@ -4511,7 +4591,11 @@ private fun AssistantCard(
                         icon = MiaoIcons.Copy,
                         tint = if (copiedErr) palette.success else palette.textSub,
                         onClick = {
-                            clipboard.setText(AnnotatedString(errorText.ifBlank { bodyText }))
+                            val baseErr = errorText.ifBlank { bodyText }
+                            val withDiag = if (chatDiagnosis != null && !baseErr.contains("【AI 自检")) {
+                                baseErr + "\n\n" + chatDiagnosis.block()
+                            } else baseErr
+                            clipboard.setText(AnnotatedString(withDiag))
                             copiedErr = true
                             actionScope.launch {
                                 delay(1500L)
@@ -4759,9 +4843,13 @@ private fun ReasoningStrip(
         if (onToggleExpanded != null) onToggleExpanded() else expandedLocal = !expandedLocal
     }
     // v0.5.4：思考进行中 0.1 秒平滑计时（不再 1 秒一跳）；完成后仍显示固定总耗时
+    // v0.5.5：进行中但拿不到起始时间时显示「思考中」，不再误显示静态 0.0 秒
     val liveElapsedMs = if (active && liveStartedAtMs != null) rememberSmoothElapsed(liveStartedAtMs, true) else 0L
-    val shownElapsedMs = if (active && liveStartedAtMs != null) liveElapsedMs else elapsedMs
-    val elapsedLabel = shownElapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }
+    val elapsedLabel = if (active) {
+        if (liveStartedAtMs != null) "思考 ${"%.1f".format(liveElapsedMs / 1000.0)} 秒" else null
+    } else {
+        elapsedMs?.let { "思考 ${"%.1f".format(it / 1000.0)} 秒" }
+    }
     val label = when {
         active && expanded -> (elapsedLabel?.let { "$it · 完整思考链" } ?: "思考中 · 完整思考链")
         active -> (elapsedLabel ?: "思考中")

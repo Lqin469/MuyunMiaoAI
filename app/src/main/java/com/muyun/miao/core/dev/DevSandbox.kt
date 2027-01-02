@@ -72,6 +72,8 @@ object DevSandbox {
         "skill_install" to "安装 Skills / 插件 / 模块工具包：path 指向聊天附件（自动保存到工作区 附件/ 下）或工作区里的 .zip / .md / .txt / 文件夹；也可直接传入 content（SKILL.md 文本）与 name。安装后自动解析并启用（模块工具包会安装后提示手动确认启用），无需用 read_file 读取压缩包内容",
         // v0.5.0：内置交付功能（AI 交付成品清单）：任务收尾时调用，声明最终交付文件 + 说明 + 形态
         "deliver" to "交付成品（内置交付功能）：任务完成后由 AI 主动调用，声明最终交付文件清单 files（只列用户要的成品：APP→.apk、网页→.html、文档→最终文档）+ 交付说明 summary + 成果形态 kind（apk/web/doc/code/auto）。系统按清单生成交付卡片并校验形态（要 APP 必须含 .apk），只在正文罗列文件不算交付",
+        // v0.5.5：AI 配对 MCP 后必须注册到应用设置，否则「设置 → MCP 服务」看不到
+        "mcp_register" to "注册 MCP 服务到应用设置（配对 MCP 后必须调用）：传 name + url（http/https 的 Streamable HTTP 地址，如 http://127.0.0.1:8788/mcp）或 path（工作区里的 mcp.json，如 projects/xie-mcp-bridge/mcp.json），headers 每行 Key: Value，scope=global/project。调用后自动连接并拉取工具清单，服务立即出现在「设置 → MCP 服务」",
     )
 
     /** 从模型回复中解析全部工具调用块（支持一次回复多个 DEV_CALL）；格式不合法跳过。 */

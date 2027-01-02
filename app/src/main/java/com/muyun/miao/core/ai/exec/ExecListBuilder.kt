@@ -28,6 +28,11 @@ enum class MessagePart {
      * 只显示正文，不显示时间、语音播报与交付文件（语音/时间只在会话最终输出后出现）。
      */
     INTERMEDIATE,
+    /**
+     * v0.5.5：报错消息（助手报错/失败提示）——不归纳进思考过程，始终可见并标红；
+     * 显示正文与报错操作，不显示时间与语音播报。
+     */
+    ERROR_VISIBLE,
 }
 
 sealed interface ExecItem {
@@ -40,10 +45,13 @@ sealed interface ExecItem {
         val message: ChatMessage,
         val part: MessagePart = MessagePart.FULL,
         val reasoningElapsedMs: Long? = null,
+        /** v0.5.5：思考链仍在流式生成时的起始时间戳（界面据此做 0.1 秒平滑计时，修复时间不动）。 */
+        val reasoningStartedAtMs: Long? = null,
     ) : ExecItem {
         override val key: String get() = when (part) {
             MessagePart.REASONING_ONLY -> "m:${message.id}#r"
             MessagePart.INTERMEDIATE -> "m:${message.id}#i"
+            MessagePart.ERROR_VISIBLE -> "m:${message.id}#e"
             else -> "m:${message.id}"
         }
     }
@@ -120,6 +128,8 @@ object ExecListBuilder {
                 val text = source.reasoning
                 if (text.isBlank()) return
                 val pieceMs = exec.reasoningElapsedMs("msg-${source.id}")
+                // v0.5.5：记录仍在流式生成的思考起始时间（pending 消息的计时器 startedAt，缺省用消息时间戳）
+                val liveStart = if (source.pending) (exec.reasonings["msg-${source.id}"]?.startedAt ?: source.ts) else null
                 val prev = items.getOrNull(reasoningIdx) as? ExecItem.Message
                 if (prev != null && prev.part != MessagePart.CONTENT_ONLY && reasoningCount < REASONING_CHAIN_MAX_SEGMENTS) {
                     val total = when {
@@ -130,8 +140,10 @@ object ExecListBuilder {
                     items[reasoningIdx] = prev.copy(
                         message = prev.message.copy(
                             reasoning = listOf(prev.message.reasoning, text).filter { it.isNotBlank() }.joinToString("\n\n"),
+                            pending = prev.message.pending || source.pending,
                         ),
                         reasoningElapsedMs = total,
+                        reasoningStartedAtMs = liveStart ?: prev.reasoningStartedAtMs.takeIf { prev.message.pending },
                     )
                     reasoningCount++
                     return
@@ -142,6 +154,7 @@ object ExecListBuilder {
                     source.copy(content = "", files = emptyList(), skillName = ""),
                     MessagePart.REASONING_ONLY,
                     pieceMs,
+                    liveStart,
                 )
             }
 
@@ -167,6 +180,11 @@ object ExecListBuilder {
                 }
                 if (m.role == "tool") {
                     val callId = m.toolCallId.ifBlank { "c${m.id}" }
+                    // v0.5.5：失败工具始终直接可见（不进分组、不随整轮折叠隐藏），并标红展示报错摘要
+                    if (m.error) {
+                        items += ExecItem.Message(m)
+                        continue
+                    }
                     val group = exec.groupOf(callId)
                     if (group != null && group.callIds.size >= 2) {
                         if (emittedGroups.add(group.groupId)) {
@@ -200,6 +218,16 @@ object ExecListBuilder {
                     }
                 } else if (m.role == "assistant") {
                     if (m.content.isBlank() && m.reasoning.isBlank() && m.skillName.isBlank() && m.files.isEmpty()) continue
+                    // v0.5.5：报错助手消息不归纳进思考过程 —— 思考仍在链路里，报错正文单独以 ERROR_VISIBLE 常显（标红）
+                    if (m.error && m.content.isNotBlank()) {
+                        if (m.reasoning.isNotBlank()) mergeReasoning(m)
+                        items += ExecItem.Message(
+                            if (m.reasoning.isNotBlank()) m.copy(reasoning = "") else m,
+                            MessagePart.ERROR_VISIBLE,
+                        )
+                        closeChain()
+                        continue
+                    }
                     val reasoningOnly = m.content.isBlank() && m.files.isEmpty() && m.skillName.isBlank() && m.reasoning.isNotBlank()
                     if (reasoningOnly) {
                         mergeReasoning(m)
@@ -246,6 +274,22 @@ object ExecListBuilder {
                 .map { it.id }
                 .toSet()
 
+        /** v0.5.5：整轮折叠时仍必须可见的条目（失败工具、报错助手消息），按原始顺序。 */
+        fun buildAlwaysVisible(chunk: List<ChatMessage>, resultId: Long?): List<ExecItem> {
+            val res = ArrayList<ExecItem>()
+            for (c in chunk) {
+                if (c.role == "tool") {
+                    if (c.error) res += ExecItem.Message(c)
+                } else if (c.role == "assistant" && c.error && c.content.isNotBlank() && c.id != resultId) {
+                    res += ExecItem.Message(
+                        if (c.reasoning.isNotBlank()) c.copy(reasoning = "") else c,
+                        MessagePart.ERROR_VISIBLE,
+                    )
+                }
+            }
+            return res
+        }
+
         var i = 0
         while (i < messages.size) {
             val m = messages[i]
@@ -290,7 +334,8 @@ object ExecListBuilder {
                     if (showHeader) {
                         val expanded = exec.isTurnExpanded(turnId)
                         out += ExecItem.TurnHeader(turnId, summary, expanded)
-                        if (expanded) out += process
+                        // v0.5.5：折叠时失败工具/报错消息仍然显示（标红），不再被藏进思考过程找不到
+                        if (expanded) out += process else out += buildAlwaysVisible(chunk, result?.id)
                     }
                     // v0.4.9：重要正文段始终可见（不随步骤折叠隐藏）
                     // v0.5.0：用 INTERMEDIATE 标记为中间正文段——不显示时间/语音播报（仅最终输出才有）
