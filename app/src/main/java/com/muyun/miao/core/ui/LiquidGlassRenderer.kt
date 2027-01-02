@@ -14,13 +14,12 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import kotlin.math.min
 
 /**
- * clear 玻璃中心色调透明度（纯函数，可单测）：
- * fill alpha ≤ 0.70（卡片/胶囊/常规输入框，含深色玻璃 0.70）→ 0（完全清透，背景 1:1）；
- * 越不透明的表面（聊天输入区 0.86/0.94、弹窗底板 1.0）按比例保留薄雾，上限 0.26 保证文字可读。
+ * 无色 clear 玻璃中心色调透明度（纯函数，可单测）：
+ * fill alpha ≤ 0.70（卡片/胶囊/常规输入框）→ 0（完全清透，背景 1:1 透出）；
+ * 越不透明的表面（聊天输入区 0.86/0.94、弹窗底板）按比例保留极薄中性薄雾，上限 0.26 保证文字可读。
  */
 internal fun liquidCenterAlpha(fillAlpha: Float): Float {
     if (fillAlpha <= 0.70f) return 0f
@@ -30,11 +29,11 @@ internal fun liquidCenterAlpha(fillAlpha: Float): Float {
 /**
  * v0.6.3：玻璃液态表面渲染器（API 33+ 真实采样折射，低版本/失败自动回退矢量材质）。
  *
- * 折射逻辑（与 web/liquid-glass 的 WebGL2 参考实现同构）：
- * 1. 圆角矩形 SDF 求片元到边缘的厚度 t，按曲率 bend = (1 - t)^1.75 求法线方向偏移；
+ * 折射逻辑（与 web/liquid-glass 的 WebGL2 参考实现同构，v0.6.5 起为无色透明版）：
+ * 1. 圆角矩形 SDF 求片元到边缘的厚度 t，按曲率 bend = (1 - t)^1.35 求法线方向偏移；
  * 2. 以「窗口坐标 → 环境光场位图」的映射，沿法线向内偏移采样环境纹理（中心 bend=0 → 不偏移，透出原始背景）；
- * 3. R/G/B 三通道按不同色散系数采样 → 边缘出现真实 RGB 棱镜彩边；
- * 4. 叠加菲涅尔描边、左上高光、灰白发丝线；中心只保留极薄色调（uCenterAlpha）→ 通透不发灰；
+ * 3. R/G/B 三通道按极小色散系数采样（仅保留背景本身的微弱光学色散，不叠加青/粉彩边）；
+ * 4. 仅叠加白色菲涅尔描边、左上镜面高光、发丝线；色调为中性白/中性深灰，绝不混入主题色；
  * 5. 单次 drawPath（RuntimeShader paint），无逐帧动画/无额外重组；位图与环境仅在主题/尺寸变化时生成。
  */
 class LiquidGlassRenderer {
@@ -83,10 +82,16 @@ class LiquidGlassRenderer {
         } else {
             liquidCenterAlpha(fill.alpha)
         }
-        val argb = fill.toArgb()
-        val tr = ((argb shr 16) and 0xFF) / 255f
-        val tg = ((argb shr 8) and 0xFF) / 255f
-        val tb = (argb and 0xFF) / 255f
+        // v0.6.5：玻璃液态改为**无色透明** clear 材质 —— 中心色调/边缘过渡一律使用中性色（浅色=白 / 深色=中性深灰），
+        // 不再把 fill 的主色/强调色（或主题色）混进玻璃里，避免整屏发蓝/发绿
+        val tr: Float
+        val tg: Float
+        val tb: Float
+        if (palette.isDark) {
+            tr = 0.10f; tg = 0.10f; tb = 0.11f
+        } else {
+            tr = 1f; tg = 1f; tb = 1f
+        }
 
         try {
             sh.setFloatUniform("uOrigin", originX, originY)
@@ -97,7 +102,8 @@ class LiquidGlassRenderer {
             sh.setFloatUniform("uRadius", radiusPx)
             sh.setFloatUniform("uBevel", bevel)
             sh.setFloatUniform("uRefraction", refraction)
-            sh.setFloatUniform("uDispersion", 0.16f)
+            // 只保留极轻的光学通道色散（来自背景采样偏移本身），不再人为叠加青/粉彩边
+            sh.setFloatUniform("uDispersion", 0.05f)
             sh.setFloatUniform("uCenterAlpha", centerAlpha)
             sh.setFloatUniform("uTint", tr, tg, tb, 1f)
             sh.setFloatUniform("uDark", if (palette.isDark) 1f else 0f)
@@ -204,19 +210,19 @@ half4 main(float2 fragCoord) {
     float2 win = max(uWindow, float2(1.0, 1.0));
     float2 screenCenter = uOrigin + uSize * 0.5;
     if (uZoom > 1.001) {
-        // 凸透镜（液态 Tabs 选中块）：以中心为轴放大 + 桶形畸变，内部显示放大后的环境色（不透明）
+        // 凸透镜（液态 Tabs 选中块）：以中心为轴放大 + 桶形畸变，内部显示放大后的环境色（无色透明，仅采样背景）
         float r2 = dot(p, p) / max(uHalf.x * uHalf.x, 1.0);
         float2 lensP = p / uZoom * (1.0 + 0.10 * r2);
         float2 dLens = inward * (uRefraction * bend * 0.30);
         float2 baseUv = (screenCenter + lensP + dLens) / win * uBgSize;
         float2 disp = dLens / win * uBgSize;
-        half4 bgR = uBg.eval(baseUv + disp * uDispersion);
+        half4 bgR = uBg.eval(baseUv + disp * uDispersion * 0.6);
         half4 bgG = uBg.eval(baseUv);
-        half4 bgB = uBg.eval(baseUv - disp * uDispersion);
+        half4 bgB = uBg.eval(baseUv - disp * uDispersion * 0.6);
         float3 bg = float3(float(bgR.r), float(bgG.g), float(bgB.b));
         // 镜片中心轻微增透提亮（避免发灰），边缘仍由折射色主导
-        col = mix(bg, float3(1.0, 1.0, 1.0), 0.04 + 0.10 * pow(1.0 - t, 2.5));
-        alpha = mix(0.92, 0.98, edge);
+        col = mix(bg, float3(1.0, 1.0, 1.0), 0.04 + 0.08 * pow(1.0 - t, 2.5));
+        alpha = mix(0.88, 0.96, edge);
     } else if (edge > 0.002) {
         // 窗口坐标 → 环境位图坐标；沿法线向内偏移采样（中心 bend=0 不偏移）
         float2 screenPx = uOrigin + fragCoord;
@@ -227,7 +233,7 @@ half4 main(float2 fragCoord) {
         half4 bgB = uBg.eval(baseUv + disp * (1.0 - uDispersion));
         float3 bg = float3(float(bgR.r), float(bgG.g), float(bgB.b));
         col = mix(uTint.rgb, bg, edge);
-        alpha = mix(uCenterAlpha, 0.96, edge);
+        alpha = mix(uCenterAlpha, 0.92, edge);
     }
 
     // 左上斜向镜面光泽：只作用于边缘区域（t < 0.6），确保 clear 中心保持完全清透
@@ -244,14 +250,6 @@ half4 main(float2 fragCoord) {
     float hi = clamp(rim * 0.12 + spec * 0.95, 0.0, 0.92);
     col = mix(col, float3(1.0, 1.0, 1.0), hi);
     alpha = max(alpha, hi);
-
-    // RGB 棱镜色散细边：左上偏青蓝、右下偏粉红（克制强度，避免霓虹感）
-    float shift = n.x * 0.62 + n.y * 0.78;
-    float cyanW = clamp(-shift, 0.0, 1.0) * rim * 0.60;
-    float pinkW = clamp(shift, 0.0, 1.0) * rim * 0.55;
-    col = mix(col, float3(0.39, 0.90, 1.0), cyanW);
-    col = mix(col, float3(1.0, 0.60, 0.85), pinkW);
-    alpha = max(alpha, max(cyanW, pinkW) * 0.48);
 
     // 外缘发丝线
     float hair = smoothstep(1.8, 0.0, abs(d + 0.7));

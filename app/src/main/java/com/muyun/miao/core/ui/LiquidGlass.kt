@@ -17,7 +17,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Density
@@ -25,17 +24,17 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 /**
- * v0.6.3：苹果风格玻璃液态模式（Liquid Glass）表面材质。
+ * v0.6.5：无色透明玻璃液态模式（Clear Liquid Glass）表面材质。
  *
  * 两条渲染路径：
  * 1. **API 33+（首选）**：AGSL RuntimeShader 真实采样环境光场位图（[LiquidGlassEnv]），
- *    按圆角矩形 SDF 曲率在边缘做偏移折射 + RGB 三通道色散 + 菲涅尔描边；中心 `bend=0` 不做偏移、
- *    只保留极薄色调（uCenterAlpha），因此**清透、能透出背后内容且边缘折射清晰可见**；
- * 2. **API < 33 / 着色器创建失败（回退）**：纯 `drawWithCache` 矢量分层（主体渐变 + 斜向高光 +
- *    bevel 内壁 + RGB 色散细边 + 菲涅尔亮线 + 发丝线），继续保证通透观感与零逐帧开销。
+ *    按圆角矩形 SDF 曲率在边缘做偏移折射 + 菲涅尔描边；**全部为中性色**（浅色白 / 深色中性灰），
+ *    不混入主题主色/强调色，中心 `bend=0` 只按 uCenterAlpha 决定透明程度（卡片/胶囊为 0 = 背景 1:1 透出）；
+ * 2. **API < 33 / 着色器创建失败（回退）**：纯 `drawWithCache` 矢量分层（中性白薄层 + 斜向高光 +
+ *    中性 bevel 内壁 + 菲涅尔亮线 + 发丝线），同样不含任何色相，零逐帧开销。
  *
  * 性能与稳定性：
- * - 每条玻璃表面只缓存 1 个 RuntimeShader + 1 次 drawPath（比矢量版 6 次 draw 更少）；
+ * - 每条玻璃表面只缓存 1 个 RuntimeShader + 1 次 drawPath（比矢量版多次 draw 更少）；
  * - 环境位图仅在主题/窗口尺寸变化时生成一次（1/2 分辨率），非逐帧生成；
  * - 无实时模糊 / RenderEffect / 逐帧动画；不改变布局、命中区域与触摸行为。
  */
@@ -131,32 +130,31 @@ private fun DrawScope.drawLiquidGlassSurface(
     val dark = palette.isDark
     val w = size.width
     val h = size.height
-    // 基础填充透明度下限：保证输入框/卡片上的文字在彩色流体背景下依然可读
-    val a = fill.alpha.coerceIn(0.38f, 0.94f)
+    // 基础填充透明度：仅决定不透明度系数，不再带入任何主题色（v0.6.5 无色透明玻璃）
+    val k = (fill.alpha / 0.9f).coerceIn(0.35f, 1f)
 
-    // 1. 玻璃主体：顶部受光更亮 → 中部清透（透出背景流体）→ 底部带主色折射
-    val core = Brush.verticalGradient(
-        0.00f to lerp(fill, Color.White, if (dark) 0.12f else 0.30f).copy(alpha = (a * 0.94f).coerceAtMost(0.95f)),
-        0.46f to fill.copy(alpha = (a * 0.80f).coerceAtLeast(0.26f)),
-        1.00f to lerp(fill, palette.primary, if (dark) 0.18f else 0.06f).copy(alpha = (a * 0.90f).coerceAtMost(0.94f)),
-        startY = 0f,
-        endY = h,
+    // 1. 玻璃主体：中性白（深色为中性浅灰）薄层 —— 顶部受光略亮 → 中部最清透 → 底部轻微回光，不含任何色相
+    drawPath(
+        path = path,
+        brush = Brush.verticalGradient(
+            0.00f to Color.White.copy(alpha = (if (dark) 0.22f else 0.40f) * k),
+            0.46f to Color.White.copy(alpha = (if (dark) 0.05f else 0.08f) * k),
+            1.00f to Color.White.copy(alpha = (if (dark) 0.14f else 0.22f) * k),
+            startY = 0f,
+            endY = h,
+        ),
     )
-    drawPath(path = path, brush = core)
 
     clipPath(path) {
-        // 2. 单一斜向渐变同时承担：左上镜面高光 + 右下环境色回光 + 底部主色折射。
-        //    v0.6.2 性能收敛：把原来的 3 层全表面径向渐变 + 1 层斜向带合并为 1 次 draw，
-        //    每个玻璃表面只保留“主体填充 + 斜向光泽”2 次全表面绘制，降低大面积 overdraw。
+        // 2. 单一斜向镜面光泽（左上白 → 透明 → 右下极淡白），不再混入主色/强调色
         drawRect(
             brush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = if (dark) 0.34f else 0.68f),
-                0.16f to Color.White.copy(alpha = if (dark) 0.12f else 0.26f),
+                0.00f to Color.White.copy(alpha = if (dark) 0.30f else 0.56f),
+                0.16f to Color.White.copy(alpha = if (dark) 0.10f else 0.22f),
                 0.36f to Color.Transparent,
                 0.62f to Color.Transparent,
-                0.84f to lerp(palette.accent, Color.White, if (dark) 0.06f else 0.18f)
-                    .copy(alpha = if (dark) 0.26f else 0.34f),
-                1.00f to palette.primary.copy(alpha = if (dark) 0.20f else 0.12f),
+                0.84f to Color.White.copy(alpha = if (dark) 0.10f else 0.16f),
+                1.00f to Color.White.copy(alpha = if (dark) 0.06f else 0.10f),
                 start = Offset(0f, 0f),
                 end = Offset(w, h),
             ),
@@ -164,16 +162,15 @@ private fun DrawScope.drawLiquidGlassSurface(
             size = size,
         )
 
-        // 3. 内壁厚度（bevel）：宽描边被圆角裁剪后只保留内半圈，形成渐变发光内缘
+        // 3. 内壁厚度（bevel）：中性白渐变内缘（顶部最亮 → 透明 → 底部略回亮）
         drawPath(
             path = path,
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (dark) 0.42f else 0.85f),
-                    Color.White.copy(alpha = 0.16f),
+                    Color.White.copy(alpha = if (dark) 0.40f else 0.80f),
+                    Color.White.copy(alpha = 0.14f),
                     Color.Transparent,
-                    palette.primary.copy(alpha = if (dark) 0.24f else 0.16f),
-                    palette.accent.copy(alpha = if (dark) 0.36f else 0.30f),
+                    Color.White.copy(alpha = if (dark) 0.16f else 0.24f),
                 ),
                 startY = 0f,
                 endY = h,
@@ -181,23 +178,7 @@ private fun DrawScope.drawLiquidGlassSurface(
             style = Stroke(width = 10.dp.toPx()),
         )
 
-        // 7. RGB 棱镜色散：左（青蓝）→ 右（粉红）的极细内缘彩边
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFF63E6FF).copy(alpha = if (dark) 0.36f else 0.55f),
-                    Color.Transparent,
-                    Color.Transparent,
-                    Color(0xFFFF9AD8).copy(alpha = if (dark) 0.32f else 0.50f),
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(w, h),
-            ),
-            style = Stroke(width = 2.6.dp.toPx()),
-        )
-
-        // 8. 菲涅尔锐利亮线（上缘最亮，向下渐弱再轻微回亮）
+        // 4. 菲涅尔锐利亮线（上缘最亮，向下渐弱再轻微回亮）
         drawPath(
             path = path,
             brush = Brush.verticalGradient(
@@ -213,7 +194,7 @@ private fun DrawScope.drawLiquidGlassSurface(
         )
     }
 
-    // 9. 最外发丝线：浅色背景上仍能看清玻璃边界
+    // 5. 最外发丝线：浅色背景上仍能看清玻璃边界
     drawPath(path = path, color = borderColor, style = Stroke(width = 1.dp.toPx()))
 }
 
@@ -226,15 +207,15 @@ private fun DrawScope.drawLiquidGlassAccent(
     val w = size.width
     val h = size.height
     clipPath(path) {
-        // 单一斜向高光渐变（顶部镜面高光 → 透明 → 底部压暗），1 次绘制完成主色控件的玻璃光泽
+        // 单一斜向中性光泽（顶部镜面高光 → 透明 → 底部轻微压暗），1 次绘制完成玻璃控件的镜面质感
         drawRect(
             brush = Brush.linearGradient(
-                0.00f to Color.White.copy(alpha = if (dark) 0.30f else 0.42f),
-                0.20f to Color.White.copy(alpha = if (dark) 0.12f else 0.16f),
+                0.00f to Color.White.copy(alpha = if (dark) 0.30f else 0.46f),
+                0.20f to Color.White.copy(alpha = if (dark) 0.12f else 0.18f),
                 0.46f to Color.Transparent,
                 0.74f to Color.Transparent,
-                0.88f to Color.Black.copy(alpha = if (dark) 0.10f else 0.05f),
-                1.00f to Color.Black.copy(alpha = if (dark) 0.20f else 0.10f),
+                0.88f to Color.Black.copy(alpha = if (dark) 0.10f else 0.04f),
+                1.00f to Color.Black.copy(alpha = if (dark) 0.20f else 0.08f),
                 start = Offset(0f, 0f),
                 end = Offset(w, h),
             ),
@@ -256,21 +237,6 @@ private fun DrawScope.drawLiquidGlassAccent(
             ),
             style = Stroke(width = 6.dp.toPx()),
         )
-        // 色散细边
-        drawPath(
-            path = path,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFF7CEBFF).copy(alpha = if (dark) 0.40f else 0.58f),
-                    Color.Transparent,
-                    Color.Transparent,
-                    Color(0xFFFFA0DC).copy(alpha = if (dark) 0.34f else 0.50f),
-                ),
-                start = Offset(0f, 0f),
-                end = Offset(w, h),
-            ),
-            style = Stroke(width = 2.2.dp.toPx()),
-        )
         // 顶缘亮线
         drawPath(
             path = path,
@@ -286,29 +252,35 @@ private fun DrawScope.drawLiquidGlassAccent(
             style = Stroke(width = 1.6.dp.toPx()),
         )
     }
+    // 中性发丝描边：保证无色玻璃控件在浅色/深色底上都有清晰边界
+    drawPath(
+        path = path,
+        color = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.10f),
+        style = Stroke(width = 1.dp.toPx()),
+    )
 }
 
-/** 液态模式下的主操作按钮画刷（镜面高光 → 主色 → 主色深）；非液态保持原主题主渐变。 */
+/**
+ * 液态模式下的主操作按钮画刷：v0.6.5 起为**无色透明玻璃**（浅色中性白 / 深色中性浅灰），
+ * 不再使用主色渐变染色；文字与图标颜色由调用方按明暗切换为主色/白色。
+ * 非液态保持原主题主渐变。
+ */
 fun liquidPrimaryBrush(palette: MiaoPalette): Brush =
     if (!palette.glassLiquid) {
         palette.primaryBrush()
+    } else if (palette.isDark) {
+        Brush.verticalGradient(listOf(Color(0xCC2C2C30), Color(0x991D1D20)))
     } else {
-        Brush.verticalGradient(
-            listOf(
-                lerp(palette.primary, Color.White, 0.40f).copy(alpha = 0.96f),
-                palette.primary.copy(alpha = 0.94f),
-                lerp(palette.primaryDeep, palette.primary, 0.22f).copy(alpha = 0.94f),
-            ),
-        )
+        Brush.verticalGradient(listOf(Color(0xE6FFFFFF), Color(0xB8FFFFFF)))
     }
 
-/** 液态高光描边画刷（旧入口保留，供聊天页等自定义控件复用）。 */
+/** 液态高光描边画刷（无色版：仅中性白，供聊天页等自定义控件复用）。 */
 fun liquidStrokeBrush(palette: MiaoPalette): Brush =
     Brush.verticalGradient(
         listOf(
             Color.White.copy(alpha = if (palette.isDark) 0.52f else 0.94f),
             Color.White.copy(alpha = 0.16f),
-            palette.primary.copy(alpha = if (palette.isDark) 0.32f else 0.22f),
+            Color.White.copy(alpha = if (palette.isDark) 0.28f else 0.34f),
             Color.White.copy(alpha = 0.22f),
         ),
     )

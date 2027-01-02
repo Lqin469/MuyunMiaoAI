@@ -129,6 +129,19 @@ fun Modifier.pressableLong(
 fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
     val palette = MiaoColors.current
     val wallpaper = LocalWallpaper.current
+    val density = LocalDensity.current
+    val windowSize = LocalWindowInfo.current.containerSize
+    // v0.6.5（修复）：环境位图只在「玻璃液态 + 非壁纸背景」时有效；壁纸背景或关闭玻璃时清空，
+    // 避免着色器采样到上一套主题/旧尺寸的过期位图（画面折射出错/串色），也避免 2.5MB 位图常驻内存。
+    SideEffect {
+        if (palette.glassLiquid && !wallpaper.active) {
+            val wPx = if (windowSize.width > 0) windowSize.width else with(density) { 1080.dp.roundToPx() }
+            val hPx = if (windowSize.height > 0) windowSize.height else with(density) { 2340.dp.roundToPx() }
+            LiquidGlassEnv.update(palette, wPx, hPx)
+        } else {
+            LiquidGlassEnv.clear()
+        }
+    }
     if (wallpaper.active) {
         // 自定义背景图：图片 + 页面色薄纱铺满整个应用（首页 / 对话 / 抽屉 / 设置）
         Box(modifier = Modifier.fillMaxSize()) {
@@ -143,16 +156,6 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
     }
     // 纯白预设（含玻璃液态模式）始终保持纯白底：不染色、不叠光晕，避免“纯白变淡蓝”
     val white = palette.id == "white"
-    val dark = palette.isDark
-    // v0.6.3：玻璃液态模式生成/更新环境光场位图（1/2 分辨率，仅主题或窗口尺寸变化时重建），
-    // 供 AGSL 折射着色器按屏幕位置采样；非玻璃模式不生成。
-    if (palette.glassLiquid) {
-        val density = LocalDensity.current
-        val windowSize = LocalWindowInfo.current.containerSize
-        val wPx = if (windowSize.width > 0) windowSize.width else with(density) { 1080.dp.roundToPx() }
-        val hPx = if (windowSize.height > 0) windowSize.height else with(density) { 2340.dp.roundToPx() }
-        SideEffect { LiquidGlassEnv.update(palette, wPx, hPx) }
-    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -161,6 +164,8 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
                 else Brush.linearGradient(listOf(palette.bgTop, palette.bgBottom)),
             ),
     ) {
+        // v0.6.5：玻璃液态不再绘制彩色色斑（主色/强调色大光斑曾把整屏染蓝/染绿）；
+        // 背景与普通模式保持同一份主题底 + 两团极淡光晕，玻璃层只做无色折射（环境位图与这里逐像素对齐）。
         if (!white) Canvas(modifier = Modifier.fillMaxSize()) {
             fun drawGlow(center: Offset, radius: Float, color: Color) {
                 drawCircle(
@@ -174,38 +179,19 @@ fun MiaoBackground(content: @Composable BoxScope.() -> Unit) {
                 )
             }
             if (palette.glassLiquid) {
-                // v0.6.2 玻璃液态：多层流体色场（主色 / 强调色大光斑 + 斜向光带），
-                // 静态渐变一次性填充，无逐帧动画 / 无实时模糊，滚动与切页零额外开销。
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            palette.bgTop,
-                            lerp(palette.bgTop, palette.accent, 0.30f),
-                            palette.bgBottom,
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width, size.height),
-                    ),
-                )
-                // v0.6.2：3 团大色斑（性能收敛：相比逐层叠加更少全屏填充，每帧只重放已缓存显示列表）
+                // v0.6.5：玻璃液态 —— 背景为中性灰阶（浅色近白 / 深色近黑）+ 中性明暗光晕，
+                // 不引入任何主色/强调色，保证“无色透明玻璃”；与 LiquidGlassEnv 环境位图逐像素对齐。
                 drawGlow(
-                    center = Offset(size.width * 0.14f, size.height * 0.12f),
-                    radius = size.width * 0.84f,
-                    color = palette.primary.copy(alpha = if (dark) 0.46f else 0.32f),
+                    center = Offset(size.width * 0.12f, size.height * 0.08f),
+                    radius = size.width * 0.72f,
+                    color = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.90f),
                 )
                 drawGlow(
-                    center = Offset(size.width * 0.94f, size.height * 0.20f),
-                    radius = size.width * 0.74f,
-                    color = palette.accent.copy(alpha = if (dark) 0.40f else 0.38f),
-                )
-                drawGlow(
-                    center = Offset(size.width * 0.12f, size.height * 0.86f),
-                    radius = size.width * 0.80f,
-                    color = lerp(palette.accent, palette.primaryDeep, 0.45f)
-                        .copy(alpha = if (dark) 0.40f else 0.30f),
+                    center = Offset(size.width * 0.95f, size.height * 0.78f),
+                    radius = size.width * 0.66f,
+                    color = if (palette.isDark) Color.Black.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.05f),
                 )
             } else {
-                // 原版：两团低透明度光晕（与旧实现逐像素一致）
                 drawGlow(
                     center = Offset(size.width * 0.12f, size.height * 0.08f),
                     radius = size.width * 0.72f,
@@ -240,8 +226,8 @@ fun GlassCard(
                 elevation = elevation,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.18f),
-                spotColor = palette.primary.copy(alpha = 0.16f),
+                ambientColor = palette.shadowTint(0.18f),
+                spotColor = palette.shadowTint(0.16f),
             )
             .clip(shape)
             .glassSurface(shape = shape, palette = palette, fill = background, borderColor = palette.hairline)
@@ -249,6 +235,10 @@ fun GlassCard(
         content = content,
     )
 }
+
+/** v0.6.5：投影色 —— 液态玻璃模式用中性黑投影（避免蓝色/彩色光晕发色），普通模式保持主题主色投影。 */
+fun MiaoPalette.shadowTint(alpha: Float): Color =
+    if (glassLiquid) Color.Black.copy(alpha = alpha * 0.55f) else primary.copy(alpha = alpha)
 
 /** 主题主渐变画刷。 */
 fun MiaoPalette.primaryBrush(): Brush =
@@ -281,12 +271,18 @@ fun PrimaryButton(
     } else {
         SolidColor(palette.text.copy(alpha = 0.10f))
     }
+    // v0.6.5：玻璃液态主按钮改为无色透明玻璃底 —— 浅色用主题主色文字/图标、深色用白色，保证对比度
+    val fg = when {
+        !enabled -> palette.textFaint
+        palette.glassLiquid -> if (palette.isDark) Color.White else palette.primary
+        else -> Color.White
+    }
     Box(
         modifier = modifier
             .height(52.dp)
             .pressable(onClick = onClick, shape = shape, enabled = enabled, scaleDown = 0.97f)
             .background(background, shape)
-            // v0.6.2：主按钮液态玻璃覆盖层（顶部镜面高光 / 内壁亮边 / RGB 色散细边）；非液态模式原样返回
+            // v0.6.2：主按钮液态玻璃覆盖层（顶部镜面高光 / 内壁亮边）；v0.6.5 去除彩色描边，仅保留中性高光
             .glassAccent(shape, palette, enabled),
         contentAlignment = Alignment.Center,
     ) {
@@ -298,13 +294,13 @@ fun PrimaryButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) Color.White else palette.textFaint,
+                    tint = fg,
                     modifier = Modifier.size(18.dp),
                 )
             }
             Text(
                 text = text,
-                color = if (enabled) Color.White else palette.textFaint,
+                color = fg,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -582,12 +578,14 @@ fun MiaoSwitch(
     modifier: Modifier = Modifier,
 ) {
     val palette = MiaoColors.current
+    // v0.6.5：玻璃液态开关轨道改为无色透明玻璃（选中态用中性白/浅灰玻璃 + 旋钮位置区分），不再用主色染色
     val track: Brush = if (palette.glassLiquid && checked) {
         Brush.verticalGradient(
-            listOf(
-                androidx.compose.ui.graphics.lerp(palette.primary, Color.White, 0.24f).copy(alpha = 0.92f),
-                palette.primaryDeep.copy(alpha = 0.88f),
-            ),
+            if (palette.isDark) {
+                listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.16f))
+            } else {
+                listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.66f))
+            },
         )
     } else {
         SolidColor(if (checked) palette.primary else palette.text.copy(alpha = 0.14f))

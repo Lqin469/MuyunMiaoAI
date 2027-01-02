@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import kotlin.math.max
 
@@ -16,8 +15,9 @@ import kotlin.math.max
  *
  * 为什么需要它：
  * - v0.6.2 的 Compose 矢量表面只能模拟高光/描边，**没有对背景做任何采样**，所以“折射”实际不可见、通透感也靠半透明叠加；
- * - 这里把与 [MiaoBackground] 玻璃液态模式一致的「渐变底 + 3 团主色/强调色光斑」预渲染成 1/2 分辨率位图
- *   （1080×2340 → 540×1170，约 2.5MB），供每个玻璃表面在边缘按 SDF 曲率偏移采样 → 真正可见的折射 + RGB 色散；
+ * - 这里把 **MiaoBackground 实际绘制的背景**（主题底渐变 + 两团极淡光晕；v0.6.5 起不再有彩色大光斑）
+ *   预渲染成 1/2 分辨率位图（1080×2340 → 540×1170，约 2.5MB），供每个玻璃表面在边缘按 SDF 曲率偏移采样
+ *   → 无色透明玻璃：折射到的就是背后的真实画面，不会凭空染色；
  * - 只在主题 / 窗口尺寸变化时重建一次（签名命中直接复用），**非逐帧生成**，不新增依赖、不增加每帧 CPU 开销；
  * - 纯白预设生成纯白位图，保证折射层不会把纯白画面染成淡蓝。
  */
@@ -85,16 +85,16 @@ object LiquidGlassEnv {
         // 纯白预设：保持纯白环境（只保留玻璃自身高光与描边，不染蓝）
         if (palette.id == "white") return bmp
 
-        val dark = palette.isDark
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val mid = lerp(palette.bgTop, palette.accent, 0.30f)
+        // v0.6.5：环境位图严格镜像 MiaoBackground 实际背景 —— 主题底渐变 + 两团极淡光晕（不再叠加彩色大光斑/光带），
+        // 这样玻璃折射采到的就是“后面的真实背景”，不会凭空出现蓝/绿色块，也不会出现边缘与中心对不上的色差。
         paint.shader = LinearGradient(
             0f,
             0f,
             bw.toFloat(),
             bh.toFloat(),
-            intArrayOf(palette.bgTop.toArgb(), mid.toArgb(), palette.bgBottom.toArgb()),
-            floatArrayOf(0f, 0.5f, 1f),
+            intArrayOf(palette.bgTop.toArgb(), palette.bgBottom.toArgb()),
+            null,
             Shader.TileMode.CLAMP,
         )
         canvas.drawRect(0f, 0f, bw.toFloat(), bh.toFloat(), paint)
@@ -113,50 +113,10 @@ object LiquidGlassEnv {
             )
             canvas.drawCircle(cx, cy, radius, paint)
         }
-        // 与 MiaoBackground 玻璃液态模式的 3 团光斑保持一致
-        glow(0.14f, 0.12f, 0.84f, palette.primary, if (dark) 0.46f else 0.32f)
-        glow(0.94f, 0.20f, 0.74f, palette.accent, if (dark) 0.40f else 0.38f)
-        glow(
-            0.12f,
-            0.86f,
-            0.80f,
-            lerp(palette.accent, palette.primaryDeep, 0.45f),
-            if (dark) 0.40f else 0.30f,
-        )
-        // 额外的高频光带：只在折射带（边缘）被偏移采样到，让“背景被玻璃弯折”一眼可见；
-        // 中心区域由真实背景透出，不受这些光带影响。
-        val band1 = Paint(Paint.ANTI_ALIAS_FLAG)
-        band1.shader = LinearGradient(
-            0f,
-            bh * 0.34f,
-            bw.toFloat(),
-            bh * 0.02f,
-            intArrayOf(
-                Color.Transparent.toArgb(),
-                Color.White.copy(alpha = if (dark) 0.12f else 0.22f).toArgb(),
-                Color.Transparent.toArgb(),
-            ),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, bw.toFloat(), bh.toFloat(), band1)
-        val band2 = Paint(Paint.ANTI_ALIAS_FLAG)
-        band2.shader = LinearGradient(
-            0f,
-            bh * 0.68f,
-            bw.toFloat(),
-            bh * 0.94f,
-            intArrayOf(
-                Color.Transparent.toArgb(),
-                lerp(palette.accent, Color.White, 0.25f)
-                    .copy(alpha = if (dark) 0.16f else 0.24f)
-                    .toArgb(),
-                Color.Transparent.toArgb(),
-            ),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, bw.toFloat(), bh.toFloat(), band2)
+        val dark = palette.isDark
+        // v0.6.5：与 MiaoBackground 玻璃液态模式一致 —— 中性明暗光晕（白/黑），不含任何色相
+        glow(0.12f, 0.08f, 0.72f, Color.White, if (dark) 0.10f else 0.90f)
+        glow(0.95f, 0.78f, 0.66f, Color.Black, if (dark) 0.45f else 0.05f)
         return bmp
     }
 }

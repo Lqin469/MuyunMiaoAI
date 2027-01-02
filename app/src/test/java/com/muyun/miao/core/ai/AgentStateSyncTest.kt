@@ -145,9 +145,20 @@ class AgentStateSyncTest {
         assertEquals("纯白 + 液态背景底必须保持 #FFFFFF", Color(0xFFFFFFFF), whiteLiquid.bgBottom)
         assertEquals("纯白预设主色不应被改写", whiteNormal.primary, whiteLiquid.primary)
 
-        // 非纯白预设的液态模式仍会强化流体背景色（确保上面的例外只作用于纯白）
+        // 非纯白预设的液态模式：v0.6.5 起背景改为中性灰阶（不再沿用彩色主题底 / 不向主色染色），玻璃表面为中性无色
         val mistLiquid = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = false, glassLiquid = true)
-        assertTrue(mistLiquid.bgTop != MiaoPalettes.mist.bgTop || mistLiquid.bgBottom != MiaoPalettes.mist.bgBottom)
+        assertEquals("液态模式背景顶必须为中性灰（R=G=B）", 0f, mistLiquid.bgTop.red - mistLiquid.bgTop.blue, 1e-3f)
+        assertEquals("液态模式背景顶必须为中性灰（R=G=B）", 0f, mistLiquid.bgTop.red - mistLiquid.bgTop.green, 1e-3f)
+        assertEquals("液态模式背景底必须为中性灰（R=G=B）", 0f, mistLiquid.bgBottom.red - mistLiquid.bgBottom.blue, 1e-3f)
+        val duskLiquid = MiaoPalettes.resolve("dusk", 0xFF4F6BEDL, dark = false, glassLiquid = true)
+        assertEquals("暮霞等彩色预设开启液态后背景也应为中性灰", 0f, duskLiquid.bgTop.red - duskLiquid.bgTop.blue, 1e-3f)
+        assertEquals("浅色玻璃表面必须为中性白", Color.White, mistLiquid.glass.copy(alpha = 1f))
+        assertEquals("浅色卡片玻璃必须为中性白", Color.White, mistLiquid.glassSoft.copy(alpha = 1f))
+        assertEquals("玻璃透明度须 ≤ 0.70 以便中心完全清透", 0f, com.muyun.miao.core.ui.liquidCenterAlpha(mistLiquid.glass.alpha), 1e-6f)
+        val darkMistLiquid = MiaoPalettes.resolve("mist", 0xFF4F6BEDL, dark = true, glassLiquid = true)
+        assertEquals("深色背景顶必须为中性黑（R=G=B）", 0f, darkMistLiquid.bgTop.red - darkMistLiquid.bgTop.blue, 1e-3f)
+        assertEquals("深色玻璃表面必须为中性深灰（去蓝调）", 0f, darkMistLiquid.glass.red - darkMistLiquid.glass.blue, 1e-3f)
+        assertEquals("深色卡片玻璃必须为中性深灰", 0f, darkMistLiquid.glassSoft.red - darkMistLiquid.glassSoft.blue, 1e-3f)
 
         // 色环展示：纯白预设显示纯白本身，其余显示主色
         assertEquals(Color.White, MiaoPalettes.swatchColor(MiaoPalettes.white))

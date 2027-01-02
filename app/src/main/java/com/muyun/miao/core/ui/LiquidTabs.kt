@@ -68,8 +68,8 @@ fun LiquidSegmentedTabs(
                 elevation = 6.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.16f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
+                ambientColor = palette.shadowTint(0.16f),
+                spotColor = palette.shadowTint(0.10f),
             )
             .clip(shape)
             .glassSurface(
@@ -142,8 +142,8 @@ fun SolidSegmentedTabs(
                 elevation = 6.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.16f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
+                ambientColor = palette.shadowTint(0.16f),
+                spotColor = palette.shadowTint(0.10f),
             )
             .clip(shape)
             .background(palette.glass)
@@ -164,8 +164,8 @@ fun SolidSegmentedTabs(
                                     elevation = 5.dp,
                                     shape = shape,
                                     clip = false,
-                                    ambientColor = palette.primary.copy(alpha = 0.35f),
-                                    spotColor = palette.primary.copy(alpha = 0.25f),
+                                    ambientColor = palette.shadowTint(0.35f),
+                                    spotColor = palette.shadowTint(0.25f),
                                 )
                                 .background(palette.primaryBrush(), shape)
                         } else {

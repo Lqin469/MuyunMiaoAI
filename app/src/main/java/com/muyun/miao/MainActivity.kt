@@ -1,5 +1,6 @@
 package com.muyun.miao
 
+import com.muyun.miao.core.ui.shadowTint
 import com.muyun.miao.ui.common.AppDialogBackGuard
 import com.muyun.miao.ui.common.ImeBackGuard
 
@@ -1607,8 +1608,8 @@ private fun CloudLocalSwitch(
                 elevation = 6.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.14f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
+                ambientColor = palette.shadowTint(0.14f),
+                spotColor = palette.shadowTint(0.10f),
             )
             .clip(shape)
             .then(surfaceModifier)
@@ -1676,8 +1677,8 @@ private fun DrawerPanel(
                 elevation = 24.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.28f),
-                spotColor = palette.primary.copy(alpha = 0.20f),
+                ambientColor = palette.shadowTint(0.28f),
+                spotColor = palette.shadowTint(0.20f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.97f))
@@ -1767,8 +1768,8 @@ private fun DrawerPanel(
                             elevation = 6.dp,
                             shape = pillShape,
                             clip = false,
-                            ambientColor = palette.primary.copy(alpha = 0.35f),
-                            spotColor = palette.primary.copy(alpha = 0.25f),
+                            ambientColor = palette.shadowTint(0.35f),
+                            spotColor = palette.shadowTint(0.25f),
                         )
                         .clip(pillShape)
                         .background(palette.primaryBrush(), pillShape)
@@ -2311,8 +2312,8 @@ private fun ConversationActionSheet(
                 elevation = 24.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
+                ambientColor = palette.shadowTint(0.24f),
+                spotColor = palette.shadowTint(0.18f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.98f))

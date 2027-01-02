@@ -73,9 +73,16 @@ class TrustTaintTracker {
         }
     }
 
-    /** 外部附件 / 下载目录判定（宿主或容器路径均识别）。 */
+    /** 外部附件 / 下载目录判定（宿主或容器路径均识别）；v0.6.5 修复：AI 工作区（Mychangwu / 容器 workspace）不算外部附件。 */
     fun isExternalAttachmentPath(path: String): Boolean {
         val n = path.replace('\\', '/').lowercase(Locale.ROOT)
+        // 工作区是 AI 自己的产物目录（/storage/emulated/0/Mychangwu、/root/workspace、相对 projects/...）
+        // 误把工作区文件当成外部附件会导致同一轮后续 run/env_call 全部被要求确认，破坏正常开发流程。
+        if (n.startsWith("/root/workspace/") || n == "/root/workspace" ||
+            n.contains("/mychangwu/") || n.endsWith("/mychangwu")
+        ) {
+            return false
+        }
         return n.contains("/附件/") || n.contains("/download/") || n.contains("/documents/") ||
             n.startsWith("/sdcard/") || n.startsWith("/storage/") || n.contains("content://") ||
             n.contains("downloads")

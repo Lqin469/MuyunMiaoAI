@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,6 +65,8 @@ fun LiquidMetaballButton(
         LegacyMetaballFallback(text, icon, onClick, modifier, enabled)
         return
     }
+    // v0.6.5：无色素玻璃 button —— 按钮本体为中性白/中性深灰玻璃，图标与文字用主题主色（深色模式用白色）
+    val fg = if (palette.isDark) Color.White else palette.primary
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -120,7 +121,7 @@ fun LiquidMetaballButton(
             ) {
                 Text(
                     text = text,
-                    color = Color.White.copy(alpha = if (enabled) 1f else 0.6f),
+                    color = fg.copy(alpha = if (enabled) 1f else 0.5f),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -131,7 +132,7 @@ fun LiquidMetaballButton(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color.White.copy(alpha = if (enabled) 1f else 0.6f),
+            tint = fg.copy(alpha = if (enabled) 1f else 0.5f),
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .offset(x = 13.dp)
@@ -152,6 +153,7 @@ private fun LegacyMetaballFallback(
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(20.dp)
     val background = if (enabled) liquidPrimaryBrush(palette) else androidx.compose.ui.graphics.SolidColor(palette.text.copy(alpha = 0.10f))
+    val fg = if (palette.isDark) Color.White else palette.primary
     Box(
         modifier = modifier
             .height(52.dp)
@@ -164,13 +166,13 @@ private fun LegacyMetaballFallback(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) Color.White else palette.textFaint,
+                tint = if (enabled) fg else palette.textFaint,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = text,
-                color = if (enabled) Color.White else palette.textFaint,
+                color = if (enabled) fg else palette.textFaint,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -221,8 +223,9 @@ private class MetaballRenderer {
     ) {
         val s = shader ?: return
         val p = paint ?: return
-        val top = lerp(palette.primary, Color.White, 0.34f)
-        val bottom = lerp(palette.primaryDeep, Color.Black, 0.06f)
+        // v0.6.5：无色透明玻璃按钮 —— 本体只用中性白（浅色）/中性深灰（深色），不再用主色渐变
+        val top = if (palette.isDark) Color(0xFF2E2E32) else Color.White
+        val bottom = if (palette.isDark) Color(0xFF1C1C1F) else Color(0xFFE4E6EA)
         val topA = top.toArgb()
         val botA = bottom.toArgb()
         fun r(a: Int) = ((a shr 16) and 0xFF) / 255f
@@ -237,7 +240,7 @@ private class MetaballRenderer {
             s.setFloatUniform("uMerge", merge.coerceIn(0f, 1f))
             s.setFloatUniform("uColorA", r(topA), g(topA), b(topA), 1f)
             s.setFloatUniform("uColorB", r(botA), g(botA), b(botA), 1f)
-            s.setFloatUniform("uAlpha", if (enabled) 1f else 0.5f)
+            s.setFloatUniform("uAlpha", if (enabled) 0.78f else 0.40f)
         } catch (t: Throwable) {
             ok = false
             return
@@ -296,6 +299,7 @@ float field(float2 p) {
     return smin(dPair, dBridge, max(k, 7.0 * gate));
 }
 
+// 图标与文字在顶层 DOM，保持锐利；光学层只画中性玻璃本体与高光（不含任何色相）
 half4 main(float2 fragCoord) {
     float d = field(fragCoord);
     float cov = smoothstep(0.9, -0.9, d);
@@ -309,13 +313,12 @@ half4 main(float2 fragCoord) {
 
     float bevel = max(uIconR * 1.15, 8.0);
     float t = clamp(-d / bevel, 0.0, 1.0);
-    float bend = pow(1.0 - t, 1.4);
 
-    // 本体主色渐变（上亮下深）
+    // 本体中性渐变（浅色白 / 深色深灰）
     float gyMix = clamp((fragCoord.y - uBody.y) / max(uBodySize.y, 1.0), 0.0, 1.0);
     float3 col = mix(uColorA.rgb, uColorB.rgb, gyMix);
 
-    // 左上斜向镜面光泽（偏边缘更亮，中心保持饱满主色）
+    // 左上斜向镜面光泽（偏边缘更亮）
     float diag = clamp(1.0 - (fragCoord.x + fragCoord.y) / max(uSize.x + uSize.y, 1.0), 0.0, 1.0);
     float sheen = pow(diag, 2.0) * 0.30 * smoothstep(0.95, 0.0, t);
     col = mix(col, float3(1.0, 1.0, 1.0), sheen);
@@ -328,14 +331,7 @@ half4 main(float2 fragCoord) {
     col = mix(col, float3(1.0, 1.0, 1.0), hi);
     float alpha = max(cov, hi);
 
-    // RGB 棱镜色散细边：左上偏青蓝、右下偏粉红
-    float shift = n.x * 0.62 + n.y * 0.78;
-    float cyanW = clamp(-shift, 0.0, 1.0) * rim * 0.55;
-    float pinkW = clamp(shift, 0.0, 1.0) * rim * 0.50;
-    col = mix(col, float3(0.39, 0.90, 1.0), cyanW);
-    col = mix(col, float3(1.0, 0.60, 0.85), pinkW);
-
-    // 外缘发丝线
+    // 外缘发丝线（中性白，无色散彩边）
     float hair = smoothstep(1.8, 0.0, abs(d + 0.7));
     col = mix(col, float3(1.0, 1.0, 1.0), hair * 0.42);
 

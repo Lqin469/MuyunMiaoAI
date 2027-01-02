@@ -155,9 +155,9 @@ fun SettingsAppearanceScreen(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         text = if (state.glassLiquid) {
-                            "已开启：按钮、输入框、卡片与主要交互控件使用半透明液态玻璃质感，自动适配当前明暗与配色，并保持文字可读"
+                            "已开启：全局按钮、输入框、卡片与主要交互控件使用无色透明液态玻璃（清透折射与白色高光，不给界面上色）"
                         } else {
-                            "开启后全局按钮、输入框、卡片及主要交互控件呈现半透明液态玻璃质感，自动跟随明暗模式与配色预设"
+                            "开启后全局按钮、输入框、卡片及主要交互控件呈现无色透明液态玻璃质感，自动跟随明暗模式"
                         },
                         color = palette.textSub,
                         fontSize = 11.5.sp,

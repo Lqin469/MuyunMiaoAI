@@ -1,5 +1,6 @@
 package com.muyun.miao.ui
 
+import com.muyun.miao.core.ui.shadowTint
 import com.muyun.miao.ui.common.AppBackHandler
 import com.muyun.miao.ui.common.AppDialogBackGuard
 
@@ -1769,8 +1770,8 @@ fun ChatScreen(
                         elevation = 4.dp,
                         shape = pillShape,
                         clip = false,
-                        ambientColor = palette.primary.copy(alpha = 0.20f),
-                        spotColor = palette.primary.copy(alpha = 0.16f),
+                        ambientColor = palette.shadowTint(0.20f),
+                        spotColor = palette.shadowTint(0.16f),
                     )
                     .clip(pillShape)
                     .background(palette.primary.copy(alpha = 0.84f))
@@ -2153,8 +2154,8 @@ private fun AttachmentBottomSheet(
                 elevation = 24.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
+                ambientColor = palette.shadowTint(0.24f),
+                spotColor = palette.shadowTint(0.18f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.98f))
@@ -2298,8 +2299,8 @@ private fun ApkPickerSheet(
                 elevation = 24.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
+                ambientColor = palette.shadowTint(0.24f),
+                spotColor = palette.shadowTint(0.18f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.98f))
@@ -2556,8 +2557,8 @@ private fun WelcomePane(
                             elevation = 3.dp,
                             shape = shape,
                             clip = false,
-                            ambientColor = palette.primary.copy(alpha = 0.12f),
-                            spotColor = palette.primary.copy(alpha = 0.08f),
+                            ambientColor = palette.shadowTint(0.12f),
+                            spotColor = palette.shadowTint(0.08f),
                         )
                         .clip(shape)
                         .background(palette.surface.copy(alpha = 0.94f))
@@ -2654,8 +2655,8 @@ private fun MessageActionOverlay(
                     elevation = 24.dp,
                     shape = shape,
                     clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.24f),
-                    spotColor = palette.primary.copy(alpha = 0.18f),
+                    ambientColor = palette.shadowTint(0.24f),
+                    spotColor = palette.shadowTint(0.18f),
                 )
                 .clip(shape)
                 .background(palette.surface.copy(alpha = 0.985f))
@@ -3881,8 +3882,8 @@ private fun DeliveredFilesCard(
                 elevation = 2.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.10f),
-                spotColor = palette.primary.copy(alpha = 0.08f),
+                ambientColor = palette.shadowTint(0.10f),
+                spotColor = palette.shadowTint(0.08f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.88f))
@@ -5272,11 +5273,16 @@ private fun StreamingStatusPill(
                 elevation = 4.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.14f),
-                spotColor = palette.primary.copy(alpha = 0.10f),
+                ambientColor = palette.shadowTint(0.14f),
+                spotColor = palette.shadowTint(0.10f),
             )
             .clip(shape)
-            .glassSurface(shape = shape, palette = palette, fill = palette.surface.copy(alpha = 0.94f), borderColor = palette.hairline)
+            .glassSurface(
+                shape = shape,
+                palette = palette,
+                fill = (if (palette.isDark) Color(0xFF1C1C1F) else Color.White).copy(alpha = 0.94f),
+                borderColor = palette.hairline,
+            )
             .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -5499,8 +5505,8 @@ private fun Composer(
                 .glassSurface(
                     shape = shape,
                     palette = palette,
-                    fill = palette.surface.copy(
-                        alpha = if (palette.glassLiquid) (if (hasDraft) 0.94f else 0.86f) else composerBgAlpha,
+                    fill = (if (palette.isDark) Color(0xFF1C1C1F) else Color.White).copy(
+                        alpha = if (palette.glassLiquid) (if (hasDraft) 0.90f else 0.78f) else composerBgAlpha,
                     ),
                     borderColor = palette.hairline,
                 )
@@ -6223,9 +6229,9 @@ private fun InlineMeteredEnvPrompt(
                     Modifier.glassSurface(
                         shape = shape,
                         palette = palette,
-                        fill = palette.surface,
-                        borderColor = palette.primary.copy(alpha = 0.25f),
-                        centerAlpha = 0.80f,
+                        fill = (if (palette.isDark) Color(0xFF1C1C1F) else Color.White),
+                        borderColor = palette.hairline,
+                        centerAlpha = 0.72f,
                     )
                 } else {
                     Modifier
@@ -6300,18 +6306,33 @@ private fun ConfirmActionButton(
 ) {
     val palette = MiaoColors.current
     val shape = RoundedCornerShape(12.dp)
+    // v0.6.5：玻璃液态模式下填充类操作按钮同样改为无色透明玻璃（主色文字 + 中性发丝描边），不给界面染色
+    val glassFilled = filled && palette.glassLiquid
     Box(
         modifier = modifier
             .clip(shape)
-            .background(if (filled) tint else Color.Transparent)
-            .border(1.dp, if (filled) Color.Transparent else tint.copy(alpha = 0.45f), shape)
+            .then(
+                if (glassFilled) {
+                    Modifier.glassSurface(
+                        shape = shape,
+                        palette = palette,
+                        fill = (if (palette.isDark) Color(0xFF1C1C1F) else Color.White).copy(alpha = 0.92f),
+                        borderColor = palette.hairline,
+                        centerAlpha = 0.70f,
+                    )
+                } else {
+                    Modifier
+                        .background(if (filled) tint else Color.Transparent)
+                        .border(1.dp, if (filled) Color.Transparent else tint.copy(alpha = 0.45f), shape)
+                },
+            )
             .pressable(onClick = onClick, shape = shape, scaleDown = 0.97f)
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (filled) palette.onPrimary else tint,
+            color = if (filled) (if (glassFilled) tint else palette.onPrimary) else tint,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -6423,8 +6444,8 @@ private fun SkillPickerSheet(
                 elevation = 24.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = palette.primary.copy(alpha = 0.24f),
-                spotColor = palette.primary.copy(alpha = 0.18f),
+                ambientColor = palette.shadowTint(0.24f),
+                spotColor = palette.shadowTint(0.18f),
             )
             .clip(shape)
             .background(palette.surface.copy(alpha = 0.98f))

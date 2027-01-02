@@ -98,6 +98,24 @@ class TrustTaintAndPolicyTest {
         assertFalse(isUntrustedAsk(ContentTrust.AI_GENERATED, cmd = "python -c print(1)"))
     }
 
+    @Test fun workspace_files_are_not_treated_as_external_attachments() {
+        val tracker = TrustTaintTracker()
+        // v0.6.5 修复：工作区路径（宿主 Mychangwu / 容器 workspace）读取不应污染 trust
+        tracker.noteToolResult(4L, "read_file", "/storage/emulated/0/Mychangwu/projects/demo/README.md")
+        tracker.noteToolResult(4L, "read_file", "/root/workspace/projects/demo/src/Main.kt")
+        assertNull("工作区文件不应被标记为外部附件污点", tracker.current(4L))
+        assertEquals(
+            ContentTrust.AI_GENERATED,
+            TrustTaintTracker.deriveExecTrust(tracker.current(4L), "ls -la", tracker.writtenFiles(4L)),
+        )
+        // 真正的下载/附件/外置存储目录仍按外部不可信处理
+        assertTrue(tracker.isExternalAttachmentPath("/storage/emulated/0/Download/evil.sh"))
+        assertTrue(tracker.isExternalAttachmentPath("/storage/emulated/0/Documents/report.pdf"))
+        assertTrue(tracker.isExternalAttachmentPath("/sdcard/附件/合同.docx"))
+        assertTrue(tracker.isExternalAttachmentPath("content://com.android.providers.downloads/doc/1"))
+        assertFalse(tracker.isExternalAttachmentPath("/storage/emulated/0/Mychangwu/projects/demo/run.sh"))
+    }
+
     @Test fun b11_rm_bash_java_move_out_of_whitelist_and_var_substitution_and_relative_wildcard_guard() {
         val policy = CommandPolicyEngine()
         fun ctx() = PolicyContext(ToolPolicyAskMode.RISK, false, File("/tmp/ws"), emptySet(), 0, emptySet())

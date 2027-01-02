@@ -235,26 +235,29 @@ object MiaoPalettes {
     }
 
     /**
-     * v0.6.2：玻璃液态模式变体 —— 保留原明暗/主色语义，增强背景流体色场并降低表面不透明度，
-     * 让控件呈现通透玻璃质感；文字仍使用原高对比语义色，保证可读性。
-     * 纯白预设例外：始终保留纯白底色（不向主色/强调色染色），否则「纯白」会变成淡蓝。
+     * v0.6.5：玻璃液态模式变体 —— **无色透明** clear 玻璃：
+     * - 背景改为中性底色（浅色近白中性灰 / 深色中性黑），不再沿用主题彩色底或向主色/强调色染色，
+     *   因此玻璃折射的是中性画面，整屏不会被染成蓝/绿/紫；纯白预设保持纯白；
+     * - 玻璃表面统一为「中性白（浅色）/ 中性深灰（深色）」半透明底，alpha ≤ 0.70 → 着色器中心完全清透；
+     * - 文字、图标等前景仍使用原主题语义色，保证可读与功能识别。
      */
     fun liquidOf(base: MiaoPalette): MiaoPalette {
-        if (base.id == "white") {
-            return base.copy(
-                glass = Color(0xE6FFFFFF),
-                glassSoft = Color(0xB8FFFFFF),
-                hairline = if (base.isDark) Color(0x45FFFFFF) else Color(0x2A0B152D),
-                glassLiquid = true,
-            )
-        }
         val dark = base.isDark
+        val pureWhite = base.id == "white" && !dark
         return base.copy(
-            bgTop = lerp(base.bgTop, base.primary, if (dark) 0.22f else 0.14f),
-            bgBottom = lerp(base.bgBottom, base.accent, if (dark) 0.28f else 0.26f),
-            glass = base.glass.copy(alpha = if (dark) 0.70f else 0.60f),
-            glassSoft = base.glassSoft.copy(alpha = if (dark) 0.52f else 0.44f),
-            hairline = if (dark) Color(0x45FFFFFF) else Color(0x38FFFFFF),
+            bgTop = when {
+                pureWhite -> base.bgTop
+                dark -> Color(0xFF121212)
+                else -> Color(0xFFF6F6F6)
+            },
+            bgBottom = when {
+                pureWhite -> base.bgBottom
+                dark -> Color(0xFF090909)
+                else -> Color(0xFFECECEC)
+            },
+            glass = if (dark) Color(0xB3181818) else Color(0x99FFFFFF),
+            glassSoft = if (dark) Color(0x85141414) else Color(0x70FFFFFF),
+            hairline = if (dark) Color(0x40FFFFFF) else Color(0x24000000),
             glassLiquid = true,
         )
     }

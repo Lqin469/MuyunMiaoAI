@@ -28,8 +28,8 @@ import androidx.compose.ui.window.DialogProperties
  * v0.6.4：全局统一的弹窗（替换 app 内全部 Material3 AlertDialog 调用，接口保持兼容）。
  *
  * - 非玻璃液态模式：原样委托 Material3 AlertDialog（视觉零变化）；
- * - 玻璃液态模式：自定义 Dialog + 液态玻璃底板（AGSL 真实折射/菲涅尔/色散 + 顶层 DOM 文字），
- *   复用 `glassSurface`（fill 不透明 → 中心保留约 0.24 白色调，保证弹窗文字可读），
+ * - 玻璃液态模式：自定义 Dialog + 无色透明液态玻璃底板（AGSL 中性白/深灰底板 + 折射/菲涅尔，不含任何主题色），
+ *   复用 `glassSurface`（centerAlpha 0.76 保留可读底雾，同时边缘仍透出折射），
  *   使全部弹窗与主页/按钮保持一致的液态玻璃视觉。
  */
 @Composable
@@ -71,17 +71,17 @@ fun AlertDialog(
                     elevation = 22.dp,
                     shape = shape,
                     clip = false,
-                    ambientColor = palette.primary.copy(alpha = 0.30f),
-                    spotColor = palette.primary.copy(alpha = 0.22f),
+                    ambientColor = palette.shadowTint(0.30f),
+                    spotColor = palette.shadowTint(0.22f),
                 )
                 .clip(shape)
                 .glassSurface(
                     shape = shape,
                     palette = palette,
-                    fill = palette.surface,
+                    // v0.6.5：无色透明玻璃弹窗 —— 中性白（深色模式中性深灰）底板，中心保留可读薄雾
+                    fill = if (palette.isDark) Color(0xFF1C1C1F) else Color.White,
                     borderColor = palette.hairline,
-                    // 弹窗内容可能叠在聊天文字/列表上：中心保留 82% 底雾，确保标题/正文/按钮可读，同时边缘仍折射
-                    centerAlpha = 0.82f,
+                    centerAlpha = 0.76f,
                 )
                 .padding(horizontal = 24.dp)
                 .padding(top = 24.dp, bottom = 16.dp),
