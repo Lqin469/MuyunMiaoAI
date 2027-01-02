@@ -6,7 +6,7 @@
 > 2. 动手前**全网搜索最新、最稳定的技术方案**（官方文档优先），把选型结论写进修复方案的「技术参考」；
 > 3. 修复完成并跑过单测/编译验证后：**删除该条目**（待复验项确认后也删除）→ 回写 `.handoff/STATE.*` → commit/push/Release；
 > 4. 新发现 Bug 沿用递增编号（已用至 **B53**，下一个从 **B54** 起），不重排、不复用已删除编号；已修复记录不要搬回本文件。
-> 5. 最近整理：2027-01-02（v0.6.7，新增并修复 B58 前台发消息 0.1~0.2s 立即中断（轮次收尾竞态），保留在待复验区；待修复仍为 0）。
+> 5. 最近整理：2027-01-02（v0.6.8，补齐 B58/B51 残留：插话等待可被停止/删除取消、插话等待窗口内新消息强制排队、`reconcileStaleTurns` 真正接入生产路径、过期轮次不再停新轮次实时活动；B51/B58 仍保留待真机复验；待修复仍为 0）。
 
 ---
 
@@ -39,8 +39,8 @@
 | B47 | 输入框多行文字遮挡发送/操作按钮 | 去 Composer 高度动画；输入区最大 6 行（随字体缩放）+ 内部滚动 | 输入法与字体缩放差异未真机 | 粘贴长文、多次换行、调大字体后检查按钮不被遮挡且输入区可滚动 |
 | B48 | 点击开启无障碍权限无响应/停留当前页 | `AccessibilitySettingsNavigator`：无障碍页→应用详情页→设置首页逐级回退 + `NEW_TASK`；引导页按钮不再依赖探测 | 各 ROM 设置页 action 支持不同 | 引导页与设备权限页分别点击，能跳到系统无障碍页并可开启 |
 | B49 / B50 | 工具失败归因错误（含「未归类」）与同参失败空转 | 四类必命中归因 + 软件/外部归属 + 严格六字段；同工具同参失败 2 次后执行前拦截，连续失败上限 3 次终止并输出四字段摘要 | 需真实模型触发 Python Traceback 样本 | 用 `ValueError: subsection not found`（filesize 0xa42899d）、`KeyError: 5`（dyn 0x9bef158 0x230）触发，检查自检块与终止摘要，确认无「未归类失败」且失败 2 次后不原样重试 |
-| B51 | 流式异常/结束事件丢失后 UI 仍显示「运行中」 | 主循环 catch + 外层 `CoroutineExceptionHandler` + `invokeOnCompletion` + finally `ensureTurnUiStopped`；`TurnFinished` 幂等并收口工具/计时；停止即时同步；`reconcileStaleTurns` | 真实断流/切网场景未验 | 执行中切飞行模式、断网重连、手动停止、退后台，观察状态立即变为已中断/已失败且不再空转 |
+| B51 | 流式异常/结束事件丢失后 UI 仍显示「运行中」 | 主循环 catch + 外层 `CoroutineExceptionHandler` + `invokeOnCompletion` + finally `ensureTurnUiStopped`；`TurnFinished` 幂等并收口工具/计时；停止即时同步；**v0.6.8：`reconcileStaleTurns` 此前仅在单测使用、生产未调用 → 现接入 `sendMessage` / `stopGeneration` / `ensureTurnUiStopped`（`reconcileStaleExecTurns`：按活跃任务会话保留最新 RUNNING 轮，其余无主 RUNNING 轮收口为已取消）** | 真实断流/切网场景未验 | 执行中切飞行模式、断网重连、手动停止、退后台，观察状态立即变为已中断/已失败且不再空转；重启后历史轮不应残留「运行中」 |
 | B53 | 出错时思考与工具过程占满屏幕 | 出错/失败/取消轮默认折叠整轮过程；失败工具与报错助手仍常显标红 | 实机观感未验 | 触发工具失败后确认过程默认折叠、顶部错误常显可见、可手动展开 |
 | B56 | 一直出现 MCP 工具调用失败：CLEARTEXT 明文被拦截 / https 访问纯 HTTP（TLS 错配）/ 401 需鉴权 / 诊断误报成通用未预期异常 | `network_security_config` 允许局域网明文 MCP；`McpService` 支持 token→`Authorization: Bearer`（headers 显式 Authorization 优先）、私网 `https`→`http` 自动回退、friendly 错误；`mcp_register`/mcp.json/设置页支持 token；`ToolFailureDiagnosis` 新增 MCP/设备控制/交付校验针对性归因；修复重复注册连接失败却返回成功 | 需真实局域网 MCP 服务/令牌复验（模拟器无真机网络） | 分别对 `http://192.168.1.11:9945/mcp`、`https://` 同端口、带 401 令牌服务调用 `mcp_register` 与设置页「测试连接」，确认全部成功或给出准确中文指引且不再出现 CLEARTEXT/TLS 原始英文报错 |
 | B57 | AI 自主添加的 MCP 无法删除（重进设置页/同步工作区 mcp.json 后复活）；新增长按多选删除 | 删除/批量删除时写内存墓碑、清 MCP 会话缓存，并清理工作区所有 mcp.json 中对应条目；设置页 MCP 列表卡片支持长按进入多选、全选、批量删除确认 | UI 多选与文件清理未真机点按验证 | 让 AI 用 mcp_register/mcp.json 注册后，长按卡片多选删除；返回列表、重进设置页、重启应用确认不再出现，其余 MCP 配置保留 |
-| B58 | 前台发消息后平均 0.1~0.2 秒立即显示「（本轮执行已中断，可点「重试」或「继续」）」并累计大量中断卡片、自动执行停在第 N 段 | 新增 `TurnGuard` 轮次归属守卫 + `activeTurnGen` 启动前登记；`ensureTurnUiStopped` 仅收口本 turnId/本 `aiMsgId`（旧代际跳过 streaming/pending/AutoRun）；`finishAssistant` 过期轮次只合并自己消息不覆盖新轮次/不清 streaming；`finally`/`invokeOnCompletion` 仅 owner 清理；插话打断串行化（等待中后续消息改排队）；幽灵 streaming / 幽灵 pending 自愈；补充 Chat 日志 | 未在真机复现验证，根因为代码路径推断的竞态修复 | 前台连续发送消息（含旧回合执行中插话、排队续发、自动执行暂停后点「继续」），确认每条消息不会在 0.2 秒内变成已中断、不反复叠加中断卡片；若复现，取「运行日志」中 `Chat` 的 `stopGeneration 请求 / 旧轮次收尾已过期 / 清理幽灵 streaming 残留 / 会话任务异常结束` 记录 |
+| B58 | 前台发消息后平均 0.1~0.2 秒立即显示「（本轮执行已中断，可点「重试」或「继续」）」并累计大量中断卡片、自动执行停在第 N 段 | 新增 `TurnGuard` 轮次归属守卫 + `activeTurnGen` 启动前登记；`ensureTurnUiStopped` 仅收口本 turnId/本 `aiMsgId`（旧代际跳过 streaming/pending/AutoRun）；`finishAssistant` 过期轮次只合并自己消息不覆盖新轮次/不清 streaming；`finally`/`invokeOnCompletion` 仅 owner 清理；插话打断串行化；幽灵 streaming / 幽灵 pending 自愈；**v0.6.8 补齐：① `TurnGuard.decideIncoming` 统一判定走向——插话等待窗口内（streaming 可能已被清掉但 abort 标记仍在）新消息一律排队，不再并发两个同会话轮次；② 插话等待协程 join 后按 `steerAbortConvIds.remove` 结果决定是否续发，停止/删除后放弃续发；`deleteConversation(s)` 同步清标记；③ 过期轮次收尾不再停新轮次 `MiaoLiveActivity`；④ `finalizePending` 改局部变更标记避免误写其他会话** | 未在真机复现验证，根因为代码路径推断的竞态修复 | 前台连续发送消息（含旧回合执行中插话、排队续发、插话等待中点停止/删除、自动执行暂停后点「继续」），确认每条消息不会在 0.2 秒内变成已中断、不反复叠加中断卡片、点停止后不再自己续发；若复现，取「运行日志」中 `Chat` 的 `stopGeneration 请求 / 旧轮次收尾已过期 / 清理幽灵 streaming 残留 / 会话任务异常结束 / 插话续发已取消` 记录 |

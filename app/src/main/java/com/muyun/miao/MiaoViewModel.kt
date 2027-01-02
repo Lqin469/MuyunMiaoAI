@@ -65,6 +65,7 @@ import com.muyun.miao.core.ai.DeliveryManifest
 import com.muyun.miao.core.ai.McpImportEntry
 import com.muyun.miao.core.ai.McpWorkspaceSync
 import com.muyun.miao.core.ai.FailureDiagnosis
+import com.muyun.miao.core.ai.SteerDecision
 import com.muyun.miao.core.ai.TurnGuard
 import com.muyun.miao.core.ai.ToolFailureDiagnosis
 import com.muyun.miao.core.ai.LoopAction
@@ -4240,6 +4241,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         if (ids.isEmpty()) return
         val st = _ui.value
         st.streamingConversationIds.filter { it in ids }.forEach { stopGeneration(it) }
+        // v0.6.8：批量删除同理，清除插话等待标记，避免删除后仍自动续发
+        ids.forEach { steerAbortConvIds.remove(it) }
         ids.forEach { flushSteerCarry(it, "delete_conversations") }
         val remaining = st.conversations.filterNot { it.id in ids }
         val newCurrent = if (st.currentConversationId in ids) {
@@ -4358,6 +4361,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
     /** 删除某个会话；若删的是当前会话则自动切到最近一条；仅在删除正在执行的会话时停止任务。 */
     fun deleteConversation(id: Long) {
         if (_ui.value.isStreamingConversation(id)) stopGeneration(id)
+        // v0.6.8：插话等待期间删除会话 → 让等待中的续发协程放弃（不再给已删会话发消息）
+        steerAbortConvIds.remove(id)
         flushSteerCarry(id, "delete_conversation")
         val st = _ui.value
         val remaining = st.conversations.filterNot { it.id == id }
@@ -4644,63 +4649,85 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
         // v0.2.01 多会话并发：只判断「目标会话」是否正在执行；不同会话即使共用同一 API/模型也可同时开发。
         val targetExisting = targetConvId?.takeIf { id -> stNow.conversations.any { it.id == id } }
             ?: stNow.currentConversationId
-        if (targetExisting != 0L && stNow.isStreamingConversation(targetExisting) && !steer) {
+        // v0.6.8：同一会话收到新消息时统一由 TurnGuard.decideIncoming 判定走向（锁边界、可单测）：
+        // - 幽灵 streaming（标记在执行但无活动任务且不在插话等待）→ 清理残留后按新消息发送；
+        // - 插话等待期间（已登记 steerAbortConvIds，streaming 可能刚被清掉）的新消息 → 一律排队，
+        //   避免并发启动两个同会话轮次（互相代际失配被称为「已中断」）；
+        // - 其余执行中会话 → 用户排队或默认立即插话打断。
+        if (targetExisting != 0L && !steer) {
             val targetConv = targetExisting
-            // v0.6.7：幽灵 streaming 自愈 —— 标记显示该会话正在执行，但既没有活动任务、也不在插话等待中：
-            // 直接清理该会话的 streaming 残留并按普通新消息发送，避免误走「插话/排队」路径后出现假中断。
-            val liveJob = chatJobs[targetConv]
             val aborting = steerAbortConvIds.contains(targetConv)
-            if (liveJob?.isActive != true && !aborting) {
-                runCatching { FileLogger.i("Chat", "清理幽灵 streaming 残留 conv=$targetConv 后按新消息发送") }
-                activeTurnGen.remove(targetConv)
-                turnPhases.remove(targetConv)
-                _ui.update { st ->
-                    val remaining = st.streamingConversationIds - targetConv
-                    st.copy(
-                        streaming = remaining.isNotEmpty(),
-                        streamingConversationIds = remaining,
-                        streamingConversationId = remaining.lastOrNull() ?: 0L,
-                        taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
-                    )
+            val streamingNow = stNow.isStreamingConversation(targetConv)
+            val liveJob = chatJobs[targetConv]
+            when (TurnGuard.decideIncoming(
+                streaming = streamingNow,
+                hasActiveJob = liveJob?.isActive == true,
+                aborting = aborting,
+                steerRequest = false,
+                queueRequested = queue,
+            )) {
+                SteerDecision.SEND_NEW -> {
+                    // 幽灵 streaming 自愈：只有确实标记着 streaming 时才需要清理残留（未在执行的普通新消息直接下发）
+                    if (streamingNow) {
+                        runCatching { FileLogger.i("Chat", "清理幽灵 streaming 残留 conv=$targetConv 后按新消息发送") }
+                        activeTurnGen.remove(targetConv)
+                        turnPhases.remove(targetConv)
+                        _ui.update { st ->
+                            val remaining = st.streamingConversationIds - targetConv
+                            st.copy(
+                                streaming = remaining.isNotEmpty(),
+                                streamingConversationIds = remaining,
+                                streamingConversationId = remaining.lastOrNull() ?: 0L,
+                                taskStartedAt = if (remaining.isEmpty()) 0L else st.taskStartedAt,
+                            )
+                        }
+                    }
                 }
-            } else {
-            // v0.6.7：若该会话已有一次「插话打断」正在等待旧任务收尾，后续消息一律排队，
-            // 避免同时启动两个 steer 轮次（互相因代际失配抛 CancellationException → 新消息 0.1s 被标成已中断）
-            if (queue || aborting) {
-                // 排队：等该会话当前任务完成后自动读取（不影响其他并发会话）
-                val echoId = nextId()
-                _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv)) }
-                synchronized(queuedSendLock) {
-                    queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
+                SteerDecision.QUEUE -> {
+                    // 排队：等该会话当前任务完成后自动读取（不影响其他并发会话）
+                    val echoId = nextId()
+                    _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = true, convId = targetConv)) }
+                    synchronized(queuedSendLock) {
+                        queuedSends.addLast(QueuedSend(echoId, text, forcedSkillName, images.take(MAX_TURN_IMAGES), targetConv))
+                    }
+                    _ui.update { it.copy(pendingQueueCount = queuedCount()) }
+                    toast("已排队，当前任务完成后会自动读取并继续开发")
+                    return
                 }
-                _ui.update { it.copy(pendingQueueCount = queuedCount()) }
-                toast("已排队，当前任务完成后会自动读取并继续开发")
-                return
-            }
-            // 默认立即插话：只取消该会话当前生成并保留已完成上下文，其他会话继续并行执行
-            val echoId = nextId()
-            _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = false, convId = targetConv)) }
-            val oldJob = chatJobs.remove(targetConv)
-            steerAbortConvIds.add(targetConv)
-            oldJob?.cancel()
-            viewModelScope.launch {
-                runCatching { oldJob?.join() }
-                steerAbortConvIds.remove(targetConv)
-                sendMessage(
-                    text,
-                    forcedSkillName,
-                    steer = true,
-                    images = images,
-                    pendingEchoId = echoId,
-                    targetConvId = targetConv,
-                )
-            }
-            return
+                SteerDecision.STEER -> {
+                    // 立即插话：只取消该会话当前生成并保留已完成上下文，其他会话继续并行执行
+                    val echoId = nextId()
+                    _ui.update { it.copy(pendingSends = it.pendingSends + PendingSend(echoId, text, queued = false, convId = targetConv)) }
+                    val oldJob = chatJobs.remove(targetConv)
+                    steerAbortConvIds.add(targetConv)
+                    oldJob?.cancel()
+                    viewModelScope.launch {
+                        runCatching { oldJob?.join() }
+                        // v0.6.8：等待期间若用户点了停止 / 删除会话（abort 标记已被移除），放弃这次插话续发，
+                        // 避免「点了停止却又自己跑起来」或给已删除会话发消息。
+                        if (!TurnGuard.shouldContinueSteer(steerAbortConvIds.remove(targetConv))) {
+                            runCatching { FileLogger.i("Chat", "插话续发已取消（等待期间被停止/删除/清理）conv=$targetConv") }
+                            _ui.update { st -> st.copy(pendingSends = st.pendingSends.filterNot { it.id == echoId }) }
+                            return@launch
+                        }
+                        sendMessage(
+                            text,
+                            forcedSkillName,
+                            steer = true,
+                            images = images,
+                            pendingEchoId = echoId,
+                            targetConvId = targetConv,
+                        )
+                    }
+                    return
+                }
             }
         }
         // v0.6.7：新轮次开始前自愈历史遗留的 pending 幽灵占位（不属于任何运行中会话）——
         // 旧版本并发/取消竞态可能留下永远 pending 的助手占位，后续任何收尾都容易把它们或新消息误判成「已中断」。
         runCatching { sanitizeStalePendingMessages() }
+        // v0.6.8（B51 残留）：下发新消息前先收口「已无活跃任务却仍为 RUNNING」的执行轮，避免 UI 卡在「正在执行 N 步」
+        runCatching { reconcileStaleExecTurns() }
         val state = _ui.value
         val cfg = state.config
         val now = System.currentTimeMillis()
@@ -6701,7 +6728,8 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     // v0.2.01：仅当没有其他会话仍在执行时才停止实时活动，避免并发任务互相清掉通知
-                    if ((_ui.value.streamingConversationIds - convId).isEmpty()) {
+                    // v0.6.8：旧轮次（会话已被新轮次接管）不得停掉新轮次的实时活动
+                    if (!TurnGuard.isStale(activeTurnGen[convId], turnGen) && (_ui.value.streamingConversationIds - convId).isEmpty()) {
                         runCatching { MiaoLiveActivity.stop(getApplication()) }
                     }
                     // 任务正常结束（非用户停止/非插话中断）：只取出本会话排队的下一条，不影响其他并发会话
@@ -8007,7 +8035,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
 
         /** 只落地指定消息（或最后一条）的 pending 助手/工具占位；不触碰其它消息。 */
         fun finalizePending(targetId: Long?): Boolean {
-            var changed = false
+            var anyChanged = false
             val convs = _ui.value.conversations.map { c ->
                 if (c.id != convId) c else {
                     val pendingAssistantId = targetId?.takeIf { id ->
@@ -8017,10 +8045,11 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                     } else null
                     val hasAnyPending = targetId == null && c.messages.any { it.pending }
                     if (pendingAssistantId == null && !hasAnyPending) c else {
+                        var convChanged = false
                         val msgs = c.messages.map { m ->
                             when {
                                 m.id == pendingAssistantId && m.pending -> {
-                                    changed = true
+                                    convChanged = true
                                     m.copy(
                                         pending = false,
                                         error = true,
@@ -8029,7 +8058,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 }
                                 // stopGeneration（targetId == null）同样收口本轮遗留的 pending 工具行
                                 hasAnyPending && m.pending && m.role == "tool" -> {
-                                    changed = true
+                                    convChanged = true
                                     m.copy(
                                         pending = false,
                                         error = true,
@@ -8040,15 +8069,18 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
                                 else -> m
                             }
                         }
-                        if (changed) c.copy(messages = msgs, updatedAt = now) else c
+                        if (convChanged) {
+                            anyChanged = true
+                            c.copy(messages = msgs, updatedAt = now)
+                        } else c
                     }
                 }
             }
-            if (changed) {
+            if (anyChanged) {
                 _ui.update { it.copy(conversations = convs) }
                 persistConversations()
             }
-            return changed
+            return anyChanged
         }
 
         // 过期轮次：只把自己那条 pending 占位落地为「已中断」，绝不清理 streaming / 新轮次的 pending / AutoRun
@@ -8087,6 +8119,35 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             autoRuns[convId] = next
             _autoRun.value = next
             runCatching { persistAutoRunsAsync() }
+        }
+        // v0.6.8（B51 残留）：收尾后再兜底收口一遍其他失去活跃任务的 RUNNING 轮（TurnFinished 丢失场景）
+        runCatching { reconcileStaleExecTurns() }
+    }
+
+    /**
+     * v0.6.8（B51 残留）：结束事件丢失/延迟兜底 —— 把不属于任何活跃任务的 RUNNING 执行轮收口。
+     * 活跃判定：会话仍有活动任务（chatJobs 中 isActive）或仍标记 streaming；每个活跃会话只保留最新 RUNNING 轮为活跃，
+     * 其余（含历史残留 RUNNING 轮、任务已结束但 TurnFinished 丢失的轮）统一按已取消收口。
+     */
+    private fun reconcileStaleExecTurns() {
+        val state = _execState.value
+        if (state.turns.none { it.value.status == TurnStatus.RUNNING }) return
+        val activeConvs = HashSet<Long>()
+        chatJobs.forEach { (cid, job) -> if (job.isActive) activeConvs += cid }
+        activeConvs += _ui.value.streamingConversationIds
+        val activeTurnIds = HashSet<String>()
+        activeConvs.forEach { cid ->
+            val latest = execTurnConv.filterValues { it == cid }.keys
+                .filter { tid -> state.turns[tid]?.status == TurnStatus.RUNNING }
+                .maxByOrNull { tid -> state.turns[tid]?.startedAt ?: 0L }
+            if (latest != null) activeTurnIds += latest
+        }
+        val stale = state.turns.filter { it.value.status == TurnStatus.RUNNING && it.key !in activeTurnIds }.keys
+        if (stale.isEmpty()) return
+        val next = ExecutionUiReducer.reconcileStaleTurns(state, activeTurnIds, System.currentTimeMillis(), cancelled = true)
+        if (next !== state) {
+            _execState.value = next
+            runCatching { FileLogger.i("Chat", "收口过期执行轮（无活跃任务）：$stale") }
         }
     }
 
@@ -8209,6 +8270,7 @@ class MiaoViewModel(application: Application) : AndroidViewModel(application) {
             val closeConvs = if (convId == 0L) execTurnConv.values.toSet() else targetSet
             closeConvs.forEach { cid -> ensureTurnUiStopped(convId = cid, turnId = "", failed = false, cancelled = true) }
         }
+        runCatching { reconcileStaleExecTurns() }
         stoppedId?.let { maybeNotifyTask(it, stopped = true) }
     }
 

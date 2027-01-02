@@ -1,28 +1,30 @@
 {
   "schema": 1,
   "project": "MuyunMiaoAI-New",
-  "updated_at": "2027-01-02T17:49:22+08:00",
+  "updated_at": "2027-01-02T20:58:00+08:00",
   "updated_by": "WorkBuddy",
   "git": {
     "branch": "main",
     "commit": "bb4d35e",
-    "dirty": false,
+    "dirty": true,
     "remote": "https://github.com/Lqin469/MuyunMiaoAI.git"
   },
-  "phase": "v0.6.7：修复前台发消息 0.1~0.2 秒立即中断（轮次收尾竞态）——TurnGuard 轮次归属守卫、ensureTurnUiStopped 按 turnGen/aiMsgId 收口、finishAssistant 过期合并、steer 串行排队、幽灵 streaming/pending 自愈；单测 346/346；真机未验证",
+  "phase": "v0.6.8：补齐 B58/B51 残留——插话等待可被停止/删除取消、插话等待窗口内新消息强制排队（TurnGuard.decideIncoming）、reconcileStaleExecTurns 接入生产路径、过期轮次不再停新轮次实时活动；单测 349/349；真机未验证",
   "now": {
-    "task": "修复发送消息 0.2 秒内立即中断",
-    "started_at": "2027-01-02T17:34:00+08:00",
+    "task": "继续修复待复验 Bug（B58/B51 残留加固）",
+    "started_at": "2027-01-02T20:46:00+08:00",
     "files_touched": [
-      "core/ai/TurnGuard.kt（新增）",
+      "core/ai/TurnGuard.kt",
       "MiaoViewModel.kt",
-      "app/src/test/java/com/muyun/miao/core/ai/TurnGuardTest.kt（新增）",
+      "app/src/test/java/com/muyun/miao/core/ai/TurnGuardTest.kt",
+      "app/src/test/java/com/muyun/miao/core/ai/AgentStateSyncTest.kt",
       "app/build.gradle.kts"
     ],
-    "note": "0.6.7/versionCode 146；单测 346/346；架构 213 文件/1007 引用/0 违规；APK 108,597,061 字节 sha256 877e9a44713f09e96d69d2a9df65d993eeee7e1f5afc29ae5761c2d968d3b0db；归档 a沐云杪AI-v0.6.7-20270102测试版.apk；未真机"
+    "note": "0.6.8/versionCode 147；单测 349/349；架构 213 文件/1008 引用/0 违规；APK 108,601,849 字节 sha256 a074d17178d221ecc8dee2de0f60591fabca9ed868c402f6e5e5fe8bc4b58f29；归档 a沐云杪AI-v0.6.8-20270102测试版.apk；未真机"
   },
   "next": [
-    "真机复验 B58：前台连续发消息（含旧回合执行中插话、排队续发、自动执行暂停后点「继续」）不再 0.1~0.2 秒中断；若复现取运行日志 Chat 记录（stopGeneration / 旧轮次收尾已过期 / 清理幽灵 streaming 残留）",
+    "真机复验 B58（含 v0.6.8 新增场景）：插话等待中点停止/删除后不再自动续发；连续发消息不再 0.2 秒中断；日志关键字「插话续发已取消 / 收口过期执行轮（无活跃任务）」",
+    "真机复验 B51：执行中切飞行模式/断网/手动停止/退后台，UI 立即变为已中断/已失败，不残留「运行中」",
     "真机复验 B56/B57（MCP 局域网连接/令牌/长按多选删除）",
     "真机复验 v0.6.5 无色玻璃观感",
     "待真机复验清单（B13/B14、B33、B45、B46、B47、B48、B49/B50、B51、B53、B56、B57、B58）"
@@ -37,9 +39,9 @@
   "health": {
     "install": "已在本机 API34 模拟器（qyra34）安装运行；真机未验证",
     "build": "ok（compileDebugKotlin / assembleDebug）",
-    "test": "ok（Android 346/346；Web 弹簧 4/4 + 静态规范检查通过）",
-    "run": "单测/编译/架构通过；v0.6.7 未做模拟器/真机走查（模拟器进程中途退出）",
-    "last_checked": "2027-01-02T17:49:22+08:00"
+    "test": "ok（Android 349/349；Web 弹簧 4/4 + 静态规范检查通过）",
+    "run": "单测/编译/架构通过；v0.6.8 在 API34 模拟器 adb install 成功，但模拟器进程随后自行退出，未完成启动/UI 走查；真机未验证",
+    "last_checked": "2027-01-02T20:58:00+08:00"
   },
   "commands": {
     "install": "adb install -r app/build/outputs/apk/debug/app-debug.apk",
@@ -53,12 +55,12 @@
     "本地模型是否直接接入 MNN/llama.cpp 推理（当前仅参数页与持久化）？"
   ],
   "release": {
-    "version": "0.6.7",
-    "tag": "v0.6.7",
-    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.7",
-    "asset": "MuyunMiaoAI-v0.6.7-test.apk",
-    "size": 108597061,
-    "sha256": "877e9a44713f09e96d69d2a9df65d993eeee7e1f5afc29ae5761c2d968d3b0db"
+    "version": "0.6.8",
+    "tag": "v0.6.8",
+    "url": "https://github.com/Lqin469/MuyunMiaoAI/releases/tag/v0.6.8",
+    "asset": "MuyunMiaoAI-v0.6.8-test.apk",
+    "size": 108601849,
+    "sha256": "a074d17178d221ecc8dee2de0f60591fabca9ed868c402f6e5e5fe8bc4b58f29"
   },
   "decisions": {
     "D16": "已裁决 2026-12-28：保持现状（历史轮默认收起、运行轮展开）；v0.6.0 补充：运行轮出现失败调用时默认折叠，用户手动展开覆盖优先",
@@ -71,6 +73,7 @@
     "D24": "v0.6.4：对齐参考页 web/liquid-glass —— clear 材质中心 alpha=0（卡片/胶囊/常规输入框）；液态 Tabs 固定 uZoom 1.38 + spring 0.42；Metaball 按钮用于带 icon 的 PrimaryButton；全部 AlertDialog 通过同名 MiaoAlertDialog 玻璃化（非液态原样委托 Material3）；弹窗与输入区等文字密集表面保留薄雾保证可读",
     "D25": "v0.6.5（用户要求）：玻璃液态必须「透明透明、不要有颜色」——背景改中性灰阶（纯白仍纯白）、玻璃表面与着色器全中性无色（无主题染色/无青粉彩边）、主按钮与开关等改无色透明玻璃（主色字/白字）；顺带修复 B54/B55",
     "D26": "v0.6.6：为支持局域网 MCP（http://192.168.x.x:端口/mcp）在 network_security_config 允许明文；MCP 地址 https 访问纯 HTTP 时仅私网/回环/.local 自动降级 http 重试（公网不降级）；MCP 令牌保存在本机设置并作为 Authorization: Bearer 发送（headers 显式 Authorization 优先）；删除 MCP 时同步清理工作区 mcp.json + 墓碑防止同步复活",
-    "D27": "v0.6.7：会话轮次收尾必须按轮次代际（activeTurnGen/TurnGuard）归属收口：旧轮次只落地自己那条 pending 消息，不得清 streaming、不得批量改写 pending、不得关闭新轮次的执行轮或暂停 AutoRun；插话打断串行化（等待中后续消息改排队）"
+    "D27": "v0.6.7：会话轮次收尾必须按轮次代际（activeTurnGen/TurnGuard）归属收口：旧轮次只落地自己那条 pending 消息，不得清 streaming、不得批量改写 pending、不得关闭新轮次的执行轮或暂停 AutoRun；插话打断串行化（等待中后续消息改排队）",
+    "D28": "v0.6.8：同一会话新消息走向由 TurnGuard.decideIncoming 统一判定（aborting 期间强制排队，幽灵 streaming 自愈为直接新消息）；插话等待协程必须按 steerAbortConvIds.remove 结果决定是否续发（停止/删除即放弃）；无活跃任务的 RUNNING 执行轮由 reconcileStaleExecTurns 在发送/停止/收尾时兜底收口"
   }
 }

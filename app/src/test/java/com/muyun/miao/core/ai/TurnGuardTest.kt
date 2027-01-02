@@ -1,5 +1,6 @@
 package com.muyun.miao.core.ai
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,5 +27,24 @@ class TurnGuardTest {
         // 未指定代际（如 stopGeneration）→ 允许收口
         assertFalse(TurnGuard.isStale(2L, null))
         assertTrue(TurnGuard.canCleanupConversationState(2L, null))
+    }
+
+    @Test fun incoming_decision_queues_during_steer_abort_even_when_streaming_flag_already_cleared() {
+        // 正常执行中：默认插话；用户要求排队 → 排队
+        assertEquals(SteerDecision.STEER, TurnGuard.decideIncoming(streaming = true, hasActiveJob = true, aborting = false))
+        assertEquals(SteerDecision.QUEUE, TurnGuard.decideIncoming(streaming = true, hasActiveJob = true, aborting = false, queueRequested = true))
+        // v0.6.8 关键边界：插话等待旧任务 join 期间 streaming 可能已被清掉，但 abort 标记仍在 → 新消息必须排队，不能并发新开轮次
+        assertEquals(SteerDecision.QUEUE, TurnGuard.decideIncoming(streaming = false, hasActiveJob = false, aborting = true))
+        assertEquals(SteerDecision.QUEUE, TurnGuard.decideIncoming(streaming = true, hasActiveJob = false, aborting = true))
+        // 幽灵 streaming（标记在执行但无活动任务且不在插话等待）→ 自愈后直接新开轮次
+        assertEquals(SteerDecision.SEND_NEW, TurnGuard.decideIncoming(streaming = true, hasActiveJob = false, aborting = false))
+        // 空闲会话 / 内部 steer 续发 → 直接新开轮次
+        assertEquals(SteerDecision.SEND_NEW, TurnGuard.decideIncoming(streaming = false, hasActiveJob = false, aborting = false))
+        assertEquals(SteerDecision.SEND_NEW, TurnGuard.decideIncoming(streaming = false, hasActiveJob = false, aborting = true, steerRequest = true))
+    }
+
+    @Test fun steer_continue_gate_abandons_when_mark_removed_by_stop_or_delete() {
+        assertTrue("abort 标记仍属本会话才允许继续续发", TurnGuard.shouldContinueSteer(true))
+        assertFalse("等待期间被停止/删除（标记已被移除）必须放弃续发", TurnGuard.shouldContinueSteer(false))
     }
 }

@@ -76,6 +76,18 @@ class AgentStateSyncTest {
         assertEquals(TurnStatus.RUNNING, kept.turns["turn-1"]!!.status)
     }
 
+    @Test fun reconcile_keeps_active_turn_and_closes_orphan_running_turn_in_other_conversation() {
+        // 会话 A 的 turn-1 仍活跃，会话 B 的 turn-2 结束事件丢失（已无活跃任务）→ 只收口 turn-2
+        var st = ExecutionUiState()
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnStarted("turn-1", 1_000L))
+        st = ExecutionUiReducer.reduce(st, ExecutionEvent.TurnStarted("turn-2", 1_100L))
+        val reconciled = ExecutionUiReducer.reconcileStaleTurns(st, activeTurnIds = setOf("turn-1"), now = 9_000L, cancelled = true)
+        assertEquals(TurnStatus.RUNNING, reconciled.turns["turn-1"]!!.status)
+        assertEquals(TurnStatus.CANCELLED, reconciled.turns["turn-2"]!!.status)
+        assertEquals(9_000L, reconciled.turns["turn-2"]!!.endedAt)
+        assertTrue("仍存在活跃轮次时 hasRunningTurn 必须为真", reconciled.hasRunningTurn())
+    }
+
     @Test fun error_collapses_turn_but_failed_tool_and_error_assistant_stay_visible() {
         // ExecListBuilder 以首条助手消息 id 映射 turnId：首条助手 id=2 → turn-2
         var st = ExecutionUiState()
